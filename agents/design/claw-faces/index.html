@@ -503,7 +503,12 @@ function makeClaw(id, src, x, z, scale) {
   ringPort(g, id + '.out', outPos, outN, 0x19b8d8, .05 * k);
   const emb = sock(0xffffff, .035 * k); emb.position.copy(g.worldToLocal(at(.76, .31, .95))); emb.userData.trig = { mod: id, kind: 'reverse' }; g.add(emb); hits.push(emb);
   ringPort(g, id + '.t1', at(.76, .31, .95), new THREE.Vector3(0, 0, 1), 0xf3f3f0, .05 * k);   // reverse in, around the emblem
-  if (jawMesh) { const jc = centre(jawMesh); ringPort(g, id + '.t2', jc, new THREE.Vector3(0, 0, 1), 0xf3f3f0, .05 * k); if (jaw) jaw.attach(ports[id + '.t2'].ring); }   // trigger in, on the jaw – it rides with it
+  if (jawMesh) {   // trigger in: on the jaw's front face – it rides with the jaw
+    const jb = new THREE.Box3().setFromObject(jawMesh), jc = jb.getCenter(new THREE.Vector3()); jc.z = jb.max.z;
+    ringPort(g, id + '.t2', jc, new THREE.Vector3(0, 0, 1), 0xf3f3f0, .06 * k); if (jaw) jaw.attach(ports[id + '.t2'].ring);
+    label('trigger in', 'evt', ports[id + '.t2'].ring, new THREE.Vector3(0, .08, 0));
+  }
+  label('reverse in', 'evt', ports[id + '.t1'].ring, new THREE.Vector3(0, .08, 0));
   label('pitch', 'ctl', ports[id + '.a'].ring, new THREE.Vector3(.12 * k, .07, 0)); label('start', 'ctl', ports[id + '.b'].ring, new THREE.Vector3(.11 * k, -.07, 0));
   label('length', 'ctl', ports[id + '.c'].ring, new THREE.Vector3(0, -.09, 0)); label('pan', 'ctl', ports[id + '.d'].ring, new THREE.Vector3(-.1 * k, .07, 0));
   label('out', 'aud', ports[id + '.out'].ring, new THREE.Vector3(0, -.07, 0)); label(M[id].name, 'mod', g, new THREE.Vector3(0, 1.7 * k, 0));
@@ -663,6 +668,7 @@ Promise.all([load('lfo.glb'), load('lfo.glb'), load('lfo.glb'), load('claw.glb')
   if (!isFinite(dist) || dist <= 0) dist = 9;   // a pane hidden while loading has no size yet
   controls.target.copy(ctr); camera.position.set(ctr.x - dist * .2, ctr.y + dist * .4, ctr.z + dist); camera.near = dist / 200; camera.far = dist * 20; camera.updateProjectionMatrix();
   const qs = new URLSearchParams(location.search);
+  if (qs.has('look') && R3[qs.get('look')]) { const id = qs.get('look'); hoverMod = id; const b = new THREE.Box3().setFromObject(R3[id].g), c = b.getCenter(new THREE.Vector3()), r = b.getSize(new THREE.Vector3()).length(); controls.target.copy(c); camera.position.set(c.x + r * .15, c.y + r * .25, c.z + r * 1.2); }
   if (qs.has('focus')) { hoverMod = 'cross1'; const b = new THREE.Box3().setFromObject(R3.cross1.g), c = b.getCenter(new THREE.Vector3()), r = b.getSize(new THREE.Vector3()).length(); controls.target.copy(c); camera.position.set(c.x - r * .25, c.y + r * .35, c.z + r * 1.05); }
   window.__ready = true;
 }).catch(e => { host.insertAdjacentHTML('beforeend', `<div class="lbl" style="left:50%;top:50%">could not load the models: ${e.message || e}</div>`); console.error(e); });
