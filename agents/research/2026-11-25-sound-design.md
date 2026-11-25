@@ -355,6 +355,12 @@ and one in the inspector."*
   The turn too (*"auto layout should also consider the best rotation in relation to the current wiring"*): each model takes the yaw (of 36)
   that makes its wired ports' paths to their partners shortest, with a slight wish to face the room; three passes. Each key's arc and value
   light only while the pointer is on that key (or it is turned).
+- Round 8 (Tilman): a **master Clock** module (bpm, run, a beat lamp; a red *clock* cable, the signal table's clock) drives
+  **euclidean sequencers** – steps 1–16, pulses (hits spread as evenly as possible), rotate, a division (¼, ⅛, 1/16 of the clock's
+  sixteenths), run; a sequencer saved with a step list becomes E(hits, 8) and is wired to the clock. The auto layout chooses each
+  model's pose about all axes (8 × 8 × 12 orientations) so wired ports sit closest and open towards their partners, lifted onto the
+  floor; the crosses start lying (90° x, 90° y). Each key's arc lights only while that key is hovered. A claw's **own sample**: the
+  inspector loads a file (decoded in the browser, kept in IndexedDB), shows its waveform with the part being played; *Built-in* goes back.
 - Demo: `agents/design/claw-faces/index.html` – the Claw (Croiser Claw Node) and two LFOs (Twin Key Gyro LFO) with one live state:
   the inside drawn blueprint-style, face 1 the Logic cards, face 2 the inspector, face 3 three.js with the models and wires (beads run
   with the LFOs, the jaw follows *pitch*, a click on the claw triggers). To run it: copy the two `.glb` from the SCUTOONS character
