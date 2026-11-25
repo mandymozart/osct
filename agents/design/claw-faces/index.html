@@ -26,7 +26,7 @@
   #insp { grid-column: 3; grid-row: 2 / 4; background: var(--panel); overflow: auto; }
   svg.wires { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 0; }
   .world { position: absolute; left: 0; top: 0; transform-origin: 0 0; z-index: 1; } #inside, #logic { cursor: grab; touch-action: none; }
-  .card .ch, .sp .sh { cursor: move; }
+  .card .ch, .sp .sh { cursor: move; } .pin s { cursor: crosshair; } .pin[data-pin], .pin[data-lpin] { cursor: crosshair; }
   .pin { display: flex; align-items: center; gap: 5px; padding: 0 6px; height: 15px; white-space: nowrap; }
   .col.r .pin { flex-direction: row-reverse; }
   .pin s { width: 9px; height: 9px; display: inline-block; text-decoration: none; flex: none; }
@@ -111,8 +111,8 @@ const M = {
   cross1: { type: 'lfo', name: 'Cross 1', st: { amp: .6, phase: 0, offset: 0, freq: .6, invert: false, wave: 'sine' } },
   cross2: { type: 'lfo', name: 'Cross 2', st: { amp: .4, phase: .25, offset: .1, freq: 2.1, invert: false, wave: 'sine' } },
   cross3: { type: 'lfo', name: 'Cross 3', st: { amp: .8, phase: 0, offset: 0, freq: .25, invert: false, wave: 'sine' } },
-  claw1: { type: 'sampler', name: 'Claw 1', st: { pitch: -5, start: .12, length: 1.8, volume: .7, pan: -.35, reverse: false } },
-  claw2: { type: 'sampler', name: 'Claw 2', st: { pitch: 7, start: .45, length: .9, volume: .6, pan: .35, reverse: false } },
+  claw1: { type: 'sampler', name: 'Claw 1', st: { pitch: -5, start: .12, length: 1.8, volume: .7, attack: .01, release: .15, pan: -.35, reverse: false } },
+  claw2: { type: 'sampler', name: 'Claw 2', st: { pitch: 7, start: .45, length: .9, volume: .6, attack: .01, release: .15, pan: .35, reverse: false } },
   out: { type: 'output', name: 'Output', st: { master: .8 } },
   clock: { type: 'clock', name: 'Clock', st: { bpm: 110, run: true } },
   // euclidean: `pulses` hits spread as evenly as possible over `steps`, turned by `rotate`; a step lasts `div` clock ticks (sixteenths)
@@ -136,7 +136,7 @@ SEQS.forEach(id => { const st = M[id].st;   // a sequencer saved with a step lis
   delete st.tempo; ['steps', 'pulses', 'rotate', 'div'].forEach(k => { st[k] = Number(st[k]) || 0; }); st.steps = Math.max(1, st.steps); if (![1, 2, 4].includes(st.div)) st.div = 2; });
 if (saved && !(saved.st && saved.st.clock)) SEQS.forEach(id => { if (!links.some(l => l.from === 'clock' && l.to === id + '.clk')) links.push({ from: 'clock', to: id + '.clk' }); });   // saved before the clock: every sequencer follows it
 let dirty = false;
-const save = () => { try { localStorage.setItem(STORE, JSON.stringify({ st: Object.fromEntries(Object.keys(M).map(id => [id, M[id].st])), links, layout: layoutNow(), auto: autoLayout, views: VIEWS, nodePos: NODE_POS })); } catch (e) {} dirty = false; };
+const save = () => { try { localStorage.setItem(STORE, JSON.stringify({ st: Object.fromEntries(Object.keys(M).map(id => [id, M[id].st])), links, layout: layoutNow(), auto: autoLayout, views: VIEWS, nodePos: NODE_POS, inside: INSIDE })); } catch (e) {} dirty = false; };
 let autoLayout = !saved || saved.auto !== false;
 const layoutNow = () => Object.fromEntries(Object.entries(R3).map(([id, r]) => [id, { p: r.g.position.toArray(), q: r.g.quaternion.toArray() }]));
 
@@ -153,6 +153,8 @@ const SPEC = {
   start: { label: 'start', min: 0, max: 1, fmt: v => Math.round(v * 100) + ' %' },
   length: { label: 'length', min: .05, max: 4, fmt: v => v.toFixed(2) + ' s' },
   volume: { label: 'volume', min: 0, max: 1, fmt: v => Math.round(v * 100) + ' %' },
+  attack: { label: 'attack', min: .002, max: 1, fmt: v => v < .1 ? Math.round(v * 1000) + ' ms' : v.toFixed(2) + ' s' },
+  release: { label: 'release', min: .01, max: 2, fmt: v => v < .1 ? Math.round(v * 1000) + ' ms' : v.toFixed(2) + ' s' },
   pan: { label: 'pan', min: -1, max: 1, fmt: v => v < -.02 ? 'L ' + Math.round(-v * 100) : v > .02 ? 'R ' + Math.round(v * 100) : 'C' },
   master: { label: 'master', min: 0, max: 1, fmt: v => Math.round(v * 100) + ' %' },
   bpm: { label: 'bpm', min: 40, max: 220, fmt: v => Math.round(v) + ' bpm' },
@@ -217,12 +219,36 @@ function mk(obj, key, size, mod) {
   el.draw(); knobs.push(el); return el;
 }
 
+/* ================= the inside's wiring (shared by both claws) ================= */
+const INSIDE_DEFAULT = [['f1', 'sRev'], ['f2', 'sPlay'], ['fa', 'sSemi'], ['fb', 'sStart'], ['fc', 'sLen'], ['fd', 'pPan'], ['sOut', 'vIn'], ['vOut', 'pIn'], ['pOut', 'oIn']];
+let INSIDE = (saved && Array.isArray(saved.inside)) ? saved.inside : INSIDE_DEFAULT.map(x => x.slice());
+const IN_OUTS = new Set(['f1', 'f2', 'fa', 'fb', 'fc', 'fd', 'sOut', 'vOut', 'pOut']), IN_INS = new Set(['sPlay', 'sRev', 'sSemi', 'sStart', 'sLen', 'vIn', 'pIn', 'pPan', 'oIn']);
+const IN_KIND = { f1: 'evt', f2: 'evt', sPlay: 'evt', sRev: 'evt', fa: 'ctl', fb: 'ctl', fc: 'ctl', fd: 'ctl', sSemi: 'ctl', sStart: 'ctl', sLen: 'ctl', pPan: 'ctl', sOut: 'aud', vOut: 'aud', pOut: 'aud', vIn: 'aud', pIn: 'aud', oIn: 'aud' };
+const FACE_KEY = { fa: 'pitch', fb: 'start', fc: 'length', fd: 'pan' }, PARAM_OF = { sSemi: 'pitch', sStart: 'start', sLen: 'length', pPan: 'pan' };
+const NEUTRAL = { pitch: 0, start: 0, length: 4, pan: 0 };
+const insideFits = (a, b) => IN_OUTS.has(a) && IN_INS.has(b) && IN_KIND[a] === IN_KIND[b];
+// what a claw plays: each spore pin takes the face value wired to it (carried across ranges by its place in the range); unwired: neutral
+function played(claw) {
+  const L = live[claw], out = {};
+  Object.entries(PARAM_OF).forEach(([pinId, key]) => { const src = INSIDE.find(([, b]) => b === pinId);
+    out[key] = src && FACE_KEY[src[0]] ? SPEC[key].min + frac(FACE_KEY[src[0]], L[FACE_KEY[src[0]]]) * (SPEC[key].max - SPEC[key].min) : NEUTRAL[key]; });
+  // the audio path: from the sample's out through the vca and the pan to the face's out
+  // an outlet may feed several inlets: search every branch; the shortest path that reaches the out wins
+  const THRU = { vIn: ['vOut', 'vca'], pIn: ['pOut', 'pan'] }, walk = (at, via, seen) => { if (seen.has(at)) return null; seen = new Set(seen).add(at); let best = null;
+    INSIDE.filter(([x]) => x === at).forEach(([, to]) => { const r = to === 'oIn' ? via : THRU[to] ? walk(THRU[to][0], via.concat(THRU[to][1]), seen) : null;
+      if (r && (!best || r.length < best.length)) best = r; }); return best; };
+  const path = walk('sOut', [], new Set());
+  out.sounds = !!path; out.vca = !!path && path.includes('vca'); out.panned = !!path && path.includes('pan');
+  return out;
+}
+const insideTargets = facePin => INSIDE.filter(([a]) => a === facePin).map(([, b]) => b);
 /* ================= triggers ================= */
 const lastTrig = { claw1: -9, claw2: -9 };
 const flashers = [];
-function trigger(claw, kind) {
-  if (kind === 'reverse') { M[claw].st.reverse = !M[claw].st.reverse; dirty = true; renderInsp(); }
-  else { lastTrig[claw] = performance.now() / 1000; playSound(claw); }
+function trigger(claw, kind) {   // a face trigger does what the inside wires it to: play, reverse, both or nothing
+  const to = insideTargets(kind === 'reverse' ? 'f1' : 'f2');
+  if (to.includes('sRev')) { M[claw].st.reverse = !M[claw].st.reverse; dirty = true; renderInsp(); }
+  if (to.includes('sPlay')) { lastTrig[claw] = performance.now() / 1000; playSound(claw); }
   flashers.forEach(f => f(claw, kind));
 }
 const lensFlash = {};
@@ -234,14 +260,18 @@ const flashAmt = id => Math.max(0, 1 - (performance.now() / 1000 - lastTrig[id])
 
 /* ================= the inside (OSCT Logic) ================= */
 const VIEWS = {}, NODE_POS = (saved && saved.nodePos) || {};
-function nodeView(pane, key) {
+const GHOST = {};   // a cable in the hand, per node view: { a: [x, y], b: [x, y], color }
+function nodeView(pane, key, wiring) {
   const w = document.createElement('div'); w.className = 'world'; pane.appendChild(w);
   const v = VIEWS[key] = Object.assign({ x: 0, y: 0, s: 1 }, (saved && saved.views && saved.views[key]) || {});
   const apply = () => { w.style.transform = `translate(${v.x}px, ${v.y}px) scale(${v.s})`; }; apply();
   pane.addEventListener('wheel', e => { e.preventDefault(); const r = pane.getBoundingClientRect(), cx = e.clientX - r.left, cy = e.clientY - r.top;
     const s2 = clamp(v.s * Math.exp(-e.deltaY * .0015), .35, 2.5); v.x = cx - (cx - v.x) * s2 / v.s; v.y = cy - (cy - v.y) * s2 / v.s; v.s = s2; apply(); dirty = true; }, { passive: false });
-  let pan = null, node = null;
+  let pan = null, node = null, cable = null;
+  const at = e => { const r = pane.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
   pane.addEventListener('pointerdown', e => {
+    const pinEl = wiring && e.target.closest('.pin');
+    if (pinEl && !e.target.closest('button, .knob')) { const st = wiring.start(pinEl); if (st) { cable = st; GHOST[key] = { a: st.a, b: at(e), color: st.color }; pane.setPointerCapture(e.pointerId); e.preventDefault(); return; } }
     const head = e.target.closest('.ch, .sh'), card = e.target.closest('.card, .sp');
     if (head && card && !e.target.closest('button, .knob, .pin')) {   // a node, by its head
       node = { el: card, key: key + ':' + (card.dataset.mod || card.dataset.kind), x0: e.clientX, y0: e.clientY, l0: parseFloat(card.style.left), t0: parseFloat(card.style.top), moved: false };
@@ -249,16 +279,29 @@ function nodeView(pane, key) {
     if (!card) { pan = { x0: e.clientX, y0: e.clientY, vx: v.x, vy: v.y }; pane.setPointerCapture(e.pointerId); pane.style.cursor = 'grabbing'; }
   });
   pane.addEventListener('pointermove', e => {
+    if (cable) { GHOST[key].b = at(e); return; }
     if (node) { const dx = (e.clientX - node.x0) / v.s, dy = (e.clientY - node.y0) / v.s; if (Math.abs(dx) + Math.abs(dy) > 2) node.moved = true;
       node.el.style.left = (node.l0 + dx) + 'px'; node.el.style.top = (node.t0 + dy) + 'px'; NODE_POS[node.key] = [node.l0 + dx, node.t0 + dy]; dirty = true; }
     else if (pan) { v.x = pan.vx + e.clientX - pan.x0; v.y = pan.vy + e.clientY - pan.y0; apply(); dirty = true; }
   });
-  pane.addEventListener('pointerup', () => { if (node && node.moved) node.el.dataset.dragged = '1'; node = null; pan = null; pane.style.cursor = ''; });
+  pane.addEventListener('pointerup', e => {
+    if (cable) { const under = document.elementFromPoint(e.clientX, e.clientY), target = under && under.closest('.pin'); wiring.drop(cable, target && pane.contains(target) ? target : null); cable = null; delete GHOST[key]; return; }
+    if (node && node.moved) node.el.dataset.dragged = '1'; node = null; pan = null; pane.style.cursor = ''; });
   pane.addEventListener('dblclick', e => { if (e.target.closest('.card, .sp')) return; v.x = 0; v.y = 0; v.s = 1; apply(); dirty = true; });   // double-click the ground: back to the start
   return w;
 }
 const placed = (key, x, y) => NODE_POS[key] || [x, y];
-const inside = document.getElementById('inside'), insideWorld = nodeView(inside, 'inside');
+const COLORS = { evt: '#f3f3f0', ctl: '#46d36a', aud: '#19b8d8', control: '#46d36a', audio: '#19b8d8', event: '#f3f3f0', clock: '#e5484d' };
+const pinAt = (pane, el) => { const s2 = el.querySelector('s') || el, r = s2.getBoundingClientRect(), c = pane.getBoundingClientRect(); return [r.left + r.width / 2 - c.left, r.top + r.height / 2 - c.top]; };
+const inside = document.getElementById('inside'), insideWorld = nodeView(inside, 'inside', {
+  start(el) { const id = el.dataset.pin; if (!id) return null;
+    if (IN_OUTS.has(id)) return { from: id, a: pinAt(inside, el), color: COLORS[IN_KIND[id]] };
+    const old = INSIDE.find(([, b]) => b === id); if (!old) return null;   // a plugged inlet: pull its cable out and carry it
+    INSIDE = INSIDE.filter(x => x !== old); dirty = true; const fromEl = inside.querySelector(`[data-pin="${old[0]}"]`);
+    return { from: old[0], a: pinAt(inside, fromEl), color: COLORS[IN_KIND[old[0]]] }; },
+  drop(c, el) { const to = el && el.dataset.pin; if (!to || !insideFits(c.from, to)) return;   // one cable per inlet: a new one replaces the old
+    INSIDE = INSIDE.filter(([, b]) => b !== to); INSIDE.push([c.from, to]); dirty = true; playClick(1200); },
+});
 const pin = (cls, label, id, val) => `<div class="pin" data-pin="${id || ''}"><s class="${cls}"></s>${label}${val ? ` <em id="${val}"></em>` : ''}</div>`;
 const xp = t => `<span class="xp">⇱ ${t}</span>`;
 function spore(x, y, kind, title, left, right, extra = '', cls = '') {
@@ -269,12 +312,20 @@ function spore(x, y, kind, title, left, right, extra = '', cls = '') {
 let insideClaw = 'claw1';
 spore(8, 30, 'face · in', 'Claw', [], [pin('evt', '1 reverse', 'f1'), pin('evt', '2 trigger', 'f2'), pin('ctl', 'a · pitch', 'fa', 'va'), pin('ctl', 'b · start', 'fb', 'vb'), pin('ctl', 'c · length', 'fc', 'vc'), pin('ctl', 'd · pan', 'fd', 'vd')], '', 'edge');
 const spSample = spore(160, 30, 'sample', 'field-rec-tide.wav', [pin('evt', 'play ' + xp('2'), 'sPlay'), pin('evt', 'reverse ' + xp('1'), 'sRev'), pin('ctl', 'semi ' + xp('a'), 'sSemi'), pin('ctl', 'start ' + xp('b'), 'sStart'), pin('ctl', 'length ' + xp('c'), 'sLen')], [pin('aud', 'out', 'sOut')], '<div class="val" id="vrev"></div>');
-spore(330, 30, 'vca', 'Amp', [pin('aud', 'in', 'vIn')], [pin('aud', 'out', 'vOut')], '<div class="val">⇱ volume</div>');
+spore(330, 30, 'vca', 'Amp', [pin('aud', 'in', 'vIn')], [pin('aud', 'out', 'vOut')], '<div class="val">⇱ volume · attack · release</div>');
 spore(330, 125, 'pan', 'Stereo', [pin('aud', 'in', 'pIn'), pin('ctl', 'pan ' + xp('d'), 'pPan')], [pin('aud', 'out', 'pOut')]);
 spore(478, 125, 'face · out', 'Claw', [pin('aud', 'out', 'oIn')], [], '', 'edge');
 
 /* ================= face 1: the Logic view ================= */
-const logic = document.getElementById('logic'), logicWorld = nodeView(logic, 'logic');
+const logic = document.getElementById('logic'), logicWorld = nodeView(logic, 'logic', {
+  start(el) { const id = el.dataset.lpin; if (!id) return null;
+    if (id.endsWith('.out')) { const from = id.split('.')[0]; return { from, depth: kindOf(from) === 'control' ? .3 : null, a: pinAt(logic, el), color: COLORS[kindOf(from)] }; }
+    const l = feeds(id).pop(); if (!l) return null;
+    links.splice(links.indexOf(l), 1); linksChanged(); const fromEl = logic.querySelector(`[data-lpin="${l.from}.out"]`);
+    return { from: l.from, depth: l.depth, a: fromEl ? pinAt(logic, fromEl) : [0, 0], color: COLORS[kindOf(l.from)] }; },
+  drop(c, el) { const to = el && el.dataset.lpin; if (!to || to.endsWith('.out') || !fits(c.from, to) || links.some(l => l.from === c.from && l.to === to)) return;
+    const l = { from: c.from, to }; if (c.depth != null) l.depth = c.depth; links.push(l); linksChanged(); playClick(1200); },
+});
 const S_ = { ctl: '<s class="ctl"></s>', aud: '<s class="aud"></s>', evt: '<s class="evt"></s>' };
 const lp = (cls, label, id, extra = '') => `<div class="pin" data-lpin="${id}"><s class="${cls}"></s>${label}${extra}</div>`;
 function renderLogic() {
@@ -338,7 +389,7 @@ function renderInsp() {
     sec('Triggers', 'also on the card and in 3D', `<div class="trig"><button data-t="reverse" class="${m.st.reverse ? 'on' : ''}">1 ⇄ Reverse</button><button data-t="trigger">2 ▶ Trigger</button></div>`);
     insp.querySelectorAll('.trig button').forEach(b => b.onclick = () => trigger(inspSel, b.dataset.t));
     sec('Knobs', 'preset Tidal', '<div class="kgrid" id="ik"></div>');
-    ['pitch', 'start', 'length', 'pan', 'volume'].forEach(k => insp.querySelector('#ik').append(mk(m.st, k, 44, k === 'volume' ? null : modOf(inspSel, k))));
+    ['pitch', 'start', 'length', 'pan', 'volume', 'attack', 'release'].forEach(k => insp.querySelector('#ik').append(mk(m.st, k, 44, ['volume', 'attack', 'release'].includes(k) ? null : modOf(inspSel, k))));
     const own = SAMPLES[inspSel];
     sec('Sample', own ? 'your file' : 'built-in', `<div class="wavebox"><canvas id="wv" width="270" height="52"></canvas><i id="wsel"></i></div>
       <div class="note" style="padding-top:4px">${own ? own.name + ' · ' + own.buf.duration.toFixed(2) + ' s' : 'field-rec-tide (generated) · 2.40 s'}</div>
@@ -417,13 +468,11 @@ function center(container, sel) { const el = container.querySelector(sel); if (!
 function wire(a, b, color, w, glow) { if (!a || !b) return ''; const mx = Math.max(30, Math.abs(b[0] - a[0]) / 2); return `<path d="M${a[0]},${a[1]} C${a[0] + mx},${a[1]} ${b[0] - mx},${b[1]} ${b[0]},${b[1]}" stroke="${color}" stroke-width="${w}" fill="none" opacity="${.5 + .5 * glow}"/>`; }
 function drawWires() {
   const P = s => center(inside, `[data-pin="${s}"]`), fa = flashAmt(insideClaw);
-  document.getElementById('w-inside').innerHTML = [wire(P('f1'), P('sRev'), '#f3f3f0', 1.6, fa), wire(P('f2'), P('sPlay'), '#f3f3f0', 1.6, fa),
-    wire(P('fa'), P('sSemi'), '#46d36a', 2, .6), wire(P('fb'), P('sStart'), '#46d36a', 2, .5), wire(P('fc'), P('sLen'), '#46d36a', 2, .4), wire(P('fd'), P('pPan'), '#46d36a', 2, .5),
-    wire(P('sOut'), P('vIn'), '#19b8d8', 2, fa),
-    wire(P('vOut'), P('pIn'), '#19b8d8', 2, fa), wire(P('pOut'), P('oIn'), '#19b8d8', 2, fa)].join('');
+  const gh = k => GHOST[k] ? wire(GHOST[k].a, GHOST[k].b, GHOST[k].color, 2.4, 1) : '';
+  document.getElementById('w-inside').innerHTML = INSIDE.map(([a, b]) => wire(P(a), P(b), COLORS[IN_KIND[a]], IN_KIND[a] === 'evt' ? 1.6 : 2, IN_KIND[a] === 'ctl' ? .55 : fa)).join('') + gh('inside');
   const Q = s => center(logic, `[data-lpin="${s}"]`);
   document.getElementById('w-logic').innerHTML = links.map(l => kindOf(l.from) === 'control'
-    ? wire(Q(l.from + '.out'), Q(l.to), '#46d36a', 2.2, (LV[l.from] + 1) / 2) : kindOf(l.from) === 'clock' ? wire(Q(l.from + '.out'), Q(l.to), '#e5484d', 1.8, Math.max(0, 1 - (clock.getElapsedTime() - CK.flash) * 4)) : kindOf(l.from) === 'event' ? wire(Q(l.from + '.out'), Q(l.to), '#f3f3f0', 1.8, Math.max(0, 1 - (clock.getElapsedTime() - SQ[l.from].flash) * 4)) : wire(Q(l.from + '.out'), Q(l.to), '#19b8d8', 2.4, flashAmt(l.from))).join('');
+    ? wire(Q(l.from + '.out'), Q(l.to), '#46d36a', 2.2, (LV[l.from] + 1) / 2) : kindOf(l.from) === 'clock' ? wire(Q(l.from + '.out'), Q(l.to), '#e5484d', 1.8, Math.max(0, 1 - (clock.getElapsedTime() - CK.flash) * 4)) : kindOf(l.from) === 'event' ? wire(Q(l.from + '.out'), Q(l.to), '#f3f3f0', 1.8, Math.max(0, 1 - (clock.getElapsedTime() - SQ[l.from].flash) * 4)) : wire(Q(l.from + '.out'), Q(l.to), '#19b8d8', 2.4, flashAmt(l.from))).join('') + gh('logic');
 }
 
 /* ================= face 3: in place, three.js ================= */
@@ -898,14 +947,17 @@ addEventListener('pointerdown', startAudio, true);
 sndBtn.onclick = e => { e.stopPropagation(); if (!ac || ac.state !== 'running' || !soundOn) { soundOn = true; startAudio(); } else { soundOn = false; ac.suspend(); } sndLabel(); };
 function playSound(claw) {
   if (!soundOn || !ac || ac.state !== 'running' || !audible(claw) || !live[claw]) return;
-  const s = M[claw].st, L = live[claw], t = ac.currentTime;
+  const s = M[claw].st, L = played(claw), t = ac.currentTime; if (!L.sounds) return;   // the inside's audio path is broken: silent
   const src = ac.createBufferSource(), g = ac.createGain(), p = ac.createStereoPanner();
   const own = SAMPLES[claw], B = own ? (s.reverse ? own.rev : own.buf) : (s.reverse ? sampleRev : sample);
   src.buffer = B; src.playbackRate.value = Math.pow(2, L.pitch / 12);
   const off = L.start * B.duration, len = Math.max(.05, Math.min(L.length, B.duration - off));
-  p.pan.value = L.pan;
-  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(s.volume, t + .01); g.gain.setValueAtTime(s.volume, t + Math.max(.02, len - .12)); g.gain.linearRampToValueAtTime(0, t + len);
-  src.connect(g).connect(p).connect(masterG); src.start(t, off, len + .02);
+  p.pan.value = L.panned ? L.pan : 0; const vol = L.vca ? s.volume : 1;
+  // envelope: attack from silence, hold for the length, release after it (as far as the sample reaches); never a hard cut
+  const rate = Math.pow(2, L.pitch / 12), left = (B.duration - off) / rate, A = Math.max(.002, s.attack == null ? .01 : s.attack), Rl = Math.max(.01, s.release == null ? .15 : s.release);
+  const hold = Math.min(len, Math.max(A, left - Rl)), end = Math.min(left, hold + Rl);
+  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + Math.min(A, hold)); g.gain.setValueAtTime(vol, t + hold); g.gain.linearRampToValueAtTime(0, t + end);
+  src.connect(g).connect(p).connect(masterG); src.start(t, off); src.stop(t + end + .01);
   const v = { claw, src, p }; voices.push(v); src.onended = () => voices.splice(voices.indexOf(v), 1);
 }
 function playClick(freq) { if (!soundOn || !ac || ac.state !== 'running') return; const t = ac.currentTime, o = ac.createOscillator(), g = ac.createGain(); o.frequency.value = freq; g.gain.setValueAtTime(.1, t); g.gain.exponentialRampToValueAtTime(.001, t + .06); o.connect(g).connect(masterG); o.start(t); o.stop(t + .07); }
@@ -938,12 +990,12 @@ function tick() {
   LFOS.forEach(id => { lfoPh[id] += rateOf(id) * dt; }); LFOS.forEach(id => { LV[id] = lfoVal(id); const h = lfoHist[id]; h.push(LV[id]); if (h.length > 141) h.shift(); }); CLAWS.forEach(compute);
   seqTick(dt, t); { const k = SEQS.map(id => SQ[id].step + ':' + pattern(M[id].st).join('')).join(); if (k !== lastDrawnStep) { lastDrawnStep = k; drawSeqSteps(); } }
   document.querySelectorAll('i.beat').forEach(b => { b.style.background = (t - CK.flash) < .12 ? '#ff4d5e' : '#3a1a1c'; });
-  voices.forEach(v => { v.src.playbackRate.setTargetAtTime(Math.pow(2, live[v.claw].pitch / 12), ac.currentTime, .03); v.p.pan.setTargetAtTime(live[v.claw].pan, ac.currentTime, .03); });
+  voices.forEach(v => { const P2 = played(v.claw); v.src.playbackRate.setTargetAtTime(Math.pow(2, P2.pitch / 12), ac.currentTime, .03); v.p.pan.setTargetAtTime(P2.panned ? P2.pan : 0, ac.currentTime, .03); });
   if (dirty && t - lastSave > .5) { save(); lastSave = t; }
   knobs.forEach(k => k.draw());
   const smpTitle = spSample.querySelector('.sh b'), nm = SAMPLES[insideClaw] ? SAMPLES[insideClaw].name : 'field-rec-tide.wav'; if (smpTitle.textContent !== nm) smpTitle.textContent = nm;
   const L = live[insideClaw]; document.getElementById('insideTitle').textContent = `Logic · ${M[insideClaw].name} – Claw 1 and Claw 2 share this inside`;
-  if (L) { va.textContent = L.pitch.toFixed(1) + ' st'; vb.textContent = Math.round(L.start * 100) + ' %'; vc.textContent = L.length.toFixed(2) + ' s'; vd.textContent = SPEC.pan.fmt(L.pan); vrev.textContent = M[insideClaw].st.reverse ? 'direction: reversed' : 'direction: forward'; }
+  if (L) { va.textContent = L.pitch.toFixed(1) + ' st'; vb.textContent = Math.round(L.start * 100) + ' %'; vc.textContent = L.length.toFixed(2) + ' s'; vd.textContent = SPEC.pan.fmt(L.pan); vrev.textContent = (M[insideClaw].st.reverse ? 'reversed' : 'forward') + (played(insideClaw).sounds ? '' : ' · no path to out: silent'); }
   insp.querySelectorAll('[data-now]').forEach(el => { const l = links[+el.dataset.now]; if (!l || l.depth == null) { el.textContent = ''; return; } const v = l.depth * LV[l.from], to = l.to.split('.')[1];
     el.textContent = 'now ' + (to === 'f' ? '×' + Math.pow(2, 2 * v).toFixed(2) + ' rate' : to === 'a' ? (12 * v).toFixed(1) + ' st' : to === 'b' ? Math.round(50 * v) + ' %' : to === 'c' ? Math.round(v * 50) + ' %' : SPEC.pan.fmt(v)); });
   const ws = document.getElementById('wsel'); if (ws && live[inspSel]) { const own = SAMPLES[inspSel], dur = own ? own.buf.duration : 2.4, L = live[inspSel];
@@ -1023,6 +1075,7 @@ function tick() {
   }
   controls.update(); renderer.render(scene, camera); requestAnimationFrame(tick);
 }
+window.__dbg = { inside: () => INSIDE, played, links: () => links };
 window.__links = () => links; window.__hov = () => hoverMod; window.__ports = ports; window.__portPos = portPos; window.__camera = camera; window.__M = M; window.__R3 = R3; window.__tc = tc;
 requestAnimationFrame(tick);
 </script>
