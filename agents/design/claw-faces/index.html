@@ -445,7 +445,7 @@ function makeCross(id, src, x, z, scale) {
     const dot = sock(0xffffff, tube * 1.5), halo = sock(0x9dffb8, tube * 3); Object.assign(halo.material, { transparent: true, opacity: .25, blending: THREE.AdditiveBlending, depthWrite: false });
     spin.add(rail, val, glow, dot, halo);
     const tag = label('', 'knob', dot, new THREE.Vector3(0, .03, 0));
-    ring.visible = false;   // shown while the cross is hovered, selected or one of its keys is turned
+    ring.visible = false;   // shown while the cross is hovered or one of its keys is turned
     return { ringG: ring, pivot, dir: pivot.parent.worldToLocal(K.m.clone().add(dir)).sub(pivot.position).normalize(), meshes, n, k: knobsOf[n - 1], tag, f0: frac(knobsOf[n - 1], M[id].st[knobsOf[n - 1]]), ringR, tube, val, glow, dot, halo, lastF: -1 };
   }).filter(Boolean);
   const lA = centre(parts.tripo_part_8), lB = centre(parts.tripo_part_19), [left, right] = lA.x < lB.x ? [lA, lB] : [lB, lA];
@@ -749,7 +749,7 @@ function tick() {
     const hv = drag ? drag.k : hover;
     LFOS.forEach(id => {
       const r = R3[id];
-      const showArcs = hoverMod === id || (tc.object && tc.object.userData.mod === id) || (drag && drag.k.mod === id);
+      const showArcs = hoverMod === id || (drag && drag.k.mod === id);   // only while the pointer is on the cross or one of its keys is turned
       r.pivots.forEach(p => {
         p.ringG.visible = showArcs;
         const val = M[id].st[p.k], f = frac(p.k, val);
