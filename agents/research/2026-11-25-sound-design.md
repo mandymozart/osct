@@ -346,6 +346,12 @@ and one in the inspector."*
   Sequencer module (8 steps of eighth notes, tempo 30–240 bpm, run / stop) sends events down white cables – the third kind beside
   control and audio – onto a claw's trigger inlets (the jaw: trigger, the emblem: reverse). In 3D a slab with eight pads (tap to switch a
   step, the playing one lights), a tempo dial with its arc, a run button. Labels show only for the hovered or selected model.
+- Round 7e – auto layout (*"think of a auto alignment depending on what is wired to what … the sequencer and the speaker excluded only our
+  claws and crosses · dragging an object temporarily moves them but snaps them back on release. some bouncing is wanted"*): the claws stand in
+  a row; a cross sits in an arc beside the claw(s) it feeds (between them when it feeds several); a cross that feeds only another cross
+  sits further out behind it; an unwired cross is parked at the back; a few rounds of pushing apart. Each model springs to its place
+  (underdamped – a small bounce); pulled away by hand or by the gizmo it follows the hand and bounces back on release; a new cable
+  re-arranges. Auto layout off: everything stays where it is and moves freely (saved). Also: three sequencers.
 - Demo: `agents/design/claw-faces/index.html` – the Claw (Croiser Claw Node) and two LFOs (Twin Key Gyro LFO) with one live state:
   the inside drawn blueprint-style, face 1 the Logic cards, face 2 the inspector, face 3 three.js with the models and wires (beads run
   with the LFOs, the jaw follows *pitch*, a click on the claw triggers). To run it: copy the two `.glb` from the SCUTOONS character
