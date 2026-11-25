@@ -96,7 +96,7 @@
 
   <div class="pane gridbg" id="inside"><h2><b>The inside</b> · Claw, wired (blueprint)</h2><svg class="wires" id="w-inside"></svg></div>
   <div class="pane gridbg" id="logic"><h2><b>Face 1</b> · the Logic view: modules as cards</h2><svg class="wires" id="w-logic"></svg></div>
-  <div class="pane" id="view3d"><h2><b>Face 3</b> · in place: the models, wired</h2><div class="sound"><button id="snd">🔇 Sound off</button></div><div class="hint">drag to orbit · click the claw to trigger</div></div>
+  <div class="pane" id="view3d"><h2><b>Face 3</b> · in place: the models, wired</h2><div class="sound"><button id="auto">⟳ auto trigger on</button> <button id="snd">🔊 Sound on</button></div><div class="hint">drag a key of a cross to turn its value · tap the lenses (1 retrigger, 2 hold), the red emblem (1 reverse) or the jaw (2 trigger) · drag elsewhere to orbit</div></div>
   <div class="pane" id="insp"></div>
 </div>
 
@@ -297,76 +297,181 @@ const sock = (color, r = .045) => new THREE.Mesh(new THREE.SphereGeometry(r, 20,
 let cross, claw, jaw, clawBody, crossSpin, sockets = {}, wires3 = [];
 
 Promise.all([load('lfo.glb'), load('claw.glb'), load('lfo.glb')]).then(([lfoA, clawS, lfoB]) => {
-  // two crosses (the same module twice) and the claw
-  const mkCross = (src, x, z, name) => {
-    const g = fit(src, 1.1); g.position.set(x, .05, z); scene.add(g);
-    const box = new THREE.Box3().setFromObject(g), c = box.getCenter(new THREE.Vector3());
-    const out = sock(0x46d36a); out.position.set(c.x, box.max.y + .02, c.z); scene.add(out);
-    label(name + ' · mod', 'ctl', out, new THREE.Vector3(0, .09, 0));
-    return { g, out, spin: src };
+  // ---- the two crosses: the model stands on its head, so it is turned 180° about z (the stem with the outlet on top, as sketched) ----
+  const mkCross = (src, x, z, name, scale, which) => {
+    src.rotation.z = Math.PI;
+    const g = fit(src, 1.1 * scale); g.position.set(x, .05, z); scene.add(g); g.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(g), size = box.getSize(new THREE.Vector3());
+    const parts = {}; src.traverse(o => { if (o.isMesh) parts[o.name.replace(/\.\d+$/, '')] = o; });
+    const centre = o => new THREE.Box3().setFromObject(o).getCenter(new THREE.Vector3());
+    const hub = centre(parts.tripo_part_30);
+    // the outlet: the cap at the end of the stem (now the top)
+    const out = sock(0x46d36a, .04 * scale); out.position.set(hub.x, box.max.y - .01, hub.z + .01); scene.add(out);
+    label(name + ' · outlet mod', 'ctl', out, new THREE.Vector3(0, .1, 0));
+    // the four keys: every part far enough from the hub, sorted into its quadrant – 1 upper right, 2 lower right, 3 lower left, 4 upper left
+    const keys = { 1: [], 2: [], 3: [], 4: [] };
+    Object.values(parts).forEach(o => {
+      const c = centre(o), u = (c.x - hub.x) / size.x, v = (c.y - hub.y) / size.x;
+      if (Math.hypot(u, v) < .27 || Math.abs(u) < .14) return;
+      keys[u > 0 ? (v > 0 ? 1 : 2) : (v > 0 ? 4 : 3)].push(o);
+    });
+    const knobsOf = ['amp', 'phase', 'offset', 'freq'];
+    const pivots = [1, 2, 3, 4].map(n => {
+      const meshes = keys[n]; if (!meshes.length) return null;
+      const kc = new THREE.Vector3(); meshes.forEach(o => kc.add(centre(o))); kc.divideScalar(meshes.length);
+      const dir = kc.clone().sub(hub); dir.z = 0; dir.normalize();
+      const pivot = new THREE.Object3D(); pivot.position.copy(g.worldToLocal(hub.clone().addScaledVector(dir, size.x * .2)));
+      g.add(pivot); g.updateMatrixWorld(true); meshes.forEach(o => pivot.attach(o));
+      meshes.forEach(o => { o.material = o.material.clone(); o.userData.key = { cross: which, n, k: knobsOf[n - 1] }; });
+      const tag = label('', 'ctl', pivot, dir.clone().multiplyScalar(size.x * .34).setZ(.05));
+      return { pivot, dir, meshes, n, k: knobsOf[n - 1], tag };
+    }).filter(Boolean);
+    // the two red lenses: 1 retrigger (left), 2 hold (right)
+    const lensL = centre(parts.tripo_part_8), lensR = centre(parts.tripo_part_19);
+    const t1 = sock(0xffffff, .03 * scale); t1.position.copy(lensL.x < lensR.x ? lensL : lensR).add(new THREE.Vector3(0, 0, .05)); scene.add(t1);
+    const t2 = sock(0xffffff, .03 * scale); t2.position.copy(lensL.x < lensR.x ? lensR : lensL).add(new THREE.Vector3(0, 0, .05)); scene.add(t2);
+    t1.userData.trig = { cross: which, kind: 'retrigger' }; t2.userData.trig = { cross: which, kind: 'hold' };
+    return { g, out, pivots, t1, t2, which };
   };
-  cross = mkCross(lfoA, -1.9, -.4, 'Cross 1');
-  const cross2 = mkCross(lfoB, -.75, .95, 'Cross 2'); cross2.g.scale.setScalar(.7);
-  cross2.out.position.y = new THREE.Box3().setFromObject(cross2.g).max.y + .02; cross2.out.position.x = cross2.g.position.x;
-  claw = fit(clawS, 1.6); claw.position.set(.9, 0, 0); scene.add(claw);
-  clawS.traverse(o => { if (o.name === 'tripo_part_2') jaw = o; if (o.name === 'tripo_part_0') clawBody = o; });
-  if (jaw) jaw.userData.rz = jaw.rotation.z;
-  claw.updateMatrixWorld(true);
-  const bb = new THREE.Box3().setFromObject(clawBody || claw), cc = bb.getCenter(new THREE.Vector3()), sz = bb.getSize(new THREE.Vector3());
-  // the face's ports, placed on the model's sockets
-  sockets.a = sock(0x46d36a); sockets.a.position.set(bb.max.x - .02, cc.y + sz.y * .12, cc.z + sz.z * .15);
-  sockets.b = sock(0x46d36a); sockets.b.position.set(cc.x + sz.x * .3, bb.min.y + sz.y * .12, cc.z + sz.z * .3);
-  sockets.c = sock(0x46d36a); sockets.c.position.set(cc.x - sz.x * .1, bb.min.y + .02, cc.z);
-  sockets.t1 = sock(0xffffff, .04); sockets.t1.position.set(cc.x + sz.x * .15, cc.y + sz.y * .1, bb.max.z);
-  sockets.out = sock(0x19b8d8, .04); sockets.out.position.set(cc.x - sz.x * .35, cc.y, bb.max.z - .02);
-  Object.values(sockets).forEach(s => scene.add(s));
-  label('a · pitch', 'ctl', sockets.a, new THREE.Vector3(.25, .12, 0)); label('b · start', 'ctl', sockets.b, new THREE.Vector3(.2, -.02, 0));
-  label('c · length', 'ctl', sockets.c, new THREE.Vector3(0, -.1, 0)); label('1 reverse · 2 trigger', 'evt', sockets.t1, new THREE.Vector3(-.15, .32, 0));
-  const jawLbl = label('Claw · sampler module', '', claw, new THREE.Vector3(0, 1.75, 0));
-  label('Cross 1 · lfo module', '', cross.g, new THREE.Vector3(0, 1.3, 0)); label('Cross 2', '', cross2.g, new THREE.Vector3(0, .95, 0));
-  // wires: a hanging curve from an outlet to an inlet, with beads that travel along it
-  const hang = (a, b) => { const m = a.clone().lerp(b, .5); m.y = Math.min(a.y, b.y) - .35; return new THREE.CatmullRomCurve3([a, a.clone().lerp(m, .5).setY(m.y + .05), m, b.clone().lerp(m, .5).setY(m.y + .05), b]); };
-  const mkWire = (from, to, lfoIdx) => {
-    const curve = hang(from.position.clone(), to.position.clone());
-    const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, 60, .012, 8), new THREE.MeshStandardMaterial({ color: 0x2f9e4a, emissive: 0x46d36a, emissiveIntensity: .4, roughness: .5 }));
+  cross = mkCross(lfoA, -1.6, -.45, 'Cross 1', 1, 'cross1');
+  const cross2 = mkCross(lfoB, -.45, .75, 'Cross 2', .72, 'cross2');
+  crosses = [cross, cross2]; window.__crosses = crosses; window.__camera = camera;
+
+  // ---- the claw: sockets where the sketch has them (as fractions of the model's box: x left→right, y bottom→top, z back→front) ----
+  claw = fit(clawS, 1.6); claw.position.set(1, 0, 0); scene.add(claw); claw.updateMatrixWorld(true);
+  clawS.traverse(o => { if (o.name.startsWith('tripo_part_2')) jaw = o; if (o.name.startsWith('tripo_part_0')) clawBody = o; });
+  if (jaw) { jaw.userData.rz = jaw.rotation.z; jaw.material = jaw.material.clone(); jaw.userData.trig = { claw: true, kind: 'trigger' }; }
+  const cb = new THREE.Box3().setFromObject(claw), cs = cb.getSize(new THREE.Vector3());
+  const at = (fx, fy, fz) => new THREE.Vector3(cb.min.x + cs.x * fx, cb.min.y + cs.y * fy, cb.min.z + cs.z * fz);
+  const ring = (pos, normal, color, r) => {
+    const g = new THREE.Group(); g.position.copy(pos);
+    const t = new THREE.Mesh(new THREE.TorusGeometry(r, r * .3, 12, 32), new THREE.MeshBasicMaterial({ color, depthTest: false, transparent: true, opacity: .95 })); t.renderOrder = 5;
+    t.lookAt(normal); g.add(t); const s = sock(color, r * .55); s.material.depthTest = false; s.renderOrder = 6; g.add(s); scene.add(g); g.userData.normal = normal.clone(); g.userData.core = s; return g;
+  };
+  sockets.a = ring(at(.97, .30, .5), new THREE.Vector3(1, 0, 0), 0x46d36a, .055);      // a · pitch – the socket on the body's right side
+  sockets.b = ring(at(.84, .08, .62), new THREE.Vector3(.7, -.7, .2), 0x46d36a, .04);   // b · start – the small nozzle, lower right
+  sockets.c = ring(at(.55, .015, .5), new THREE.Vector3(0, -1, 0), 0x46d36a, .07);       // c · length – the big ring at the bottom
+  sockets.t1 = ring(at(.76, .31, .95), new THREE.Vector3(0, 0, 1), 0xffffff, .035);     // trigger 1 · reverse – the red emblem
+  sockets.t1.userData.trig = { claw: true, kind: 'reverse' }; sockets.t1.userData.core.userData.trig = sockets.t1.userData.trig;
+  const jawTip = jaw ? new THREE.Box3().setFromObject(jaw).getCenter(new THREE.Vector3()) : at(.2, .6, .6);
+  label('a · pitch', 'ctl', sockets.a, new THREE.Vector3(.16, .1, 0)); label('b · start', 'ctl', sockets.b, new THREE.Vector3(.14, -.1, 0));
+  label('c · length (free)', 'ctl', sockets.c, new THREE.Vector3(0, -.12, 0)); label('1 · reverse', 'evt', sockets.t1, new THREE.Vector3(0, .1, 0));
+  const jawMark = new THREE.Object3D(); jawMark.position.copy(jawTip); scene.add(jawMark); label('2 · trigger (the jaw)', 'evt', jawMark, new THREE.Vector3(-.05, -.16, 0));
+  label('Claw · sampler module', '', claw, new THREE.Vector3(0, 1.72, 0));
+
+  // ---- wires: from an outlet, up and out, hanging, into the socket along its normal; beads travel with the LFO ----
+  const mkWire = (fromObj, toRing, lfoIdx) => {
+    const a = fromObj.position.clone(), b = toRing.position.clone(), n = toRing.userData.normal;
+    const a2 = a.clone().add(new THREE.Vector3(0, .22, 0)), b2 = b.clone().addScaledVector(n, .18);
+    const mid = a2.clone().lerp(b2, .5); mid.y = Math.min(a2.y, b2.y) - .18; mid.z += .25;
+    const curve = new THREE.CatmullRomCurve3([a, a2, mid, b2, b]);
+    const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, 80, .011, 8), new THREE.MeshStandardMaterial({ color: 0x2f9e4a, emissive: 0x46d36a, emissiveIntensity: .4, roughness: .5 }));
     scene.add(tube);
-    const beads = [0, .33, .66].map(o => { const b = sock(0x9dffb8, .022); scene.add(b); return { b, o }; });
+    const beads = [0, .33, .66].map(o => { const s = sock(0x9dffb8, .02); scene.add(s); return { b: s, o }; });
     wires3.push({ curve, tube, beads, lfoIdx });
   };
   mkWire(cross.out, sockets.a, 1); mkWire(cross2.out, sockets.a, 2); mkWire(cross2.out, sockets.b, 2);
-  // click the claw to trigger
+
+  // ---- touch: drag a key to turn it (its knob), tap a lens, the emblem or the jaw (triggers) ----
   const ray = new THREE.Raycaster(), m = new THREE.Vector2();
-  renderer.domElement.addEventListener('click', e => {
+  const pick = e => {
     const r = renderer.domElement.getBoundingClientRect(); m.set((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1);
-    ray.setFromCamera(m, camera); if (ray.intersectObject(claw, true).length) trigger('trigger');
+    ray.setFromCamera(m, camera);
+    const targets = []; crosses.forEach(c => { c.pivots.forEach(p => targets.push(...p.meshes)); targets.push(c.t1, c.t2); });
+    targets.push(sockets.t1.userData.core); if (jaw) targets.push(jaw);
+    const hit = ray.intersectObjects(targets, false)[0]; return hit && hit.object;
+  };
+  let drag = null, hover = null;
+  renderer.domElement.addEventListener('pointerdown', e => {
+    const o = pick(e); if (!o) return;
+    if (o.userData.key) { const k = o.userData.key; drag = { k, y: e.clientY, v0: S[k.cross][k.k] }; controls.enabled = false; renderer.domElement.setPointerCapture(e.pointerId); }
+    else if (o.userData.trig) { const t = o.userData.trig; if (t.claw) trigger(t.kind); else crossTrigger(t.cross, t.kind); }
   });
+  renderer.domElement.addEventListener('pointermove', e => {
+    if (drag) { const sp = SPEC[drag.k.k]; S[drag.k.cross][drag.k.k] = Math.max(sp.min, Math.min(sp.max, drag.v0 + (drag.y - e.clientY) / (e.shiftKey ? 600 : 160) * (sp.max - sp.min))); changed(); return; }
+    const o = pick(e); hover = o && o.userData.key ? o.userData.key : null; renderer.domElement.style.cursor = o ? (o.userData.key ? 'ns-resize' : 'pointer') : '';
+  });
+  renderer.domElement.addEventListener('pointerup', () => { drag = null; controls.enabled = true; });
+  window.__hover = () => hover; window.__drag = () => drag;
+
   clawMats = []; claw.traverse(o => { if (o.isMesh) { o.material = o.material.clone(); clawMats.push(o.material); } });
   // frame all three models
-  const all = new THREE.Box3().setFromObject(claw).union(new THREE.Box3().setFromObject(cross.g)).union(new THREE.Box3().setFromObject(cross2.g));
+  const all = new THREE.Box3().setFromObject(claw).union(new THREE.Box3().setFromObject(cross.g)).union(new THREE.Box3().setFromObject(cross2.g)); wires3.forEach(w => all.union(new THREE.Box3().setFromObject(w.tube))); Object.values(sockets).forEach(s => all.expandByObject(s));
   const ctr = all.getCenter(new THREE.Vector3()), size = all.getSize(new THREE.Vector3()).length();
   controls.target.copy(ctr); const ext = all.getSize(new THREE.Vector3()), vf = camera.fov * Math.PI / 180, hf = 2 * Math.atan(Math.tan(vf / 2) * camera.aspect);
-  const dist = Math.max((ext.x / 2) / Math.tan(hf / 2), (ext.y / 2) / Math.tan(vf / 2)) * .92 + ext.z / 2;
-  controls.target.x += ext.x * .06; camera.position.set(controls.target.x, ctr.y + dist * .18, ctr.z + dist * 1.06); camera.near = size / 100; camera.far = size * 20; camera.updateProjectionMatrix();
+  const dist = Math.max((ext.x / 2) / Math.tan(hf / 2), (ext.y / 2) / Math.tan(vf / 2)) * 1.18 + ext.z / 2;
+  controls.target.x += 0; camera.position.set(controls.target.x, ctr.y + dist * .16, ctr.z + dist * 1.05); camera.near = size / 100; camera.far = size * 20; camera.updateProjectionMatrix();
   window.__ready = true;
-}).catch(e => { host.insertAdjacentHTML('beforeend', `<div class="lbl" style="left:50%;top:50%">could not load the models: ${e.message || e}</div>`); });
-let clawMats = [];
+}).catch(e => { host.insertAdjacentHTML('beforeend', `<div class="lbl" style="left:50%;top:50%">could not load the models: ${e.message || e}</div>`); console.error(e); });
+let clawMats = [], crosses = [];
 
 function resize() {
   const r = host.getBoundingClientRect(); renderer.setSize(r.width, r.height); camera.aspect = r.width / r.height; camera.updateProjectionMatrix();
 }
 addEventListener('resize', resize); resize();
 
-/* ---------- sound (optional) ---------- */
-let ac = null, soundOn = false;
-document.getElementById('snd').onclick = e => { soundOn = !soundOn; e.target.textContent = soundOn ? '🔊 Sound on' : '🔇 Sound off'; if (soundOn && !ac) ac = new AudioContext(); };
+/* ---------- the LFOs' own triggers: 1 retrigger (phase back to 0), 2 hold (freeze the value) ---------- */
+const lfoClock = { cross1: { t0: 0, hold: false, held: 0 }, cross2: { t0: 0, hold: false, held: 0 } };
+function crossTrigger(which, kind) {
+  const c = lfoClock[which], now = clock.getElapsedTime();
+  if (kind === 'retrigger') c.t0 = now; else { c.hold = !c.hold; c.held = lfo(S[which], now - c.t0); }
+  const cr = crosses.find(x => x.which === which); const s = kind === 'retrigger' ? cr.t1 : cr.t2; s.userData.flash = now;
+  playClick(kind === 'retrigger' ? 1600 : 900);
+}
+const lfoNow = (which, t) => lfoClock[which].hold ? lfoClock[which].held : lfo(S[which], t - lfoClock[which].t0);
+
+/* ---------- sound: a real sampler – a recorded-like buffer played by the face's values ---------- */
+let ac = null, soundOn = true, master = null, sample = null, sampleRev = null;
+const voices = [];
+const sndBtn = document.getElementById('snd');
+const sndLabel = () => { sndBtn.textContent = soundOn ? (ac && ac.state === 'running' ? '🔊 Sound on' : '🔊 Sound on – click anywhere to start') : '🔇 Sound off'; };
+sndLabel();
+function makeSample(ctx) {
+  // "field-rec-tide.wav" stand-in: 2.4 s – a tide of filtered noise with a bell partial, so pitch, start, length and reverse are audible
+  const sr = ctx.sampleRate, n = Math.floor(sr * 2.4), buf = ctx.createBuffer(2, n, sr);
+  for (let ch = 0; ch < 2; ch++) {
+    const d = buf.getChannelData(ch); let lp = 0, lp2 = 0;
+    for (let i = 0; i < n; i++) {
+      const t = i / sr, env = Math.sin(Math.PI * Math.min(1, t / 2.4)) ** 1.5, swell = .55 + .45 * Math.sin(2 * Math.PI * .7 * t + ch);
+      lp += (Math.random() * 2 - 1 - lp) * .06; lp2 += (lp - lp2) * .3;
+      const bell = Math.sin(2 * Math.PI * 440 * t) * Math.exp(-t * 1.6) * .5 + Math.sin(2 * Math.PI * 1320 * t + ch) * Math.exp(-t * 3) * .18;
+      d[i] = (lp2 * 2.2 * swell * env + bell) * .7;
+    }
+  }
+  return buf;
+}
+function reversed(ctx, buf) {
+  const r = ctx.createBuffer(buf.numberOfChannels, buf.length, buf.sampleRate);
+  for (let ch = 0; ch < buf.numberOfChannels; ch++) { const s = buf.getChannelData(ch), d = r.getChannelData(ch); for (let i = 0; i < s.length; i++) d[i] = s[s.length - 1 - i]; }
+  return r;
+}
+function startAudio() {
+  if (!soundOn) return;
+  if (!ac) {
+    ac = new AudioContext(); master = ac.createGain(); master.gain.value = .8;
+    const lim = ac.createDynamicsCompressor(); lim.threshold.value = -6; lim.ratio.value = 12; master.connect(lim).connect(ac.destination);
+    sample = makeSample(ac); sampleRev = reversed(ac, sample);
+  }
+  if (ac.state !== 'running') ac.resume().then(sndLabel); else sndLabel();
+}
+addEventListener('pointerdown', startAudio, true);
+sndBtn.onclick = e => { e.stopPropagation(); soundOn = !soundOn; if (soundOn) startAudio(); else if (ac) ac.suspend(); sndLabel(); };
 function playSound() {
-  if (!soundOn || !ac) return;
-  const t = ac.currentTime, o = ac.createOscillator(), g = ac.createGain(), f = ac.createBiquadFilter();
-  o.type = 'triangle'; o.frequency.value = 220 * Math.pow(2, A / 12); f.type = 'lowpass'; f.frequency.value = 2400; f.Q.value = 6;
-  const len = Math.max(.08, S.claw.length * (1 - B) * .5);
-  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(.18 * S.claw.volume, t + .02); g.gain.exponentialRampToValueAtTime(.001, t + len);
-  if (S.claw.reverse) o.frequency.exponentialRampToValueAtTime(o.frequency.value * 2, t + len); else o.frequency.exponentialRampToValueAtTime(o.frequency.value / 2, t + len);
-  o.connect(f).connect(g).connect(ac.destination); o.start(t); o.stop(t + len + .05);
+  if (!soundOn || !ac || ac.state !== 'running') return;
+  const t = ac.currentTime, src = ac.createBufferSource(), g = ac.createGain(), f = ac.createBiquadFilter();
+  src.buffer = S.claw.reverse ? sampleRev : sample;
+  src.playbackRate.value = Math.pow(2, A / 12);
+  const off = B * sample.duration, len = Math.min(C, sample.duration - off);
+  f.type = 'lowpass'; f.frequency.value = 2400; f.Q.value = 4;
+  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(S.claw.volume, t + .01);
+  g.gain.setValueAtTime(S.claw.volume, t + Math.max(.02, len - .12)); g.gain.linearRampToValueAtTime(0, t + len);
+  src.connect(f).connect(g).connect(master); src.start(t, off, len + .02);
+  const v = { src }; voices.push(v); src.onended = () => voices.splice(voices.indexOf(v), 1);
+}
+function playClick(freq) {
+  if (!soundOn || !ac || ac.state !== 'running') return;
+  const t = ac.currentTime, o = ac.createOscillator(), g = ac.createGain(); o.frequency.value = freq; o.type = 'sine';
+  g.gain.setValueAtTime(.12, t); g.gain.exponentialRampToValueAtTime(.001, t + .06); o.connect(g).connect(master); o.start(t); o.stop(t + .07);
 }
 
 /* ---------- flashes on every face ---------- */
@@ -377,33 +482,46 @@ flashers.push(kind => {
 });
 
 /* ---------- the loop: one clock, every face ---------- */
-let nextAuto = 2;
+let nextAuto = 2, auto = true;
+document.getElementById('auto').onclick = e => { e.stopPropagation(); auto = !auto; e.target.textContent = auto ? '⟳ auto trigger on' : '⟳ auto trigger off'; };
 const clock = new THREE.Clock();
 function tick() {
   const t = clock.getElapsedTime();
-  L1 = lfo(S.cross1, t); L2 = lfo(S.cross2, t);
+  L1 = lfoNow('cross1', t); L2 = lfoNow('cross2', t);
   A = S.claw.pitch + 12 * (S.depth.a1 * L1 + S.depth.a2 * L2);
   B = Math.max(0, Math.min(1, S.claw.start + S.depth.b2 * .5 * L2));
   C = S.claw.length;
-  if (t > nextAuto) { trigger('trigger'); nextAuto = t + 2.4; }
+  if (auto && t > nextAuto) { trigger('trigger'); nextAuto = t + 2.4; }
+  voices.forEach(v => v.src.playbackRate.setTargetAtTime(Math.pow(2, A / 12), ac.currentTime, .03)); // the LFO bends a sounding note too
   // 2D faces
   knobs.forEach(k => k.draw && k.draw());
   const va = document.getElementById('va'); if (va) { va.textContent = A.toFixed(1) + ' st'; document.getElementById('vb').textContent = Math.round(B * 100) + ' %'; document.getElementById('vc').textContent = C.toFixed(2) + ' s'; }
   const vr = document.getElementById('vrev'); if (vr) vr.textContent = S.claw.reverse ? 'direction: reversed' : 'direction: forward';
   const da1 = document.getElementById('da1'); if (da1) { da1.textContent = `+40 % · now ${(12 * S.depth.a1 * L1).toFixed(1)} st`; document.getElementById('da2').textContent = `+15 % · now ${(12 * S.depth.a2 * L2).toFixed(1)} st`; document.getElementById('db2').textContent = `+30 % · now ${Math.round(S.depth.b2 * 50 * L2)} %`; }
-  const sc = document.getElementById('scope'); if (sc) { const c = S[inspSel]; let p = ''; for (let i = 0; i <= 140; i++) { const tt = t - (140 - i) / 70; p += `${i * 2},${30 - 24 * lfo(c, tt)} `; } sc.innerHTML = `<line x1="0" y1="30" x2="280" y2="30" stroke="#2c3742"/><polyline points="${p}" stroke="#46d36a" fill="none" stroke-width="1.5"/>`; }
+  const sc = document.getElementById('scope'); if (sc) { let p = ''; for (let i = 0; i <= 140; i++) { const tt = t - (140 - i) / 70; p += `${i * 2},${30 - 24 * lfoNow(inspSel, tt)} `; } sc.innerHTML = `<line x1="0" y1="30" x2="280" y2="30" stroke="#2c3742"/><polyline points="${p}" stroke="#46d36a" fill="none" stroke-width="1.5"/>`; }
   const fl = flashAmt(); ['vuL', 'vuR'].forEach((id, i) => { const el = document.getElementById(id); if (el) el.style.background = `linear-gradient(to top, #e8edf2 ${Math.round(fl * (90 - i * 8))}%, #333 0)`; });
   drawWires();
   // 3D face
   if (window.__ready) {
-    if (jaw) jaw.rotation.z = jaw.userData.rz + (A - S.claw.pitch) / 12 * .35 + (S.claw.reverse ? .15 : 0);
-    cross.spin.rotation.y += .006 * S.cross1.freq; cross.g.children[0].position.y = Math.sin(t * 2 * Math.PI * S.cross1.freq) * .02 * S.cross1.amp;
-    clawMats.forEach(m => { if (m.emissive) { m.emissive.setRGB(fl * .25, fl * .25, fl * .28); } });
-    sockets.a.scale.setScalar(1 + .6 * Math.abs((A - S.claw.pitch) / 12)); sockets.b.scale.setScalar(1 + .6 * Math.abs(B - S.claw.start) * 2);
-    sockets.t1.material.color.setScalar(.5 + .5 * fl); sockets.out.scale.setScalar(1 + fl);
+    if (jaw) { jaw.rotation.z = jaw.userData.rz + (A - S.claw.pitch) / 12 * .35 + (S.claw.reverse ? .15 : 0); jaw.material.emissive && jaw.material.emissive.setScalar(fl * .5); }
+    clawMats.forEach(m => { if (m.emissive && m !== (jaw && jaw.material)) m.emissive.setRGB(fl * .12, fl * .12, fl * .14); });
+    // the keys turn with their knob (270° over the range); the hovered or dragged one lights up
+    const hv = window.__drag() ? window.__drag().k : window.__hover();
+    crosses.forEach(c => c.pivots.forEach(p => {
+      const val = S[c.which][p.k], f = frac(p.k, val);
+      p.pivot.quaternion.setFromAxisAngle(p.dir, (f - .5) * 1.5 * Math.PI);
+      const on = hv && hv.cross === c.which && hv.n === p.n;
+      p.meshes.forEach(o => o.material.emissive && o.material.emissive.setRGB(on ? .12 : 0, on ? .3 : 0, on ? .14 : 0));
+      p.tag.textContent = `${p.n} · ${SPEC[p.k].label} ${SPEC[p.k].fmt(val)}`; p.tag.style.opacity = on ? 1 : .75;
+      const fl2 = s => Math.max(0, 1 - (t - (s.userData.flash || -9)) * 3);
+      c.t1.material.color.setScalar(.45 + .55 * fl2(c.t1)); c.t2.material.color.setRGB(lfoClock[c.which].hold ? 1 : .45, lfoClock[c.which].hold ? .3 : .45, lfoClock[c.which].hold ? .3 : .45);
+    }));
+    sockets.a.userData.core.scale.setScalar(1 + .8 * Math.abs((A - S.claw.pitch) / 12)); sockets.b.userData.core.scale.setScalar(1 + 1.6 * Math.abs(B - S.claw.start));
+    sockets.t1.userData.core.material.color.setRGB(1, 1 - fl * .3, 1 - fl * .3); sockets.t1.scale.setScalar(1 + fl * .6);
     wires3.forEach(w => {
       const v = w.lfoIdx === 1 ? L1 : L2; w.tube.material.emissiveIntensity = .15 + .85 * (v + 1) / 2;
-      w.beads.forEach(b => { const u = (t * .35 * (w.lfoIdx === 1 ? S.cross1.freq : S.cross2.freq) + b.o) % 1; b.b.position.copy(w.curve.getPointAt(u)); b.b.scale.setScalar(.6 + .8 * (v + 1) / 2); });
+      const rate = (w.lfoIdx === 1 ? S.cross1.freq : S.cross2.freq) * (lfoClock[w.lfoIdx === 1 ? 'cross1' : 'cross2'].hold ? 0 : 1);
+      w.beads.forEach(b => { b.ph = ((b.ph || b.o) + .35 * rate / 60) % 1; b.b.position.copy(w.curve.getPointAt(b.ph)); b.b.scale.setScalar(.6 + .8 * (v + 1) / 2); });
     });
     const r = host.getBoundingClientRect(), v = new THREE.Vector3();
     labels.forEach(l => { l.obj.getWorldPosition(v); v.add(l.offset).project(camera); l.d.style.left = ((v.x + 1) / 2 * r.width) + 'px'; l.d.style.top = ((1 - v.y) / 2 * r.height) + 'px'; l.d.style.display = v.z < 1 ? '' : 'none'; });

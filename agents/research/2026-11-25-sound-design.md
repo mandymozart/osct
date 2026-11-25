@@ -298,6 +298,14 @@ and one in the inspector."*
 - **The 3D face needs a binding**: which part is which port or knob. The two models (Tripo exports: `tripo_part_N`, no names, no rig)
   show the gap – the demo binds the jaw to `tripo_part_2` and places the sockets by the body's bounds; a real face names its parts or
   marks them (a socket empty, a pivot) – the binding is part of the module's face, authored once.
+- Round 5b (Tilman: the inlets and outlets where the sketch has them, real sound, the LFO's values turnable): the LFO model stands
+  on its head in the file and is turned 180° about z, so its stem with the outlet is on top; its four keys are grouped from the parts
+  by quadrant around the hub and turn about their own arm (1 amplitude upper right, 2 phase lower right, 3 offset lower left,
+  4 frequency upper left, 270° over the knob's range) – dragging a key is turning its knob; its two red lenses are triggers
+  (1 retrigger, 2 hold). The claw's sockets sit as sketched: a pitch on the body's right side, b start on the small nozzle lower right,
+  c length in the big ring at the bottom, trigger 1 reverse on the red emblem, trigger 2 on the jaw (its own part). The sound is a
+  sampler playing a generated stand-in buffer with the face's values (pitch = rate, start = offset, length, reverse = the reversed
+  buffer, the LFO bending a sounding note), through a limiter; it starts with the first click (browser rule).
 - Demo: `agents/design/claw-faces/index.html` – the Claw (Croiser Claw Node) and two LFOs (Twin Key Gyro LFO) with one live state:
   the inside drawn blueprint-style, face 1 the Logic cards, face 2 the inspector, face 3 three.js with the models and wires (beads run
   with the LFOs, the jaw follows *pitch*, a click on the claw triggers). To run it: copy the two `.glb` from the SCUTOONS character
