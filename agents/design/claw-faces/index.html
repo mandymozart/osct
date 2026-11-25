@@ -730,13 +730,17 @@ const glossEnv = () => GLOSS_ENV = GLOSS_ENV || new THREE.PMREMGenerator(rendere
 function makeSeq(id, x, z, model) {
   const g = new THREE.Group(); g.position.set(x, 0, z); g.userData.mod = id; scene.add(g);
   const H = .9, body = fit(model, H); g.add(body); glossy(body, 1); g.updateMatrixWorld(true);
-  const k = H / .978, V3 = THREE.Vector3, DOWN = new V3(0, -1, 0), r = .019;
-  const pads = Array.from({ length: 16 }, (_, i) => { const xm = -.41 + i * (.82 / 15), h = surf(g, body, new V3(xm * k, 2, 0), DOWN) || { p: new V3(xm * k, H, 0), n: new V3(0, 1, 0) };
-    const m = new THREE.Mesh(new THREE.SphereGeometry(r, 28, 18), new THREE.MeshPhysicalMaterial({ color: 0xffffff, transparent: true, opacity: .28, roughness: 0, metalness: 0, clearcoat: 1, clearcoatRoughness: 0, envMap: glossEnv(), envMapIntensity: 1.6, depthWrite: false }));
-    m.userData.p0 = h.p.clone().addScaledVector(h.n, r * 1.05); m.userData.n0 = h.n.clone(); m.position.copy(m.userData.p0); m.userData.seqPad = [id, i]; g.add(m); hits.push(m);
-    const core = new THREE.Mesh(new THREE.SphereGeometry(r * .54, 20, 14), new THREE.MeshStandardMaterial({ color: 0x7c8792, emissive: 0x000000, roughness: .4 })); core.raycast = () => {}; m.add(core); m.userData.core = core;   // the light inside the glass
+  const k = H / .978, V3 = THREE.Vector3, DOWN = new V3(0, -1, 0);
+  const edge = Array.from({ length: 49 }, (_, i) => { const xm = -.46 + i * (.92 / 48); return surf(g, body, new V3(xm * k, 2, 0), DOWN); }).filter(Boolean);
+  let run0 = 0; edge.forEach((e, i) => { e.d = i ? run0 += e.p.distanceTo(edge[i - 1].p) : 0; });
+  const pads = Array.from({ length: 16 }, (_, i) => {   // a step: a coloured bubble (as in the hoses) with a glow of its colour
+    const bm = bubbleMat(0xdfe6ee); bm.blending = THREE.NormalBlending;   // normal, not additive: the colour must hold against the yellow fin
+    bm.fragmentShader = `uniform vec3 color; uniform float alpha; varying vec3 vN; varying vec3 vV;
+      void main() { vec3 n = normalize(vN); float f = pow(1.0 - abs(dot(n, normalize(vV))), 2.0); float spec = pow(max(dot(n, normalize(vec3(0.4, 0.8, 0.45))), 0.0), 24.0);
+        float a = clamp(alpha * (0.55 + 0.45 * f) + spec, 0.0, 1.0); gl_FragColor = vec4(color * (0.75 + 0.6 * f) + vec3(spec), a); }`;   // a bubble filled with its colour
+    const m = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 16), bm); m.renderOrder = 6; m.userData.seqPad = [id, i]; g.add(m); hits.push(m);
     const hs = new THREE.Sprite(new THREE.SpriteMaterial({ map: HALO_TEX, color: 0xffffff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
-    hs.position.copy(h.n).multiplyScalar(r * .9); hs.scale.setScalar(.07); hs.raycast = () => {}; m.add(hs); m.userData.halo = hs; return m; });
+    hs.scale.setScalar(3.2); hs.raycast = () => {}; m.add(hs); m.userData.halo = hs; return m; });
   // the dials: on the lower fin's top, inside the V (the third surface a ray from above meets), tilted with the fin
   const dials = ['steps', 'pulses', 'rotate'].map((key, i) => { const xm = -.33 + i * .13, h = surf(g, body, new V3(xm * k, 2, 0), DOWN, 2) || { p: new V3(xm * k, .25, 0), n: new V3(0, 1, 0) };
     const sub = new THREE.Group(); sub.quaternion.setFromUnitVectors(new V3(0, 1, 0), h.n); sub.position.copy(h.p).addScaledVector(h.n, -.08); g.add(sub); return dialAt(sub, id, key, 0, 0, .032); });
@@ -748,7 +752,15 @@ function makeSeq(id, x, z, model) {
   label('trig', 'evt', ports[id + '.out'].ring, new V3(-.05, .06, 0)); label('clk', 'trg', ports[id + '.clk'].ring, new V3(.05, .06, 0));
   label(M[id].name, 'mod', g, new V3(0, H + .14, 0));
   const tag = label('', 'knob', g, new V3(-.2 * k, .62 * k, .25));
-  R3[id] = { g, pads, dials, run, tag };
+  R3[id] = { g, pads, dials, run, tag, edge, n: 0 };
+}
+// n steps spread evenly along the fin's edge; the fewer they are, the bigger
+function seqLayout(sq, n) {
+  const E = sq.edge, len = E[E.length - 1].d, gap = len / n, r = Math.min(.045, gap * .42);
+  sq.pads.forEach((m, i) => { if (i >= n) return; const d = (i + .5) * gap; let j = 1; while (j < E.length - 1 && E[j].d < d) j++;
+    const a = E[j - 1], b = E[j], f = (d - a.d) / Math.max(1e-6, b.d - a.d), nn = a.n.clone().lerp(b.n, f).normalize();
+    m.userData.p0 = a.p.clone().lerp(b.p, f).addScaledVector(nn, r * 1.1); m.userData.n0 = nn; m.userData.r = r; m.scale.setScalar(r); m.position.copy(m.userData.p0); });
+  sq.n = n;
 }
 function makeClock(x, z) {
   const g = new THREE.Group(); g.position.set(x, 0, z); g.userData.mod = 'clock'; scene.add(g);
@@ -1104,14 +1116,13 @@ function tick() {
     SEQS.forEach(id => { if (!R3[id]) return; const sq = R3[id], st = M[id].st, q = SQ[id], fs = Math.max(0, 1 - (t - q.flash) * 4), pat = pattern(st);
       sq.dials.forEach(d => updDial(d, st, hv)); sq.tag.textContent = `E(${Math.round(st.pulses)},${Math.round(st.steps)}) +${Math.round(st.rotate)} · ${DIVS.find(d => d[0] === st.div)[1]}`;
       sq.run.material.color.set(st.run ? 0x46d36a : 0x5a5a5a);
-      sq.pads.forEach((m, i) => { m.visible = i < pat.length; const on = pat[i], now = i === q.step, h = m.userData.halo;
-        // a trigger (hit) glows blue; the step being played lights red, flaring when it fires
-        const k = now ? (on ? .7 + .3 * fs : .55) : 0, cm = m.userData.core.material;
-        if (now) { cm.color.set(0xff3b3b); cm.emissive.setRGB(.35 * k + .15, .03, .02); h.material.color.setRGB(1, .2, .15); }
-        else if (on) { cm.color.set(0x2f7dff); cm.emissive.setRGB(.05, .25, .8); h.material.color.setRGB(.2, .5, 1); }
-        else { cm.color.set(0x7c8792); cm.emissive.setRGB(0, 0, 0); }
-        h.material.opacity = now ? .1 + .12 * k : on ? .22 : 0; h.scale.setScalar(now ? .07 + (on ? .015 * fs : 0) : .07);
-        m.position.copy(m.userData.p0).addScaledVector(m.userData.n0, now && on ? -.005 * fs : 0); });
+      if (sq.n !== pat.length) seqLayout(sq, pat.length);
+      sq.pads.forEach((m, i) => { m.visible = i < pat.length; if (!m.visible) return; const on = pat[i], now = i === q.step, h = m.userData.halo, u = m.material.uniforms;
+        // a bubble: blue for a trigger (hit), red for the step being played (flaring when it fires), a pale clear bubble for a rest
+        if (now) { u.color.value.setRGB(1, .28, .22); u.alpha.value = .75 + .25 * fs; h.material.color.setRGB(1, .25, .18); h.material.opacity = on ? .3 + .35 * fs : .22; }
+        else if (on) { u.color.value.setRGB(.3, .6, 1); u.alpha.value = .85; h.material.color.setRGB(.25, .5, 1); h.material.opacity = .35; }
+        else { u.color.value.setRGB(.75, .8, .88); u.alpha.value = .4; h.material.opacity = 0; }
+        m.scale.setScalar(m.userData.r * (now && on ? 1 + .18 * fs : 1)); m.position.copy(m.userData.p0); });
     });
     CLAWS.forEach(id => ['t1', 't2'].forEach(p => { const q = id + '.' + p; if (ports[q]) ports[q].ring.scale.setScalar(wiring ? (wiring.over === q ? 1.8 : fits(wiring.from, q) ? 1.15 + .15 * Math.sin(t * 8) : .7) : 1); }));
     R3.out.flames.forEach(f => { const b = f.userData.bus, wired = links.some(l => l.to === 'out.' + OUT_INS[b]), want = wired ? .14 + .86 * Math.min(1, BUS_LEVEL[b] * 3) : .05;
