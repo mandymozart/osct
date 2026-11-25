@@ -94,7 +94,11 @@ Debug hooks: `window.__R3`, `__M`, `__links()`, `__camera`, `__controls`, `__tc`
 
 ## Open / next
 
-- Concept rounds and decisions D1–D16: `agents/research/2026-11-25-sound-design.md`. The epic is #373.
-- The demo is the reference to build the real thing from: the engine module/face/inside model in `engine/`, then the
-  editor (OSCT) and SCUTOONS. Not started.
+**The build is lap 1 of the epic #373** (concept §14 in `agents/research/2026-11-25-sound-design.md`, screens
+`agents/design/sound-lap1.html`). Tickets, in order: #379 the contract (`logic.sound`) → #380 the audio engine
+(`engine/src/audio/`) → #381 the scene runs its sound → #382 the proof scene `sound-lab` (the demo book's page 5–6: two LFOs,
+one claw, the video's voice ducking the claw) → #383 sound modules on the Logic canvas → #384 close the lap; #385 (3D faces) is
+a stretch. Branch `feature/373-sound-lap1`, **local only**: nothing into `develop`, staging untouched.
+This demo stays as the reference; it is not replaced.
+
 - Not yet listened to by ear: the attack/release tails, and in 2/in 3 flames reacting (verified only in 1).

@@ -75,6 +75,8 @@ spores (one dogma): audio spores and threads on the Logic canvas, instruments wi
   (the demo book's page 5–6: two LFOs, one claw, the video's voice ducking the claw through wiring). Branch
   `feature/373-sound-lap1`, local instance only – nothing into `develop`, staging untouched. Done when Tilman's morning
   test passes.
+  Tickets: #379 contract · #380 engine · #381 scene hookup · #382 proof scene · #383 Logic canvas · #384 close the lap ·
+  #385 3D faces (stretch); label `agent:codex`.
 - [ ] **Lap 2 – review and refactor**: the coupling tight (one door into the audio engine, one `AudioContext`), the faces
   nailed in (face + inside, inspector, Logic box and 3D face; knobs and the assign).
 - [ ] **Lap 3 – staging**: merge, today's sounds replaced by the engine (default weave), experience-wide sound effects, the
