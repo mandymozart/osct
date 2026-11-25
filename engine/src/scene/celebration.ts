@@ -27,7 +27,7 @@ import {
   resolveAppearance,
   type ShapeEasing,
 } from "../types/index";
-import { type AppearanceRegistration, appearanceRegistration } from "./appearances";
+import { type AppearanceRegistration, type AppearanceTarget, appearanceRegistration, OVERLAY_LAYER } from "./appearances";
 
 /**
  * Appear / disappear animations of an AR entity, at three moments: `reveal` (the first find of a target), `found`
@@ -597,19 +597,37 @@ const playLook = (anchor: Object3D, entity: Object3D, moment: Moment, look: Appe
   };
 };
 
+/** Where a look plays, for a plugin's look (`AppearanceContext` target, source, node – plugin API 4.2) */
+export interface LookPlace {
+  target: AppearanceTarget;
+  source: "experience" | "entity";
+  node: string;
+}
+
+/** A place known only by its anchor (a caller that names none): the target's id, the experience's look on the root */
+const placeOf = (anchor: Object3D): LookPlace => ({
+  target: { id: anchor.name, entry: "", scene: "", imageSrc: "", aspect: null },
+  source: "experience",
+  node: "",
+});
+
 /**
  * A plugin's look: its factory's run driven over its duration – `visible` from 0 to 1, for `lost` from 1 to 0. What it
  * set on the entity's placement and the material copies it asked for are put back at the end; a look that throws ends
  * there, with the entity as it is.
  */
 const playPlugin = (
-  registration: AppearanceRegistration, anchor: Object3D, entity: Object3D, moment: Moment, data: AppearanceData, exclude?: ReadonlySet<Object3D>,
+  registration: AppearanceRegistration, anchor: Object3D, entity: Object3D, moment: Moment, data: AppearanceData, exclude: ReadonlySet<Object3D> | undefined,
+  place: LookPlace,
 ): Celebration => {
   const drawn = meshesOf(entity, exclude);
   let swap: ReturnType<typeof swapMaterials> | null = null;
   const placed = { position: entity.position.clone(), quaternion: entity.quaternion.clone(), scale: entity.scale.clone(), visible: entity.visible };
-  // The look's `visible` reaches the lights and the code on the entity as a built-in look's does
+  // The look's `visible` reaches the lights and the code on the entity as a built-in look's does – or what it says
+  // through `shown()` in its place
   const told = tell(entity, exclude);
+  let shownOverride: number | null = null;
+  const overlays: Object3D[] = [];
   const run = registration.factory({
     object: entity,
     anchor,
@@ -617,6 +635,18 @@ const playPlugin = (
     moment,
     three: THREE,
     materials: () => (swap ??= swapMaterials(drawn)).clones,
+    target: place.target,
+    source: place.source,
+    node: place.node,
+    shown: value => {
+      shownOverride = value === null || !Number.isFinite(value) ? null : clamp01(value);
+    },
+    overlay: object => {
+      object.traverse(child => child.layers.set(OVERLAY_LAYER));
+      if (object.parent !== anchor) anchor.add(object);
+      if (!overlays.includes(object)) overlays.push(object);
+      return object;
+    },
   });
   let done = false;
   const finish = () => {
@@ -627,6 +657,7 @@ const playPlugin = (
     } catch (error) {
       console.warn(`[celebration] The look "${data.type}" failed in dispose:`, error);
     }
+    overlays.forEach(object => object.removeFromParent());
     swap?.restore();
     told.done();
     entity.position.copy(placed.position);
@@ -642,8 +673,8 @@ const playPlugin = (
   const ms = Number.isFinite(duration) && duration > 0 ? duration : PLUGIN_LOOK_MS;
   const show = (t: number) => {
     const visible = moment === "lost" ? 1 - t : t;
-    told.shown(visible);
     run.update(visible);
+    told.shown(shownOverride ?? visible);
   };
   try {
     show(0);
@@ -683,11 +714,12 @@ const playPlugin = (
  */
 export const celebrate = (
   anchor: Object3D, entity: Object3D, moment: Moment = "reveal", look: AppearanceData = DEFAULT_LOOK, exclude?: ReadonlySet<Object3D>,
+  place: LookPlace = placeOf(anchor),
 ): Celebration => {
   const registration = appearanceRegistration(look.type);
   if (registration) {
     try {
-      return playPlugin(registration, anchor, entity, moment, look, exclude);
+      return playPlugin(registration, anchor, entity, moment, look, exclude, place);
     } catch (error) {
       console.warn(`[celebration] The look "${look.type}" failed to start – the default look plays:`, error);
     }

@@ -4,7 +4,7 @@ import {
   type ArError, ArSceneError, type ArSceneEvents, type ArStatus, type EntityData, ErrorCode, type GraphicsSource, type IArScene, type TextureQuality, type MediaQuality, type PassData, type SceneInspection, ArState, type Target,
 } from "../types/index";
 import { type AppearanceData, type ExperienceAppearance, entityMomentAppearance, type Moment, nodeMomentLook } from "@shared/types/appearance";
-import { entityAssets, getAssets, getExperience, getVariableTypes, getPasses, getPlugins, getScene, getScenes, getTargets } from "../content/game-config";
+import { contentUrl, entityAssets, getAssets, getExperience, getVariableTypes, getPasses, getPlugins, getScene, getScenes, getTargets } from "../content/game-config";
 import { type EnvironmentData, environmentOf } from "@shared/types/environment";
 import { focusAtTap } from "../utils/camera-request";
 import { Emitter } from "../utils/emitter";
@@ -13,7 +13,7 @@ import { AssetStore } from "./assets";
 import { deviceHints, wantedTextureSize } from "./model-textures";
 import { chooseMediaSrc, mediaHints } from "./media-levels";
 import { isLevelledKind } from "@shared/types/media-levels";
-import { type AnimationKind, celebrate, type Celebration, together } from "./celebration";
+import { type AnimationKind, celebrate, type Celebration, type LookPlace, together } from "./celebration";
 import { CARD_HOLD_MS } from "./card-flight";
 import { type CardPlay, playCardLook } from "./card-looks";
 import { experienceCardLook } from "@shared/types/card-look";
@@ -38,6 +38,21 @@ interface Anchor {
   /** With the entity type it was built for (an override of another type is built anew) */
   entity: (EntityInstance & { type: string }) | null;
 }
+
+/** The target as a plugin's look sees it (`AppearanceContext.target`): its printed image as a URL, its size and proportions */
+const lookTarget = (target: Target): LookPlace["target"] => {
+  const width = target.place?.width;
+  const height = target.place?.height;
+  return {
+    id: target.id,
+    entry: target.entryId,
+    scene: target.sceneId,
+    imageSrc: target.imageSrc ? contentUrl(target.imageSrc) : "",
+    ...(width !== undefined ? { width } : {}),
+    ...(height !== undefined ? { height } : {}),
+    aspect: width && height ? height / width : null,
+  };
+};
 
 interface SceneContent {
   sceneId: string;
@@ -391,20 +406,25 @@ export class ArScene implements IArScene {
     // The root plays the entity's look for the moment (its own, else the experience's) over the whole tree but the nodes that name
     // a look of their own: each of those animates its subtree with it – a built-in one or a plugin's
     const data = this.entityOf(anchor.target);
-    const own: Array<{ object: Object3D; look: AppearanceData }> = [];
+    const own: Array<{ object: Object3D; look: AppearanceData; path: string }> = [];
     const find = (node: EntityData | undefined, path: string) => {
       (node?.children ?? []).forEach((child, i) => {
         const at = path ? `${path}.${i}` : `${i}`;
         const look = nodeMomentLook(child, kind);
         const object = anchor.entity?.nodes?.[at];
-        if (look && object) own.push({ object, look });
+        if (look && object) own.push({ object, look, path: at });
         find(child, at);
       });
     };
     find(data, "");
     const apart = new Set(own.map(node => node.object));
-    const root = celebrate(anchor.group, anchor.entity.object, kind, this.momentLook(kind, anchor.target), apart);
-    this.animations.set(id, own.length ? together(kind, [root, ...own.map(node => celebrate(anchor.group, node.object, kind, node.look, apart))]) : root);
+    // What a plugin's look learns of where it plays (plugin API 4.2): the target, who named the look, the node
+    const target = lookTarget(anchor.target);
+    const rootPlace: LookPlace = { target, source: nodeMomentLook(data, kind) ? "entity" : "experience", node: "" };
+    const root = celebrate(anchor.group, anchor.entity.object, kind, this.momentLook(kind, anchor.target), apart, rootPlace);
+    this.animations.set(id, own.length
+      ? together(kind, [root, ...own.map(node => celebrate(anchor.group, node.object, kind, node.look, apart, { target, source: "entity", node: node.path }))])
+      : root);
   }
 
   dispose(): Promise<void> {

@@ -495,3 +495,12 @@ issues cite them (`RULES #10`), so a new rule gets the next free number and a re
     forever** – never removed, never pointed elsewhere, also not in a white-label rework. The experience `osct` keeps its
     id (slugs are never renamed once published). An experience's id never takes one of the site's own paths
     (`RESERVED_PATHS`, enforced by the API, the editor's form and the MCP).
+
+41. **The plugin API deprecates, it does not break** (Tilman, 2026-11-25, #376 – deprecated parts are flagged and kept
+    as aliases while a replacement is worked out): authors' plugins live in the experiences, not in this repository,
+    so a change to the plugin API (`PLUGIN_API_VERSION`, `shared/types/plugins.ts`) never silently breaks one. A MINOR only adds. What a newer way replaces stays working as an
+    alias, is marked `@deprecated` with its replacement in the engine's types (the generated `plugin-api.d.ts`; the Code
+    tab strikes it through) and is listed in `docs/plugins.md` "Deprecated" with the version that deprecated it. Only a
+    MAJOR takes a deprecated way out – after checking the experiences' plugins on staging for it (`list_plugins`,
+    `get_plugin`) and telling their authors. That includes documented conventions plugins rely on (`userData.shown`,
+    `userData.shading`), not only the `api` object.
