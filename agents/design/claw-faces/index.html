@@ -759,7 +759,7 @@ function seqLayout(sq, n) {
   const E = sq.edge, len = E[E.length - 1].d, gap = len / n, r = Math.min(.045, gap * .42);
   sq.pads.forEach((m, i) => { if (i >= n) return; const d = (i + .5) * gap; let j = 1; while (j < E.length - 1 && E[j].d < d) j++;
     const a = E[j - 1], b = E[j], f = (d - a.d) / Math.max(1e-6, b.d - a.d), nn = a.n.clone().lerp(b.n, f).normalize();
-    m.userData.p0 = a.p.clone().lerp(b.p, f).addScaledVector(nn, r * 1.1); m.userData.n0 = nn; m.userData.r = r; m.scale.setScalar(r); m.position.copy(m.userData.p0); });
+    m.userData.p0 = a.p.clone().lerp(b.p, f).addScaledVector(nn, r * .05); m.userData.n0 = nn; m.userData.r = r; m.scale.setScalar(r); m.position.copy(m.userData.p0); });
   sq.n = n;
 }
 function makeClock(x, z) {
@@ -826,6 +826,27 @@ function computeLayout() {
       if (cost < bestCost) { bestCost = cost; best = { q, lift }; } }
     T[id].q = best.q.clone(); T[id].p.y = best.lift;
   });
+}
+const _fb = new THREE.Box3(), _mb = new THREE.Box3();
+function footprint(g) {   // the module's solid parts only: no glows, flames, hidden dial arcs or ports
+  _fb.makeEmpty(); g.traverseVisible(o => { if (!o.isMesh || o.isSprite || !o.geometry || o.userData.port) return; const m = o.material;
+    if (!m || m.blending === THREE.AdditiveBlending || o.userData.seqPad || o.parent && o.parent.userData && o.parent.userData.port) return;
+    if (!o.geometry.boundingBox) o.geometry.computeBoundingBox(); _mb.copy(o.geometry.boundingBox).applyMatrix4(o.matrixWorld); _fb.union(_mb); });
+  return _fb.clone();
+}
+function collide() {
+  const ids = Object.keys(R3).filter(id => R3[id] && R3[id].g), held = id => (body && body.id === id) || (tc.object === R3[id].g && tc.dragging), GAP = .04;
+  ids.forEach(id => R3[id].g.updateMatrixWorld(true)); let moved = false;
+  for (let pass = 0; pass < 2; pass++) { const B = Object.fromEntries(ids.map(id => [id, footprint(R3[id].g)]));
+    for (let i = 0; i < ids.length; i++) for (let j = i + 1; j < ids.length; j++) { const a = ids[i], b = ids[j], A = B[a], C = B[b]; if (A.isEmpty() || C.isEmpty()) continue;
+      const ox = Math.min(A.max.x, C.max.x) - Math.max(A.min.x, C.min.x) + GAP, oz = Math.min(A.max.z, C.max.z) - Math.max(A.min.z, C.min.z) + GAP;
+      if (ox <= 0 || oz <= 0) continue;   // apart on the floor
+      const ca = A.getCenter(new THREE.Vector3()), cb = C.getCenter(new THREE.Vector3()), push = ox < oz ? new THREE.Vector3(Math.sign(cb.x - ca.x || 1) * ox, 0, 0) : new THREE.Vector3(0, 0, Math.sign(cb.z - ca.z || 1) * oz);
+      const ha = held(a), hb = held(b), wa = ha ? 1 : hb ? 0 : .5;   // the one in the hand gives way fully: it cannot go through
+      [[a, -wa], [b, 1 - wa]].forEach(([id, w]) => { if (!w) return; const d = push.clone().multiplyScalar(w); R3[id].g.position.add(d); R3[id].g.updateMatrixWorld(true);
+        if (autoLayout && T[id] && !held(id)) T[id].p.add(d);   // the spring's target moves along, so the two do not fight
+        const bx = B[id]; bx.min.add(d); bx.max.add(d); }); moved = true; } }
+  if (moved) dirty = true; return moved;
 }
 function arrange(dt) {   // a spring towards each target: a little bounce, then it rests; a model in the hand is left alone
   if (!autoLayout) return false;
@@ -1082,7 +1103,7 @@ function tick() {
   const ml = document.getElementById('mL'), mr = document.getElementById('mR'); if (ml) { ml.style.background = `linear-gradient(90deg,#e8edf2 ${Math.round(level * 100)}%,#333 0)`; mr.style.background = ml.style.background; }
   drawWires();
   if (window.__ready) {
-    if (arrange(dt)) rebuildCables();
+    const ar = arrange(dt), co = collide(); if (ar || co) rebuildCables();
     const hv = drag ? drag.k : hover;
     LFOS.forEach(id => {
       const r = R3[id];
