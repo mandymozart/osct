@@ -342,7 +342,7 @@ tc.addEventListener('dragging-changed', e => { controls.enabled = !e.value; if (
 tc.addEventListener('objectChange', () => { rebuildCables(); dirty = true; });
 // the gizmo shows on the selected model only; Move / Rotate (W / E) choose what it does
 const setMode = m => { tmode = m; document.getElementById('tMove').classList.toggle('on', m === 'translate'); document.getElementById('tRot').classList.toggle('on', m === 'rotate');
-  tc.setMode(m); tc.showX = tc.showZ = m === 'translate'; tc.showY = true; };
+  tc.setMode(m); tc.showX = tc.showY = tc.showZ = true; };   // all three axes: arrows to move, rings to turn
 setMode('translate');
 document.getElementById('tMove').onclick = () => setMode('translate'); document.getElementById('tRot').onclick = () => setMode('rotate');
 addEventListener('keydown', e => { if (e.key === 'w' || e.key === 'W') setMode('translate'); else if (e.key === 'e' || e.key === 'E') setMode('rotate'); else if (e.key === 'Escape') tc.detach(); });
