@@ -115,6 +115,7 @@ const M = {
   cross3: { type: 'lfo', name: 'Cross 3', st: { amp: .8, phase: 0, offset: 0, freq: .25, invert: false, wave: 'sine' } },
   claw1: { type: 'sampler', name: 'Claw 1', st: { pitch: -5, start: .12, length: 1.8, volume: .7, attack: .01, release: .15, pan: -.35, reverse: false } },
   claw2: { type: 'sampler', name: 'Claw 2', st: { pitch: 7, start: .45, length: .9, volume: .6, attack: .01, release: .15, pan: .35, reverse: false } },
+  claw3: { type: 'sampler', name: 'Claw 3', st: { pitch: 12, start: .2, length: .45, volume: .55, attack: .005, release: .2, pan: 0, reverse: false } },
   out: { type: 'output', name: 'Output', st: { master: .8 } },
   clock: { type: 'clock', name: 'Clock', st: { bpm: 110, run: true } },
   // euclidean: `pulses` hits spread as evenly as possible over `steps`, turned by `rotate`; a step lasts `div` clock ticks (sixteenths)
@@ -122,12 +123,12 @@ const M = {
   seq2: { type: 'seq', name: 'Seq 2', st: { steps: 8, pulses: 3, rotate: 0, div: 2, run: true } },
   seq3: { type: 'seq', name: 'Seq 3', st: { steps: 16, pulses: 7, rotate: 2, div: 1, run: false } },
 };
-const LFOS = ['cross1', 'cross2', 'cross3'], CLAWS = ['claw1', 'claw2'], SEQS = ['seq', 'seq2', 'seq3'];
+const LFOS = ['cross1', 'cross2', 'cross3'], CLAWS = ['claw1', 'claw2', 'claw3'], SEQS = ['seq', 'seq2', 'seq3'];
 const INL = { a: 'pitch', b: 'start', c: 'length', d: 'pan' };
 const OUT_INS = ['in1', 'in2', 'in3'];
 let links = [
   { from: 'cross1', to: 'claw1.a', depth: .4 }, { from: 'cross2', to: 'claw1.a', depth: .15 }, { from: 'cross2', to: 'claw1.b', depth: .3 },
-  { from: 'claw1', to: 'out.in1' }, { from: 'seq', to: 'claw1.t2' }, { from: 'clock', to: 'seq.clk' }, { from: 'clock', to: 'seq2.clk' }, { from: 'clock', to: 'seq3.clk' },
+  { from: 'claw1', to: 'out.in1' }, { from: 'claw3', to: 'out.in3' }, { from: 'seq3', to: 'claw3.t2' }, { from: 'seq', to: 'claw1.t2' }, { from: 'clock', to: 'seq.clk' }, { from: 'clock', to: 'seq2.clk' }, { from: 'clock', to: 'seq3.clk' },
 ];
 /* ---- saved in this browser: values, cables, the arrangement ---- */
 const STORE = 'osct-claw-demo-v2';
@@ -136,6 +137,7 @@ if (saved) { Object.keys(M).forEach(id => { if (saved.st && saved.st[id]) Object
 SEQS.forEach(id => { const st = M[id].st;   // a sequencer saved with a step list becomes euclidean with as many hits
   if (Array.isArray(st.steps)) { const hitsOn = st.steps.filter(Boolean).length; Object.assign(st, { steps: 8, pulses: hitsOn, rotate: 0, div: 2 }); }
   delete st.tempo; ['steps', 'pulses', 'rotate', 'div'].forEach(k => { st[k] = Number(st[k]) || 0; }); st.steps = Math.max(1, st.steps); if (![1, 2, 4].includes(st.div)) st.div = 2; });
+if (saved && !(saved.st && saved.st.claw3)) { if (!links.some(l => l.from === 'claw3')) links.push({ from: 'claw3', to: 'out.in3' }); if (!links.some(l => l.to === 'claw3.t2')) links.push({ from: 'seq3', to: 'claw3.t2' }); }
 if (saved && !(saved.st && saved.st.clock)) SEQS.forEach(id => { if (!links.some(l => l.from === 'clock' && l.to === id + '.clk')) links.push({ from: 'clock', to: id + '.clk' }); });   // saved before the clock: every sequencer follows it
 let dirty = false;
 const save = () => { try { localStorage.setItem(STORE, JSON.stringify({ st: Object.fromEntries(Object.keys(M).map(id => [id, M[id].st])), links, layout: layoutNow(), auto: autoLayout, views: VIEWS, nodePos: NODE_POS, inside: INSIDE })); } catch (e) {} dirty = false; };
@@ -245,7 +247,7 @@ function played(claw) {
 }
 const insideTargets = facePin => INSIDE.filter(([a]) => a === facePin).map(([, b]) => b);
 /* ================= triggers ================= */
-const lastTrig = { claw1: -9, claw2: -9 };
+const lastTrig = { claw1: -9, claw2: -9, claw3: -9 };
 const flashers = [];
 function trigger(claw, kind) {   // a face trigger does what the inside wires it to: play, reverse, both or nothing
   const to = insideTargets(kind === 'reverse' ? 'f1' : 'f2');
@@ -357,7 +359,7 @@ function renderLogic() {
     ['steps', 'pulses', 'rotate'].forEach(k => sc.querySelector('.kn').appendChild(mk(st, k, 22))); stepDots(sc.querySelector('.steps'), id);
     sc.querySelector('[data-run]').onclick = () => { st.run = !st.run; dirty = true; renderLogic(); renderInsp(); };
   });
-  const ck = card(222, 424, 180, 'clock', 'module · master clock', `<div class="seqrow"><span class="kn"></span><button class="push ${M.clock.st.run ? 'on' : ''}" data-crun="1">${M.clock.st.run ? '■ stop' : '▶ run'}</button><i class="beat"></i><span class="sp"></span>${lp('clk', 'clk', 'clock.out')}</div>`);
+  const ck = card(410, 494, 165, 'clock', 'module · master clock', `<div class="seqrow"><span class="kn"></span><button class="push ${M.clock.st.run ? 'on' : ''}" data-crun="1">${M.clock.st.run ? '■ stop' : '▶ run'}</button><i class="beat"></i><span class="sp"></span>${lp('clk', 'clk', 'clock.out')}</div>`);
   ck.querySelector('.kn').appendChild(mk(M.clock.st, 'bpm', 26));
   ck.querySelector('[data-crun]').onclick = () => { M.clock.st.run = !M.clock.st.run; dirty = true; renderLogic(); renderInsp(); };
   logic.querySelectorAll('button[data-div]').forEach(b => b.onclick = () => { M[b.dataset.div].st.div = +b.dataset.v; dirty = true; renderLogic(); renderInsp(); });
@@ -655,12 +657,43 @@ function makeClaw(id, src, x, z, scale) {
 }
 
 /* ---- the Output ---- */
+const FIRE_VS = `varying vec3 vPos; varying vec3 vCam;
+void main() { vPos = position; vCam = (inverse(modelMatrix) * vec4(cameraPosition, 1.)).xyz; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }`;
+const FIRE_FS = `uniform float uTime, uPower, uSeed; uniform vec3 cA, cB, cC; varying vec3 vPos; varying vec3 vCam;
+float hash(vec3 p) { p = fract(p * .3183099 + .1); p *= 17.; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+float noise(vec3 x) { vec3 i = floor(x), f = fract(x); f = f * f * (3. - 2. * f);
+  return mix(mix(mix(hash(i), hash(i + vec3(1, 0, 0)), f.x), mix(hash(i + vec3(0, 1, 0)), hash(i + vec3(1, 1, 0)), f.x), f.y),
+             mix(mix(hash(i + vec3(0, 0, 1)), hash(i + vec3(1, 0, 1)), f.x), mix(hash(i + vec3(0, 1, 1)), hash(i + vec3(1, 1, 1)), f.x), f.y), f.z); }
+float fbm(vec3 p) { float a = .5, s = 0.; for (int i = 0; i < 3; i++) { s += a * noise(p); p = p * 2.03 + vec3(1.7, 9.2, 3.1); a *= .5; } return s; }
+void main() {
+  vec3 ro = vCam, rd = normalize(vPos - vCam), t0 = (vec3(-.5, 0., -.5) - ro) / rd, t1 = (vec3(.5, 1., .5) - ro) / rd, tn = min(t0, t1), tf = max(t0, t1);
+  float tN = max(max(max(tn.x, tn.y), tn.z), 0.), tF = min(min(tf.x, tf.y), tf.z); if (tF <= tN) discard;
+  float dt = (tF - tN) / 20., j = hash(vec3(gl_FragCoord.xy, uTime)), L = .25 + .75 * uPower; vec3 acc = vec3(0.);
+  for (int i = 0; i < 20; i++) { vec3 p = ro + rd * (tN + (float(i) + j) * dt); float h = p.y / L; if (h > 1.) continue;
+    float n = fbm(vec3(p.x * 4., p.y * 3.2 - uTime * 3.2, p.z * 4.) + uSeed);
+    vec2 sway = vec2(sin(uTime * 7. + p.y * 9. + uSeed), cos(uTime * 5.3 + p.y * 7. + uSeed)) * .06 * h;
+    float r = mix(.4, .05, h) * (.7 + .6 * n), d = length(p.xz + sway) / r;
+    float dens = smoothstep(1., .3, d) * smoothstep(1., .45, h + (n - .5) * .5) * smoothstep(0., .04, p.y);
+    float temp = clamp((1. - h) * (1.25 - d), 0., 1.);
+    vec3 col = mix(cC, cB, smoothstep(.05, .45, temp)); col = mix(col, cA, smoothstep(.45, .9, temp));
+    acc += col * dens * dt * (3. + 7. * uPower); }
+  gl_FragColor = vec4(acc, 1.);
+  #include <colorspace_fragment>
+}`;
+function flame(seed) {
+  const geo = new THREE.BoxGeometry(1, 1, 1); geo.translate(0, .5, 0);
+  const mat = new THREE.ShaderMaterial({ vertexShader: FIRE_VS, fragmentShader: FIRE_FS, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.BackSide,
+    uniforms: { uTime: { value: 0 }, uPower: { value: .1 }, uSeed: { value: seed }, cA: { value: new THREE.Color(0xffe68c) }, cB: { value: new THREE.Color(0xff7305) }, cC: { value: new THREE.Color(0xff0000) } } });
+  const m = new THREE.Mesh(geo, mat); m.raycast = () => {}; m.userData.pw = .1; return m;
+}
+// the pipes (in the model's own units): the opening's centre and the pipe's axis; in 1 → the two left, in 2 → the centre, in 3 → the two right
+const PIPES = [[[-.267, .817, -.169], [-.054, .162, -.035], 0], [[-.169, .906, -.091], [-.053, .191, -.004], 0], [[0, 1, -.141], [0, .201, -.047], 1], [[.169, .906, -.091], [.053, .191, -.004], 2], [[.267, .817, -.169], [.054, .162, -.035], 2]];
 function makeOutput(x, z, model) {
   const g = new THREE.Group(); g.position.set(x, 0, z); g.userData.mod = 'out'; scene.add(g);
   const H = .85, body = fit(model, H); g.add(body); glossy(body, .5); g.updateMatrixWorld(true);
-  const k = H / 1.0, TIPS = [[-.285, .817, -.198], [-.157, .906, -.094], [0, 1, -.13], [.151, .906, -.095], [.282, .817, -.198]];
-  const flames = TIPS.map(([tx, ty, tz]) => { const f = new THREE.Sprite(new THREE.SpriteMaterial({ map: HALO_TEX, color: 0xff7a2f, transparent: true, opacity: .2, blending: THREE.AdditiveBlending, depthWrite: false }));
-    f.position.set(tx * k, ty * k + .02, tz * k); f.scale.setScalar(.08); f.raycast = () => {}; g.add(f); return f; });
+  const k = H / 1.0;
+  const flames = PIPES.map(([tip, axis, bus], i) => { const f = flame(i * 7.3); f.position.set(tip[0] * k, tip[1] * k - .01, tip[2] * k);
+    f.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(...axis).normalize()); f.scale.set(.12 * k, .34 * k, .12 * k); f.userData.bus = bus; g.add(f); return f; });
   OUT_INS.forEach((p, i) => { const h = surf(g, body, new THREE.Vector3((-.15 + i * .15) * k, .25 * k, 2), new THREE.Vector3(0, 0, -1)) || { w: new THREE.Vector3(-.12 + i * .12, .2, .2).applyMatrix4(g.matrixWorld), n: new THREE.Vector3(0, 0, 1) };
     ringPort(g, 'out.' + p, h.w, h.n, 0x19b8d8, .04); label('in ' + (i + 1), 'aud', ports['out.' + p].ring, new THREE.Vector3(0, -.06, 0)); });
   label('Output', 'mod', g, new THREE.Vector3(0, H + .12, 0));
@@ -908,9 +941,9 @@ renderer.domElement.addEventListener('pointerup', e => {
   emptyDown = null;
 });
 
-Promise.all([load('lfo.glb'), load('lfo.glb'), load('lfo.glb'), load('claw.glb'), load('claw.glb'), load('spoiler.glb'), load('spoiler.glb'), load('spoiler.glb'), load('exhaust.glb')]).then(([l1, l2, l3, c1, c2, sp1, sp2, sp3, ex]) => {
+Promise.all([load('lfo.glb'), load('lfo.glb'), load('lfo.glb'), load('claw.glb'), load('claw.glb'), load('claw.glb'), load('spoiler.glb'), load('spoiler.glb'), load('spoiler.glb'), load('exhaust.glb')]).then(([l1, l2, l3, c1, c2, c3, sp1, sp2, sp3, ex]) => {
   makeCross('cross1', l1, -1.9, -.5, 1); makeCross('cross2', l2, -.85, .7, .72); makeCross('cross3', l3, -.75, -1.0, .72);
-  makeClaw('claw1', c1, .55, 0, 1); makeClaw('claw2', c2, 1.55, -.55, .85);
+  makeClaw('claw1', c1, .55, 0, 1); makeClaw('claw2', c2, 1.55, -.55, .85); makeClaw('claw3', c3, 2.75, -.25, .8);
   makeOutput(2.35, .75, ex); makeSeq('seq', -1.0, 1.6, sp1); makeSeq('seq2', .75, 1.6, sp2); makeSeq('seq3', 2.5, 1.6, sp3); makeClock(-2.35, 1.6);
   if (saved && saved.layout) Object.entries(saved.layout).forEach(([id, t]) => { if (R3[id]) { R3[id].g.position.fromArray(t.p); R3[id].g.quaternion.fromArray(t.q); R3[id].g.updateMatrixWorld(true); } });
   LFOS.forEach(id => { if (saved && saved.layout && saved.layout[id]) return;   // a cross without a saved place starts in its base pose, resting on the floor
@@ -951,7 +984,8 @@ function drawWave(canvas, buf) {
     c.fillRect(x, (1 - mx) * h / 2, 1, Math.max(1, (mx - mn) * h / 2)); }
 }
 /* ================= sound: one sampler voice per trigger, heard only through a cable to the Output ================= */
-let ac = null, soundOn = true, masterG = null, sample = null, sampleRev = null, analyser = null;
+let ac = null, soundOn = true, masterG = null, sample = null, sampleRev = null, analyser = null, BUS = [];
+const BUS_LEVEL = OUT_INS.map(() => 0);
 const voices = [];
 const sndBtn = document.getElementById('snd');
 const sndLabel = () => { sndBtn.textContent = soundOn && ac && ac.state === 'running' ? '🔊 Sound on' : (soundOn ? '🔈 Click to start the sound' : '🔇 Sound off'); };
@@ -968,7 +1002,8 @@ function startAudio() {
   if (!soundOn) return;
   if (!ac) { ac = new AudioContext(); masterG = ac.createGain(); masterG.gain.value = M.out.st.master;
     const lim = ac.createDynamicsCompressor(); lim.threshold.value = -6; lim.ratio.value = 12; analyser = ac.createAnalyser(); analyser.fftSize = 256;
-    masterG.connect(lim).connect(analyser).connect(ac.destination); sample = makeSample(ac); sampleRev = reversed(ac, sample); }
+    masterG.connect(lim).connect(analyser).connect(ac.destination); sample = makeSample(ac); sampleRev = reversed(ac, sample);
+    BUS = OUT_INS.map(() => { const g = ac.createGain(), an = ac.createAnalyser(); an.fftSize = 256; g.connect(an); g.connect(masterG); return { g, an }; }); }
   if (ac.state !== 'running') ac.resume().then(sndLabel); else sndLabel();
 }
 addEventListener('pointerdown', startAudio, true);
@@ -985,7 +1020,8 @@ function playSound(claw) {
   const rate = Math.pow(2, L.pitch / 12), left = (B.duration - off) / rate, A = Math.max(.002, s.attack == null ? .01 : s.attack), Rl = Math.max(.01, s.release == null ? .15 : s.release);
   const hold = Math.min(len, Math.max(A, left - Rl)), end = Math.min(left, hold + Rl);
   g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + Math.min(A, hold)); g.gain.setValueAtTime(vol, t + hold); g.gain.linearRampToValueAtTime(0, t + end);
-  src.connect(g).connect(p).connect(masterG); src.start(t, off); src.stop(t + end + .01);
+  const ins = OUT_INS.map((q, i) => links.some(l => l.from === claw && l.to === 'out.' + q) ? i : -1).filter(i => i >= 0), sh = ac.createGain(); sh.gain.value = 1 / Math.max(1, ins.length);
+  src.connect(g).connect(p).connect(sh); ins.forEach(i => sh.connect(BUS[i] ? BUS[i].g : masterG)); src.start(t, off); src.stop(t + end + .01);
   const v = { claw, src, p }; voices.push(v); src.onended = () => voices.splice(voices.indexOf(v), 1);
 }
 function playClick(freq) { if (!soundOn || !ac || ac.state !== 'running') return; const t = ac.currentTime, o = ac.createOscillator(), g = ac.createGain(); o.frequency.value = freq; g.gain.setValueAtTime(.1, t); g.gain.exponentialRampToValueAtTime(.001, t + .06); o.connect(g).connect(masterG); o.start(t); o.stop(t + .07); }
@@ -1029,6 +1065,7 @@ function tick() {
   const ws = document.getElementById('wsel'); if (ws && live[inspSel]) { const own = SAMPLES[inspSel], dur = own ? own.buf.duration : 2.4, L = live[inspSel];
     ws.style.left = (L.start * 100).toFixed(1) + '%'; ws.style.width = (Math.min(1 - L.start, L.length / dur * Math.pow(2, L.pitch / 12)) * 100).toFixed(1) + '%'; }
   const sc = document.getElementById('scope'); if (sc && lfoHist[inspSel]) { let p = ''; lfoHist[inspSel].forEach((v, i) => p += `${i * 2},${30 - 24 * v} `); sc.innerHTML = `<line x1="0" y1="30" x2="280" y2="30" stroke="#2c3742"/><polyline points="${p}" stroke="#46d36a" fill="none" stroke-width="1.5"/>`; }
+  BUS.forEach((b, i) => { let lv = 0; if (ac.state === 'running') { const a = new Uint8Array(b.an.fftSize); b.an.getByteTimeDomainData(a); a.forEach(x => lv = Math.max(lv, Math.abs(x - 128) / 128)); } BUS_LEVEL[i] = lv; });
   let level = 0; if (analyser && ac.state === 'running') { const a = new Uint8Array(analyser.fftSize); analyser.getByteTimeDomainData(a); a.forEach(x => level = Math.max(level, Math.abs(x - 128) / 128)); }
   const ml = document.getElementById('mL'), mr = document.getElementById('mR'); if (ml) { ml.style.background = `linear-gradient(90deg,#e8edf2 ${Math.round(level * 100)}%,#333 0)`; mr.style.background = ml.style.background; }
   drawWires();
@@ -1077,7 +1114,8 @@ function tick() {
         m.position.copy(m.userData.p0).addScaledVector(m.userData.n0, now && on ? -.005 * fs : 0); });
     });
     CLAWS.forEach(id => ['t1', 't2'].forEach(p => { const q = id + '.' + p; if (ports[q]) ports[q].ring.scale.setScalar(wiring ? (wiring.over === q ? 1.8 : fits(wiring.from, q) ? 1.15 + .15 * Math.sin(t * 8) : .7) : 1); }));
-    R3.out.flames.forEach((f, i) => { const l = Math.min(1, level * (3.2 + .5 * Math.sin(t * 23 + i * 1.7))); f.material.opacity = .15 + .85 * l; f.scale.setScalar(.07 + .2 * l); });
+    R3.out.flames.forEach(f => { const b = f.userData.bus, wired = links.some(l => l.to === 'out.' + OUT_INS[b]), want = wired ? .14 + .86 * Math.min(1, BUS_LEVEL[b] * 3) : .05;
+      f.userData.pw += (want - f.userData.pw) * (want > f.userData.pw ? .35 : .08); const u = f.material.uniforms; u.uTime.value = t; u.uPower.value = f.userData.pw; });
     // the hoses: how busy each one is, its bands and its bubbles (spawned while something flows, riding to the target)
     cables.forEach(c => {
       const act = c.link.from === 'clock' ? Math.max(0, 1 - (t - CK.flash) * 4) : SQ[c.link.from] ? Math.max(0, 1 - (t - SQ[c.link.from].flash) * 3) : c.audio ? Math.max(flashAmt(c.link.from), voices.some(v => v.claw === c.link.from) ? .5 : 0) : .25 + .75 * Math.abs(LV[c.link.from]) * Math.min(1, M[c.link.from].st.freq);
