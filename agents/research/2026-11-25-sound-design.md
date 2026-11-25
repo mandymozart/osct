@@ -352,6 +352,9 @@ and one in the inspector."*
   sits further out behind it; an unwired cross is parked at the back; a few rounds of pushing apart. Each model springs to its place
   (underdamped – a small bounce); pulled away by hand or by the gizmo it follows the hand and bounces back on release; a new cable
   re-arranges. Auto layout off: everything stays where it is and moves freely (saved). Also: three sequencers.
+  The turn too (*"auto layout should also consider the best rotation in relation to the current wiring"*): each model takes the yaw (of 36)
+  that makes its wired ports' paths to their partners shortest, with a slight wish to face the room; three passes. Each key's arc and value
+  light only while the pointer is on that key (or it is turned).
 - Demo: `agents/design/claw-faces/index.html` – the Claw (Croiser Claw Node) and two LFOs (Twin Key Gyro LFO) with one live state:
   the inside drawn blueprint-style, face 1 the Logic cards, face 2 the inspector, face 3 three.js with the models and wires (beads run
   with the LFOs, the jaw follows *pitch*, a click on the claw triggers). To run it: copy the two `.glb` from the SCUTOONS character

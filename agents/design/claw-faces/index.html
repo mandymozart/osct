@@ -585,6 +585,21 @@ function computeLayout() {
     if (len < min) { if (len < 1e-3) d.set(1, 0, 0); d.normalize().multiplyScalar((min - len) / 2);
       if (!CLAWS.includes(a)) T[a].p.sub(d); if (!CLAWS.includes(b)) T[b].p.add(d); } }));
   LFOS.forEach(id => { T[id].p.y = .05; });
+  // the turn: each model faces its cables – the yaw (of 36) that makes its wired ports' paths to their partners shortest,
+  // with a slight wish to show its front to the room; three passes, since partners turn too
+  const V = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0);
+  const local = p => { const r = R3[p.split('.')[0]]; return r ? r.g.worldToLocal(portPos(p)) : new THREE.Vector3(); };
+  const at = p => { const id = p.split('.')[0]; return T[id] ? local(p).applyQuaternion(T[id].q).add(T[id].p) : portPos(p); };   // where a port will be
+  for (let pass = 0; pass < 3; pass++) [...CLAWS, ...LFOS].forEach(id => {
+    const mine = links.filter(l => l.from === id || l.to.startsWith(id + '.')).map(l => l.from === id ? [id + '.out', l.to] : [l.to, l.from + '.out']);
+    if (!mine.length) { T[id].q = new THREE.Quaternion(); return; }
+    let best = 0, bestCost = Infinity;
+    for (let k = 0; k < 36; k++) { const th = k / 36 * Math.PI * 2, q = new THREE.Quaternion().setFromAxisAngle(Y, th);
+      let cost = .6 * (1 - Math.cos(th));
+      mine.forEach(([my, other]) => { cost += local(my).applyQuaternion(q).add(T[id].p).distanceTo(at(other)); });
+      if (cost < bestCost) { bestCost = cost; best = th; } }
+    T[id].q = new THREE.Quaternion().setFromAxisAngle(Y, best);
+  });
 }
 function arrange(dt) {   // a spring towards each target: a little bounce, then it rests; a model in the hand is left alone
   if (!autoLayout) return false;
@@ -804,9 +819,9 @@ function tick() {
     const hv = drag ? drag.k : hover;
     LFOS.forEach(id => {
       const r = R3[id];
-      const showArcs = hoverMod === id || (drag && drag.k.mod === id);   // only while the pointer is on the cross or one of its keys is turned
       r.pivots.forEach(p => {
-        p.ringG.visible = showArcs;
+        const mine = hv && hv.mod === id && hv.n === p.n;   // each key's arc and value only while the pointer is on that key, or it is turned
+        p.ringG.visible = !!mine; p.tag.dataset.on = mine ? 1 : 0;
         const val = M[id].st[p.k], f = frac(p.k, val);
         p.pivot.quaternion.setFromAxisAngle(p.dir, (f - p.f0) * 1.5 * Math.PI);
         p.glow.material.opacity = .12 + .55 * f; p.halo.material.opacity = .1 + .45 * f; p.val.material.color.setRGB(.35 + .27 * f, .55 + .45 * f, .4 + .32 * f);
@@ -862,7 +877,7 @@ function tick() {
     labels.forEach(l => {
       if (l.mod === undefined) { let p = l.obj; while (p && !p.userData.mod) p = p.parent; l.mod = p ? p.userData.mod : null; }
       const want = l.mod && (l.mod === hoverMod || l.mod === selMod || (wiring && !l.d.classList.contains('knob') && !l.d.classList.contains('mod')));
-      if (!want) { l.d.style.display = 'none'; return; }
+      if (!want || l.d.dataset.on === '0') { l.d.style.display = 'none'; return; }
       l.obj.getWorldPosition(v); v.add(l.offset).project(camera); l.d.style.left = ((v.x + 1) / 2 * r.width) + 'px'; l.d.style.top = ((1 - v.y) / 2 * r.height) + 'px'; l.d.style.display = v.z < 1 && !l.hidden ? '' : 'none'; });
   }
   controls.update(); renderer.render(scene, camera); requestAnimationFrame(tick);
