@@ -65,8 +65,8 @@ From Phase 12 – `.mind` compilation in the content builder:
 
 **Sound design as a system: epic #373** (2026-11-25, Tilman) – samarecordings' engine as one sound network woven with SCUTOONS'
 spores (one dogma): audio spores and threads on the Logic canvas, instruments with presets in the Library, synth/effect plugins
-(`registerAudioSpore`), one mixer with video and voice, experience and in-place target sound (stereo / HRTF). Concept
-`agents/research/2026-11-25-sound-design.md` (round 2), drafts `agents/design/sound-design.html`; decisions D1–D12 open.
+(`registerAudioSpore`), one mixer with video and voice, experience and in-place target sound (stereo / HRTF), knobs and one LFO assigned to many knobs; nothing across the network yet. Concept
+`agents/research/2026-11-25-sound-design.md` (round 3), drafts `agents/design/sound-design.html`; decisions D1–D14 open.
 
 Built as a first step (2026-09-26, `FeedbackService`, see MEMORY): events tick (spread slider), tap
 (buttons), found, unlock; generated chiptune placeholder sounds (a calm second take was reverted 2026-09-26); Info → Settings "Sound & vibration".

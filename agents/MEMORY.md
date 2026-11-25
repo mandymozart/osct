@@ -44,7 +44,12 @@ outcome in the line (or move it into a dated decision block).
 - *"presets become instruments?" … "no that is a misconception. an instrument can have presets"* → an **instrument** is the woven
   group with exposed knobs, a **preset** a set of values for one instrument's knobs (as SCUTOONS' rig presets); both Library documents;
   samarecordings = one instrument with its sounds as presets.
-- [ ] Open: decisions D1–D12 (concept §12) and the priority against #322 / the logic follow-ups.
+- Round 3, same day: *"for sound design knobs are better than these sliders"* · *"one lfo can feed into n many parameters … there
+  needs to be a assign for that"* → knobs (the deck kit's / sama's) for sound spores; routes on the modulator (depth, phase, offset),
+  ◎ Assign mode (click a knob, drag its ring), route arcs + live dots, one thread per target spore with a count. *"across the network. we
+  dont do that yet. do not use the scutoons relay for osct. this is future music."* → no relay, no shows: the dogma is shared, not the
+  runtime.
+- [ ] Open: decisions D1–D14 (concept §12) and the priority against #322 / the logic follow-ups.
 
 ## 2026-11-25 – The stage's environment world and look up refactored out, the experience's own HDRI (6.22.0, #371)
 - Tilman, during #369: *"looking in the sky is not needed anymore and can go and the environments world can also go. its

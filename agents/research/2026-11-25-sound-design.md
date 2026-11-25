@@ -39,9 +39,9 @@ across a network of things"*.
 3. **Spore names and knobs follow the deck's factory set** (`audio-nodes-foundation.md` §2.3: `osc`, `noise`, `env`, `vca`, `filter`,
    `delay`, `reverb`, `convolver`, `mixer`, `bus`, `pan`, `follower` …), so a sound woven in OSCT reads the same in a deck rig and can
    move there later. samarecordings' synths (FM, pluck, grain, wind) are plugin spores.
-4. **Across the network:** a reader's events (a found target, a tap) already cross into SCUTOONS' shows by the relay (NETWORK.md §2);
-   what crosses lanes is **event and control, never audio** – each runtime (the reader's audio context, a deck's engine) renders its
-   own sound. The reader's sound network is one *runtime lane* ("xr · reader audio") in the network view.
+4. **Not across the network (yet):** OSCT's sound stays inside the experience and the reader's own audio context. No SCUTOONS relay,
+   no events or controls to or from shows (Tilman, 2026-11-25: *"across the network. we dont do that yet. do not use the scutoons relay
+   for osct. this is future music."*). The dogma is shared, not the runtime.
 5. **The engine:** Web Audio nodes in OSCT's engine now (light; HRTF `PannerNode` and video routing are native there), behind the same
    spore contract, so the deck's wasm engine could replace it later (D1).
 
@@ -204,18 +204,47 @@ api.registerAudioSpore("fm", {
 - Autosave (RULES #37), help in the Info view, monochrome except signals and (D4) the mixer.
 - API `PUT …/sound` for the experience's and a target's weave; MCP `get_sound` / `put_sound`.
 
-## 10 · Across the network
+## 9b · Knobs, and one modulator assigned to many knobs (round 3)
 
-- OSCT's experience is the **XR scope** of the network; its sound weave is inside it, in the reader's runtime lane ("xr · reader audio").
-- What crosses scopes is **event and control** (a found target fires a show's row by the relay; a show's control could set an exposed
-  knob of an OSCT instrument), never an audio stream – every runtime renders its own sound (as SCUTOONS' crowd show, 2026-11-08:
-  triggers and parameters, not audio).
-- The assignment layers SCUTOONS is drafting (a spore's params → what an instrument exposes → events and controls across the universe →
-  hardware) are the same here; OSCT's layer is the `expose` list.
+Tilman, 2026-11-25: *"for sound design knobs are better than these sliders"* · *"in sama recordings i made heavy use of assigning lfos
+to parameters"* · *"one lfo can feed into n many parameters, that is something new compared to there. so there needs to be a assign
+for that."* Reference: a made-up complex sound in samarecordings' panel – a sample, one LFO assigned to six knobs (drive, cutoff,
+reso, delay mix, pitch, pan) with depth, phase and offset each; the knobs show the swept range as an arc and a live dot.
+
+**Knobs.** Sound spores' numbers are **knobs**, not scrub numbers or sliders: a ring of 270° open at the bottom, filled clockwise to the
+value, the value inside, the label under it – the deck kit's knob (`deck/kit/src/editor/controls.rs` `knob`), sama's knob. Drag
+vertically (Shift fine), double-click resets, a click on the value types it; the wheel nudges. Pages of at most eight knobs per
+section (SCUTOONS' Analog Four logic, `decisions/deck.md` 2026-11-17). This is an exception to RULES #32 ("numbers as
+`<scrub-number>`") for sound – D13.
+
+**The assign** – what neither SCUTOONS' deck (an LFO there sits on its source's page with one destination) nor a plain thread gives:
+- **Any control source can modulate many knobs**: an `lfo`, an `env`, a `follower`, later a variable. Its **routes** live on the
+  modulator (its document is the home): `routes: [{ to: "<spore>.<knob>", depth: -1…1, phase: 0…1, offset: -1…1 }]`, plus the
+  modulator's own `amount` scaling all of them (sama's model, `lfo.routes {t, d, o, c}`).
+- **Assign mode**: the modulator's **◎ Assign** button (sama's *Map*). While it is on, every knob it may reach – on the canvas's
+  spores and in the inspector – shows a dashed ring; a click on a knob adds a route, **dragging that knob's outer ring sets the depth**
+  (both directions, as Bitwig's modulators); Esc or the button again ends it. A knob already routed shows its route's ring; Alt+click
+  removes it.
+- **On the knob**: one thin outer arc per route – the swept range – and a dot where the modulation has the knob right now (while it
+  sounds); the knob's own value stays the filled ring.
+- **In the Logic view** the routes are **not one thread per knob**: from the modulator's control out runs **one thread per target spore**
+  with a count (*3 knobs*); the spore's assigned knobs carry the route's marks. Expanding the spore shows its knobs; hovering a thread
+  lights the knobs it reaches. A plain control thread (one out → one knob port) still exists for wiring a value once; the assign is
+  modulation (depth, phase, offset), the thread is a connection.
+- **The modulator's card** lists its routes as rows – target, depth knob, phase, offset, ✕ – sama's route rows.
+- **Route marks**: sama gives each route its own colour (in the order made). In OSCT's monochrome editor: the control signal's colour
+  for every route, told apart by a number (1…n) on the row and on the knob's arc – or sama's colours as a modulation exception (D14).
+- Offered to SCUTOONS as the modulation layer of the shared dogma (the "assignment" they are drafting, lap 3 note 20).
+
+## 10 · Across the network – future, not this epic
+
+Tilman, 2026-11-25: *"across the network. we dont do that yet. do not use the scutoons relay for osct. this is future music."* OSCT
+uses SCUTOONS' dogma (spores, threads, the signal table, the spore set) but none of its runtime: no relay, no shows, no events or
+controls crossing to decks. When it comes, the contract already fits (event and control would cross, never audio).
 
 ## 11 · Out of scope
 
-Ambisonics; a spore on an entity (a node inside a target's tree); scene-level overrides; the deck's wasm engine in the reader;
+Anything across the network (the SCUTOONS relay, shows, decks); ambisonics; a spore on an entity (a node inside a target's tree); scene-level overrides; the deck's wasm engine in the reader;
 hardware assignment (MIDI / DMX).
 
 ## 12 · Decisions for Tilman
@@ -233,6 +262,8 @@ hardware assignment (MIDI / DMX).
 | D9 | The follower | by level (worklet) / by play state | **both, play state the default** |
 | D10 | 3D | `pan` mode `hrtf` (Headphones setting) / ambisonics | **`hrtf`**; ambisonics later |
 | D11 | Samples | MP3 levels in the browser, original kept | **yes** |
+| D13 | Knobs for sound spores | knobs (the deck kit's, sama's) / `<scrub-number>` | **knobs** – an exception to RULES #32 for sound |
+| D14 | Route marks | the control colour + numbers / sama's colour per route | **control colour + numbers** (monochrome holds); sama's colours if numbers read badly |
 | D12 | Priority | now / after #322 and the logic follow-ups | your call |
 
 ## 13 · Plan (the epic's tasks)
@@ -250,8 +281,9 @@ hardware assignment (MIDI / DMX).
 | T9 | Space: `pan` stereo from the target's pose; mode `hrtf` + the Headphones setting; target homes, `replaces` | M | T2, D7, D10 |
 | T10 | Editor drafts round 3 (canvas with audio spores, Mix view, inspector, target section) – Tilman's corrections | M | T1 |
 | T11 | Editor: audio spores on the Logic canvas, the inspector, the target's Sound section, autosave, API route | L | T2, T10 |
+| T14 | Knob control (`Knob.svelte`, built once) and the assign: routes on modulators, Assign mode, route arcs and live dots, bundled threads in the Logic view | M | T10, T11, D13, D14 |
 | T12 | Editor: the Mix view over the buses | M | T8, T11, D4 |
-| T13 | MCP `get_sound` / `put_sound`, `docs/sound.md`; the table's additions proposed to SCUTOONS | S | T11, D3 |
+| T13 | MCP `get_sound` / `put_sound`, `docs/sound.md`; the table's additions and the assign proposed to SCUTOONS | S | T11, D3 |
 
 Order: T1 → T2 → (T3, T5, T6, T8, T9, T10 in parallel where files allow) → T4, T7, T11 → T12 → T13. T1 + T2 + T5 ship alone: the reader
 sounds as today, from the default weave.
