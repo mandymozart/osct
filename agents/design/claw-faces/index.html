@@ -464,7 +464,8 @@ function makeCross(id, src, x, z, scale) {
   label('rate', 'ctl', ports[id + '.f'].ring, new THREE.Vector3(-.08, .06, 0));
   const face = parts.tripo_part_30; face.material = face.material.clone(); face.userData.wave = id; hits.push(face);
   const waveTag = label('', 'knob', face, new THREE.Vector3(0, -.06, .05));
-  R3[id] = { g, pivots, inv: lens(right, 'invert'), face, waveTag };
+  const lbox = new THREE.Box3().setFromObject(g).translate(g.position.clone().negate());   // its extent around its own origin, for lifting it when it lies down
+  R3[id] = { g, pivots, inv: lens(right, 'invert'), face, waveTag, lbox };
 }
 
 /* ---- a sampler: sockets as sketched, pan on the left side's port, audio out at the back; the jaw turns about its hinge ---- */
@@ -584,7 +585,15 @@ function computeLayout() {
     const d = T[b].p.clone().sub(T[a].p).setY(0), len = d.length(), min = (CLAWS.includes(a) || CLAWS.includes(b)) ? 1.55 : 1.3;
     if (len < min) { if (len < 1e-3) d.set(1, 0, 0); d.normalize().multiplyScalar((min - len) / 2);
       if (!CLAWS.includes(a)) T[a].p.sub(d); if (!CLAWS.includes(b)) T[b].p.add(d); } }));
-  LFOS.forEach(id => { T[id].p.y = .05; });
+  // the crosses' base pose: 90° about x and 90° about y (lying with the face up), lifted so they rest on the floor
+  // the poses the layout may choose for a cross (upright, lying face up, on its back, tipped either way); a claw stays upright
+  const E = (x, y, z) => new THREE.Quaternion().setFromEuler(new THREE.Euler(x, y, z));
+  const POSES = [CROSS_BASE, E(0, 0, 0), E(-Math.PI / 2, 0, 0), E(Math.PI / 2, 0, 0), E(0, 0, Math.PI / 2), E(0, 0, -Math.PI / 2)];
+  const posesOf = id => LFOS.includes(id) ? POSES : [new THREE.Quaternion()];
+  const liftOf = (id, q) => { if (!LFOS.includes(id)) return 0; const b = R3[id].lbox; let minY = Infinity;
+    [b.min.x, b.max.x].forEach(x => [b.min.y, b.max.y].forEach(y => [b.min.z, b.max.z].forEach(z => { minY = Math.min(minY, new THREE.Vector3(x, y, z).applyQuaternion(q).y); })));
+    return -minY + .03; };
+  LFOS.forEach(id => { T[id].q = CROSS_BASE.clone(); T[id].p.y = liftOf(id, CROSS_BASE); });
   // the turn: each model faces its cables – the yaw (of 36) that makes its wired ports' paths to their partners shortest,
   // with a slight wish to show its front to the room; three passes, since partners turn too
   const V = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0);
@@ -592,13 +601,17 @@ function computeLayout() {
   const at = p => { const id = p.split('.')[0]; return T[id] ? local(p).applyQuaternion(T[id].q).add(T[id].p) : portPos(p); };   // where a port will be
   for (let pass = 0; pass < 3; pass++) [...CLAWS, ...LFOS].forEach(id => {
     const mine = links.filter(l => l.from === id || l.to.startsWith(id + '.')).map(l => l.from === id ? [id + '.out', l.to] : [l.to, l.from + '.out']);
-    if (!mine.length) { T[id].q = new THREE.Quaternion(); return; }
-    let best = 0, bestCost = Infinity;
-    for (let k = 0; k < 36; k++) { const th = k / 36 * Math.PI * 2, q = new THREE.Quaternion().setFromAxisAngle(Y, th);
-      let cost = .6 * (1 - Math.cos(th));
-      mine.forEach(([my, other]) => { cost += local(my).applyQuaternion(q).add(T[id].p).distanceTo(at(other)); });
-      if (cost < bestCost) { bestCost = cost; best = th; } }
-    T[id].q = new THREE.Quaternion().setFromAxisAngle(Y, best);
+    if (!mine.length) { T[id].q = posesOf(id)[0].clone(); T[id].p.y = liftOf(id, T[id].q); return; }
+    let best = null, bestCost = Infinity;
+    for (const pose of posesOf(id)) for (let k = 0; k < 36; k++) { const th = k / 36 * Math.PI * 2, q = new THREE.Quaternion().setFromAxisAngle(Y, th).multiply(pose);
+      const lift = liftOf(id, q), P = T[id].p.clone().setY(lift);
+      let cost = (LFOS.includes(id) ? .2 : .6) * (1 - Math.cos(th));
+      mine.forEach(([my, other]) => {   // short, and the port's opening facing its partner
+        const here = local(my).applyQuaternion(q).add(P), there = at(other), toward = there.clone().sub(here).normalize();
+        const n = ports[my] ? ports[my].nLocal.clone().applyQuaternion(q) : toward;
+        cost += here.distanceTo(there) + 1.2 * (1 - n.dot(toward)); });
+      if (cost < bestCost) { bestCost = cost; best = { q, lift }; } }
+    T[id].q = best.q; T[id].p.y = best.lift;
   });
 }
 function arrange(dt) {   // a spring towards each target: a little bounce, then it rests; a model in the hand is left alone
@@ -614,6 +627,7 @@ function arrange(dt) {   // a spring towards each target: a little bounce, then 
   });
   return moved;
 }
+const CROSS_BASE = new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.PI / 2, Math.PI / 2, 0));   // 90° about x and y
 const relayout = () => { if (autoLayout) computeLayout(); };
 /* ---- cables: glass hoses with bubbles inside (as the SCUTOONS deck's hoses: a clear middle, a glowing rim, bands flowing to the target) ---- */
 const hoseMat = color => new THREE.ShaderMaterial({
@@ -730,6 +744,10 @@ Promise.all([load('lfo.glb'), load('lfo.glb'), load('lfo.glb'), load('claw.glb')
   makeClaw('claw1', c1, .55, 0, 1); makeClaw('claw2', c2, 1.55, -.55, .85);
   makeOutput(2.35, .75); makeSeq('seq', .3, 1.55); makeSeq('seq2', 1.55, 1.55); makeSeq('seq3', -.95, 1.55);
   if (saved && saved.layout) Object.entries(saved.layout).forEach(([id, t]) => { if (R3[id]) { R3[id].g.position.fromArray(t.p); R3[id].g.quaternion.fromArray(t.q); R3[id].g.updateMatrixWorld(true); } });
+  LFOS.forEach(id => { if (saved && saved.layout && saved.layout[id]) return;   // a cross without a saved place starts in its base pose, resting on the floor
+    const r = R3[id], b = r.lbox; let minY = Infinity; r.g.quaternion.copy(CROSS_BASE);
+    [b.min.x, b.max.x].forEach(x => [b.min.y, b.max.y].forEach(y => [b.min.z, b.max.z].forEach(z => { minY = Math.min(minY, new THREE.Vector3(x, y, z).applyQuaternion(CROSS_BASE).y); })));
+    r.g.position.y = -minY + .03; r.g.updateMatrixWorld(true); });
   rebuildCables(); linkListeners.push(rebuildCables, relayout); relayout();
   const all = new THREE.Box3(); Object.values(R3).forEach(r => all.expandByObject(r.g));
   const ctr = all.getCenter(new THREE.Vector3()), ext = all.getSize(new THREE.Vector3()), vf = camera.fov * Math.PI / 180, hf = 2 * Math.atan(Math.tan(vf / 2) * camera.aspect);
