@@ -342,6 +342,10 @@ and one in the inspector."*
   and gets the gizmo then (Move / Rotate, W / E), Esc or a click into the room deselects, its body can also be dragged (Alt turns it);
   the claw's audio out is the small port low on its back; the middle mouse button pans, the wheel zooms to the pointer. Tilman: *"ja das
   ist gut als proof of concept! davon können wir jetzt alle weiteren sachen auch scutoons und osct entwickeln."*
+- Round 7d (*"auto trigger, bitte eine kleine sequencer node bauen, wo ich das tempo einstellen kann"*): the auto trigger is gone; a
+  Sequencer module (8 steps of eighth notes, tempo 30–240 bpm, run / stop) sends events down white cables – the third kind beside
+  control and audio – onto a claw's trigger inlets (the jaw: trigger, the emblem: reverse). In 3D a slab with eight pads (tap to switch a
+  step, the playing one lights), a tempo dial with its arc, a run button. Labels show only for the hovered or selected model.
 - Demo: `agents/design/claw-faces/index.html` – the Claw (Croiser Claw Node) and two LFOs (Twin Key Gyro LFO) with one live state:
   the inside drawn blueprint-style, face 1 the Logic cards, face 2 the inspector, face 3 three.js with the models and wires (beads run
   with the LFOs, the jaw follows *pitch*, a click on the claw triggers). To run it: copy the two `.glb` from the SCUTOONS character

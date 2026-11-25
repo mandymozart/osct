@@ -42,6 +42,9 @@
   .val { padding: 0 6px 4px; font-family: var(--mono); color: var(--muted); font-size: 10px; }
   .xp { font-size: 9px; color: var(--muted); border: 1px solid #444; padding: 0 3px; margin-left: 3px; }
   .card.sel { border-color: #e8edf2; }
+  .steps { display: flex; gap: 2px; padding: 3px 6px; } .step { flex: 1; min-width: 0; height: 18px; font: 9px var(--mono); color: var(--muted); background: #262d35; border: 1px solid #4a525b; cursor: pointer; padding: 0; }
+  .step.on { background: #e8edf2; color: #111; } .step.now { outline: 2px solid #46d36a; outline-offset: -1px; }
+  #insp .steps { padding: 10px; } #insp .step { height: 30px; font-size: 11px; }
   .card .knob { width: 40px; } .card .kr { padding: 1px 2px; }
   .kr { display: flex; gap: 0; padding: 2px 4px; flex-wrap: wrap; }
   .knob { display: flex; flex-direction: column; align-items: center; width: 46px; user-select: none; }
@@ -85,8 +88,8 @@
   <div class="pane gridbg" id="inside"><h2><b>The inside</b> · <span id="insideTitle"></span></h2><svg class="wires" id="w-inside"></svg></div>
   <div class="pane gridbg" id="logic"><h2><b>Face 1</b> · Logic · osct › P. 12</h2><svg class="wires" id="w-logic"></svg></div>
   <div class="pane" id="view3d"><h2><b>Face 3</b> · in place: the models, wired</h2>
-    <div class="tools"><button id="tMove" title="click a model, then drag the arrows (W)">✥ Move</button><button id="tRot" title="click a model, then drag the rings (E)">⟲ Rotate</button><button id="auto">⟳ auto</button><button id="snd">🔈 Click to start the sound</button><button id="reset" title="forget the saved layout, values and cables">Reset</button></div>
-    <div class="hint">pull a cable from an outlet onto a socket (an LFO onto a claw's pitch · start · length · pan, a claw's audio out onto the Output) · grab a plug to move it, drop it in the air to cut it · drag a key to turn it · tap a lens (retrigger · invert), an emblem (reverse) or a jaw (trigger) · click a model to get its gizmo (Move / Rotate or W / E), or drag its body; Alt+drag turns it · Esc or a click into the room deselects · saved in this browser</div></div>
+    <div class="tools"><button id="tMove" title="click a model, then drag the arrows (W)">✥ Move</button><button id="tRot" title="click a model, then drag the rings (E)">⟲ Rotate</button><button id="snd">🔈 Click to start the sound</button><button id="reset" title="forget the saved layout, values and cables">Reset</button></div>
+    <div class="hint">pull a cable from an outlet onto a socket (an LFO onto a claw's pitch · start · length · pan, a claw's audio out onto the Output) · grab a plug to move it, drop it in the air to cut it · drag a key to turn it · tap a lens (retrigger · invert), an emblem (reverse) or a jaw (trigger) · a sequencer's white cable onto a claw's jaw (trigger) or emblem (reverse); its pads switch steps, the dial sets the tempo, the green button runs it · click a model to get its gizmo (Move / Rotate or W / E), or drag its body; Alt+drag turns it · Esc or a click into the room deselects · saved in this browser</div></div>
   <div class="pane" id="insp"></div>
 </div>
 
@@ -104,24 +107,26 @@ const M = {
   claw1: { type: 'sampler', name: 'Claw 1', st: { pitch: -5, start: .12, length: 1.8, volume: .7, pan: -.35, reverse: false } },
   claw2: { type: 'sampler', name: 'Claw 2', st: { pitch: 7, start: .45, length: .9, volume: .6, pan: .35, reverse: false } },
   out: { type: 'output', name: 'Output', st: { master: .8 } },
+  seq: { type: 'seq', name: 'Sequencer', st: { tempo: 96, run: true, steps: [1, 0, 1, 0, 1, 1, 0, 1] } },
 };
 const LFOS = ['cross1', 'cross2', 'cross3'], CLAWS = ['claw1', 'claw2'];
 const INL = { a: 'pitch', b: 'start', c: 'length', d: 'pan' };
 const OUT_INS = ['in1', 'in2', 'in3'];
 let links = [
   { from: 'cross1', to: 'claw1.a', depth: .4 }, { from: 'cross2', to: 'claw1.a', depth: .15 }, { from: 'cross2', to: 'claw1.b', depth: .3 },
-  { from: 'claw1', to: 'out.in1' },
+  { from: 'claw1', to: 'out.in1' }, { from: 'seq', to: 'claw1.t2' },
 ];
 /* ---- saved in this browser: values, cables, the arrangement ---- */
 const STORE = 'osct-claw-demo-v2';
 let saved = null; try { saved = JSON.parse(localStorage.getItem(STORE) || 'null'); } catch (e) {}
 if (saved) { Object.keys(M).forEach(id => { if (saved.st && saved.st[id]) Object.assign(M[id].st, saved.st[id]); }); if (Array.isArray(saved.links)) links = saved.links; }
+M.seq.st.steps = (M.seq.st.steps || []).slice(0, 8); while (M.seq.st.steps.length < 8) M.seq.st.steps.push(0);
 let dirty = false;
 const save = () => { try { localStorage.setItem(STORE, JSON.stringify({ st: Object.fromEntries(Object.keys(M).map(id => [id, M[id].st])), links, layout: layoutNow() })); } catch (e) {} dirty = false; };
 const layoutNow = () => Object.fromEntries(Object.entries(R3).map(([id, r]) => [id, { p: r.g.position.toArray(), q: r.g.quaternion.toArray() }]));
 
-const kindOf = from => M[from].type === 'lfo' ? 'control' : 'audio';
-const fits = (from, to) => { const [mod, port] = to.split('.'); return kindOf(from) === 'control' ? (M[mod].type === 'sampler' && port in INL) || (M[mod].type === 'lfo' && port === 'f' && mod !== from) : M[mod].type === 'output'; };
+const kindOf = from => M[from].type === 'lfo' ? 'control' : M[from].type === 'seq' ? 'event' : 'audio';
+const fits = (from, to) => { const [mod, port] = to.split('.'); if (kindOf(from) === 'event') return M[mod].type === 'sampler' && (port === 't1' || port === 't2'); return kindOf(from) === 'control' ? (M[mod].type === 'sampler' && port in INL) || (M[mod].type === 'lfo' && port === 'f' && mod !== from) : M[mod].type === 'output'; };
 const feeds = to => links.filter(l => l.to === to);
 const audible = claw => links.some(l => l.from === claw && l.to.startsWith('out.'));
 const SPEC = {
@@ -135,6 +140,7 @@ const SPEC = {
   volume: { label: 'volume', min: 0, max: 1, fmt: v => Math.round(v * 100) + ' %' },
   pan: { label: 'pan', min: -1, max: 1, fmt: v => v < -.02 ? 'L ' + Math.round(-v * 100) : v > .02 ? 'R ' + Math.round(v * 100) : 'C' },
   master: { label: 'master', min: 0, max: 1, fmt: v => Math.round(v * 100) + ' %' },
+  tempo: { label: 'tempo', min: 30, max: 240, fmt: v => Math.round(v) + ' bpm' },
   depth: { label: 'depth', min: -1, max: 1, fmt: v => (v >= 0 ? '+' : '') + Math.round(v * 100) + ' %' },
 };
 const frac = (k, v) => (v - SPEC[k].min) / (SPEC[k].max - SPEC[k].min);
@@ -244,12 +250,22 @@ function renderLogic() {
       <div class="col r">${lp('aud', 'out', id + '.out')}</div></div><div class="kr"></div>`);
     ['pitch', 'start', 'length', 'pan'].forEach(k => c.querySelector('.kr').appendChild(mk(M[id].st, k, 22, modOf(id, k))));
   });
+  const sc = card(410, 200, 165, 'seq', 'module · sequencer', `<div class="kr" id="seqKn"></div><div class="steps" id="seqSteps"></div>
+    <div class="rows"><div class="col"><div class="pin"><button class="push ${M.seq.st.run ? 'on' : ''}" id="seqRun">${M.seq.st.run ? '■ stop' : '▶ run'}</button></div></div><div class="col r">${lp('evt', 'trig', 'seq.out')}</div></div>`);
+  sc.querySelector('#seqKn').appendChild(mk(M.seq.st, 'tempo', 30));
+  sc.querySelector('#seqRun').onclick = () => { M.seq.st.run = !M.seq.st.run; dirty = true; renderLogic(); renderInsp(); };
+  stepButtons(sc.querySelector('#seqSteps'));
   card(428, 28, 120, 'out', 'module', `<div class="rows"><div class="col">${OUT_INS.map((p, i) => lp('aud', 'in ' + (i + 1), 'out.' + p)).join('')}</div></div><div class="kr" id="outKn"></div>`)
     .querySelector('#outKn').appendChild(mk(M.out.st, 'master', 26));
   logic.querySelectorAll('button[data-c]').forEach(b => b.onclick = () => trigger(b.dataset.c, b.dataset.k));
   logic.querySelectorAll('button[data-l]').forEach(b => b.onclick = () => lfoButton(b.dataset.l, b.dataset.k));
 }
 
+function stepButtons(box) {
+  M.seq.st.steps.forEach((on, i) => { const b = document.createElement('button'); b.className = 'step' + (on ? ' on' : ''); b.dataset.i = i; b.textContent = i + 1;
+    b.onclick = () => { M.seq.st.steps[i] = M.seq.st.steps[i] ? 0 : 1; dirty = true; renderLogic(); renderInsp(); }; box.appendChild(b); });
+}
+function drawSeqSteps() { document.querySelectorAll('.step').forEach(b => b.classList.toggle('now', +b.dataset.i === seqStep)); }
 /* ================= face 2: the inspector ================= */
 const insp = document.getElementById('insp');
 let inspSel = 'claw1';
@@ -275,6 +291,15 @@ function renderInsp() {
     });
     const o = links.filter(l => l.from === inspSel);
     sec('Out', 'audio', `<div class="note">${o.length ? o.map(l => '→ Output · in ' + l.to.slice(-1)).join('<br>') : 'not wired – silent. Pull a cable from its audio out onto the Output.'}</div>`);
+  } else if (m.type === 'seq') {
+    sec('Knobs', '', '<div class="kgrid" id="ik"></div>'); insp.querySelector('#ik').append(mk(m.st, 'tempo', 44));
+    sec('Steps', 'eighth notes · click to switch', '<div class="steps" id="isteps"></div>'); stepButtons(insp.querySelector('#isteps'));
+    sec('Transport', '', `<div class="trig"><button id="irun" class="${m.st.run ? 'on' : ''}">${m.st.run ? '■ Stop' : '▶ Run'}</button></div>`);
+    insp.querySelector('#irun').onclick = () => { m.st.run = !m.st.run; dirty = true; renderInsp(); renderLogic(); };
+    const o = links.filter(l => l.from === 'seq');
+    sec('Outlet trig', 'events', `<div id="souts"></div>`); const box = insp.querySelector('#souts');
+    if (!o.length) box.insertAdjacentHTML('beforeend', '<div class="note">triggers nothing – pull a cable from its outlet onto a claw\'s jaw (trigger) or emblem (reverse)</div>');
+    o.forEach(l => feedRow(box, l, `→ ${M[l.to.split('.')[0]].name} · ${l.to.endsWith('t1') ? 'reverse' : 'trigger'}`));
   } else if (m.type === 'lfo') {
     sec('Knobs', 'the four keys', '<div class="kgrid" id="ik"></div>');
     ['amp', 'phase', 'offset', 'freq'].forEach(k => insp.querySelector('#ik').append(mk(m.st, k, 44)));
@@ -318,7 +343,7 @@ function drawWires() {
     wire(P('vOut'), P('pIn'), '#19b8d8', 2, fa), wire(P('pOut'), P('oIn'), '#19b8d8', 2, fa)].join('');
   const Q = s => center(logic, `[data-lpin="${s}"]`);
   document.getElementById('w-logic').innerHTML = links.map(l => kindOf(l.from) === 'control'
-    ? wire(Q(l.from + '.out'), Q(l.to), '#46d36a', 2.2, (LV[l.from] + 1) / 2) : wire(Q(l.from + '.out'), Q(l.to), '#19b8d8', 2.4, flashAmt(l.from))).join('');
+    ? wire(Q(l.from + '.out'), Q(l.to), '#46d36a', 2.2, (LV[l.from] + 1) / 2) : kindOf(l.from) === 'event' ? wire(Q(l.from + '.out'), Q(l.to), '#f3f3f0', 1.8, Math.max(0, 1 - (clock.getElapsedTime() - seqFlash) * 4)) : wire(Q(l.from + '.out'), Q(l.to), '#19b8d8', 2.4, flashAmt(l.from))).join('');
 }
 
 /* ================= face 3: in place, three.js ================= */
@@ -463,7 +488,9 @@ function makeClaw(id, src, x, z, scale) {
     if (near.length) { outPos = new THREE.Vector3(); near.forEach(q => outPos.add(q)); outPos.divideScalar(near.length); outN = new THREE.Vector3(outPos.x - ax.x, 0, outPos.z - ax.z).normalize(); }
   }
   ringPort(g, id + '.out', outPos, outN, 0x19b8d8, .05 * k);
-  const emb = sock(0xffffff, .035 * k); emb.position.copy(g.worldToLocal(at(.76, .31, .95))); emb.material.depthTest = false; emb.renderOrder = 6; emb.userData.trig = { mod: id, kind: 'reverse' }; g.add(emb); hits.push(emb);
+  const emb = sock(0xffffff, .035 * k); emb.position.copy(g.worldToLocal(at(.76, .31, .95))); emb.userData.trig = { mod: id, kind: 'reverse' }; g.add(emb); hits.push(emb);
+  ringPort(g, id + '.t1', at(.76, .31, .95), new THREE.Vector3(0, 0, 1), 0xf3f3f0, .05 * k);   // reverse in, around the emblem
+  if (jawMesh) { const jc = centre(jawMesh); ringPort(g, id + '.t2', jc, new THREE.Vector3(0, 0, 1), 0xf3f3f0, .05 * k); if (jaw) jaw.attach(ports[id + '.t2'].ring); }   // trigger in, on the jaw – it rides with it
   label('pitch', 'ctl', ports[id + '.a'].ring, new THREE.Vector3(.12 * k, .07, 0)); label('start', 'ctl', ports[id + '.b'].ring, new THREE.Vector3(.11 * k, -.07, 0));
   label('length', 'ctl', ports[id + '.c'].ring, new THREE.Vector3(0, -.09, 0)); label('pan', 'ctl', ports[id + '.d'].ring, new THREE.Vector3(-.1 * k, .07, 0));
   label('out', 'aud', ports[id + '.out'].ring, new THREE.Vector3(0, -.07, 0)); label(M[id].name, 'mod', g, new THREE.Vector3(0, 1.7 * k, 0));
@@ -483,6 +510,24 @@ function makeOutput(x, z) {
   R3.out = { g, meter, cone };
 }
 
+function makeSeq(x, z) {
+  const g = new THREE.Group(); g.position.set(x, 0, z); g.userData.mod = 'seq'; scene.add(g);
+  const slab = new THREE.Mesh(new THREE.BoxGeometry(1.05, .08, .32), new THREE.MeshStandardMaterial({ color: 0xdedad2, roughness: .45 })); slab.position.y = .04; g.add(slab);
+  const pads = M.seq.st.steps.map((_, i) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(.045, .045, .03, 24), new THREE.MeshStandardMaterial({ color: 0x1f3f8f, emissive: 0x000000, roughness: .5 }));
+    m.position.set(-.44 + i * .09, .095, 0); m.userData.step = i; g.add(m); hits.push(m); return m; });
+  const dial = new THREE.Mesh(new THREE.CylinderGeometry(.06, .07, .07, 32), new THREE.MeshStandardMaterial({ color: 0x9aa3ad, metalness: .7, roughness: .3 }));
+  dial.position.set(.42, .115, 0); dial.userData.key = { mod: 'seq', n: 0, k: 'tempo' }; g.add(dial); hits.push(dial);
+  const ringG = new THREE.Group(); ringG.position.set(.42, .155, 0); ringG.rotation.x = -Math.PI / 2; g.add(ringG);
+  const spin = new THREE.Group(); spin.rotation.z = -Math.PI * .75; ringG.add(spin);
+  spin.add(new THREE.Mesh(new THREE.TorusGeometry(.095, .008, 8, 64, Math.PI * 1.5), new THREE.MeshStandardMaterial({ color: 0x2a323b, metalness: .6, roughness: .35 })));
+  const val = new THREE.Mesh(new THREE.TorusGeometry(.095, .007, 8, 64, .01), new THREE.MeshBasicMaterial({ color: 0xe8edf2 })); spin.add(val);
+  const run = sock(0x46d36a, .025); run.position.set(.42, .1, .13); run.userData.seqRun = true; g.add(run); hits.push(run);
+  g.updateMatrixWorld(true);
+  ringPort(g, 'seq.out', new THREE.Vector3(-.53, .05, 0).applyMatrix4(g.matrixWorld), new THREE.Vector3(-1, 0, 0), 0xf3f3f0, .04);
+  label('trig', 'evt', ports['seq.out'].ring, new THREE.Vector3(-.05, .06, 0)); label('Sequencer', 'mod', g, new THREE.Vector3(0, .3, 0));
+  const tag = label('', 'knob', dial, new THREE.Vector3(0, .12, 0));
+  R3.seq = { g, pads, val, run, tag, lastF: -1 };
+}
 /* ---- cables: glass hoses with bubbles inside (as the SCUTOONS deck's hoses: a clear middle, a glowing rim, bands flowing to the target) ---- */
 const hoseMat = color => new THREE.ShaderMaterial({
   uniforms: { color: { value: new THREE.Color(color) }, time: { value: 0 }, activity: { value: .5 }, speed: { value: 1 } },
@@ -513,11 +558,11 @@ function rebuildCables() {
   const next = [];
   links.forEach(l => {
     if (!ports[l.from + '.out'] || !ports[l.to]) return;
-    const audio = kindOf(l.from) === 'audio', curve = cableCurve(portPos(l.from + '.out'), portNormal(l.from + '.out'), portPos(l.to), portNormal(l.to));
+    const audio = kindOf(l.from) !== 'control', curve = cableCurve(portPos(l.from + '.out'), portNormal(l.from + '.out'), portPos(l.to), portNormal(l.to));
     const old = keep.get(l); keep.delete(l);
-    const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, 90, HOSE_R, 12), old ? old.tube.material : hoseMat(audio ? 0x19b8d8 : 0x46d36a)); tube.renderOrder = 3;
+    const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, 90, HOSE_R, 12), old ? old.tube.material : hoseMat(kindOf(l.from) === 'event' ? 0xf3f3f0 : audio ? 0x19b8d8 : 0x46d36a)); tube.renderOrder = 3;
     tube.userData.link = l; scene.add(tube); hits.push(tube);
-    const bubbles = old ? old.bubbles : Array.from({ length: BUBBLES }, () => { const s = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 12), bubbleMat(audio ? 0xa8eeff : 0xb6ffca)); s.visible = false; s.renderOrder = 4; scene.add(s); return { s, t: 0, size: 0, speed: .25 }; });
+    const bubbles = old ? old.bubbles : Array.from({ length: BUBBLES }, () => { const s = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 12), bubbleMat(kindOf(l.from) === 'event' ? 0xffffff : audio ? 0xa8eeff : 0xb6ffca)); s.visible = false; s.renderOrder = 4; scene.add(s); return { s, t: 0, size: 0, speed: .25 }; });
     next.push({ curve, tube, bubbles, link: l, audio, acc: old ? old.acc : 0 });
   });
   keep.forEach(c => { c.bubbles.forEach(b => scene.remove(b.s)); });   // cables that are gone take their bubbles with them
@@ -549,7 +594,7 @@ renderer.domElement.addEventListener('pointerdown', e => {
   const po = nearPort(e, q => q.endsWith('.out'), 20); if (po) { const from = po.split('.')[0]; startWiring(from, kindOf(from) === 'control' ? .3 : null, e); return; }   // an outlet wins over the parts in front of it
   const p = nearPort(e, q => !q.endsWith('.out'), 24); if (p) { const l = feeds(p).pop(); if (l) { unplug(l, e); return; } }
   const o = pick(e);
-  if (!o || !(o.userData.port || o.userData.link || o.userData.key || o.userData.lens || o.userData.trig)) {
+  if (!o || !(o.userData.port || o.userData.link || o.userData.key || o.userData.lens || o.userData.trig || o.userData.step !== undefined || o.userData.seqRun)) {
     const id = pickModule(e); if (!id) { emptyDown = { x: e.clientX, y: e.clientY }; return; }
     select(id); setRay(e); const g = R3[id].g, grab = ray.intersectObject(g, true).map(h => h.point)[0] || g.position.clone();
     const floor = new THREE.Plane().setFromNormalAndCoplanarPoint(camera.getWorldDirection(new THREE.Vector3()), grab);
@@ -560,6 +605,8 @@ renderer.domElement.addEventListener('pointerdown', e => {
   if (o.userData.link) { unplug(o.userData.link, e); return; }
   if (o.userData.key) { const k = o.userData.key; drag = { k, y: e.clientY, v0: M[k.mod].st[k.k] }; controls.enabled = false; try { renderer.domElement.setPointerCapture(e.pointerId); } catch (x) {} return; }
   if (o.userData.lens) { lfoButton(o.userData.lens.mod, o.userData.lens.kind); return; }
+  if (o.userData.step !== undefined) { const i = o.userData.step; M.seq.st.steps[i] = M.seq.st.steps[i] ? 0 : 1; dirty = true; renderLogic(); renderInsp(); return; }
+  if (o.userData.seqRun) { M.seq.st.run = !M.seq.st.run; dirty = true; renderLogic(); renderInsp(); return; }
   if (o.userData.trig) trigger(o.userData.trig.mod, o.userData.trig.kind);
 });
 renderer.domElement.addEventListener('pointermove', e => {
@@ -592,7 +639,7 @@ renderer.domElement.addEventListener('pointerup', e => {
 Promise.all([load('lfo.glb'), load('lfo.glb'), load('lfo.glb'), load('claw.glb'), load('claw.glb')]).then(([l1, l2, l3, c1, c2]) => {
   makeCross('cross1', l1, -1.9, -.5, 1); makeCross('cross2', l2, -.85, .7, .72); makeCross('cross3', l3, -.75, -1.0, .72);
   makeClaw('claw1', c1, .55, 0, 1); makeClaw('claw2', c2, 1.55, -.55, .85);
-  makeOutput(2.35, .75);
+  makeOutput(2.35, .75); makeSeq(.3, 1.55);
   if (saved && saved.layout) Object.entries(saved.layout).forEach(([id, t]) => { if (R3[id]) { R3[id].g.position.fromArray(t.p); R3[id].g.quaternion.fromArray(t.q); R3[id].g.updateMatrixWorld(true); } });
   rebuildCables(); linkListeners.push(rebuildCables);
   const all = new THREE.Box3(); Object.values(R3).forEach(r => all.expandByObject(r.g));
@@ -651,16 +698,21 @@ flashers.push((claw, kind) => {
 });
 
 /* ================= the loop ================= */
-let auto = true; const nextAuto = { claw1: 2, claw2: 3.2 };
-document.getElementById('auto').onclick = e => { e.stopPropagation(); auto = !auto; e.target.textContent = auto ? '⟳ auto' : '⟳ auto off'; };
+let seqAcc = 0, seqStep = -1, seqFlash = -9;
+function seqTick(dt, t) {
+  if (!M.seq.st.run) return;
+  seqAcc += dt * M.seq.st.tempo / 60 * 2;   // eighth notes
+  while (seqAcc >= 1) { seqAcc -= 1; seqStep = (seqStep + 1) % 8;
+    if (M.seq.st.steps[seqStep]) { seqFlash = t; links.filter(l => l.from === 'seq').forEach(l => { const [claw, port] = l.to.split('.'); trigger(claw, port === 't1' ? 'reverse' : 'trigger'); }); } }
+}
 const clock = new THREE.Clock();
-let lastSave = 0, prevT = 0, frameNo = 0; const occ = new THREE.Raycaster();
+let lastDrawnStep = -2, lastSave = 0, prevT = 0, frameNo = 0; const occ = new THREE.Raycaster();
 renderLogic(); renderInsp(); linkListeners.push(renderInsp, renderLogic);
 listeners.push(() => { if (masterG) masterG.gain.value = M.out.st.master; });
 function tick() {
   const t = clock.getElapsedTime(), dt = Math.min(.05, t - prevT); prevT = t;
   LFOS.forEach(id => { lfoPh[id] += rateOf(id) * dt; }); LFOS.forEach(id => { LV[id] = lfoVal(id); const h = lfoHist[id]; h.push(LV[id]); if (h.length > 141) h.shift(); }); CLAWS.forEach(compute);
-  if (auto) CLAWS.forEach(id => { if (t > nextAuto[id]) { trigger(id, 'trigger'); nextAuto[id] = t + 2.4; } });
+  seqTick(dt, t); if (seqStep !== lastDrawnStep) { lastDrawnStep = seqStep; drawSeqSteps(); }
   voices.forEach(v => { v.src.playbackRate.setTargetAtTime(Math.pow(2, live[v.claw].pitch / 12), ac.currentTime, .03); v.p.pan.setTargetAtTime(live[v.claw].pan, ac.currentTime, .03); });
   if (dirty && t - lastSave > .5) { save(); lastSave = t; }
   knobs.forEach(k => k.draw());
@@ -698,11 +750,16 @@ function tick() {
       ports[id + '.out'].ring.scale.setScalar(1 + (audible(id) ? fl : 0) * .8); });
     LFOS.forEach(id => { const q = id + '.f'; ports[q].ring.scale.setScalar(wiring ? (wiring.over === q ? 1.8 : fits(wiring.from, q) ? 1.15 + .15 * Math.sin(t * 8) : .7) : 1); });
     OUT_INS.forEach(p => ports['out.' + p].ring.scale.setScalar(wiring ? (wiring.over === 'out.' + p ? 1.8 : fits(wiring.from, 'out.' + p) ? 1.15 + .15 * Math.sin(t * 8) : .7) : 1));
+    if (R3.seq) { const sq = R3.seq, fs = Math.max(0, 1 - (t - seqFlash) * 4);
+      sq.pads.forEach((m, i) => { const on = M.seq.st.steps[i], now = i === seqStep; m.material.color.set(on ? 0xe8edf2 : 0x1f3f8f); m.material.emissive.setRGB(now ? .25 + .5 * fs : 0, now ? .6 * (on ? 1 : .3) + .3 * fs : 0, now ? .3 : 0); m.position.y = .095 - (now && on ? .01 * fs : 0); });
+      const f = frac('tempo', M.seq.st.tempo); if (Math.abs(f - sq.lastF) > .002) { sq.val.geometry.dispose(); sq.val.geometry = new THREE.TorusGeometry(.095, .009, 8, 64, Math.max(.01, f * Math.PI * 1.5)); sq.lastF = f; }
+      sq.tag.textContent = 'tempo ' + SPEC.tempo.fmt(M.seq.st.tempo); sq.run.material.color.set(M.seq.st.run ? 0x46d36a : 0x5a5a5a); }
+    CLAWS.forEach(id => ['t1', 't2'].forEach(p => { const q = id + '.' + p; if (ports[q]) ports[q].ring.scale.setScalar(wiring ? (wiring.over === q ? 1.8 : fits(wiring.from, q) ? 1.15 + .15 * Math.sin(t * 8) : .7) : 1); }));
     R3.out.meter.forEach(b => { b.scale.y = .05 + level * 3; b.position.y = .3 + .15 * b.scale.y; }); R3.out.cone.position.z = .18 + level * .03;
     // the hoses: how busy each one is, its bands and its bubbles (spawned while something flows, riding to the target)
     cables.forEach(c => {
-      const act = c.audio ? Math.max(flashAmt(c.link.from), voices.some(v => v.claw === c.link.from) ? .5 : 0) : .25 + .75 * Math.abs(LV[c.link.from]) * Math.min(1, M[c.link.from].st.freq);
-      const u = c.tube.material.uniforms; u.time.value = t; u.activity.value = act; u.speed.value = c.audio ? 1.2 : .4 + M[c.link.from].st.freq * .4;
+      const act = c.link.from === 'seq' ? Math.max(0, 1 - (t - seqFlash) * 3) : c.audio ? Math.max(flashAmt(c.link.from), voices.some(v => v.claw === c.link.from) ? .5 : 0) : .25 + .75 * Math.abs(LV[c.link.from]) * Math.min(1, M[c.link.from].st.freq);
+      const u = c.tube.material.uniforms; u.time.value = t; u.activity.value = act; u.speed.value = c.link.from === 'seq' ? M.seq.st.tempo / 60 : c.audio ? 1.2 : .4 + M[c.link.from].st.freq * .4;
       c.acc += dt * (c.audio ? 12 * act : 1.5 + 5 * act);
       while (c.acc > 1) { c.acc -= 1; const free = c.bubbles.find(b => b.size === 0); if (free) { free.t = 0; free.size = .3 + .7 * Math.random(); free.speed = .18 + .12 * Math.random() + (c.audio ? .15 : 0); free.off = new THREE.Vector2((Math.random() - .5) * .5, (Math.random() - .5) * .5); } }
       c.bubbles.forEach(b => {
