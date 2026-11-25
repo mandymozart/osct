@@ -242,11 +242,9 @@ function spore(x, y, kind, title, left, right, extra = '', cls = '') {
 let insideClaw = 'claw1';
 spore(8, 30, 'face · in', 'Claw', [], [pin('evt', '1 reverse', 'f1'), pin('evt', '2 trigger', 'f2'), pin('ctl', 'a · pitch', 'fa', 'va'), pin('ctl', 'b · start', 'fb', 'vb'), pin('ctl', 'c · length', 'fc', 'vc'), pin('ctl', 'd · pan', 'fd', 'vd')], '', 'edge');
 const spSample = spore(160, 30, 'sample', 'field-rec-tide.wav', [pin('evt', 'play ' + xp('2'), 'sPlay'), pin('evt', 'reverse ' + xp('1'), 'sRev'), pin('ctl', 'semi ' + xp('a'), 'sSemi'), pin('ctl', 'start ' + xp('b'), 'sStart'), pin('ctl', 'length ' + xp('c'), 'sLen')], [pin('aud', 'out', 'sOut')], '<div class="val" id="vrev"></div>');
-spore(160, 200, 'env', 'Swell', [pin('evt', 'gate', 'eGate')], [pin('ctl', 'level', 'eLvl')], '<div class="val">a 250 ms · d 0.6 s</div>');
-spore(330, 30, 'filter', 'Drive → LP', [pin('aud', 'in', 'fIn')], [pin('aud', 'out', 'fOut')], '<div class="val">2.4 kHz · Q 6.5</div>');
-spore(330, 120, 'vca', 'Amp', [pin('aud', 'in', 'vIn'), pin('ctl', 'cv', 'vCv')], [pin('aud', 'out', 'vOut')], '<div class="val">⇱ volume</div>');
-spore(330, 215, 'pan', 'Stereo', [pin('aud', 'in', 'pIn'), pin('ctl', 'pan ' + xp('d'), 'pPan')], [pin('aud', 'out', 'pOut')]);
-spore(478, 215, 'face · out', 'Claw', [pin('aud', 'out', 'oIn')], [], '', 'edge');
+spore(330, 30, 'vca', 'Amp', [pin('aud', 'in', 'vIn')], [pin('aud', 'out', 'vOut')], '<div class="val">⇱ volume</div>');
+spore(330, 125, 'pan', 'Stereo', [pin('aud', 'in', 'pIn'), pin('ctl', 'pan ' + xp('d'), 'pPan')], [pin('aud', 'out', 'pOut')]);
+spore(478, 125, 'face · out', 'Claw', [pin('aud', 'out', 'oIn')], [], '', 'edge');
 
 /* ================= face 1: the Logic view ================= */
 const logic = document.getElementById('logic');
@@ -392,9 +390,9 @@ function center(container, sel) { const el = container.querySelector(sel); if (!
 function wire(a, b, color, w, glow) { if (!a || !b) return ''; const mx = Math.max(30, Math.abs(b[0] - a[0]) / 2); return `<path d="M${a[0]},${a[1]} C${a[0] + mx},${a[1]} ${b[0] - mx},${b[1]} ${b[0]},${b[1]}" stroke="${color}" stroke-width="${w}" fill="none" opacity="${.5 + .5 * glow}"/>`; }
 function drawWires() {
   const P = s => center(inside, `[data-pin="${s}"]`), fa = flashAmt(insideClaw);
-  document.getElementById('w-inside').innerHTML = [wire(P('f1'), P('sRev'), '#f3f3f0', 1.6, fa), wire(P('f2'), P('sPlay'), '#f3f3f0', 1.6, fa), wire(P('f2'), P('eGate'), '#f3f3f0', 1.6, fa),
+  document.getElementById('w-inside').innerHTML = [wire(P('f1'), P('sRev'), '#f3f3f0', 1.6, fa), wire(P('f2'), P('sPlay'), '#f3f3f0', 1.6, fa),
     wire(P('fa'), P('sSemi'), '#46d36a', 2, .6), wire(P('fb'), P('sStart'), '#46d36a', 2, .5), wire(P('fc'), P('sLen'), '#46d36a', 2, .4), wire(P('fd'), P('pPan'), '#46d36a', 2, .5),
-    wire(P('sOut'), P('fIn'), '#19b8d8', 2, fa), wire(P('fOut'), P('vIn'), '#19b8d8', 2, fa), wire(P('eLvl'), P('vCv'), '#46d36a', 2, fa),
+    wire(P('sOut'), P('vIn'), '#19b8d8', 2, fa),
     wire(P('vOut'), P('pIn'), '#19b8d8', 2, fa), wire(P('pOut'), P('oIn'), '#19b8d8', 2, fa)].join('');
   const Q = s => center(logic, `[data-lpin="${s}"]`);
   document.getElementById('w-logic').innerHTML = links.map(l => kindOf(l.from) === 'control'
@@ -862,13 +860,13 @@ sndBtn.onclick = e => { e.stopPropagation(); if (!ac || ac.state !== 'running' |
 function playSound(claw) {
   if (!soundOn || !ac || ac.state !== 'running' || !audible(claw) || !live[claw]) return;
   const s = M[claw].st, L = live[claw], t = ac.currentTime;
-  const src = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain(), p = ac.createStereoPanner();
+  const src = ac.createBufferSource(), g = ac.createGain(), p = ac.createStereoPanner();
   const own = SAMPLES[claw], B = own ? (s.reverse ? own.rev : own.buf) : (s.reverse ? sampleRev : sample);
   src.buffer = B; src.playbackRate.value = Math.pow(2, L.pitch / 12);
   const off = L.start * B.duration, len = Math.max(.05, Math.min(L.length, B.duration - off));
-  f.type = 'lowpass'; f.frequency.value = 2400; f.Q.value = 4; p.pan.value = L.pan;
+  p.pan.value = L.pan;
   g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(s.volume, t + .01); g.gain.setValueAtTime(s.volume, t + Math.max(.02, len - .12)); g.gain.linearRampToValueAtTime(0, t + len);
-  src.connect(f).connect(g).connect(p).connect(masterG); src.start(t, off, len + .02);
+  src.connect(g).connect(p).connect(masterG); src.start(t, off, len + .02);
   const v = { claw, src, p }; voices.push(v); src.onended = () => voices.splice(voices.indexOf(v), 1);
 }
 function playClick(freq) { if (!soundOn || !ac || ac.state !== 'running') return; const t = ac.currentTime, o = ac.createOscillator(), g = ac.createGain(); o.frequency.value = freq; g.gain.setValueAtTime(.1, t); g.gain.exponentialRampToValueAtTime(.001, t + .06); o.connect(g).connect(masterG); o.start(t); o.stop(t + .07); }
