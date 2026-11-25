@@ -323,6 +323,16 @@ and one in the inspector."*
   front of it (29, 13, 26, 15) is a generator artefact and hidden (*"that artefact in fact is a generator error"*). The HUD is reduced
   to a word per port and, beside each arc, its name and value (*"remove the numbers only show the value … and the name"*). Sound: the
   button starts it while it is not running (it switched it off before); checked running with voices on a trigger – not heard here.
+- Round 7 – a patchable little rig (Tilman: pan inlet, a free LFO, phase invert, a second claw, wire both into the master; glass
+  hoses with bubbles as the SCUTOONS deck; move and rotate the models; keep it in local storage; an LFO inlet so two LFOs can be wired
+  into each other; ports hidden behind the model and dimmed once used; the jaw about its hinge). The demo is now a general model:
+  modules (lfo, sampler, output) with ports, one list of links (control: an LFO's mod onto a sampler's a–d or another LFO's rate `f`;
+  audio: a sampler's out onto the Output's in 1–3) – every face draws from it; a claw sounds only through a cable to the Output. Each
+  LFO integrates its own phase, so a rate bent by another LFO glides (±2 octaves at full depth). Pitch and pan sit on the body's two
+  side ports, found from its outermost vertices. Hoses: an additive fresnel tube with bands flowing to the target, bubbles inside
+  (60 % of the radius, a bright rim and a highlight, spawned while something flows) – the deck's look (`space.wgsl` fs_tube /
+  fs_ghost). Move / Rotate attach three's TransformControls to a model (its ports ride along). State in `localStorage`
+  (`osct-claw-demo-v2`; Reset forgets it). Needs `three/jsm/controls/TransformControls.js` beside the page as well.
 - Demo: `agents/design/claw-faces/index.html` – the Claw (Croiser Claw Node) and two LFOs (Twin Key Gyro LFO) with one live state:
   the inside drawn blueprint-style, face 1 the Logic cards, face 2 the inspector, face 3 three.js with the models and wires (beads run
   with the LFOs, the jaw follows *pitch*, a click on the claw triggers). To run it: copy the two `.glb` from the SCUTOONS character
