@@ -235,14 +235,126 @@
   .xrow { display: grid; grid-template-columns: 70px 60px 1fr; align-items: center; padding: 3px 8px; border-bottom: 1px solid #f0f0f0; }
   .xrow b { font: 500 11px var(--mono); } .xp { border: 1px solid #cfcfcf; padding: 1px 6px; color: #6b6b6b; justify-self: start; }
   .xp.on { border-color: #1e1e1e; color: #1e1e1e; font-weight: 600; }
+
+  /* --- compare: Max · TouchDesigner · OSCT (schematic, the same claw + LFO in each) --- */
+  .cmpf { flex-direction: column; background: #f5f5f5; color: #1e1e1e; padding: 16px; gap: 10px; }
+  .cmpgrid { display: grid; grid-template-columns: 110px repeat(3, 1fr); gap: 8px; }
+  .cmpgrid .ch { font-weight: 700; font-size: 14px; padding: 4px 0; }
+  .cmpgrid .ch small { display: block; font-weight: 400; color: #6b6b6b; font-size: 11px; }
+  .cmpgrid .rl { font-weight: 600; font-size: 11px; color: #6b6b6b; text-transform: uppercase; letter-spacing: .05em; padding-top: 8px; }
+  .cell { background: #fff; border: 1px solid #e0e0e0; padding: 8px; position: relative; min-height: 150px; font-size: 11px; }
+  .cell .cap { color: #6b6b6b; font-size: 10.5px; margin-top: 6px; line-height: 1.35; }
+  .cv { position: relative; height: 120px; background: radial-gradient(circle, rgba(0,0,0,.12) 1px, transparent 1.2px) 0 0/12px 12px, #fafafa; border: 1px solid #eee; }
+  .cv > svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .tile .tv svg { width: 100%; height: 100%; display: block; }
+  .ob { position: absolute; border: 1px solid #1e1e1e; background: #fff; font: 10px var(--mono); padding: 2px 5px; white-space: nowrap; }
+  .ob.ui { border-radius: 3px; background: #f0f0f0; }
+  .ob .inl { position: absolute; top: -3px; width: 6px; height: 3px; background: #1e1e1e; }
+  .ob .outl { position: absolute; bottom: -3px; width: 6px; height: 3px; background: #1e1e1e; }
+  .pres { height: 120px; border: 1px solid #1e1e1e; background: #fff; position: relative; }
+  .pres .ttl { position: absolute; left: 6px; top: 4px; font-weight: 600; }
+  .mini { display: inline-flex; flex-direction: column; align-items: center; font-size: 9px; color: #6b6b6b; }
+  .dial { width: 26px; height: 26px; border-radius: 50%; border: 3px solid #d0d0d0; border-top-color: #1e1e1e; border-right-color: #1e1e1e; }
+  .pbtn { border: 1px solid #1e1e1e; padding: 2px 6px; font-size: 10px; background: #fff; }
+  .pbtn.on { background: #1e1e1e; color: #fff; }
+  .tile { position: absolute; width: 96px; border: 1px solid #9a9a9a; background: #fff; font-size: 10px; }
+  .tile .tn { padding: 1px 4px; background: #e9e9e9; display: flex; justify-content: space-between; }
+  .tile .tv { height: 44px; background: #222; position: relative; overflow: hidden; }
+  .tile .flags { display: flex; gap: 2px; padding: 1px 3px; }
+  .tile .flags i { width: 7px; height: 7px; border-radius: 50%; background: #ccc; display: block; }
+  .tile .flags i.on { background: #4a7ad0; }
+  .tparams { border: 1px solid #ccc; background: #fff; }
+  .tparams .tabs3 { display: flex; font-size: 10px; border-bottom: 1px solid #ccc; } .tparams .tabs3 span { padding: 2px 6px; color: #6b6b6b; } .tparams .tabs3 span.on { color: #1e1e1e; background: #eee; }
+  .tp { display: grid; grid-template-columns: 62px 1fr; align-items: center; padding: 2px 6px; font-size: 10px; gap: 4px; }
+  .tp .bar { height: 10px; background: #e6e6e6; position: relative; } .tp .bar i { position: absolute; left: 0; top: 0; bottom: 0; background: #7a7a7a; }
+  .tp .pul { border: 1px solid #999; padding: 0 5px; justify-self: start; }
+  .tp.bound span:first-child::after { content: " ⛓"; color: #4a7ad0; }
+  .ok { position: absolute; border: 1px solid #cfcfcf; background: #fff; font-size: 10px; }
+  .ok .h { background: #f5f5f5; padding: 1px 5px; border-bottom: 1px solid #e6e6e6; font-weight: 600; }
+  .ok .r { padding: 0 5px; display: flex; align-items: center; gap: 3px; line-height: 14px; }
+  .lesson { background: #fff; border: 1px solid #1e1e1e; padding: 8px 10px; font-size: 11.5px; line-height: 1.45; }
+  .lesson b { font-weight: 700; }
 </style>
 </head>
 <body>
 <div class="draftbar"><b>Sound design drafts (#373)</b>
-  <a href="#module">Modules (round 4)</a><a href="#inside">Inside a module</a><a href="#weave">Weave (round 2)</a><a href="#assign">Knobs + assign (round 3)</a><a href="#flow">Round 1: flow &amp; interfaces</a><a href="#app">Experience: the 2D app's slots</a><a href="#preset">Preset</a><a href="#target">Target: in place</a><a href="#mix">Mix: buses and patches</a>
+  <a href="#compare">Max · TD · OSCT</a><a href="#module">Modules (round 4)</a><a href="#inside">Inside a module</a><a href="#weave">Weave (round 2)</a><a href="#assign">Knobs + assign (round 3)</a><a href="#flow">Round 1: flow &amp; interfaces</a><a href="#app">Experience: the 2D app's slots</a><a href="#preset">Preset</a><a href="#target">Target: in place</a><a href="#mix">Mix: buses and patches</a>
 </div>
 
 
+
+
+<!-- ============ COMPARE (Max · TouchDesigner · OSCT) ============ -->
+<section class="frame cmpf" id="compare">
+  <div class="cmpgrid">
+    <div></div>
+    <div class="ch">Max / MSP<small>two views of one patcher</small></div>
+    <div class="ch">TouchDesigner<small>a component (COMP) with custom parameters</small></div>
+    <div class="ch">OSCT (round 4)<small>a module: a face and an inside</small></div>
+
+    <div class="rl">The inside</div>
+    <div class="cell"><div class="cv"><svg>
+  <path d="M30,22 L30,44" stroke="#1e1e1e" stroke-width="1.5"/><path d="M95,22 L60,44" stroke="#1e1e1e" stroke-width="1.5"/>
+  <path d="M160,22 L95,44" stroke="#1e1e1e" stroke-width="1.5"/><path d="M60,62 L60,82" stroke="#d4a000" stroke-width="3" stroke-dasharray="5 2"/>
+  <path d="M60,100 L60,112" stroke="#d4a000" stroke-width="3" stroke-dasharray="5 2"/></svg>
+  <div class="ob" style="left:12px;top:6px">inlet 1 <span class="outl" style="left:3px"></span></div>
+  <div class="ob" style="left:78px;top:6px">inlet 2</div><div class="ob" style="left:140px;top:6px">inlet 3</div>
+  <div class="ob ui" style="left:200px;top:6px">live.dial pitch</div>
+  <div class="ob" style="left:20px;top:44px">groove~ tide 2 @loop 1</div>
+  <div class="ob" style="left:20px;top:82px">*~ 0.5</div><div class="ob" style="left:20px;top:104px">outlet</div>
+  <div class="ob ui" style="left:170px;top:60px">button</div><div class="ob ui" style="left:170px;top:84px">live.dial start</div>
+</div><div class="cap"><b>Patching view.</b> Every object and cord. <code>inlet</code> / <code>outlet</code> objects make the ports, ordered left to right by their x position, with <i>assist</i> text. UI objects marked <i>Include in Presentation</i> also appear on the face.</div></div>
+    <div class="cell"><div class="cv"><svg>
+  <path d="M60,30 C80,30 80,30 100,30" stroke="#9a9a9a" stroke-width="2"/><path d="M196,30 C210,30 210,80 222,80" stroke="#9a9a9a" stroke-width="2"/></svg>
+  <div class="tile" style="left:6px;top:6px;width:54px"><div class="tn">in1</div><div class="tv" style="height:20px"></div></div>
+  <div class="tile" style="left:100px;top:6px"><div class="tn">audiofilein1 <span>⇢</span></div><div class="tv"><svg><polyline points="0,22 10,8 20,30 30,12 40,26 50,6 60,28 70,14 80,24 96,18" stroke="#6fd38a" fill="none"/></svg></div><div class="flags"><i class="on"></i><i></i><i></i></div></div>
+  <div class="tile" style="left:222px;top:62px;width:54px"><div class="tn">out1</div><div class="tv" style="height:20px"></div></div>
+  <div style="position:absolute;left:6px;bottom:4px;font-size:9.5px;color:#4a7ad0">pitch par ⛓ bound to parent().par.Pitch</div></div><div class="cap"><b>The COMP's network</b> (dive in with i). <code>in</code> / <code>out</code> operators make its connectors. Each inner parameter is <b>bound</b> or given an expression pointing at the COMP's own custom parameter.</div></div>
+    <div class="cell"><div class="cv"><svg><path d="M64,28 C80,28 80,26 96,26" stroke="#2f9e4a" stroke-width="2"/><path d="M64,46 C80,46 80,40 96,40" stroke="#22271e" stroke-width="1.5"/>
+  <path d="M190,26 C210,26 210,26 224,26" stroke="#0089a8" stroke-width="2"/></svg>
+  <div class="ok" style="left:0;top:6px;width:64px;border-color:#1e1e1e"><div class="h" style="background:#1e1e1e;color:#fff">face · in</div><div class="r">a pitch <svg width="8" height="8" style="position:static"><circle cx="4" cy="4" r="3.5" fill="#2f9e4a"/></svg></div><div class="r">2 trig <svg width="8" height="8" style="position:static"><polygon points="0,0 8,4 0,8" fill="#22271e"/></svg></div></div>
+  <div class="ok" style="left:96px;top:6px;width:94px"><div class="h">sample</div><div class="r"><svg width="8" height="8" style="position:static"><circle cx="4" cy="4" r="3.5" fill="#2f9e4a"/></svg> semi ⇱a</div><div class="r"><svg width="8" height="8" style="position:static"><polygon points="0,0 8,4 0,8" fill="#22271e"/></svg> play ⇱2</div></div>
+  <div class="ok" style="left:224px;top:6px;width:54px;border-color:#1e1e1e"><div class="h" style="background:#1e1e1e;color:#fff">face · out</div><div class="r">out <svg width="8" height="8" style="position:static"><rect width="8" height="8" fill="#0089a8"/></svg></div></div>
+  <div style="position:absolute;left:6px;bottom:4px;font-size:9.5px;color:#6b6b6b">⇱ expose on an inner spore makes the face</div></div><div class="cap"><b>A Logic level</b> (↘ Enter). The face is the level's edge. <b>⇱ Expose</b> on an inner spore's knob or trigger puts it on the face, as an inlet, a trigger or a knob.</div></div>
+
+    <div class="rl">The face</div>
+    <div class="cell"><div class="pres"><span class="ttl">claw (presentation)</span>
+  <div style="position:absolute;left:10px;top:30px;display:flex;gap:10px">
+  <span class="mini"><span class="dial"></span>pitch</span><span class="mini"><span class="dial"></span>start</span><span class="mini"><span class="dial"></span>length</span></div>
+  <div style="position:absolute;right:10px;top:34px;display:flex;flex-direction:column;gap:6px"><span class="pbtn">⇄ reverse</span><span class="pbtn on">▶ trigger</span></div>
+  <div style="position:absolute;left:10px;bottom:8px;width:60%;height:16px;background:repeating-linear-gradient(90deg,#999 0 1px,transparent 1px 3px)"></div></div><div class="cap"><b>Presentation view:</b> the same objects, <b>laid out freely by the author</b> (their own position and size). With Max for Live, parameter-mode objects (name, range, unit) are what the host sees. Presets come from <code>pattrstorage</code>, which can interpolate between them.</div></div>
+    <div class="cell"><div class="tparams"><div class="tabs3"><span class="on">Claw</span><span>Sample</span><span>Common</span></div>
+  <div class="tp bound"><span>Pitch</span><span class="bar"><i style="width:40%"></i></span></div>
+  <div class="tp bound"><span>Start</span><span class="bar"><i style="width:12%"></i></span></div>
+  <div class="tp bound"><span>Length</span><span class="bar"><i style="width:70%"></i></span></div>
+  <div class="tp"><span>Reverse</span><span class="pul">Pulse</span></div>
+  <div class="tp"><span>Trigger</span><span class="pul">Pulse</span></div>
+  <div class="tp" style="color:#6b6b6b"><span>+ Customize Component…</span><span></span></div></div><div class="cap"><b>Custom parameters</b> (Customize Component): pages of typed parameters, including Float, Menu and <b>Pulse</b> (a trigger), shown in the <b>parameter dialog</b>. That dialog is TouchDesigner's inspector, and it is the face. A built panel UI (widgets) is a second, laid-out face.</div></div>
+    <div class="cell"><div class="tparams" style="border-color:#e0e0e0"><div class="tabs3"><span class="on">Inspector · Claw</span><span>Preset Tidal ▾</span></div>
+  <div style="display:flex;gap:6px;padding:4px 6px"><span class="pbtn" style="flex:1;text-align:center">1 ⇄ Reverse</span><span class="pbtn on" style="flex:1;text-align:center">2 ▶ Trigger</span></div>
+  <div style="display:flex;gap:10px;padding:2px 8px"><span class="mini"><span class="dial"></span>pitch</span><span class="mini"><span class="dial"></span>start</span><span class="mini"><span class="dial"></span>length</span><span class="mini"><span class="dial"></span>volume</span></div>
+  <div class="tp"><span>a · pitch</span><span style="color:#2f9e4a">← Cross 1 +40 % · Cross 2 +15 %</span></div>
+  <div class="tp"><span>b · start</span><span style="color:#2f9e4a">← Cross 2 +30 %</span></div></div><div class="cap"><b>The inspector</b> is the face's control surface: triggers, knobs, presets, and each inlet with what feeds it. It is laid out automatically from the exposed list.</div></div>
+
+    <div class="rl">The face in place</div>
+    <div class="cell"><div class="cv"><svg><path d="M40,26 L70,60" stroke="#1e1e1e" stroke-width="1.5"/><path d="M70,98 L70,112" stroke="#d4a000" stroke-width="3" stroke-dasharray="5 2"/></svg>
+  <div class="ob" style="left:12px;top:8px">cycle~ 0.6</div>
+  <div class="ob" style="left:60px;top:60px;padding:0;width:170px;height:38px;border-width:2px">
+    <div style="display:flex;gap:6px;padding:2px 4px;font-family:var(--font)"><span class="mini"><span class="dial" style="width:18px;height:18px"></span></span><span class="mini"><span class="dial" style="width:18px;height:18px"></span></span><span class="pbtn" style="font-size:9px">▶</span><span style="font-size:9px;color:#6b6b6b">bpatcher claw</span></div></div>
+  <div class="ob" style="left:60px;top:104px">dac~</div></div><div class="cap"><b>bpatcher</b> embeds the patcher's <b>presentation view</b> as live UI inside the parent patch. Without it, a subpatcher or abstraction shows only as a box with ports.</div></div>
+    <div class="cell"><div class="cv"><svg><path d="M100,40 C120,40 120,40 140,40" stroke="#9a9a9a" stroke-width="2"/>
+  <path d="M60,92 C100,92 100,64 140,64" stroke="#4a7ad0" stroke-width="1.5" stroke-dasharray="3 2"/></svg>
+  <div class="tile" style="left:6px;top:6px"><div class="tn">lfo1 CHOP</div><div class="tv"><svg><polyline points="0,40 16,6 32,40 48,6 64,40 80,6 96,40" stroke="#6fd38a" fill="none"/></svg></div><div class="flags"><i class="on"></i><i></i></div></div>
+  <div class="tile" style="left:140px;top:6px;width:130px;border:2px solid #4a7ad0"><div class="tn">claw (COMP) <span>viewer ●</span></div>
+    <div class="tv" style="background:#f4f4f4;height:62px;padding:3px;display:flex;gap:4px;align-items:center"><span class="mini"><span class="dial" style="width:16px;height:16px"></span>pitch</span><span class="mini"><span class="dial" style="width:16px;height:16px"></span>start</span><span class="pbtn" style="font-size:9px">▶</span></div></div>
+  <div style="position:absolute;left:6px;top:84px;font-size:9.5px;color:#4a7ad0">export: lfo1/chan1 → claw.par.Pitch</div></div><div class="cap">Every <b>node tile previews its output</b> (a wave, a texture, a table). A panel COMP with the <b>viewer flag</b> on shows its UI in the tile, and you can use it there. An LFO CHOP drives a parameter by <b>export</b> (drag a channel onto it) or by a reference.</div></div>
+    <div class="cell"><div class="cv"><svg><path d="M104,30 C120,30 120,52 140,52" stroke="#2f9e4a" stroke-width="2"/></svg>
+  <div class="ok" style="left:6px;top:6px;width:98px"><div class="h">Cross 1 · lfo</div><div class="r" style="gap:6px"><span class="dial" style="width:14px;height:14px;border-width:2px"></span><span class="dial" style="width:14px;height:14px;border-width:2px"></span><span class="dial" style="width:14px;height:14px;border-width:2px"></span></div><div class="r" style="justify-content:flex-end">mod <svg width="8" height="8" style="position:static"><circle cx="4" cy="4" r="3.5" fill="#2f9e4a"/></svg></div></div>
+  <div class="ok" style="left:140px;top:6px;width:136px;border:2px solid #1e1e1e"><div class="h">Claw · module ↘</div><div class="r"><svg width="8" height="8" style="position:static"><polygon points="0,0 8,4 0,8" fill="#22271e"/></svg> 2 trigger <span class="pbtn" style="font-size:8px;padding:0 3px">push</span></div><div class="r"><svg width="8" height="8" style="position:static"><circle cx="4" cy="4" r="3.5" fill="#2f9e4a"/></svg> a · pitch</div>
+    <div class="r" style="gap:6px"><span class="dial" style="width:14px;height:14px;border-width:2px"></span><span class="dial" style="width:14px;height:14px;border-width:2px"></span><span class="dial" style="width:14px;height:14px;border-width:2px"></span></div><div class="r" style="justify-content:flex-end">out <svg width="8" height="8" style="position:static"><rect width="8" height="8" fill="#0089a8"/></svg></div></div></div><div class="cap"><b>The module card</b> shows the face's ports and up to eight knobs, small. <b>◎ Assign</b> pulls an exposed outlet onto an inlet, and the inlet sums what arrives, each with its depth.</div></div>
+  </div>
+  <div class="lesson"><b>What OSCT could take.</b> From <b>Max</b>: a face the author can <b>lay out</b> (the presentation view), with the automatic inspector layout as the default; port order following that layout; assist text as help; <b>preset morphing</b> (pattrstorage). From <b>TouchDesigner</b>: a <b>live preview on every card</b> (an LFO's wave, a sample's waveform, a bus meter); a per-card <b>viewer flag</b> that makes the face usable right on the card; typed face parameters including <b>Pulse</b> = our triggers; <b>bind</b> as the word for exposing (the inner parameter follows the face's). Both agree with round 4: one inside, one face, and the face can be drawn both in the inspector and in place.</div>
+</section>
 
 <!-- ============ MODULE (round 4, day) ============ -->
 <section class="frame dayf" id="module">
@@ -583,6 +695,8 @@ feedback("tap")  <i>// emits ui.tap + vibration
 
 <script>
   const NOTES = {
+    compare: ["A schematic comparison drawn from general knowledge of Max 8/9 (with Max for Live) and TouchDesigner, not from their screens: the same claw and LFO in each. Their own UI is only suggested here.",
+              "Rows: the inside, the face, the face in place. The lesson box lists what OSCT could take."],
     module: ["Round 4, day scheme: the Logic view wires the modules' faces. The claw (a sampler module) has triggers 1 reverse and 2 trigger, which can be pushed by hand or fired by an event; inlets a pitch, b start and c length; and an audio out. Three cross modules (LFOs) each show their four knobs: amplitude, phase, offset and frequency.",
              "Many modulators can feed one inlet: Cross 1 and Cross 2 both feed a · pitch (the inlet sums them, each thread with its depth); Cross 2 also feeds b · start, and Cross 3 feeds c · length. Assign is pulling an exposed outlet onto an inlet.",
              "The inspector is the face's control surface: the trigger buttons, the knobs (with the modulation arcs), and each inlet with what feeds it and at what depth. The preset picker belongs to the module; ↘ Enter goes inside.",
