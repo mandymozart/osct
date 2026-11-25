@@ -24,7 +24,9 @@
   .gridbg { background: linear-gradient(var(--grid) 1px, transparent 1px) 0 0/20px 20px, linear-gradient(90deg, var(--grid) 1px, transparent 1px) 0 0/20px 20px, var(--bg); }
   #inside { grid-column: 1; grid-row: 2; } #logic { grid-column: 1; grid-row: 3; } #view3d { grid-column: 2; grid-row: 2 / 4; }
   #insp { grid-column: 3; grid-row: 2 / 4; background: var(--panel); overflow: auto; }
-  svg.wires { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  svg.wires { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 0; }
+  .world { position: absolute; left: 0; top: 0; transform-origin: 0 0; z-index: 1; } #inside, #logic { cursor: grab; touch-action: none; }
+  .card .ch, .sp .sh { cursor: move; }
   .pin { display: flex; align-items: center; gap: 5px; padding: 0 6px; height: 15px; white-space: nowrap; }
   .col.r .pin { flex-direction: row-reverse; }
   .pin s { width: 9px; height: 9px; display: inline-block; text-decoration: none; flex: none; }
@@ -134,7 +136,7 @@ SEQS.forEach(id => { const st = M[id].st;   // a sequencer saved with a step lis
   delete st.tempo; ['steps', 'pulses', 'rotate', 'div'].forEach(k => { st[k] = Number(st[k]) || 0; }); st.steps = Math.max(1, st.steps); if (![1, 2, 4].includes(st.div)) st.div = 2; });
 if (saved && !(saved.st && saved.st.clock)) SEQS.forEach(id => { if (!links.some(l => l.from === 'clock' && l.to === id + '.clk')) links.push({ from: 'clock', to: id + '.clk' }); });   // saved before the clock: every sequencer follows it
 let dirty = false;
-const save = () => { try { localStorage.setItem(STORE, JSON.stringify({ st: Object.fromEntries(Object.keys(M).map(id => [id, M[id].st])), links, layout: layoutNow(), auto: autoLayout })); } catch (e) {} dirty = false; };
+const save = () => { try { localStorage.setItem(STORE, JSON.stringify({ st: Object.fromEntries(Object.keys(M).map(id => [id, M[id].st])), links, layout: layoutNow(), auto: autoLayout, views: VIEWS, nodePos: NODE_POS })); } catch (e) {} dirty = false; };
 let autoLayout = !saved || saved.auto !== false;
 const layoutNow = () => Object.fromEntries(Object.entries(R3).map(([id, r]) => [id, { p: r.g.position.toArray(), q: r.g.quaternion.toArray() }]));
 
@@ -231,13 +233,38 @@ function lfoButton(id, kind) {
 const flashAmt = id => Math.max(0, 1 - (performance.now() / 1000 - lastTrig[id]) * 1.5);
 
 /* ================= the inside (OSCT Logic) ================= */
-const inside = document.getElementById('inside');
+const VIEWS = {}, NODE_POS = (saved && saved.nodePos) || {};
+function nodeView(pane, key) {
+  const w = document.createElement('div'); w.className = 'world'; pane.appendChild(w);
+  const v = VIEWS[key] = Object.assign({ x: 0, y: 0, s: 1 }, (saved && saved.views && saved.views[key]) || {});
+  const apply = () => { w.style.transform = `translate(${v.x}px, ${v.y}px) scale(${v.s})`; }; apply();
+  pane.addEventListener('wheel', e => { e.preventDefault(); const r = pane.getBoundingClientRect(), cx = e.clientX - r.left, cy = e.clientY - r.top;
+    const s2 = clamp(v.s * Math.exp(-e.deltaY * .0015), .35, 2.5); v.x = cx - (cx - v.x) * s2 / v.s; v.y = cy - (cy - v.y) * s2 / v.s; v.s = s2; apply(); dirty = true; }, { passive: false });
+  let pan = null, node = null;
+  pane.addEventListener('pointerdown', e => {
+    const head = e.target.closest('.ch, .sh'), card = e.target.closest('.card, .sp');
+    if (head && card && !e.target.closest('button, .knob, .pin')) {   // a node, by its head
+      node = { el: card, key: key + ':' + (card.dataset.mod || card.dataset.kind), x0: e.clientX, y0: e.clientY, l0: parseFloat(card.style.left), t0: parseFloat(card.style.top), moved: false };
+      pane.setPointerCapture(e.pointerId); e.preventDefault(); return; }
+    if (!card) { pan = { x0: e.clientX, y0: e.clientY, vx: v.x, vy: v.y }; pane.setPointerCapture(e.pointerId); pane.style.cursor = 'grabbing'; }
+  });
+  pane.addEventListener('pointermove', e => {
+    if (node) { const dx = (e.clientX - node.x0) / v.s, dy = (e.clientY - node.y0) / v.s; if (Math.abs(dx) + Math.abs(dy) > 2) node.moved = true;
+      node.el.style.left = (node.l0 + dx) + 'px'; node.el.style.top = (node.t0 + dy) + 'px'; NODE_POS[node.key] = [node.l0 + dx, node.t0 + dy]; dirty = true; }
+    else if (pan) { v.x = pan.vx + e.clientX - pan.x0; v.y = pan.vy + e.clientY - pan.y0; apply(); dirty = true; }
+  });
+  pane.addEventListener('pointerup', () => { if (node && node.moved) node.el.dataset.dragged = '1'; node = null; pan = null; pane.style.cursor = ''; });
+  pane.addEventListener('dblclick', e => { if (e.target.closest('.card, .sp')) return; v.x = 0; v.y = 0; v.s = 1; apply(); dirty = true; });   // double-click the ground: back to the start
+  return w;
+}
+const placed = (key, x, y) => NODE_POS[key] || [x, y];
+const inside = document.getElementById('inside'), insideWorld = nodeView(inside, 'inside');
 const pin = (cls, label, id, val) => `<div class="pin" data-pin="${id || ''}"><s class="${cls}"></s>${label}${val ? ` <em id="${val}"></em>` : ''}</div>`;
 const xp = t => `<span class="xp">⇱ ${t}</span>`;
 function spore(x, y, kind, title, left, right, extra = '', cls = '') {
-  const d = document.createElement('div'); d.className = 'sp ' + cls; d.style.left = x + 'px'; d.style.top = y + 'px';
+  const d = document.createElement('div'); d.className = 'sp ' + cls; d.dataset.kind = kind; [x, y] = placed('inside:' + kind, x, y); d.style.left = x + 'px'; d.style.top = y + 'px';
   d.innerHTML = `<div class="sh"><div><small>${kind}</small><b>${title}</b></div></div><div class="rows"><div class="col">${left.join('')}</div><div class="col r">${right.join('')}</div></div>${extra}`;
-  inside.appendChild(d); return d;
+  insideWorld.appendChild(d); return d;
 }
 let insideClaw = 'claw1';
 spore(8, 30, 'face · in', 'Claw', [], [pin('evt', '1 reverse', 'f1'), pin('evt', '2 trigger', 'f2'), pin('ctl', 'a · pitch', 'fa', 'va'), pin('ctl', 'b · start', 'fb', 'vb'), pin('ctl', 'c · length', 'fc', 'vc'), pin('ctl', 'd · pan', 'fd', 'vd')], '', 'edge');
@@ -247,16 +274,16 @@ spore(330, 125, 'pan', 'Stereo', [pin('aud', 'in', 'pIn'), pin('ctl', 'pan ' + x
 spore(478, 125, 'face · out', 'Claw', [pin('aud', 'out', 'oIn')], [], '', 'edge');
 
 /* ================= face 1: the Logic view ================= */
-const logic = document.getElementById('logic');
+const logic = document.getElementById('logic'), logicWorld = nodeView(logic, 'logic');
 const S_ = { ctl: '<s class="ctl"></s>', aud: '<s class="aud"></s>', evt: '<s class="evt"></s>' };
 const lp = (cls, label, id, extra = '') => `<div class="pin" data-lpin="${id}"><s class="${cls}"></s>${label}${extra}</div>`;
 function renderLogic() {
   logic.querySelectorAll('.card').forEach(c => { c.querySelectorAll('.knob').forEach(k => knobs.splice(knobs.indexOf(k), 1)); c.remove(); });
   const card = (x, y, w, id, kind, html) => {
-    const d = document.createElement('div'); d.className = 'card' + (id === inspSel ? ' sel' : ''); d.style.left = x + 'px'; d.style.top = y + 'px'; d.style.width = w + 'px'; d.dataset.mod = id;
+    [x, y] = placed('logic:' + id, x, y); const d = document.createElement('div'); d.className = 'card' + (id === inspSel ? ' sel' : ''); d.style.left = x + 'px'; d.style.top = y + 'px'; d.style.width = w + 'px'; d.dataset.mod = id;
     d.innerHTML = `<div class="ch"><div><small>${kind}</small><b>${M[id].name}</b></div><span style="border:1px solid #444;padding:0 4px;color:var(--muted)">↘</span></div>${html}`;
-    d.addEventListener('click', e => { if (e.target.closest('button,.knob')) return; select(id); });
-    logic.appendChild(d); return d;
+    d.addEventListener('click', e => { if (e.target.closest('button,.knob')) return; if (d.dataset.dragged) { delete d.dataset.dragged; return; } select(id); });
+    logicWorld.appendChild(d); return d;
   };
   LFOS.forEach((id, i) => {
     const c = card(8, 22 + i * 134, 205, id, 'module · lfo', `<div class="kr"></div><div class="rows"><div class="col">
