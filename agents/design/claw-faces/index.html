@@ -86,15 +86,26 @@
   .hint { position: absolute; right: 10px; bottom: 8px; color: var(--muted); font-size: 11px; z-index: 5; }
   .sound { position: absolute; right: 10px; top: 6px; z-index: 6; }
   .sound button { font: inherit; background: #262d35; color: var(--text); border: 1px solid #4a525b; padding: 3px 8px; cursor: pointer; }
+
+  .sp { position: absolute; background: #1b1f24; border: 1px solid #4a525b; font-size: 11px; min-width: 120px; }
+  .sp .sh { padding: 4px 6px; border-bottom: 1px solid #333b44; display: flex; flex-direction: column; }
+  .sp .sh small { color: var(--muted); font-size: 10px; }
+  .sp.edge { border-color: #e8edf2; } .sp.edge .sh { background: #e8edf2; color: #111; } .sp.edge .sh small { color: #444; }
+  .sp .rows { display: flex; justify-content: space-between; padding: 4px 0 4px; gap: 10px; }
+  .sp .col { display: flex; flex-direction: column; gap: 3px; } .sp .col .pin { padding: 0 6px; }
+  .sp .col:first-child .pin { margin-left: -5px; } .sp .col.r .pin { margin-right: -5px; }
+  .sp .val { padding: 0 6px 5px; font-family: var(--mono); color: var(--muted); font-size: 10px; }
+  .sp.flash { box-shadow: 0 0 0 2px #fff; }
+  .xp { font-size: 9px; color: var(--muted); border: 1px solid #444; padding: 0 3px; margin-left: 3px; }
 </style>
 <script type="importmap">{ "imports": { "three": "./three/build/three.module.js", "three/addons/": "./three/jsm/" } }</script>
 </head>
 <body>
 <div class="app">
-  <div class="top"><b>Claw · one module, three faces</b><span>the inside (blueprint) · face 1: the Logic card · face 2: the inspector · face 3: in place, 3D</span>
+  <div class="top"><b>Claw · one module, three faces</b><span>the inside (OSCT Logic) · face 1: the Logic card · face 2: the inspector · face 3: in place, 3D</span>
     <div class="lg"><span><i style="background:var(--control);border-radius:50%"></i>control</span><span><i style="background:var(--audio)"></i>audio</span><span><i style="background:#fff;clip-path:polygon(0 0,100% 50%,0 100%)"></i>event / exec</span></div></div>
 
-  <div class="pane gridbg" id="inside"><h2><b>The inside</b> · Claw, wired (blueprint)</h2><svg class="wires" id="w-inside"></svg></div>
+  <div class="pane gridbg" id="inside"><h2><b>The inside</b> · Logic · osct › P. 12 › Claw</h2><svg class="wires" id="w-inside"></svg></div>
   <div class="pane gridbg" id="logic"><h2><b>Face 1</b> · the Logic view: modules as cards</h2><svg class="wires" id="w-logic"></svg></div>
   <div class="pane" id="view3d"><h2><b>Face 3</b> · in place: the models, wired</h2><div class="sound"><button id="auto">⟳ auto trigger on</button> <button id="snd">🔊 Sound on</button></div><div class="hint">drag a key of a cross to turn its value · tap the lenses (1 retrigger, 2 hold), the red emblem (1 reverse) or the jaw (2 trigger) · drag elsewhere to orbit</div></div>
   <div class="pane" id="insp"></div>
@@ -174,22 +185,25 @@ function trigger(kind) {
   flashers.forEach(f => f(kind)); playSound();
 }
 
-/* ---------- THE INSIDE: blueprint ---------- */
+/* ---------- THE INSIDE: OSCT Logic – spores and threads, the face as the level's edges ---------- */
 const inside = document.getElementById('inside');
 const pin = (cls, label, id, val) => `<div class="pin" data-pin="${id || ''}"><s class="${cls}"></s>${label}${val ? ` <em id="${val}"></em>` : ''}</div>`;
-function bp(x, y, kind, title, sub, left, right, extra = '') {
-  const d = document.createElement('div'); d.className = 'bp ' + kind; d.style.left = x + 'px'; d.style.top = y + 'px';
-  d.innerHTML = `<div class="bh">${title}<small>${sub}</small></div><div class="rows"><div class="col">${left.join('')}</div><div class="col r">${right.join('')}</div></div>${extra}`;
+function spore(x, y, kind, title, left, right, extra = '', cls = '') {
+  const d = document.createElement('div'); d.className = 'sp ' + cls; d.style.left = x + 'px'; d.style.top = y + 'px';
+  d.innerHTML = `<div class="sh"><small>${kind}</small><b>${title}</b></div><div class="rows"><div class="col">${left.join('')}</div><div class="col r">${right.join('')}</div></div>${extra}`;
   inside.appendChild(d); return d;
 }
-const bpFace = bp(14, 34, 'face', 'Face · in', 'module edge', [], [
-  pin('exec', '1 reverse', 'f1'), pin('exec', '2 trigger', 'f2'), pin('ctl', 'a · pitch', 'fa', 'va'), pin('ctl', 'b · start', 'fb', 'vb'), pin('ctl', 'c · length', 'fc', 'vc')]);
-const bpRev = bp(170, 30, 'fn', 'Flip Direction', 'sample', [pin('exec', '', 'rin')], [pin('exec', '', 'rout')], '<div class="val" id="vrev"></div>');
-const bpPlay = bp(170, 110, 'fn', 'Play Sample', 'field-rec-tide.wav', [pin('exec', '', 'pin'), pin('ctl', 'semi', 'psemi'), pin('ctl', 'start', 'pstart'), pin('ctl', 'length', 'plen')], [pin('exec', '', 'pout'), pin('aud', 'out', 'paud')]);
-const bpFilt = bp(345, 110, 'au', 'Filter', 'LP · 2.4 kHz', [pin('aud', 'in', 'fin')], [pin('aud', 'out', 'fout')]);
-const bpVca = bp(345, 200, 'au', 'Amp', 'vca', [pin('aud', 'in', 'vin'), pin('ctl', 'gain', 'vg')], [pin('aud', 'out', 'vout')]);
-const bpOut = bp(480, 200, 'face', 'Face · out', 'module edge', [pin('aud', 'out', 'oin')], []);
-bpOut.style.minWidth = '90px';
+const xp = t => `<span class="xp">⇱ ${t}</span>`;
+spore(10, 34, 'face · in', 'Claw', [], [
+  pin('evt', '1 reverse', 'f1'), pin('evt', '2 trigger', 'f2'), pin('ctl', 'a · pitch', 'fa', 'va'), pin('ctl', 'b · start', 'fb', 'vb'), pin('ctl', 'c · length', 'fc', 'vc')], '', 'edge');
+const bpPlay = spore(165, 34, 'sample', 'field-rec-tide.wav', [
+  pin('evt', 'play ' + xp('2'), 'sPlay'), pin('evt', 'reverse ' + xp('1'), 'sRev'), pin('ctl', 'semi ' + xp('a'), 'sSemi'), pin('ctl', 'start ' + xp('b'), 'sStart'), pin('ctl', 'length ' + xp('c'), 'sLen')],
+  [pin('aud', 'out', 'sOut')], '<div class="val" id="vrev"></div>');
+const bpRev = bpPlay;
+spore(165, 210, 'env', 'Swell', [pin('evt', 'gate', 'eGate')], [pin('ctl', 'level', 'eLvl')], '<div class="val">a 250 ms · d 0.6 s</div>');
+spore(350, 34, 'filter', 'Drive → LP', [pin('aud', 'in', 'fIn')], [pin('aud', 'out', 'fOut')], '<div class="val">2.4 kHz · Q 6.5</div>');
+spore(350, 150, 'vca', 'Amp', [pin('aud', 'in', 'vIn'), pin('ctl', 'cv', 'vCv')], [pin('aud', 'out', 'vOut')], '<div class="val">−6 dB ⇱ volume</div>');
+spore(490, 150, 'face · out', 'Claw', [pin('aud', 'out', 'oIn')], [], '', 'edge');
 
 /* ---------- FACE 1: the Logic view ---------- */
 const logic = document.getElementById('logic');
@@ -257,11 +271,11 @@ function wire(svg, a, b, color, w, glow) {
 }
 function drawWires() {
   const wi = document.getElementById('w-inside'), P = s => center(inside, `[data-pin="${s}"]`);
-  const g = Math.abs(A - S.claw.pitch) / 12;
-  wi.innerHTML = [wire(wi, P('f1'), P('rin'), '#fff', 2.2, flashAmt()), wire(wi, P('f2'), P('pin'), '#fff', 2.2, flashAmt()),
-    wire(wi, P('fa'), P('psemi'), '#46d36a', 2, g), wire(wi, P('fb'), P('pstart'), '#46d36a', 2, .5), wire(wi, P('fc'), P('plen'), '#46d36a', 2, .3),
-    wire(wi, P('rout'), P('pin'), '#fff', 2.2, flashAmt()), wire(wi, P('paud'), P('fin'), '#19b8d8', 2, flashAmt()),
-    wire(wi, P('fout'), P('vin'), '#19b8d8', 2, flashAmt()), wire(wi, P('vout'), P('oin'), '#19b8d8', 2, flashAmt())].join('');
+  const g = Math.abs(A - S.claw.pitch) / 12, fa = flashAmt();
+  wi.innerHTML = [wire(wi, P('f1'), P('sRev'), '#f3f3f0', 1.6, fa), wire(wi, P('f2'), P('sPlay'), '#f3f3f0', 1.6, fa), wire(wi, P('f2'), P('eGate'), '#f3f3f0', 1.6, fa),
+    wire(wi, P('fa'), P('sSemi'), '#46d36a', 2, g), wire(wi, P('fb'), P('sStart'), '#46d36a', 2, .5), wire(wi, P('fc'), P('sLen'), '#46d36a', 2, .3),
+    wire(wi, P('sOut'), P('fIn'), '#19b8d8', 2, fa), wire(wi, P('fOut'), P('vIn'), '#19b8d8', 2, fa), wire(wi, P('eLvl'), P('vCv'), '#46d36a', 2, fa),
+    wire(wi, P('vOut'), P('oIn'), '#19b8d8', 2, fa)].join('');
   const wl = document.getElementById('w-logic'), Q = s => center(logic, `[data-lpin="${s}"]`);
   wl.innerHTML = [wire(wl, Q('c1out'), Q('la'), '#46d36a', 2.4, (L1 + 1) / 2), wire(wl, Q('c2out'), Q('la'), '#46d36a', 2.4, (L2 + 1) / 2),
     wire(wl, Q('c2out'), Q('lb'), '#46d36a', 2.4, (L2 + 1) / 2), wire(wl, Q('lout'), Q('osounds'), '#19b8d8', 2.4, flashAmt())].join('');
@@ -316,15 +330,34 @@ Promise.all([load('lfo.glb'), load('claw.glb'), load('lfo.glb')]).then(([lfoA, c
       keys[u > 0 ? (v > 0 ? 1 : 2) : (v > 0 ? 4 : 3)].push(o);
     });
     const knobsOf = ['amp', 'phase', 'offset', 'freq'];
+    // the white collars on the hub ring sit exactly on each arm's axis: hub → collar is the axis a key turns about
+    const collars = {};
+    Object.values(parts).forEach(o => {
+      const c = centre(o), u = (c.x - hub.x) / size.x, v = (c.y - hub.y) / size.x, d = Math.hypot(u, v);
+      if (d < .1 || d >= .27 || Math.abs(u) < .08 || Math.abs(v) < .08) return;
+      const q = u > 0 ? (v > 0 ? 1 : 2) : (v > 0 ? 4 : 3); if (!collars[q] || d > collars[q].d) collars[q] = { c, d };
+    });
     const pivots = [1, 2, 3, 4].map(n => {
       const meshes = keys[n]; if (!meshes.length) return null;
-      const kc = new THREE.Vector3(); meshes.forEach(o => kc.add(centre(o))); kc.divideScalar(meshes.length);
-      const dir = kc.clone().sub(hub); dir.z = 0; dir.normalize();
-      const pivot = new THREE.Object3D(); pivot.position.copy(g.worldToLocal(hub.clone().addScaledVector(dir, size.x * .2)));
-      g.add(pivot); g.updateMatrixWorld(true); meshes.forEach(o => pivot.attach(o));
+      let dir;
+      if (collars[n]) dir = collars[n].c.clone().sub(hub);
+      else { const kb = new THREE.Box3(); meshes.forEach(o => kb.expandByObject(o)); dir = kb.getCenter(new THREE.Vector3()).sub(hub); }
+      dir.z = 0; dir.normalize();
+      // the pivot sits in the hub's centre, so the key turns about its arm like a key in a lock
+      const pivot = new THREE.Object3D(); pivot.position.copy(g.worldToLocal(hub.clone()));
+      pivot.quaternion.identity(); g.add(pivot); g.updateMatrixWorld(true); meshes.forEach(o => pivot.attach(o));
       meshes.forEach(o => { o.material = o.material.clone(); o.userData.key = { cross: which, n, k: knobsOf[n - 1] }; });
-      const tag = label('', 'ctl', pivot, dir.clone().multiplyScalar(size.x * .34).setZ(.05));
-      return { pivot, dir, meshes, n, k: knobsOf[n - 1], tag };
+      // the value arc: a ring around the arm, 270° like the 2D knob; grey track, the value in green
+      const ringR = size.x * .135, tube = size.x * .012;
+      const ring = new THREE.Group(); ring.position.copy(g.worldToLocal(hub.clone().addScaledVector(dir, size.x * .27)));
+      ring.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), dir); g.add(ring);
+      const spin = new THREE.Group(); spin.rotation.z = -Math.PI * .75; ring.add(spin);   // the gap of the 270° arc at the bottom
+      const track = new THREE.Mesh(new THREE.TorusGeometry(ringR, tube * .6, 6, 64, Math.PI * 1.5), new THREE.MeshBasicMaterial({ color: 0x8b98a5, depthTest: false, transparent: true, opacity: .8 })); track.renderOrder = 7;
+      const val = new THREE.Mesh(new THREE.TorusGeometry(ringR, tube, 6, 64, .01), new THREE.MeshBasicMaterial({ color: 0x46d36a, depthTest: false, transparent: true })); val.renderOrder = 8;
+      const dot = sock(0xffffff, tube * 2.2); dot.material.depthTest = false; dot.renderOrder = 9; spin.add(track, val, dot);
+      const tag = label('', 'ctl', pivot, dir.clone().multiplyScalar(size.x * .62).setZ(.05));
+      const f0 = frac(knobsOf[n - 1], S[which][knobsOf[n - 1]]);
+      return { pivot, dir, meshes, n, k: knobsOf[n - 1], tag, f0, ringR, tube, val, dot, lastF: -1 };
     }).filter(Boolean);
     // the two red lenses: 1 retrigger (left), 2 hold (right)
     const lensL = centre(parts.tripo_part_8), lensR = centre(parts.tripo_part_19);
@@ -400,7 +433,7 @@ Promise.all([load('lfo.glb'), load('claw.glb'), load('lfo.glb')]).then(([lfoA, c
   const ctr = all.getCenter(new THREE.Vector3()), size = all.getSize(new THREE.Vector3()).length();
   controls.target.copy(ctr); const ext = all.getSize(new THREE.Vector3()), vf = camera.fov * Math.PI / 180, hf = 2 * Math.atan(Math.tan(vf / 2) * camera.aspect);
   const dist = Math.max((ext.x / 2) / Math.tan(hf / 2), (ext.y / 2) / Math.tan(vf / 2)) * 1.18 + ext.z / 2;
-  controls.target.x += 0; camera.position.set(controls.target.x, ctr.y + dist * .16, ctr.z + dist * 1.05); camera.near = size / 100; camera.far = size * 20; camera.updateProjectionMatrix();
+  controls.target.x += 0; camera.position.set(controls.target.x - dist * .28, ctr.y + dist * .42, ctr.z + dist * .98); camera.near = size / 100; camera.far = size * 20; camera.updateProjectionMatrix();
   window.__ready = true;
 }).catch(e => { host.insertAdjacentHTML('beforeend', `<div class="lbl" style="left:50%;top:50%">could not load the models: ${e.message || e}</div>`); console.error(e); });
 let clawMats = [], crosses = [];
@@ -509,7 +542,11 @@ function tick() {
     const hv = window.__drag() ? window.__drag().k : window.__hover();
     crosses.forEach(c => c.pivots.forEach(p => {
       const val = S[c.which][p.k], f = frac(p.k, val);
-      p.pivot.quaternion.setFromAxisAngle(p.dir, (f - .5) * 1.5 * Math.PI);
+      p.pivot.quaternion.setFromAxisAngle(p.dir, (f - p.f0) * 1.5 * Math.PI);
+      if (Math.abs(f - p.lastF) > .002) {   // the arc follows the value (geometry rebuilt only on a change)
+        p.val.geometry.dispose(); p.val.geometry = new THREE.TorusGeometry(p.ringR, p.tube, 6, 64, Math.max(.01, f * Math.PI * 1.5));
+        p.dot.position.set(Math.cos(f * Math.PI * 1.5) * p.ringR, Math.sin(f * Math.PI * 1.5) * p.ringR, 0); p.lastF = f;
+      }
       const on = hv && hv.cross === c.which && hv.n === p.n;
       p.meshes.forEach(o => o.material.emissive && o.material.emissive.setRGB(on ? .12 : 0, on ? .3 : 0, on ? .14 : 0));
       p.tag.textContent = `${p.n} · ${SPEC[p.k].label} ${SPEC[p.k].fmt(val)}`; p.tag.style.opacity = on ? 1 : .75;

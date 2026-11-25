@@ -306,6 +306,11 @@ and one in the inspector."*
   c length in the big ring at the bottom, trigger 1 reverse on the red emblem, trigger 2 on the jaw (its own part). The sound is a
   sampler playing a generated stand-in buffer with the face's values (pitch = rate, start = offset, length, reverse = the reversed
   buffer, the LFO bending a sounding note), through a limiter; it starts with the first click (browser rule).
+- Round 5c (Tilman: *"fix the center of rotation for each knob … a circle around it showing the value"*, *"now draw the inside as
+  osct logic"*): each key turns about the line from the hub's centre through its collar (the white collar sits on the arm's axis), from
+  its modelled pose; a 270° ring around each arm shows the value (grey track, green value, a white dot) – the 2D knob's arc in 3D. The
+  inside is drawn as OSCT Logic: the face as the level's white edges, spores `sample` (⇱ play 2, reverse 1, semi a, start b, length c),
+  `env`, `filter`, `vca`, threads in the signal colours.
 - Demo: `agents/design/claw-faces/index.html` – the Claw (Croiser Claw Node) and two LFOs (Twin Key Gyro LFO) with one live state:
   the inside drawn blueprint-style, face 1 the Logic cards, face 2 the inspector, face 3 three.js with the models and wires (beads run
   with the LFOs, the jaw follows *pitch*, a click on the claw triggers). To run it: copy the two `.glb` from the SCUTOONS character
