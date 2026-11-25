@@ -278,6 +278,33 @@ inlets; the Mix view (§9) is the Output's inside drawn as strips.
 **Presets** belong to a module (round 2's correction: *"an instrument can have presets"*): a preset is a set of values for its face's
 knobs; inlets, triggers and threads are not part of a preset.
 
+## 9d · One module, many faces, many places (round 5)
+
+Tilman, 2026-11-25, after comparing Max and TouchDesigner: *"all comparisons have a logic layer of nodes which can in itself be a
+tree of nodes ever going deeper. and a presentation layer the face. so our concept just gets to the point that a module can have
+more than one face and more than one place for our scutoons and osct concept. one in the spore view logic view itself and one in 3d,
+and one in the inspector."*
+
+- **The inside** is a tree: a module's inside holds spores and modules, which hold more (as Max's subpatchers and TouchDesigner's
+  components nest). Entering steps one level down.
+- **The face is one model** (its inlets, triggers, knobs, outlets – what the inside exposes) **with several renderings, in several
+  places**:
+  1. **the card** in the Logic / Spores view – ports and a few knobs, live (TouchDesigner's tile);
+  2. **the inspector** – the full control surface (Max's presentation view, TouchDesigner's parameter dialog);
+  3. **in place, in 3D** – a model whose parts carry the face: sockets for the inlets, a part that moves with a knob (the claw's jaw
+     with *pitch*), a part to tap for a trigger, threads drawn as real cables between the models (SCUTOONS' rigs; OSCT: an entity on a
+     target).
+  A knob turned in one place moves in all of them; a trigger pushed anywhere flashes everywhere.
+- **The 3D face needs a binding**: which part is which port or knob. The two models (Tripo exports: `tripo_part_N`, no names, no rig)
+  show the gap – the demo binds the jaw to `tripo_part_2` and places the sockets by the body's bounds; a real face names its parts or
+  marks them (a socket empty, a pivot) – the binding is part of the module's face, authored once.
+- Demo: `agents/design/claw-faces/index.html` – the Claw (Croiser Claw Node) and two LFOs (Twin Key Gyro LFO) with one live state:
+  the inside drawn blueprint-style, face 1 the Logic cards, face 2 the inspector, face 3 three.js with the models and wires (beads run
+  with the LFOs, the jaw follows *pitch*, a click on the claw triggers). To run it: copy the two `.glb` from the SCUTOONS character
+  folder (`catpope/modules/…`) as `lfo.glb` and `claw.glb`, and three.js (`client/node_modules/three/build/three.module.js`,
+  `three.core.js`, `examples/jsm/{loaders/GLTFLoader.js,utils/BufferGeometryUtils.js,controls/OrbitControls.js}`) into `three/build/`
+  and `three/jsm/…` beside it, and serve the folder (`python -m http.server`). The models stay out of git.
+
 ## 10 · Across the network – future, not this epic
 
 Tilman, 2026-11-25: *"across the network. we dont do that yet. do not use the scutoons relay for osct. this is future music."* OSCT
@@ -307,7 +334,7 @@ hardware assignment (MIDI / DMX).
 | D13 | Knobs for sound spores | knobs (the deck kit's, sama's) / `<scrub-number>` | **knobs** – an exception to RULES #32 for sound |
 | D14 | Route marks | the control colour + numbers / sama's colour per route | **control colour + numbers** (monochrome holds); sama's colours if numbers read badly |
 | D15 | Module = face + inside | modules with a face (inlets, triggers, knobs, outlets) and an inside; the inspector = the face's control surface | **yes** – one model, three views |
-| D16 | A 3D face (a target's entity bound to a module's face) | this epic / later | **later**, own issue |
+| D16 | A 3D face (a model bound to a module's face, in place) | this epic / later | **later**, own issue – the face model is built for it now (§9d), the demo shows it |
 | D12 | Priority | now / after #322 and the logic follow-ups | your call |
 
 ## 13 · Plan (the epic's tasks)

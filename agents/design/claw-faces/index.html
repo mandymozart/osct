@@ -1,0 +1,418 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Claw – one module, three faces</title>
+<style>
+  :root {
+    --bg: #0f141a; --grid: rgba(120,160,200,.07); --panel: #161c23; --head: #1d252e; --line: #2c3742; --text: #e8edf2; --muted: #8b98a5;
+    --event: #f3f3f0; --control: #46d36a; --audio: #19b8d8; --exec: #ffffff;
+    --font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; --mono: ui-monospace, Consolas, monospace;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 12px/1.3 var(--font); height: 100vh; overflow: hidden; }
+  .app { display: grid; grid-template-columns: 1fr 1.25fr 300px; grid-template-rows: 30px 1fr 1fr; gap: 1px; height: 100vh; background: var(--line); }
+  .top { grid-column: 1 / -1; display: flex; align-items: center; gap: 14px; padding: 0 12px; background: var(--head); }
+  .top b { font-size: 13px; } .top span { color: var(--muted); }
+  .top .lg { margin-left: auto; display: flex; gap: 12px; align-items: center; }
+  .top .lg i { display: inline-block; width: 9px; height: 9px; margin-right: 4px; vertical-align: -1px; }
+  .pane { position: relative; background: var(--bg); overflow: hidden; }
+  .pane > h2 { position: absolute; left: 10px; top: 8px; margin: 0; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); z-index: 5; pointer-events: none; }
+  .pane > h2 b { color: var(--text); }
+  .gridbg { background: linear-gradient(var(--grid) 1px, transparent 1px) 0 0/20px 20px, linear-gradient(90deg, var(--grid) 1px, transparent 1px) 0 0/20px 20px, var(--bg); }
+  #inside { grid-column: 1; grid-row: 2; }
+  #logic { grid-column: 1; grid-row: 3; }
+  #view3d { grid-column: 2; grid-row: 2 / 4; }
+  #insp { grid-column: 3; grid-row: 2 / 4; background: var(--panel); overflow: auto; }
+  svg.wires { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  /* blueprint nodes */
+  .bp { position: absolute; background: rgba(22,28,35,.96); border: 1px solid #3a4652; border-radius: 6px; min-width: 120px; font-size: 11px; box-shadow: 0 4px 14px rgba(0,0,0,.4); }
+  .bp .bh { padding: 4px 8px; border-radius: 5px 5px 0 0; font-weight: 600; display: flex; justify-content: space-between; gap: 8px; }
+  .bp .bh small { font-weight: 400; opacity: .75; }
+  .bp.ev .bh { background: linear-gradient(90deg, #6b1f24, #3a1416); }
+  .bp.fn .bh { background: linear-gradient(90deg, #1f4c7a, #16273a); }
+  .bp.face .bh { background: linear-gradient(90deg, #4a4f57, #2a2e33); }
+  .bp.au .bh { background: linear-gradient(90deg, #135e6e, #12303a); }
+  .bp .rows { display: flex; justify-content: space-between; padding: 4px 0 6px; gap: 10px; }
+  .bp .col { display: flex; flex-direction: column; gap: 3px; }
+  .pin { display: flex; align-items: center; gap: 5px; padding: 0 8px; height: 16px; white-space: nowrap; }
+  .col.r .pin { flex-direction: row-reverse; }
+  .pin s { width: 9px; height: 9px; display: inline-block; text-decoration: none; flex: none; }
+  .pin s.exec { width: 0; height: 0; border-left: 8px solid var(--exec); border-top: 5px solid transparent; border-bottom: 5px solid transparent; }
+  .pin s.ctl { border-radius: 50%; background: var(--control); }
+  .pin s.aud { background: var(--audio); }
+  .pin s.evt { width: 0; height: 0; border-left: 8px solid var(--event); border-top: 5px solid transparent; border-bottom: 5px solid transparent; opacity: .8; }
+  .pin em { font-style: normal; font-family: var(--mono); color: var(--muted); font-size: 10px; }
+  .bp .val { padding: 0 8px 6px; font-family: var(--mono); color: var(--muted); font-size: 10px; }
+  .bp.flash { box-shadow: 0 0 0 2px #fff, 0 4px 14px rgba(0,0,0,.4); }
+  /* logic cards (OSCT) */
+  .card { position: absolute; background: #1b1f24; border: 1px solid #4a525b; font-size: 11px; }
+  .card.sel { border: 2px solid #e8edf2; }
+  .card .ch { padding: 4px 6px; border-bottom: 1px solid #333b44; display: flex; justify-content: space-between; }
+  .card .ch small { color: var(--muted); display: block; font-size: 10px; } .card .ch .en { color: var(--muted); border: 1px solid #444; padding: 0 4px; align-self: center; }
+  .card .kr { display: flex; gap: 2px; padding: 4px; }
+  .card .pr { display: flex; justify-content: space-between; padding: 2px 0; }
+  .card .pr span { display: flex; align-items: center; gap: 4px; } .card .pr span:first-child { margin-left: -5px; } .card .pr span:last-child { margin-right: -5px; }
+  .card .pc { display: flex; flex-direction: column; gap: 2px; padding: 2px 0; } .card .pc span { display: flex; align-items: center; gap: 4px; margin-left: -5px; }
+  .card .pc span button { margin-left: 4px; }
+  .knob { display: flex; flex-direction: column; align-items: center; width: 52px; user-select: none; }
+  .knob svg { cursor: ns-resize; display: block; }
+  .knob b { font: 500 10px var(--mono); margin-top: -3px; } .knob small { color: var(--muted); font-size: 9px; text-transform: uppercase; letter-spacing: .03em; }
+  .knob.big { width: 64px; }
+  button.push { font: inherit; font-size: 10px; color: var(--text); background: #262d35; border: 1px solid #4a525b; padding: 0 5px; cursor: pointer; }
+  button.push.hit { background: #e8edf2; color: #111; }
+  /* inspector */
+  .ih { padding: 10px; border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; align-items: center; }
+  .ih small { color: var(--muted); display: block; } .ih b { font-size: 14px; }
+  .isec { border-bottom: 1px solid var(--line); }
+  .ish { padding: 6px 10px; background: var(--head); font-weight: 600; display: flex; justify-content: space-between; }
+  .ish span { color: var(--muted); font-weight: 400; }
+  .trig { display: flex; gap: 8px; padding: 10px; }
+  .trig button { flex: 1; font: 600 12px var(--font); padding: 10px 0; background: #262d35; color: var(--text); border: 1px solid #4a525b; cursor: pointer; }
+  .trig button.hit, .trig button.on { background: #e8edf2; color: #111; }
+  .kgrid { display: flex; flex-wrap: wrap; gap: 6px 4px; padding: 8px 6px; }
+  .feed { display: flex; align-items: center; gap: 6px; padding: 2px 10px 2px 18px; }
+  .feed .d { margin-left: auto; font-family: var(--mono); color: var(--control); }
+  .inl { padding: 6px 10px 2px; font-weight: 600; } .inl span { color: var(--muted); font-weight: 400; }
+  .note { padding: 8px 10px; color: var(--muted); font-size: 11px; line-height: 1.4; }
+  .sel-tabs { display: flex; } .sel-tabs button { flex: 1; font: inherit; padding: 6px; background: var(--panel); color: var(--muted); border: 0; border-bottom: 1px solid var(--line); cursor: pointer; }
+  .sel-tabs button.on { color: var(--text); box-shadow: inset 0 -2px var(--text); }
+  /* 3d labels */
+  .lbl { position: absolute; transform: translate(-50%, -100%); padding: 2px 6px; background: rgba(15,20,26,.85); border: 1px solid #3a4652; font-size: 10.5px; white-space: nowrap; pointer-events: none; z-index: 4; }
+  .lbl.ctl { border-color: var(--control); color: var(--control); } .lbl.evt { border-color: #ddd; } .lbl.aud { border-color: var(--audio); color: var(--audio); }
+  #view3d canvas { display: block; }
+  .hint { position: absolute; right: 10px; bottom: 8px; color: var(--muted); font-size: 11px; z-index: 5; }
+  .sound { position: absolute; right: 10px; top: 6px; z-index: 6; }
+  .sound button { font: inherit; background: #262d35; color: var(--text); border: 1px solid #4a525b; padding: 3px 8px; cursor: pointer; }
+</style>
+<script type="importmap">{ "imports": { "three": "./three/build/three.module.js", "three/addons/": "./three/jsm/" } }</script>
+</head>
+<body>
+<div class="app">
+  <div class="top"><b>Claw · one module, three faces</b><span>the inside (blueprint) · face 1: the Logic card · face 2: the inspector · face 3: in place, 3D</span>
+    <div class="lg"><span><i style="background:var(--control);border-radius:50%"></i>control</span><span><i style="background:var(--audio)"></i>audio</span><span><i style="background:#fff;clip-path:polygon(0 0,100% 50%,0 100%)"></i>event / exec</span></div></div>
+
+  <div class="pane gridbg" id="inside"><h2><b>The inside</b> · Claw, wired (blueprint)</h2><svg class="wires" id="w-inside"></svg></div>
+  <div class="pane gridbg" id="logic"><h2><b>Face 1</b> · the Logic view: modules as cards</h2><svg class="wires" id="w-logic"></svg></div>
+  <div class="pane" id="view3d"><h2><b>Face 3</b> · in place: the models, wired</h2><div class="sound"><button id="snd">🔇 Sound off</button></div><div class="hint">drag to orbit · click the claw to trigger</div></div>
+  <div class="pane" id="insp"></div>
+</div>
+
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+/* ---------- one state: the model behind every face ---------- */
+const S = {
+  cross1: { amp: .6, phase: 0, offset: 0, freq: .6 },
+  cross2: { amp: .4, phase: .25, offset: .1, freq: 2.1 },
+  claw: { pitch: -5, start: .12, length: 1.8, volume: .7, reverse: false },
+  depth: { a1: .4, a2: .15, b2: .3, c2: 0 },
+};
+const SPEC = {
+  amp: { label: 'ampl.', min: 0, max: 1, fmt: v => Math.round(v * 100) + ' %' },
+  phase: { label: 'phase', min: 0, max: 1, fmt: v => Math.round(v * 360) + '°' },
+  offset: { label: 'offset', min: -1, max: 1, fmt: v => (v >= 0 ? '+' : '') + v.toFixed(2) },
+  freq: { label: 'freq.', min: .05, max: 4, fmt: v => v.toFixed(2) + ' Hz' },
+  pitch: { label: 'pitch', min: -24, max: 24, fmt: v => v.toFixed(1) + ' st' },
+  start: { label: 'start', min: 0, max: 1, fmt: v => Math.round(v * 100) + ' %' },
+  length: { label: 'length', min: .05, max: 4, fmt: v => v.toFixed(2) + ' s' },
+  volume: { label: 'volume', min: 0, max: 1, fmt: v => Math.round(v * 100) + ' %' },
+};
+const lfo = (c, t) => Math.max(-1, Math.min(1, c.offset + c.amp * Math.sin(2 * Math.PI * (c.freq * t + c.phase))));
+let L1 = 0, L2 = 0, A = 0, B = 0, C = 0;
+const frac = (k, v) => (v - SPEC[k].min) / (SPEC[k].max - SPEC[k].min);
+const listeners = [];
+const changed = () => listeners.forEach(f => f());
+
+/* ---------- a knob (built once, used by every 2D face) ---------- */
+function arc(r, f0, f1) {
+  const a0 = (135 + 270 * f0) * Math.PI / 180, a1 = (135 + 270 * f1) * Math.PI / 180;
+  const p = a => [22 + r * Math.cos(a), 22 + r * Math.sin(a)];
+  const [x0, y0] = p(a0), [x1, y1] = p(a1);
+  return `M${x0.toFixed(1)},${y0.toFixed(1)} A${r},${r} 0 ${(f1 - f0) * 270 > 180 ? 1 : 0} 1 ${x1.toFixed(1)},${y1.toFixed(1)}`;
+}
+function knob(obj, key, size, live) {
+  const el = document.createElement('div'); el.className = 'knob' + (size > 40 ? ' big' : '');
+  el.innerHTML = `<svg width="${size}" height="${size}" viewBox="-6 -6 56 56"><path class="bg" stroke="#3a434c" stroke-width="3.5" fill="none"/><path class="fg" stroke="#e8edf2" stroke-width="3.5" fill="none"/><path class="mod" stroke="#46d36a" stroke-width="2" fill="none"/><circle class="dot" r="2.8" fill="#46d36a"/></svg><b></b><small>${SPEC[key].label}</small>`;
+  const [bg, fg, mod, dot] = ['bg', 'fg', 'mod', 'dot'].map(c => el.querySelector('.' + c));
+  bg.setAttribute('d', arc(15, 0, 1));
+  const draw = () => {
+    const f = frac(key, obj[key]); fg.setAttribute('d', arc(15, 0, Math.max(.001, f)));
+    el.querySelector('b').textContent = SPEC[key].fmt(obj[key]);
+    const m = live ? live() : null;
+    if (m) {
+      mod.setAttribute('d', arc(20, Math.max(0, m.lo), Math.min(1, m.hi))); mod.style.display = '';
+      const a = (135 + 270 * Math.max(0, Math.min(1, m.now))) * Math.PI / 180;
+      dot.setAttribute('cx', 22 + 20 * Math.cos(a)); dot.setAttribute('cy', 22 + 20 * Math.sin(a)); dot.style.display = '';
+    } else { mod.style.display = 'none'; dot.style.display = 'none'; }
+  };
+  let y0 = 0, v0 = 0;
+  el.querySelector('svg').addEventListener('pointerdown', e => { y0 = e.clientY; v0 = obj[key]; e.target.setPointerCapture(e.pointerId); el.dataset.drag = 1; });
+  el.querySelector('svg').addEventListener('pointermove', e => {
+    if (!el.dataset.drag) return; const sp = SPEC[key];
+    obj[key] = Math.max(sp.min, Math.min(sp.max, v0 + (y0 - e.clientY) / (e.shiftKey ? 600 : 150) * (sp.max - sp.min))); changed();
+  });
+  el.querySelector('svg').addEventListener('pointerup', () => { delete el.dataset.drag; });
+  el.addEventListener('dblclick', () => { obj[key] = (SPEC[key].min + SPEC[key].max) / 2; changed(); });
+  el.draw = draw; draw(); return el;
+}
+const knobs = [];
+const mk = (obj, key, size, live) => { const k = knob(obj, key, size, live); knobs.push(k); return k; };
+const modA = () => ({ lo: frac('pitch', S.claw.pitch - 12 * (S.depth.a1 + S.depth.a2)), hi: frac('pitch', S.claw.pitch + 12 * (S.depth.a1 + S.depth.a2)), now: frac('pitch', A) });
+const modB = () => ({ lo: S.claw.start - S.depth.b2 * .5, hi: S.claw.start + S.depth.b2 * .5, now: B });
+
+/* ---------- triggers: one event, every face flashes ---------- */
+const flashers = [];
+let lastTrig = -10;
+function trigger(kind) {
+  if (kind === 'reverse') { S.claw.reverse = !S.claw.reverse; changed(); }
+  lastTrig = performance.now() / 1000;
+  flashers.forEach(f => f(kind)); playSound();
+}
+
+/* ---------- THE INSIDE: blueprint ---------- */
+const inside = document.getElementById('inside');
+const pin = (cls, label, id, val) => `<div class="pin" data-pin="${id || ''}"><s class="${cls}"></s>${label}${val ? ` <em id="${val}"></em>` : ''}</div>`;
+function bp(x, y, kind, title, sub, left, right, extra = '') {
+  const d = document.createElement('div'); d.className = 'bp ' + kind; d.style.left = x + 'px'; d.style.top = y + 'px';
+  d.innerHTML = `<div class="bh">${title}<small>${sub}</small></div><div class="rows"><div class="col">${left.join('')}</div><div class="col r">${right.join('')}</div></div>${extra}`;
+  inside.appendChild(d); return d;
+}
+const bpFace = bp(14, 34, 'face', 'Face · in', 'module edge', [], [
+  pin('exec', '1 reverse', 'f1'), pin('exec', '2 trigger', 'f2'), pin('ctl', 'a · pitch', 'fa', 'va'), pin('ctl', 'b · start', 'fb', 'vb'), pin('ctl', 'c · length', 'fc', 'vc')]);
+const bpRev = bp(170, 30, 'fn', 'Flip Direction', 'sample', [pin('exec', '', 'rin')], [pin('exec', '', 'rout')], '<div class="val" id="vrev"></div>');
+const bpPlay = bp(170, 110, 'fn', 'Play Sample', 'field-rec-tide.wav', [pin('exec', '', 'pin'), pin('ctl', 'semi', 'psemi'), pin('ctl', 'start', 'pstart'), pin('ctl', 'length', 'plen')], [pin('exec', '', 'pout'), pin('aud', 'out', 'paud')]);
+const bpFilt = bp(345, 110, 'au', 'Filter', 'LP · 2.4 kHz', [pin('aud', 'in', 'fin')], [pin('aud', 'out', 'fout')]);
+const bpVca = bp(345, 200, 'au', 'Amp', 'vca', [pin('aud', 'in', 'vin'), pin('ctl', 'gain', 'vg')], [pin('aud', 'out', 'vout')]);
+const bpOut = bp(480, 200, 'face', 'Face · out', 'module edge', [pin('aud', 'out', 'oin')], []);
+bpOut.style.minWidth = '90px';
+
+/* ---------- FACE 1: the Logic view ---------- */
+const logic = document.getElementById('logic');
+function card(x, y, w, cls, kind, title, html) {
+  const d = document.createElement('div'); d.className = 'card ' + cls; d.style.left = x + 'px'; d.style.top = y + 'px'; d.style.width = w + 'px';
+  d.innerHTML = `<div class="ch"><div><small>${kind}</small><b>${title}</b></div><span class="en">↘</span></div>${html}`; logic.appendChild(d); return d;
+}
+const S_ = { ctl: '<s class="ctl" style="width:9px;height:9px;display:inline-block;border-radius:50%;background:var(--control)"></s>', aud: '<s style="width:9px;height:9px;display:inline-block;background:var(--audio)"></s>', evt: '<s style="width:0;height:0;display:inline-block;border-left:8px solid var(--event);border-top:5px solid transparent;border-bottom:5px solid transparent"></s>' };
+const c1 = card(10, 34, 230, '', 'module · lfo', 'Cross 1', `<div class="kr"></div><div class="pr"><span></span><span data-lpin="c1out">mod ${S_.ctl}</span></div>`);
+['amp', 'phase', 'offset', 'freq'].forEach(k => c1.querySelector('.kr').appendChild(mk(S.cross1, k, 30)));
+const c2 = card(10, 165, 230, '', 'module · lfo', 'Cross 2', `<div class="kr"></div><div class="pr"><span></span><span data-lpin="c2out">mod ${S_.ctl}</span></div>`);
+['amp', 'phase', 'offset', 'freq'].forEach(k => c2.querySelector('.kr').appendChild(mk(S.cross2, k, 30)));
+const cl = card(268, 40, 190, 'sel', 'module · sampler · preset Tidal', 'Claw', `<div class="pc">
+  <span data-lpin="lr">${S_.evt} 1 reverse <button class="push" data-t="reverse">push</button></span>
+  <span data-lpin="lt">${S_.evt} 2 trigger <button class="push" data-t="trigger">push</button></span>
+  <span data-lpin="la">${S_.ctl} a · pitch</span><span data-lpin="lb">${S_.ctl} b · start</span><span data-lpin="lc">${S_.ctl} c · length</span></div>
+  <div class="kr"></div><div class="pr"><span></span><span data-lpin="lout">out ${S_.aud}</span></div>`);
+cl.querySelector('.kr').append(mk(S.claw, 'pitch', 30, modA), mk(S.claw, 'start', 30, modB), mk(S.claw, 'length', 30));
+const outc = card(475, 40, 100, '', 'module', 'Output', `<div class="pc"><span data-lpin="osounds">${S_.aud} Sounds</span><span>${S_.aud} UI</span><span>${S_.aud} Voice</span></div><div class="kr" style="padding:6px"><div style="display:flex;gap:3px;height:34px"><i id="vuL" style="width:6px;background:#333;display:block;position:relative"></i><i id="vuR" style="width:6px;background:#333;display:block;position:relative"></i></div></div>`);
+logic.querySelectorAll('button.push').forEach(b => b.addEventListener('click', () => trigger(b.dataset.t)));
+
+/* ---------- FACE 2: the inspector ---------- */
+const insp = document.getElementById('insp');
+let inspSel = 'claw';
+function renderInsp() {
+  knobs.splice(0, knobs.length, ...knobs.filter(k => !insp.contains(k)));
+  insp.innerHTML = `<div class="sel-tabs"><button data-s="claw" class="${inspSel === 'claw' ? 'on' : ''}">Claw</button><button data-s="cross1" class="${inspSel === 'cross1' ? 'on' : ''}">Cross 1</button><button data-s="cross2" class="${inspSel === 'cross2' ? 'on' : ''}">Cross 2</button></div>`;
+  insp.querySelectorAll('.sel-tabs button').forEach(b => b.onclick = () => { inspSel = b.dataset.s; renderInsp(); });
+  if (inspSel === 'claw') {
+    insp.insertAdjacentHTML('beforeend', `<div class="ih"><div><small>module · sampler</small><b>Claw</b></div><button class="push">↘ Enter</button></div>
+      <div class="isec"><div class="ish">Triggers<span>also on the card and in 3D</span></div><div class="trig"><button data-t="reverse" class="${S.claw.reverse ? 'on' : ''}">1 ⇄ Reverse</button><button data-t="trigger">2 ▶ Trigger</button></div></div>
+      <div class="isec"><div class="ish">Knobs<span>preset Tidal</span></div><div class="kgrid" id="ik"></div></div>
+      <div class="isec"><div class="ish">Inlets<span>what feeds them</span></div>
+        <div class="inl">a · pitch <span>sum of 2</span></div><div class="feed">${S_.ctl} Cross 1 · mod<span class="d" id="da1"></span></div><div class="feed">${S_.ctl} Cross 2 · mod<span class="d" id="da2"></span></div>
+        <div class="inl">b · start</div><div class="feed">${S_.ctl} Cross 2 · mod<span class="d" id="db2"></span></div>
+        <div class="inl">c · length <span>nothing assigned</span></div></div>
+      <div class="note">One model, three faces: this inspector, the card in the Logic view and the claw in 3D show the same knobs, inlets and triggers. Turn a knob here, and the card and the 3D claw follow.</div>`);
+    const ik = insp.querySelector('#ik');
+    ik.append(mk(S.claw, 'pitch', 48, modA), mk(S.claw, 'start', 48, modB), mk(S.claw, 'length', 48), mk(S.claw, 'volume', 48));
+    insp.querySelectorAll('.trig button').forEach(b => b.onclick = () => trigger(b.dataset.t));
+  } else {
+    const c = S[inspSel];
+    insp.insertAdjacentHTML('beforeend', `<div class="ih"><div><small>module · lfo</small><b>${inspSel === 'cross1' ? 'Cross 1' : 'Cross 2'}</b></div><button class="push">↘ Enter</button></div>
+      <div class="isec"><div class="ish">Knobs<span>the four crosses</span></div><div class="kgrid" id="ik"></div></div>
+      <div class="isec"><div class="ish">Outlet mod<span>◎ assign</span></div><div class="note">${inspSel === 'cross1' ? 'feeds Claw · a pitch (+40 %)' : 'feeds Claw · a pitch (+15 %) and b start (+30 %)'}</div></div>
+      <div class="isec"><div class="ish">Now</div><svg id="scope" width="280" height="60"></svg></div>`);
+    const ik = insp.querySelector('#ik');
+    ['amp', 'phase', 'offset', 'freq'].forEach(k => ik.append(mk(c, k, 48)));
+  }
+}
+renderInsp();
+document.getElementById('insp').addEventListener('pointerdown', () => {});
+
+/* ---------- wires for the 2D panes ---------- */
+function center(container, sel) {
+  const el = container.querySelector(sel); if (!el) return null;
+  const s = el.querySelector('s') || el, r = s.getBoundingClientRect(), c = container.getBoundingClientRect();
+  return [r.left + r.width / 2 - c.left, r.top + r.height / 2 - c.top];
+}
+function wire(svg, a, b, color, w, glow) {
+  if (!a || !b) return '';
+  const mx = Math.max(40, Math.abs(b[0] - a[0]) / 2);
+  const d = `M${a[0]},${a[1]} C${a[0] + mx},${a[1]} ${b[0] - mx},${b[1]} ${b[0]},${b[1]}`;
+  return `<path d="${d}" stroke="${color}" stroke-width="${w}" fill="none" opacity="${.55 + .45 * glow}"/>`;
+}
+function drawWires() {
+  const wi = document.getElementById('w-inside'), P = s => center(inside, `[data-pin="${s}"]`);
+  const g = Math.abs(A - S.claw.pitch) / 12;
+  wi.innerHTML = [wire(wi, P('f1'), P('rin'), '#fff', 2.2, flashAmt()), wire(wi, P('f2'), P('pin'), '#fff', 2.2, flashAmt()),
+    wire(wi, P('fa'), P('psemi'), '#46d36a', 2, g), wire(wi, P('fb'), P('pstart'), '#46d36a', 2, .5), wire(wi, P('fc'), P('plen'), '#46d36a', 2, .3),
+    wire(wi, P('rout'), P('pin'), '#fff', 2.2, flashAmt()), wire(wi, P('paud'), P('fin'), '#19b8d8', 2, flashAmt()),
+    wire(wi, P('fout'), P('vin'), '#19b8d8', 2, flashAmt()), wire(wi, P('vout'), P('oin'), '#19b8d8', 2, flashAmt())].join('');
+  const wl = document.getElementById('w-logic'), Q = s => center(logic, `[data-lpin="${s}"]`);
+  wl.innerHTML = [wire(wl, Q('c1out'), Q('la'), '#46d36a', 2.4, (L1 + 1) / 2), wire(wl, Q('c2out'), Q('la'), '#46d36a', 2.4, (L2 + 1) / 2),
+    wire(wl, Q('c2out'), Q('lb'), '#46d36a', 2.4, (L2 + 1) / 2), wire(wl, Q('lout'), Q('osounds'), '#19b8d8', 2.4, flashAmt())].join('');
+}
+const flashAmt = () => Math.max(0, 1 - (performance.now() / 1000 - lastTrig) * 1.5);
+
+/* ---------- FACE 3: in place, three.js ---------- */
+const host = document.getElementById('view3d');
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(Math.min(2, devicePixelRatio)); renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.ACESFilmicToneMapping;
+host.appendChild(renderer.domElement);
+const scene = new THREE.Scene(); scene.background = new THREE.Color(0x0f141a);
+const camera = new THREE.PerspectiveCamera(35, 1, .01, 100); camera.position.set(.2, 1.0, 4.2);
+const controls = new OrbitControls(camera, renderer.domElement); controls.target.set(0, .55, 0); controls.enableDamping = true;
+scene.add(new THREE.HemisphereLight(0xffffff, 0x334455, 1.6));
+const key = new THREE.DirectionalLight(0xffffff, 2.2); key.position.set(2, 3, 3); scene.add(key);
+const rim = new THREE.DirectionalLight(0x88bbff, 1.2); rim.position.set(-3, 2, -2); scene.add(rim);
+const grid = new THREE.GridHelper(8, 32, 0x2c3742, 0x1a222b); scene.add(grid);
+
+const loader = new GLTFLoader();
+const load = url => new Promise((ok, no) => loader.load(url, g => ok(g.scene), undefined, no));
+const labels = [];
+function label(text, cls, obj, offset) {
+  const d = document.createElement('div'); d.className = 'lbl ' + cls; d.textContent = text; host.appendChild(d);
+  labels.push({ d, obj, offset: offset || new THREE.Vector3() }); return d;
+}
+function fit(root, height) {
+  const box = new THREE.Box3().setFromObject(root), size = box.getSize(new THREE.Vector3()), c = box.getCenter(new THREE.Vector3());
+  const s = height / size.y; root.scale.setScalar(s); root.position.sub(c.multiplyScalar(s)); root.position.y += height / 2;
+  const g = new THREE.Group(); g.add(root); return g;
+}
+const sock = (color, r = .045) => new THREE.Mesh(new THREE.SphereGeometry(r, 20, 14), new THREE.MeshBasicMaterial({ color }));
+let cross, claw, jaw, clawBody, crossSpin, sockets = {}, wires3 = [];
+
+Promise.all([load('lfo.glb'), load('claw.glb'), load('lfo.glb')]).then(([lfoA, clawS, lfoB]) => {
+  // two crosses (the same module twice) and the claw
+  const mkCross = (src, x, z, name) => {
+    const g = fit(src, 1.1); g.position.set(x, .05, z); scene.add(g);
+    const box = new THREE.Box3().setFromObject(g), c = box.getCenter(new THREE.Vector3());
+    const out = sock(0x46d36a); out.position.set(c.x, box.max.y + .02, c.z); scene.add(out);
+    label(name + ' · mod', 'ctl', out, new THREE.Vector3(0, .09, 0));
+    return { g, out, spin: src };
+  };
+  cross = mkCross(lfoA, -1.9, -.4, 'Cross 1');
+  const cross2 = mkCross(lfoB, -.75, .95, 'Cross 2'); cross2.g.scale.setScalar(.7);
+  cross2.out.position.y = new THREE.Box3().setFromObject(cross2.g).max.y + .02; cross2.out.position.x = cross2.g.position.x;
+  claw = fit(clawS, 1.6); claw.position.set(.9, 0, 0); scene.add(claw);
+  clawS.traverse(o => { if (o.name === 'tripo_part_2') jaw = o; if (o.name === 'tripo_part_0') clawBody = o; });
+  if (jaw) jaw.userData.rz = jaw.rotation.z;
+  claw.updateMatrixWorld(true);
+  const bb = new THREE.Box3().setFromObject(clawBody || claw), cc = bb.getCenter(new THREE.Vector3()), sz = bb.getSize(new THREE.Vector3());
+  // the face's ports, placed on the model's sockets
+  sockets.a = sock(0x46d36a); sockets.a.position.set(bb.max.x - .02, cc.y + sz.y * .12, cc.z + sz.z * .15);
+  sockets.b = sock(0x46d36a); sockets.b.position.set(cc.x + sz.x * .3, bb.min.y + sz.y * .12, cc.z + sz.z * .3);
+  sockets.c = sock(0x46d36a); sockets.c.position.set(cc.x - sz.x * .1, bb.min.y + .02, cc.z);
+  sockets.t1 = sock(0xffffff, .04); sockets.t1.position.set(cc.x + sz.x * .15, cc.y + sz.y * .1, bb.max.z);
+  sockets.out = sock(0x19b8d8, .04); sockets.out.position.set(cc.x - sz.x * .35, cc.y, bb.max.z - .02);
+  Object.values(sockets).forEach(s => scene.add(s));
+  label('a · pitch', 'ctl', sockets.a, new THREE.Vector3(.25, .12, 0)); label('b · start', 'ctl', sockets.b, new THREE.Vector3(.2, -.02, 0));
+  label('c · length', 'ctl', sockets.c, new THREE.Vector3(0, -.1, 0)); label('1 reverse · 2 trigger', 'evt', sockets.t1, new THREE.Vector3(-.15, .32, 0));
+  const jawLbl = label('Claw · sampler module', '', claw, new THREE.Vector3(0, 1.75, 0));
+  label('Cross 1 · lfo module', '', cross.g, new THREE.Vector3(0, 1.3, 0)); label('Cross 2', '', cross2.g, new THREE.Vector3(0, .95, 0));
+  // wires: a hanging curve from an outlet to an inlet, with beads that travel along it
+  const hang = (a, b) => { const m = a.clone().lerp(b, .5); m.y = Math.min(a.y, b.y) - .35; return new THREE.CatmullRomCurve3([a, a.clone().lerp(m, .5).setY(m.y + .05), m, b.clone().lerp(m, .5).setY(m.y + .05), b]); };
+  const mkWire = (from, to, lfoIdx) => {
+    const curve = hang(from.position.clone(), to.position.clone());
+    const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, 60, .012, 8), new THREE.MeshStandardMaterial({ color: 0x2f9e4a, emissive: 0x46d36a, emissiveIntensity: .4, roughness: .5 }));
+    scene.add(tube);
+    const beads = [0, .33, .66].map(o => { const b = sock(0x9dffb8, .022); scene.add(b); return { b, o }; });
+    wires3.push({ curve, tube, beads, lfoIdx });
+  };
+  mkWire(cross.out, sockets.a, 1); mkWire(cross2.out, sockets.a, 2); mkWire(cross2.out, sockets.b, 2);
+  // click the claw to trigger
+  const ray = new THREE.Raycaster(), m = new THREE.Vector2();
+  renderer.domElement.addEventListener('click', e => {
+    const r = renderer.domElement.getBoundingClientRect(); m.set((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1);
+    ray.setFromCamera(m, camera); if (ray.intersectObject(claw, true).length) trigger('trigger');
+  });
+  clawMats = []; claw.traverse(o => { if (o.isMesh) { o.material = o.material.clone(); clawMats.push(o.material); } });
+  // frame all three models
+  const all = new THREE.Box3().setFromObject(claw).union(new THREE.Box3().setFromObject(cross.g)).union(new THREE.Box3().setFromObject(cross2.g));
+  const ctr = all.getCenter(new THREE.Vector3()), size = all.getSize(new THREE.Vector3()).length();
+  controls.target.copy(ctr); const ext = all.getSize(new THREE.Vector3()), vf = camera.fov * Math.PI / 180, hf = 2 * Math.atan(Math.tan(vf / 2) * camera.aspect);
+  const dist = Math.max((ext.x / 2) / Math.tan(hf / 2), (ext.y / 2) / Math.tan(vf / 2)) * .92 + ext.z / 2;
+  controls.target.x += ext.x * .06; camera.position.set(controls.target.x, ctr.y + dist * .18, ctr.z + dist * 1.06); camera.near = size / 100; camera.far = size * 20; camera.updateProjectionMatrix();
+  window.__ready = true;
+}).catch(e => { host.insertAdjacentHTML('beforeend', `<div class="lbl" style="left:50%;top:50%">could not load the models: ${e.message || e}</div>`); });
+let clawMats = [];
+
+function resize() {
+  const r = host.getBoundingClientRect(); renderer.setSize(r.width, r.height); camera.aspect = r.width / r.height; camera.updateProjectionMatrix();
+}
+addEventListener('resize', resize); resize();
+
+/* ---------- sound (optional) ---------- */
+let ac = null, soundOn = false;
+document.getElementById('snd').onclick = e => { soundOn = !soundOn; e.target.textContent = soundOn ? '🔊 Sound on' : '🔇 Sound off'; if (soundOn && !ac) ac = new AudioContext(); };
+function playSound() {
+  if (!soundOn || !ac) return;
+  const t = ac.currentTime, o = ac.createOscillator(), g = ac.createGain(), f = ac.createBiquadFilter();
+  o.type = 'triangle'; o.frequency.value = 220 * Math.pow(2, A / 12); f.type = 'lowpass'; f.frequency.value = 2400; f.Q.value = 6;
+  const len = Math.max(.08, S.claw.length * (1 - B) * .5);
+  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(.18 * S.claw.volume, t + .02); g.gain.exponentialRampToValueAtTime(.001, t + len);
+  if (S.claw.reverse) o.frequency.exponentialRampToValueAtTime(o.frequency.value * 2, t + len); else o.frequency.exponentialRampToValueAtTime(o.frequency.value / 2, t + len);
+  o.connect(f).connect(g).connect(ac.destination); o.start(t); o.stop(t + len + .05);
+}
+
+/* ---------- flashes on every face ---------- */
+flashers.push(kind => {
+  const node = kind === 'reverse' ? bpRev : bpPlay; node.classList.add('flash'); setTimeout(() => node.classList.remove('flash'), 220);
+  document.querySelectorAll(`button[data-t="${kind}"]`).forEach(b => { b.classList.add('hit'); setTimeout(() => b.classList.remove('hit'), 200); });
+  if (kind === 'reverse') renderInsp();
+});
+
+/* ---------- the loop: one clock, every face ---------- */
+let nextAuto = 2;
+const clock = new THREE.Clock();
+function tick() {
+  const t = clock.getElapsedTime();
+  L1 = lfo(S.cross1, t); L2 = lfo(S.cross2, t);
+  A = S.claw.pitch + 12 * (S.depth.a1 * L1 + S.depth.a2 * L2);
+  B = Math.max(0, Math.min(1, S.claw.start + S.depth.b2 * .5 * L2));
+  C = S.claw.length;
+  if (t > nextAuto) { trigger('trigger'); nextAuto = t + 2.4; }
+  // 2D faces
+  knobs.forEach(k => k.draw && k.draw());
+  const va = document.getElementById('va'); if (va) { va.textContent = A.toFixed(1) + ' st'; document.getElementById('vb').textContent = Math.round(B * 100) + ' %'; document.getElementById('vc').textContent = C.toFixed(2) + ' s'; }
+  const vr = document.getElementById('vrev'); if (vr) vr.textContent = S.claw.reverse ? 'direction: reversed' : 'direction: forward';
+  const da1 = document.getElementById('da1'); if (da1) { da1.textContent = `+40 % · now ${(12 * S.depth.a1 * L1).toFixed(1)} st`; document.getElementById('da2').textContent = `+15 % · now ${(12 * S.depth.a2 * L2).toFixed(1)} st`; document.getElementById('db2').textContent = `+30 % · now ${Math.round(S.depth.b2 * 50 * L2)} %`; }
+  const sc = document.getElementById('scope'); if (sc) { const c = S[inspSel]; let p = ''; for (let i = 0; i <= 140; i++) { const tt = t - (140 - i) / 70; p += `${i * 2},${30 - 24 * lfo(c, tt)} `; } sc.innerHTML = `<line x1="0" y1="30" x2="280" y2="30" stroke="#2c3742"/><polyline points="${p}" stroke="#46d36a" fill="none" stroke-width="1.5"/>`; }
+  const fl = flashAmt(); ['vuL', 'vuR'].forEach((id, i) => { const el = document.getElementById(id); if (el) el.style.background = `linear-gradient(to top, #e8edf2 ${Math.round(fl * (90 - i * 8))}%, #333 0)`; });
+  drawWires();
+  // 3D face
+  if (window.__ready) {
+    if (jaw) jaw.rotation.z = jaw.userData.rz + (A - S.claw.pitch) / 12 * .35 + (S.claw.reverse ? .15 : 0);
+    cross.spin.rotation.y += .006 * S.cross1.freq; cross.g.children[0].position.y = Math.sin(t * 2 * Math.PI * S.cross1.freq) * .02 * S.cross1.amp;
+    clawMats.forEach(m => { if (m.emissive) { m.emissive.setRGB(fl * .25, fl * .25, fl * .28); } });
+    sockets.a.scale.setScalar(1 + .6 * Math.abs((A - S.claw.pitch) / 12)); sockets.b.scale.setScalar(1 + .6 * Math.abs(B - S.claw.start) * 2);
+    sockets.t1.material.color.setScalar(.5 + .5 * fl); sockets.out.scale.setScalar(1 + fl);
+    wires3.forEach(w => {
+      const v = w.lfoIdx === 1 ? L1 : L2; w.tube.material.emissiveIntensity = .15 + .85 * (v + 1) / 2;
+      w.beads.forEach(b => { const u = (t * .35 * (w.lfoIdx === 1 ? S.cross1.freq : S.cross2.freq) + b.o) % 1; b.b.position.copy(w.curve.getPointAt(u)); b.b.scale.setScalar(.6 + .8 * (v + 1) / 2); });
+    });
+    const r = host.getBoundingClientRect(), v = new THREE.Vector3();
+    labels.forEach(l => { l.obj.getWorldPosition(v); v.add(l.offset).project(camera); l.d.style.left = ((v.x + 1) / 2 * r.width) + 'px'; l.d.style.top = ((1 - v.y) / 2 * r.height) + 'px'; l.d.style.display = v.z < 1 ? '' : 'none'; });
+  }
+  controls.update(); renderer.render(scene, camera);
+  requestAnimationFrame(tick);
+}
+listeners.push(() => knobs.forEach(k => k.draw && k.draw()));
+requestAnimationFrame(tick);
+</script>
+</body>
+</html>

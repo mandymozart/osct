@@ -55,6 +55,9 @@ outcome in the line (or move it into a dated decision block).
   a **module = a face** (inlets, triggers, knobs, outlets – made inside by exposing) **+ an inside** (a Logic level); the inspector is
   the face's control surface; inlets sum many threads with depth; the master output is the **Output** module. *"assign is right, it is
   basically pulling an expose outlet to an inlet."* Drafts #module / #inside in the editor's day scheme.
+- Round 5, same day (after comparing Max / TouchDesigner): *"a module can have more than one face and more than one place … one in the
+  spore view logic view itself and one in 3d, and one in the inspector"* → one face model, rendered as the card, the inspector and in
+  place in 3D; demo `agents/design/claw-faces/index.html` with his Croiser Claw Node and Twin Key Gyro LFO models (not in git).
 - [ ] Open: decisions D1–D16 (concept §12) and the priority against #322 / the logic follow-ups.
 
 ## 2026-11-25 – The stage's environment world and look up refactored out, the experience's own HDRI (6.22.0, #371)
