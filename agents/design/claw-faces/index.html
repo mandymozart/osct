@@ -71,7 +71,8 @@
   .inl { padding: 6px 10px 2px; font-weight: 600; } .inl span { color: var(--muted); font-weight: 400; }
   .note { padding: 8px 10px; color: var(--muted); font-size: 11px; line-height: 1.4; }
   .lbl { position: absolute; transform: translate(-50%, -100%); padding: 1px 5px; background: rgba(15,20,26,.85); border: 1px solid #3a4652; font-size: 10px; white-space: nowrap; pointer-events: none; z-index: 4; }
-  .lbl.ctl { border-color: var(--control); color: var(--control); } .lbl.evt { border-color: #ddd; } .lbl.aud { border-color: var(--audio); color: var(--audio); }
+  .lbl.ctl { border-color: var(--control); color: var(--control); }
+  .lbl.trg { border-color: #ff4d5e; color: #ff8a95; } .lbl.evt { border-color: #ddd; } .lbl.aud { border-color: var(--audio); color: var(--audio); }
   .lbl.knob { border: 0; background: rgba(15,20,26,.55); color: #c9f5d5; padding: 0 4px; transform: translate(-50%, -130%); }
   .lbl.mod { border: 0; background: none; color: var(--text); font-weight: 600; font-size: 11px; }
   #view3d canvas { display: block; }
@@ -502,13 +503,13 @@ function makeClaw(id, src, x, z, scale) {
   }
   ringPort(g, id + '.out', outPos, outN, 0x19b8d8, .05 * k);
   const emb = sock(0xffffff, .035 * k); emb.position.copy(g.worldToLocal(at(.76, .31, .95))); emb.userData.trig = { mod: id, kind: 'reverse' }; g.add(emb); hits.push(emb);
-  ringPort(g, id + '.t1', at(.76, .31, .95), new THREE.Vector3(0, 0, 1), 0xf3f3f0, .05 * k);   // reverse in, around the emblem
+  ringPort(g, id + '.t1', at(.76, .31, .95), new THREE.Vector3(0, 0, 1), 0xff4d5e, .05 * k);   // reverse in, around the emblem
   if (jawMesh) {   // trigger in: on the jaw's front face – it rides with the jaw
     const jb = new THREE.Box3().setFromObject(jawMesh), jc = jb.getCenter(new THREE.Vector3()); jc.z = jb.max.z;
-    ringPort(g, id + '.t2', jc, new THREE.Vector3(0, 0, 1), 0xf3f3f0, .06 * k); if (jaw) jaw.attach(ports[id + '.t2'].ring);
-    label('trigger in', 'evt', ports[id + '.t2'].ring, new THREE.Vector3(0, .08, 0));
+    ringPort(g, id + '.t2', jc, new THREE.Vector3(0, 0, 1), 0xff4d5e, .06 * k); if (jaw) jaw.attach(ports[id + '.t2'].ring);
+    label('trigger in', 'trg', ports[id + '.t2'].ring, new THREE.Vector3(0, .08, 0));
   }
-  label('reverse in', 'evt', ports[id + '.t1'].ring, new THREE.Vector3(0, .08, 0));
+  label('reverse in', 'trg', ports[id + '.t1'].ring, new THREE.Vector3(0, .08, 0));
   label('pitch', 'ctl', ports[id + '.a'].ring, new THREE.Vector3(.12 * k, .07, 0)); label('start', 'ctl', ports[id + '.b'].ring, new THREE.Vector3(.11 * k, -.07, 0));
   label('length', 'ctl', ports[id + '.c'].ring, new THREE.Vector3(0, -.09, 0)); label('pan', 'ctl', ports[id + '.d'].ring, new THREE.Vector3(-.1 * k, .07, 0));
   label('out', 'aud', ports[id + '.out'].ring, new THREE.Vector3(0, -.07, 0)); label(M[id].name, 'mod', g, new THREE.Vector3(0, 1.7 * k, 0));
