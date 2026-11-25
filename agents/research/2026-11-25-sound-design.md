@@ -2,7 +2,7 @@ Status 2026-11-25, round 2: concept for epic #373. No code changed. Read from OS
 `theme/sama/assets/js/motion.js` + `sound-panel.js`, and SCUTOONS (main 99ca65565): `agents/research/redesign/NETWORK.md`,
 `lap2/SPORES-VIEW.md`, `research/audio-nodes-foundation.md`, `decisions/{creator,deck,law}.md`, `deck/kit/src/base/signal.rs`,
 `deck/engine/src/route.rs`. Round 2 replaces round 1's own slot / patch / bus model with SCUTOONS' spores (§0). §12 holds the
-decisions for Tilman. Drafts: `agents/design/sound-design.html`.
+decisions for Tilman. Drafts: `agents/design/sound-design.html` (round 4: #module, #inside – day scheme).
 
 # Sound design – one sound network, woven like SCUTOONS' spores
 
@@ -236,6 +236,48 @@ section (SCUTOONS' Analog Four logic, `decisions/deck.md` 2026-11-17). This is a
   for every route, told apart by a number (1…n) on the row and on the knob's arc – or sama's colours as a modulation exception (D14).
 - Offered to SCUTOONS as the modulation layer of the shared dogma (the "assignment" they are drafting, lap 3 note 20).
 
+## 9c · Modules: a face and an inside (round 4 – the abstraction layer)
+
+Tilman, 2026-11-25, with a sketch (a porcelain claw = a sampler module, a cross = an LFO module): *"so we are still using the inspector
+parameters as views and having the internals living inside the logic nodes/spores. i am thinking about an abstraction layer concept
+here. so like in scutoons i have a module internal layer"* – the claw *"defines three inlets, which translate to pitch, start, and length
+of the sample"* (a b c, orange), two triggers *"i can manually push to reverse the sample and to trigger it"* (green 1 2); the cross has
+*"4 knobs … 1 amplitude, 2 phase 3 range offset 4 is the lfo frequency"* (purple); *"i can have many of those lfo modules and connect
+them to the same module the claw via those orange outlets and inlets"*. *"so i got a view layer in this example 3d and i got a logic
+layer to do the wiring in scutoons … but we got them separated in osct. we got the wiring in the logic view and the ui in the inspector."*
+
+**A module** is a spore with an inside. Two layers:
+- **The face** – what it shows the outside, and the only thing the outside can reach:
+  - **inlets** (control or audio in: the claw's *a pitch*, *b start*, *c length*),
+  - **triggers** (event inlets that can also be pushed by hand: *reverse*, *trigger*),
+  - **knobs** (its exposed parameters with ranges and units: the cross's *amplitude*, *phase*, *offset*, *frequency*),
+  - **outlets** (the cross's *mod* out, the claw's *audio* out).
+  The face is made inside: exposing an inner port or knob adds it to the face, with a name and a range (SCUTOONS' `expose`).
+- **The inside** – the woven spores that do the work (the claw: `sample` + `env` + `filter`; the cross: an `lfo` and a `vca` scaling it).
+  Entered with a double-click or ↘; the Logic view's levels and breadcrumb (OSCT already has them: `navigation.ts`) step in and out.
+  Inside, the face shows as the level's edge: its inlets and triggers on the left, its outlets on the right.
+
+**Where the face is drawn** (the "view layer"):
+- **On the canvas** the module is one card: its inlets, triggers and outlets as ports, and up to eight knobs small on its face.
+- **In the inspector**, selected, the module's face is the **full control surface**: the trigger buttons (pushable), the knobs (large),
+  every inlet with **what feeds it** (each incoming thread with its own depth knob), the preset picker, *Enter* ↘. So the inspector is a
+  *view of the face*, the Logic view the *wiring of faces*, and the inside the *wiring of the internals* – one model, three views.
+- **Later, a 3D face**: in SCUTOONS a module's face can be a model (the claw); in OSCT that would be a target's entity whose parts are
+  bound to the face's knobs and triggers (tap the green 1 on the page to reverse). Not in this epic; the face model leaves room for it.
+
+**Many modulators into one inlet**: three cross modules can thread into the claw's *a pitch*; an inlet **sums** what arrives, each
+thread with its depth (on the inlet, in the inspector). Tilman: *"assign is right, it is basically pulling an expose outlet to an inlet"* – the round-3 assign seen from the module side: ◎ Assign on a modulator's
+outlet, then a click on an inlet (or a knob – exposing it as an inlet on the way) makes the thread. Inside a module, the assign works on
+the inner spores' knobs as in round 3.
+
+**The master output** is a module too – **Output**, always at the experience's top level, right edge: its face has an **inlet per bus**
+(*Sounds*, *UI*, *Voice*, *Bed* …, plus *direct*), the knobs *master* and *ceiling* (the limiter), an L/R meter, the *Headphones* state;
+its inside is the mix (buses, the follower → vca bed, master, limiter, the device's out). A module's audio outlet threads to one of its
+inlets; the Mix view (§9) is the Output's inside drawn as strips.
+
+**Presets** belong to a module (round 2's correction: *"an instrument can have presets"*): a preset is a set of values for its face's
+knobs; inlets, triggers and threads are not part of a preset.
+
 ## 10 · Across the network – future, not this epic
 
 Tilman, 2026-11-25: *"across the network. we dont do that yet. do not use the scutoons relay for osct. this is future music."* OSCT
@@ -264,6 +306,8 @@ hardware assignment (MIDI / DMX).
 | D11 | Samples | MP3 levels in the browser, original kept | **yes** |
 | D13 | Knobs for sound spores | knobs (the deck kit's, sama's) / `<scrub-number>` | **knobs** – an exception to RULES #32 for sound |
 | D14 | Route marks | the control colour + numbers / sama's colour per route | **control colour + numbers** (monochrome holds); sama's colours if numbers read badly |
+| D15 | Module = face + inside | modules with a face (inlets, triggers, knobs, outlets) and an inside; the inspector = the face's control surface | **yes** – one model, three views |
+| D16 | A 3D face (a target's entity bound to a module's face) | this epic / later | **later**, own issue |
 | D12 | Priority | now / after #322 and the logic follow-ups | your call |
 
 ## 13 · Plan (the epic's tasks)
@@ -282,6 +326,7 @@ hardware assignment (MIDI / DMX).
 | T10 | Editor drafts round 3 (canvas with audio spores, Mix view, inspector, target section) – Tilman's corrections | M | T1 |
 | T11 | Editor: audio spores on the Logic canvas, the inspector, the target's Sound section, autosave, API route | L | T2, T10 |
 | T14 | Knob control (`Knob.svelte`, built once) and the assign: routes on modulators, Assign mode, route arcs and live dots, bundled threads in the Logic view | M | T10, T11, D13, D14 |
+| T15 | Modules: face (inlets, triggers, knobs, outlets, `expose`), inside as a Logic level, inlets summing threads with depth, the inspector as the face's surface, the Output module | L | T11, D15 |
 | T12 | Editor: the Mix view over the buses | M | T8, T11, D4 |
 | T13 | MCP `get_sound` / `put_sound`, `docs/sound.md`; the table's additions and the assign proposed to SCUTOONS | S | T11, D3 |
 

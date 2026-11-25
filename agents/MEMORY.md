@@ -49,7 +49,13 @@ outcome in the line (or move it into a dated decision block).
   ◎ Assign mode (click a knob, drag its ring), route arcs + live dots, one thread per target spore with a count. *"across the network. we
   dont do that yet. do not use the scutoons relay for osct. this is future music."* → no relay, no shows: the dogma is shared, not the
   runtime.
-- [ ] Open: decisions D1–D14 (concept §12) and the priority against #322 / the logic follow-ups.
+- Round 4, same day, with a sketch (porcelain claw = sampler module: inlets a pitch / b start / c length, triggers 1 reverse /
+  2 trigger; cross = LFO module: knobs amplitude, phase, offset, frequency; many crosses into the claw): *"an abstraction layer
+  concept … like in scutoons i have a module internal layer … we got the wiring in the logic view and the ui in the inspector"* →
+  a **module = a face** (inlets, triggers, knobs, outlets – made inside by exposing) **+ an inside** (a Logic level); the inspector is
+  the face's control surface; inlets sum many threads with depth; the master output is the **Output** module. *"assign is right, it is
+  basically pulling an expose outlet to an inlet."* Drafts #module / #inside in the editor's day scheme.
+- [ ] Open: decisions D1–D16 (concept §12) and the priority against #322 / the logic follow-ups.
 
 ## 2026-11-25 – The stage's environment world and look up refactored out, the experience's own HDRI (6.22.0, #371)
 - Tilman, during #369: *"looking in the sky is not needed anymore and can go and the environments world can also go. its
