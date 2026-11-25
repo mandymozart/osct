@@ -315,6 +315,14 @@ and one in the inspector."*
   the value the more is light of the arch"*): a key's axis is the principal axis of its own vertices through their centroid (the
   collar line missed the key's real axis), so it turns in place; the ring sits on that axis around the arm – a dark metal rail with the
   value as a glowing arc whose glow grows with the value, and a bead at the value. `?focus&v=a,p,o,f` looks closely at Cross 1.
+- Round 6 – wiring in 3D (*"now lets simulate the wiring. so i can drag a wire in the 3d scene"*): one list of links
+  (`{ from, to, depth }`) drives every face – the 3D cables, the Logic threads, the inspector's inlets (each feed with its depth knob
+  and ×) and the modulation (an inlet sums its feeds). Pull a cable from a cross's outlet onto a socket (it snaps within reach, the
+  sockets breathe while a cable is in the hand); grab a plug (a socket wins over a cable passing by) to move it; *"drag and release not
+  over an inlet cuts the connection"*. The LFO's outlet is the small tube the blue hose leads into (parts 9 / 24); the free cylinder in
+  front of it (29, 13, 26, 15) is a generator artefact and hidden (*"that artefact in fact is a generator error"*). The HUD is reduced
+  to a word per port and, beside each arc, its name and value (*"remove the numbers only show the value … and the name"*). Sound: the
+  button starts it while it is not running (it switched it off before); checked running with voices on a trigger – not heard here.
 - Demo: `agents/design/claw-faces/index.html` – the Claw (Croiser Claw Node) and two LFOs (Twin Key Gyro LFO) with one live state:
   the inside drawn blueprint-style, face 1 the Logic cards, face 2 the inspector, face 3 three.js with the models and wires (beads run
   with the LFOs, the jaw follows *pitch*, a click on the claw triggers). To run it: copy the two `.glb` from the SCUTOONS character
