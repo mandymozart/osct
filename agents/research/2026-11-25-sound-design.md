@@ -422,3 +422,63 @@ hardware assignment (MIDI / DMX).
 
 Order: T1 → T2 → (T3, T5, T6, T8, T9, T10 in parallel where files allow) → T4, T7, T11 → T12 → T13. T1 + T2 + T5 ship alone: the reader
 sounds as today, from the default weave.
+
+## 14 · The laps (round 9, 2026-11-26 – how the epic is built)
+
+Tilman, after the sandbox demo: *"the sandbox work was perfect"* · *"draw up the engine based on the osct logic. we worry about
+scutoons later. most of it is very similar"* · *"the requirement to fulfil this epic's first lap is we can test it in the morning on
+a local instance. i dont want to fuck up the staging server if things go bad"* · *"keep the demo as source of reference"*.
+The build is handed to Codex, ticket by ticket. Screens: `agents/design/sound-lap1.html` (A the engine on OSCT Logic, B the
+Logic view with the ducking weave, C the proof scene and the morning test).
+
+**The sandbox demo stays the reference** for behaviour and look (`agents/design/claw-faces/index.html`, its `HANDOFF.md`): the
+three signal kinds, inlets that sum `base + Σ depth × value`, the sampler's envelope, the one-bus-per-inlet mixing, the
+faces. It is not replaced and not ported file by file.
+
+### Lap 1 – the engine on OSCT Logic, proven locally (now)
+
+The sound network becomes a part of OSCT Logic, not a system beside it:
+
+- **Content**: `logic.sound` in the same `logic` the rules live in (`scene.logic`, `experience.logic`):
+  `{ modules: { <id>: { type, node?, params? } }, links: [{ from: "<id>.<port>", to: "<id>.<port>", depth? }] }`.
+  One optional field: schema MINOR 6.5, older apps skip it. No new rule verb (a new enum value would be a MAJOR): events
+  reach the network as links from the event bus, `from: "event:<name>"` (a node's tap: `event:tap@<node id>`); rules reach
+  it with the `emit` they already have.
+- **Engine**: `engine/src/audio/`, three-free. `applySound(logic.sound, ctx)` is built next to `applyLogic` in
+  `ar-scene.ts` and returns `SoundInstance { tick(dt), tune(), dispose() }`, ticked in `view.onFrame`.
+  One registry, `registerSoundModule(type, spec, factory)`; the later plugin kind uses the same call.
+  Built-in types of lap 1: `lfo`, `sampler`, `video`, `follower`, `vca`, and the implicit `master` (gain → limiter → out)
+  that lives on the experience and needs no box in a scene.
+  Three signal kinds as in the demo: control (numbers per frame, summed at an inlet, smoothed into AudioParams), audio
+  (Web Audio connections), event (the engine's event bus).
+  One `AudioContext`, unlocked on the first tap; a video's sound enters through `createMediaElementSource` (the element has
+  `crossOrigin` already); the reader's Sounds switch mutes the master. Without a running context the video plays as today.
+- **Editor**: sound modules are boxes on the Logic canvas (`NodeRegistry.register`), ports from the module's spec in the
+  signal table's colours (audio is in it already), wires write `sound.links`, inspector rows come from the spec.
+  Number rows in this lap – knobs and the assign come with the faces in lap 2.
+- **The proof scene**: a local experience `sound-lab`, a copy of the demo book's page 5–6 *The switch* (the video with the
+  subtitles): two LFOs (the crosses), one claw, the master not in the scene, and **the video's voice ducking the claw
+  through wiring** (video → follower → vca gain, depth −0.8).
+- **Done when** Tilman can run the morning test of frame C on a local instance. Staging is not touched: Codex works on the
+  branch `feature/373-sound-lap1`, nothing is merged into `develop` (a push to `develop` deploys to staging), no deploy,
+  no writes through the staging MCP or API.
+
+### Lap 2 – review and refactor: tight coupling, the faces nailed in
+
+Tilman: *"second lap is review and refactor to make the audio engine coupling tight, and really have the faces concept nailed
+in"*. A review of lap 1's code against the concept, then: the module contract as the only door into the engine (no audio
+code outside `engine/src/audio/`, `FeedbackService`'s second `AudioContext` gone), modules with a **face and an inside**
+(§9c, §9d: inlets, triggers, knobs, outlets, `expose`; the inspector as a face; the Logic box as a face; the 3D face in
+place with hoses, arcs and moving keys as in the sandbox), the knob control and the assign (§9b). Its tickets are written
+after lap 1's review.
+
+### Lap 3 – roll out on staging, replace today's sounds
+
+Tilman: *"lap 3 to roll it out on staging and replace existing sound designs with the engine and add fundamental experience
+wide sfx and try to do the landing page scene with sound as a proof there"*. Merge into `develop`; the four WAVs
+(tick, tap, found, unlock) become the default weave on the experience (`ui.*` events), experience-wide sound effects,
+and the landing page's scene with sound as the proof on staging. Its tickets follow lap 2.
+
+The tasks of §13 map onto the laps: lap 1 = T1 and T2 in their smallest form, the video and follower part of T8, the
+canvas part of T11; lap 2 = T14, T15, the rest of T11, T5's engine side; lap 3 = T5, the default weave, then T3, T4,
+T6, T7, T9, T12, T13 as their own issues.

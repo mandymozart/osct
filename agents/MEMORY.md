@@ -4,6 +4,23 @@ Decisions and context that are not obvious from the code. Newest first.
 Add new entries at the top with a date. Tick `[x]` open items when resolved and note the
 outcome in the line (or move it into a dated decision block).
 
+## 2026-11-26 – Sound design: three laps, lap 1 local only, built by Codex (#373)
+- Tilman accepted the sandbox demo (*"the sandbox work was perfect"*, *"keep the demo as source of reference"*) and handed the
+  build to Codex: `agents/design/claw-faces/HANDOFF.md`. The demo's models, three copy and server are beside the page,
+  kept out of git by `.git/info/exclude` (local to this PC).
+- *"draw up the engine based on the osct logic. we worry about scutoons later"* → the sound network is a part of `logic`
+  (`logic.sound`: modules + links), run by `engine/src/audio/` next to `applyLogic`, drawn as boxes on the Logic canvas.
+  SCUTOONS' dogma (signal table, words) stays the guide, its runtime and relay are not part of this.
+- **Lap 1** must be testable *"in the morning on a local instance"*; *"i dont want to fuck up the staging server"* → branch
+  `feature/373-sound-lap1`, nothing merged into `develop`, no deploy, no staging MCP writes. Proof: the demo book's page 5–6
+  (the video with subtitles) as the local experience `sound-lab` with two LFOs, one claw, a master outside the scene and the
+  video's voice ducking the claw through wiring.
+- **Lap 2**: review and refactor – tight coupling of the audio engine, the faces nailed in. **Lap 3**: roll out on staging,
+  replace today's sounds, experience-wide sfx, the landing page's scene with sound. Concept §14, screens
+  `agents/design/sound-lap1.html`.
+- No rule verb for sound in lap 1: a new enum value is a schema MAJOR (RULES #10); events reach the network as
+  `event:<name>` links.
+
 ## 2026-11-25 – Plugin API 4.2: a look's context, and deprecation instead of breaking (#376)
 - Kévin's `pushWave` (staging, plugin `pushwave`) is the experience's `reveal` look, on purpose – Tilman confirmed the
   experience-wide override is intended; it is not on p10-3 (that is only the landing's hero). It worked through engine
