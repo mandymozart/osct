@@ -668,7 +668,7 @@ float fbm(vec3 p) { float a = .5, s = 0.; for (int i = 0; i < 3; i++) { s += a *
 void main() {
   vec3 ro = vCam, rd = normalize(vPos - vCam), t0 = (vec3(-.5, 0., -.5) - ro) / rd, t1 = (vec3(.5, 1., .5) - ro) / rd, tn = min(t0, t1), tf = max(t0, t1);
   float tN = max(max(max(tn.x, tn.y), tn.z), 0.), tF = min(min(tf.x, tf.y), tf.z); if (tF <= tN) discard;
-  float dt = (tF - tN) / 20., j = hash(vec3(gl_FragCoord.xy, uTime)), L = .25 + .75 * uPower; vec3 acc = vec3(0.);
+  float dt = (tF - tN) / 20., j = hash(vec3(gl_FragCoord.xy, uTime)), L = .92; vec3 acc = vec3(0.);
   for (int i = 0; i < 20; i++) { vec3 p = ro + rd * (tN + (float(i) + j) * dt); float h = p.y / L; if (h > 1.) continue;
     float n = fbm(vec3(p.x * 4., p.y * 3.2 - uTime * 3.2, p.z * 4.) + uSeed);
     vec2 sway = vec2(sin(uTime * 7. + p.y * 9. + uSeed), cos(uTime * 5.3 + p.y * 7. + uSeed)) * .06 * h;
@@ -693,7 +693,7 @@ function makeOutput(x, z, model) {
   const H = .85, body = fit(model, H); g.add(body); glossy(body, .5); g.updateMatrixWorld(true);
   const k = H / 1.0;
   const flames = PIPES.map(([tip, axis, bus], i) => { const f = flame(i * 7.3); f.position.set(tip[0] * k, tip[1] * k - .01, tip[2] * k);
-    f.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(...axis).normalize()); f.scale.set(.12 * k, .34 * k, .12 * k); f.userData.bus = bus; g.add(f); return f; });
+    f.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(...axis).normalize()); f.userData.k = k; f.userData.bus = bus; f.visible = false; g.add(f); return f; });
   OUT_INS.forEach((p, i) => { const h = surf(g, body, new THREE.Vector3((-.15 + i * .15) * k, .25 * k, 2), new THREE.Vector3(0, 0, -1)) || { w: new THREE.Vector3(-.12 + i * .12, .2, .2).applyMatrix4(g.matrixWorld), n: new THREE.Vector3(0, 0, 1) };
     ringPort(g, 'out.' + p, h.w, h.n, 0x19b8d8, .04); label('in ' + (i + 1), 'aud', ports['out.' + p].ring, new THREE.Vector3(0, -.06, 0)); });
   label('Output', 'mod', g, new THREE.Vector3(0, H + .12, 0));
@@ -1039,8 +1039,9 @@ function startAudio() {
     BUS = OUT_INS.map(() => { const g = ac.createGain(), an = ac.createAnalyser(); an.fftSize = 256; g.connect(an); g.connect(masterG); return { g, an }; }); }
   if (ac.state !== 'running') ac.resume().then(sndLabel); else sndLabel();
 }
-addEventListener('pointerdown', startAudio, true);
-sndBtn.onclick = e => { e.stopPropagation(); if (!ac || ac.state !== 'running' || !soundOn) { soundOn = true; startAudio(); } else { soundOn = false; ac.suspend(); } sndLabel(); };
+let wasOff = false;   // the sound was not running when this press began: a click on the sound button then only starts it
+addEventListener('pointerdown', () => { wasOff = !ac || ac.state !== 'running'; startAudio(); }, true);
+sndBtn.onclick = e => { e.stopPropagation(); if (wasOff || !ac || ac.state !== 'running' || !soundOn) { wasOff = false; soundOn = true; startAudio(); } else { soundOn = false; ac.suspend(); } sndLabel(); };
 function playSound(claw) {
   if (!soundOn || !ac || ac.state !== 'running' || !audible(claw) || !live[claw]) return;
   const s = M[claw].st, L = played(claw), t = ac.currentTime; if (!L.sounds) return;   // the inside's audio path is broken: silent
@@ -1146,8 +1147,12 @@ function tick() {
         m.scale.setScalar(m.userData.r * (now && on ? 1 + .18 * fs : 1)); m.position.copy(m.userData.p0); });
     });
     CLAWS.forEach(id => ['t1', 't2'].forEach(p => { const q = id + '.' + p; if (ports[q]) ports[q].ring.scale.setScalar(wiring ? (wiring.over === q ? 1.8 : fits(wiring.from, q) ? 1.15 + .15 * Math.sin(t * 8) : .7) : 1); }));
-    R3.out.flames.forEach(f => { const b = f.userData.bus, wired = links.some(l => l.to === 'out.' + OUT_INS[b]), want = wired ? .14 + .86 * Math.min(1, BUS_LEVEL[b] * 3) : .05;
-      f.userData.pw += (want - f.userData.pw) * (want > f.userData.pw ? .35 : .08); const u = f.material.uniforms; u.uTime.value = t; u.uPower.value = f.userData.pw; });
+    R3.out.flames.forEach(f => {   // no sound into its inlet: no flame; loud: huge (the flame's box grows with the level)
+      const b = f.userData.bus, want = Math.min(1, BUS_LEVEL[b] * 3), k2 = f.userData.k;
+      f.userData.pw += (want - f.userData.pw) * (want > f.userData.pw ? .35 : .1); const pw = f.userData.pw;
+      f.visible = pw > .015; if (!f.visible) return;
+      f.scale.set((.07 + .38 * pw) * k2, (.12 + 2.1 * pw) * k2, (.07 + .38 * pw) * k2);
+      const u = f.material.uniforms; u.uTime.value = t; u.uPower.value = pw; });
     // the hoses: how busy each one is, its bands and its bubbles (spawned while something flows, riding to the target)
     cables.forEach(c => {
       const act = c.link.from === 'clock' ? Math.max(0, 1 - (t - CK.flash) * 4) : SQ[c.link.from] ? Math.max(0, 1 - (t - SQ[c.link.from].flash) * 3) : c.audio ? Math.max(flashAmt(c.link.from), voices.some(v => v.claw === c.link.from) ? .5 : 0) : .25 + .75 * Math.abs(LV[c.link.from]) * Math.min(1, M[c.link.from].st.freq);
