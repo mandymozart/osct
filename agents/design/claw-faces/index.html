@@ -262,7 +262,7 @@ function renderLogic() {
     ['pitch', 'start', 'length', 'pan'].forEach(k => c.querySelector('.kr').appendChild(mk(M[id].st, k, 22, modOf(id, k))));
   });
   SEQS.forEach((id, i) => {
-    const st = M[id].st, sc = card(410, 158 + i * 92, 165, id, 'module · sequencer', `<div class="seqrow"><span class="kn"></span><button class="push ${st.run ? 'on' : ''}" data-run="${id}">${st.run ? '■ stop' : '▶ run'}</button><span class="sp"></span>${lp('evt', 'trig', id + '.out')}</div><div class="steps"></div>`);
+    const st = M[id].st, sc = card(410, 166 + i * 88, 165, id, 'module · sequencer', `<div class="seqrow"><span class="kn"></span><button class="push ${st.run ? 'on' : ''}" data-run="${id}">${st.run ? '■ stop' : '▶ run'}</button><span class="sp"></span>${lp('evt', 'trig', id + '.out')}</div><div class="steps"></div>`);
     sc.querySelector('.kn').appendChild(mk(st, 'tempo', 22)); stepButtons(sc.querySelector('.steps'), id);
     sc.querySelector('[data-run]').onclick = () => { st.run = !st.run; dirty = true; renderLogic(); renderInsp(); };
   });
