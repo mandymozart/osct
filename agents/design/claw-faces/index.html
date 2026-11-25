@@ -99,7 +99,7 @@
   <div class="pane gridbg" id="inside"><h2><b>The inside</b> · <span id="insideTitle"></span></h2><svg class="wires" id="w-inside"></svg></div>
   <div class="pane gridbg" id="logic"><h2><b>Face 1</b> · Logic · osct › P. 12</h2><svg class="wires" id="w-logic"></svg></div>
   <div class="pane" id="view3d"><h2><b>Face 3</b> · in place: the models, wired</h2>
-    <div class="tools"><button id="tMove" title="click a model, then drag the arrows (W)">✥ Move</button><button id="tRot" title="click a model, then drag the rings (E)">⟲ Rotate</button><button id="autoL" title="claws and crosses arrange themselves by their cables">⌖ Auto layout</button><button id="snd">🔈 Click to start the sound</button><button id="reset" title="forget the saved layout, values and cables">Reset</button></div>
+    <div class="tools"><button id="tSel" title="pick and play: click selects, nothing moves (Q)">➤ Select</button><button id="tMove" title="click a model, then drag the arrows (W)">✥ Move</button><button id="tRot" title="click a model, then drag the rings (E)">⟲ Rotate</button><button id="autoL" title="claws and crosses arrange themselves by their cables">⌖ Auto layout</button><button id="snd">🔈 Click to start the sound</button><button id="reset" title="forget the saved layout, values and cables">Reset</button></div>
     <div class="hint">pull a cable from an outlet onto a socket (an LFO onto a claw's pitch · start · length · pan, a claw's audio out onto the Output) · grab a plug to move it, drop it in the air to cut it · drag a key to turn it · tap a lens (rate in · invert) or a cross's face (its waveform), an emblem (reverse) or a jaw (trigger) · a sequencer's white cable onto a claw's jaw (trigger) or emblem (reverse); the Clock's red cable onto a sequencer's red clk; its dials: steps · pulses · rotate (euclidean), the green buttons run them · Auto layout arranges the claws and crosses by their cables (a model pulled away bounces back; off: move them freely) · click a model to get its gizmo (Move / Rotate or W / E), or drag its body; Alt+drag turns it · Esc or a click into the room deselects · saved in this browser</div></div>
   <div class="pane" id="insp"></div>
 </div>
@@ -496,7 +496,7 @@ function feedRow(box, l, text) {
   const x = document.createElement('button'); x.className = 'push'; x.textContent = '×'; x.title = 'unplug';
   x.onclick = () => { links.splice(links.indexOf(l), 1); linksChanged(); }; row.append(x); box.append(row);
 }
-function select(id) { inspSel = id; renderInsp(); renderLogic(); if (window.__ready && R3[id]) tc.attach(R3[id].g); }
+function select(id) { inspSel = id; renderInsp(); renderLogic(); if (window.__ready && R3[id] && tmode !== 'select') tc.attach(R3[id].g); }
 
 /* ================= 2D threads ================= */
 function center(container, sel) { const el = container.querySelector(sel); if (!el) return null; const s = el.querySelector('s') || el, r = s.getBoundingClientRect(), c = container.getBoundingClientRect(); return [r.left + r.width / 2 - c.left, r.top + r.height / 2 - c.top]; }
@@ -530,11 +530,16 @@ let tmode = 'translate', emptyDown = null;
 tc.addEventListener('dragging-changed', e => { controls.enabled = !e.value; if (!e.value) dirty = true; });
 tc.addEventListener('objectChange', () => { rebuildCables(); dirty = true; });
 // the gizmo shows on the selected model only; Move / Rotate (W / E) choose what it does
-const setMode = m => { tmode = m; document.getElementById('tMove').classList.toggle('on', m === 'translate'); document.getElementById('tRot').classList.toggle('on', m === 'rotate');
-  tc.setMode(m); tc.showX = tc.showY = tc.showZ = true; };   // all three axes: arrows to move, rings to turn
-setMode('translate');
+// Select: for playing – a click selects (the inspector follows), no gizmo, a drag on a model turns the camera; keys, steps and cables still work
+const setMode = m => { tmode = m; document.getElementById('tSel').classList.toggle('on', m === 'select'); document.getElementById('tMove').classList.toggle('on', m === 'translate'); document.getElementById('tRot').classList.toggle('on', m === 'rotate');
+  try { localStorage.setItem('osct-claw-tool', m); } catch (e) {}
+  if (m === 'select') { tc.detach(); return; }
+  tc.setMode(m); tc.showX = tc.showY = tc.showZ = true;   // all three axes: arrows to move, rings to turn
+  if (window.__ready && R3[inspSel] && !tc.object) tc.attach(R3[inspSel].g); };
+setMode((() => { try { return localStorage.getItem('osct-claw-tool'); } catch (e) { return null; } })() || 'translate');
+document.getElementById('tSel').onclick = () => setMode('select');
 document.getElementById('tMove').onclick = () => setMode('translate'); document.getElementById('tRot').onclick = () => setMode('rotate');
-addEventListener('keydown', e => { if (e.key === 'w' || e.key === 'W') setMode('translate'); else if (e.key === 'e' || e.key === 'E') setMode('rotate'); else if (e.key === 'Escape') tc.detach(); });
+addEventListener('keydown', e => { if (e.target.closest && e.target.closest('input, textarea')) return; if (e.key === 'q' || e.key === 'Q') setMode('select'); else if (e.key === 'w' || e.key === 'W') setMode('translate'); else if (e.key === 'e' || e.key === 'E') setMode('rotate'); else if (e.key === 'Escape') tc.detach(); });
 const autoBtn = document.getElementById('autoL');
 const showAuto = () => { autoBtn.classList.toggle('on', autoLayout); autoBtn.textContent = autoLayout ? '⌖ Auto layout on' : '⌖ Auto layout off'; };
 autoBtn.onclick = () => { autoLayout = !autoLayout; if (autoLayout) computeLayout(); dirty = true; showAuto(); };   // off: everything stays where it is, free to move
@@ -947,6 +952,7 @@ renderer.domElement.addEventListener('pointerdown', e => {
   const o = pick(e);
   if (!o || !(o.userData.port || o.userData.link || o.userData.key || o.userData.lens || o.userData.trig || o.userData.wave || o.userData.clockRun || o.userData.seqRun || o.userData.seqPad)) {
     const id = pickModule(e); if (!id) { emptyDown = { x: e.clientX, y: e.clientY }; return; }
+    if (tmode === 'select') { select(id); return; }   // Select: picked, never moved; the drag turns the camera
     select(id); setRay(e); const g = R3[id].g, grab = ray.intersectObject(g, true).map(h => h.point)[0] || g.position.clone();
     const floor = new THREE.Plane().setFromNormalAndCoplanarPoint(camera.getWorldDirection(new THREE.Vector3()), grab);
     body = { id, g, floor, grab, p0: g.position.clone(), x0: e.clientX, r0: g.rotation.y, turn: e.altKey || e.ctrlKey || e.metaKey };
