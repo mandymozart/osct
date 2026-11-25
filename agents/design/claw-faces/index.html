@@ -86,7 +86,7 @@
   <div class="pane gridbg" id="logic"><h2><b>Face 1</b> · Logic · osct › P. 12</h2><svg class="wires" id="w-logic"></svg></div>
   <div class="pane" id="view3d"><h2><b>Face 3</b> · in place: the models, wired</h2>
     <div class="tools"><button id="tMove" title="click a model, then drag the arrows (W)">✥ Move</button><button id="tRot" title="click a model, then drag the rings (E)">⟲ Rotate</button><button id="auto">⟳ auto</button><button id="snd">🔈 Click to start the sound</button><button id="reset" title="forget the saved layout, values and cables">Reset</button></div>
-    <div class="hint">pull a cable from an outlet onto a socket (an LFO onto a claw's pitch · start · length · pan, a claw's audio out onto the Output) · grab a plug to move it, drop it in the air to cut it · drag a key to turn it · tap a lens (retrigger · invert), an emblem (reverse) or a jaw (trigger) · Move / Rotate, then click a model to arrange it · saved in this browser</div></div>
+    <div class="hint">pull a cable from an outlet onto a socket (an LFO onto a claw's pitch · start · length · pan, a claw's audio out onto the Output) · grab a plug to move it, drop it in the air to cut it · drag a key to turn it · tap a lens (retrigger · invert), an emblem (reverse) or a jaw (trigger) · click a model to get its gizmo (Move / Rotate or W / E), or drag its body; Alt+drag turns it · Esc or a click into the room deselects · saved in this browser</div></div>
   <div class="pane" id="insp"></div>
 </div>
 
@@ -305,7 +305,7 @@ function feedRow(box, l, text) {
   const x = document.createElement('button'); x.className = 'push'; x.textContent = '×'; x.title = 'unplug';
   x.onclick = () => { links.splice(links.indexOf(l), 1); linksChanged(); }; row.append(x); box.append(row);
 }
-function select(id) { inspSel = id; renderInsp(); renderLogic(); if (window.__ready && R3[id] && tmode) tc.attach(R3[id].g); }
+function select(id) { inspSel = id; renderInsp(); renderLogic(); if (window.__ready && R3[id]) tc.attach(R3[id].g); }
 
 /* ================= 2D threads ================= */
 function center(container, sel) { const el = container.querySelector(sel); if (!el) return null; const s = el.querySelector('s') || el, r = s.getBoundingClientRect(), c = container.getBoundingClientRect(); return [r.left + r.width / 2 - c.left, r.top + r.height / 2 - c.top]; }
@@ -329,19 +329,23 @@ host.appendChild(renderer.domElement);
 const scene = new THREE.Scene(); scene.background = new THREE.Color(0x0f141a);
 const camera = new THREE.PerspectiveCamera(35, 1, .01, 100);
 const controls = new OrbitControls(camera, renderer.domElement); controls.enableDamping = true;
+controls.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.PAN, RIGHT: THREE.MOUSE.PAN };   // the middle button pans, the wheel zooms to the pointer
+controls.zoomToCursor = true;
 scene.add(new THREE.HemisphereLight(0xffffff, 0x334455, 1.6));
 const keyL = new THREE.DirectionalLight(0xffffff, 2.2); keyL.position.set(2, 3, 3); scene.add(keyL);
 const rimL = new THREE.DirectionalLight(0x88bbff, 1.2); rimL.position.set(-3, 2, -2); scene.add(rimL);
 scene.add(new THREE.GridHelper(10, 40, 0x2c3742, 0x1a222b));
 // arrange: move and rotate a model
 const tc = new TransformControls(camera, renderer.domElement); tc.setSize(.8); scene.add(tc.getHelper());
-let tmode = null;
+let tmode = 'translate', emptyDown = null;
 tc.addEventListener('dragging-changed', e => { controls.enabled = !e.value; if (!e.value) dirty = true; });
 tc.addEventListener('objectChange', () => { rebuildCables(); dirty = true; });
-const setMode = m => { tmode = tmode === m ? null : m; document.getElementById('tMove').classList.toggle('on', tmode === 'translate'); document.getElementById('tRot').classList.toggle('on', tmode === 'rotate');
-  if (!tmode) tc.detach(); else { tc.setMode(tmode); tc.showX = tc.showZ = tmode === 'translate'; tc.showY = true; if (R3[inspSel]) tc.attach(R3[inspSel].g); } };
+// the gizmo shows on the selected model only; Move / Rotate (W / E) choose what it does
+const setMode = m => { tmode = m; document.getElementById('tMove').classList.toggle('on', m === 'translate'); document.getElementById('tRot').classList.toggle('on', m === 'rotate');
+  tc.setMode(m); tc.showX = tc.showZ = m === 'translate'; tc.showY = true; };
+setMode('translate');
 document.getElementById('tMove').onclick = () => setMode('translate'); document.getElementById('tRot').onclick = () => setMode('rotate');
-addEventListener('keydown', e => { if (e.key === 'w' || e.key === 'W') setMode('translate'); else if (e.key === 'e' || e.key === 'E') setMode('rotate'); else if (e.key === 'Escape' && tmode) setMode(tmode); });
+addEventListener('keydown', e => { if (e.key === 'w' || e.key === 'W') setMode('translate'); else if (e.key === 'e' || e.key === 'E') setMode('rotate'); else if (e.key === 'Escape') tc.detach(); });
 document.getElementById('reset').onclick = () => { try { localStorage.removeItem(STORE); } catch (e) {} location.reload(); };
 
 const loader = new GLTFLoader();
@@ -450,7 +454,15 @@ function makeClaw(id, src, x, z, scale) {
   ringPort(g, id + '.b', at(.84, .08, .62), new THREE.Vector3(.7, -.7, .2).normalize(), 0x46d36a, .04 * k);
   ringPort(g, id + '.c', at(.55, .015, .5), new THREE.Vector3(0, -1, 0), 0x46d36a, .07 * k);
   ringPort(g, id + '.d', portD, new THREE.Vector3(-1, 0, 0), 0x46d36a, .055 * k);
-  ringPort(g, id + '.out', at(.72, .24, .04), new THREE.Vector3(0, 0, -1), 0x19b8d8, .05 * k);
+  // the audio out: the small port low on the back – the body's vertex farthest from its vertical axis behind it, in the lower band
+  let outPos = at(.72, .12, .04), outN = new THREE.Vector3(0, 0, -1);
+  if (bodyMesh) {
+    const bb = new THREE.Box3().setFromObject(bodyMesh), ax = bb.getCenter(new THREE.Vector3()), pa = bodyMesh.geometry.attributes.position, w = new THREE.Vector3(), pts = [];
+    for (let i = 0; i < pa.count; i++) { w.fromBufferAttribute(pa, i).applyMatrix4(bodyMesh.matrixWorld); const fy = (w.y - cb.min.y) / cs.y; if (fy > .03 && fy < .2 && w.z < ax.z) pts.push(w.clone()); }
+    const rad = q => Math.hypot(q.x - ax.x, q.z - ax.z), far = pts.reduce((m, q) => Math.max(m, rad(q)), 0), near = pts.filter(q => rad(q) > far - cs.x * .03);
+    if (near.length) { outPos = new THREE.Vector3(); near.forEach(q => outPos.add(q)); outPos.divideScalar(near.length); outN = new THREE.Vector3(outPos.x - ax.x, 0, outPos.z - ax.z).normalize(); }
+  }
+  ringPort(g, id + '.out', outPos, outN, 0x19b8d8, .05 * k);
   const emb = sock(0xffffff, .035 * k); emb.position.copy(g.worldToLocal(at(.76, .31, .95))); emb.material.depthTest = false; emb.renderOrder = 6; emb.userData.trig = { mod: id, kind: 'reverse' }; g.add(emb); hits.push(emb);
   label('pitch', 'ctl', ports[id + '.a'].ring, new THREE.Vector3(.12 * k, .07, 0)); label('start', 'ctl', ports[id + '.b'].ring, new THREE.Vector3(.11 * k, -.07, 0));
   label('length', 'ctl', ports[id + '.c'].ring, new THREE.Vector3(0, -.09, 0)); label('pan', 'ctl', ports[id + '.d'].ring, new THREE.Vector3(-.1 * k, .07, 0));
@@ -519,7 +531,7 @@ const pick = e => { setRay(e); const h = ray.intersectObjects(hits, false).find(
 const pickModule = e => { setRay(e); const h = ray.intersectObjects(Object.values(R3).map(r => r.g), true).find(h => h.object.visible); if (!h) return null; let o = h.object; while (o && !o.userData.mod) o = o.parent; return o && o.userData.mod; };
 const toScreen = v3 => { const r = renderer.domElement.getBoundingClientRect(), v = v3.clone().project(camera); return [r.left + (v.x + 1) / 2 * r.width, r.top + (1 - v.y) / 2 * r.height]; };
 const nearPort = (e, ok, within = 44) => { let best = null, bd = within; Object.keys(ports).forEach(p => { if (!ok(p)) return; const [x, y] = toScreen(portPos(p)), d = Math.hypot(x - e.clientX, y - e.clientY); if (d < bd) { bd = d; best = p; } }); return best; };
-let drag = null, hover = null, wiring = null;
+let drag = null, hover = null, wiring = null, body = null;
 const ghost = new THREE.Mesh(new THREE.BufferGeometry(), hoseMat(0xffffff)); ghost.material.uniforms.activity.value = 1;
 const plug = sock(0xffffff, .03); ghost.visible = plug.visible = false; scene.add(ghost, plug);
 const pointerPlane = e => { setRay(e); const n = camera.getWorldDirection(new THREE.Vector3()); return ray.ray.intersectPlane(new THREE.Plane().setFromNormalAndCoplanarPoint(n, controls.target), new THREE.Vector3()) || controls.target.clone(); };
@@ -533,11 +545,17 @@ function startWiring(from, depth, e) { wiring = { from, depth }; controls.enable
 function unplug(l, e) { links.splice(links.indexOf(l), 1); linksChanged(); startWiring(l.from, l.depth, e); }
 renderer.domElement.addEventListener('pointerdown', e => {
   if (!window.__ready || tc.dragging || tc.axis) return;
-  if (tmode) { const id = pickModule(e); if (id) { select(id); tc.attach(R3[id].g); } return; }   // arranging: a click picks the model to move or turn
+  emptyDown = null;
   const po = nearPort(e, q => q.endsWith('.out'), 20); if (po) { const from = po.split('.')[0]; startWiring(from, kindOf(from) === 'control' ? .3 : null, e); return; }   // an outlet wins over the parts in front of it
   const p = nearPort(e, q => !q.endsWith('.out'), 24); if (p) { const l = feeds(p).pop(); if (l) { unplug(l, e); return; } }
   const o = pick(e);
-  if (!o) { const id = pickModule(e); if (id) select(id); return; }
+  if (!o || !(o.userData.port || o.userData.link || o.userData.key || o.userData.lens || o.userData.trig)) {
+    const id = pickModule(e); if (!id) { emptyDown = { x: e.clientX, y: e.clientY }; return; }
+    select(id); setRay(e); const g = R3[id].g, grab = ray.intersectObject(g, true).map(h => h.point)[0] || g.position.clone();
+    const floor = new THREE.Plane().setFromNormalAndCoplanarPoint(camera.getWorldDirection(new THREE.Vector3()), grab);
+    body = { id, g, floor, grab, p0: g.position.clone(), x0: e.clientX, r0: g.rotation.y, turn: e.altKey || e.ctrlKey || e.metaKey };
+    controls.enabled = false; try { renderer.domElement.setPointerCapture(e.pointerId); } catch (x) {} renderer.domElement.style.cursor = body.turn ? 'ew-resize' : 'move'; return;
+  }
   if (o.userData.port && o.userData.port.endsWith('.out')) { const from = o.userData.port.split('.')[0]; startWiring(from, kindOf(from) === 'control' ? .3 : null, e); return; }
   if (o.userData.link) { unplug(o.userData.link, e); return; }
   if (o.userData.key) { const k = o.userData.key; drag = { k, y: e.clientY, v0: M[k.mod].st[k.k] }; controls.enabled = false; try { renderer.domElement.setPointerCapture(e.pointerId); } catch (x) {} return; }
@@ -546,17 +564,27 @@ renderer.domElement.addEventListener('pointerdown', e => {
 });
 renderer.domElement.addEventListener('pointermove', e => {
   if (wiring) { drawGhost(e); return; }
+  if (body) {
+    if (body.turn) body.g.rotation.y = body.r0 + (e.clientX - body.x0) * .012;
+    else { setRay(e); const hit = ray.ray.intersectPlane(body.floor, new THREE.Vector3());
+      if (hit) { const d = hit.sub(body.grab); const cd = camera.getWorldDirection(new THREE.Vector3()); cd.y = 0; cd.normalize();
+        // the screen's up and down push the model away and near along the floor; left and right move it sideways
+        const along = d.y * (cd.lengthSq() ? 1 : 0); body.g.position.set(clamp(body.p0.x + d.x + cd.x * along * 1.5, -12, 12), body.p0.y, clamp(body.p0.z + d.z + cd.z * along * 1.5, -12, 12)); } }
+    body.g.updateMatrixWorld(true); rebuildCables(); dirty = true; return;
+  }
   if (drag) { const sp = SPEC[drag.k.k]; M[drag.k.mod].st[drag.k.k] = clamp(drag.v0 + (drag.y - e.clientY) / (e.shiftKey ? 600 : 160) * (sp.max - sp.min), sp.min, sp.max); changed(); return; }
   if (!window.__ready || tmode) return;
   const o = pick(e); hover = o && o.userData.key ? o.userData.key : null;
   renderer.domElement.style.cursor = o ? (o.userData.key ? 'ns-resize' : (o.userData.port || o.userData.link) ? 'grab' : 'pointer') : '';
 });
-renderer.domElement.addEventListener('pointerup', () => {
+renderer.domElement.addEventListener('pointerup', e => {
   if (wiring) {
     if (wiring.over && !links.some(l => l.from === wiring.from && l.to === wiring.over)) { const l = { from: wiring.from, to: wiring.over }; if (wiring.depth != null) l.depth = wiring.depth; links.push(l); linksChanged(); playClick(1200); }
     ghost.visible = plug.visible = false; wiring = null;
   }
-  drag = null; if (!tc.dragging) controls.enabled = true;
+  drag = null; if (body) { body = null; renderer.domElement.style.cursor = ''; } if (!tc.dragging) controls.enabled = true;
+  if (emptyDown && Math.hypot(e.clientX - emptyDown.x, e.clientY - emptyDown.y) < 4) tc.detach();   // a click into the empty room deselects
+  emptyDown = null;
 });
 
 Promise.all([load('lfo.glb'), load('lfo.glb'), load('lfo.glb'), load('claw.glb'), load('claw.glb')]).then(([l1, l2, l3, c1, c2]) => {
@@ -658,9 +686,9 @@ function tick() {
       r.inv.material.color.setRGB(M[id].st.invert ? 1 : .45, M[id].st.invert ? .35 : .45, M[id].st.invert ? .35 : .45);
     });
     CLAWS.forEach(id => { const r = R3[id], fl = flashAmt(id);
-      if (r.jaw) r.jaw.rotation.z = (live[id].pitch - M[id].st.pitch) / 12 * .3 - fl * .25 + (M[id].st.reverse ? .12 : 0);   // it bites on a trigger, swings with the pitch's modulation
+      if (r.jaw) r.jaw.rotation.z = (frac('pitch', live[id].pitch) - .5) * .7 - fl * .25 + (M[id].st.reverse ? .12 : 0);   // the pitch played: knob and modulation   // it bites on a trigger, swings with the pitch's modulation
       if (r.arm) {   // the arm wobbles with the modulation: start about x, length about y (relative to the claw)
-        const s0 = M[id].st; r.arm.rotation.x = (live[id].start - s0.start) * 3; r.arm.rotation.y = (live[id].length / s0.length - 1) * 3;
+        r.arm.rotation.x = (frac('start', live[id].start) - .3) * 1.4; r.arm.rotation.y = (frac('length', live[id].length) - .45) * 1.4;   // the start and length played
       }
       r.mats.forEach(m => m.emissive && m.emissive.setRGB(fl * .12, fl * .12, fl * .14)); r.emb.scale.setScalar(1 + fl * .6);
       ['a', 'b', 'c', 'd'].forEach(p => ports[id + '.' + p].ring.scale.setScalar(wiring ? (wiring.over === id + '.' + p ? 1.8 : fits(wiring.from, id + '.' + p) ? 1.15 + .15 * Math.sin(t * 8) : .7) : 1));

@@ -58,6 +58,9 @@ outcome in the line (or move it into a dated decision block).
 - Round 5, same day (after comparing Max / TouchDesigner): *"a module can have more than one face and more than one place … one in the
   spore view logic view itself and one in 3d, and one in the inspector"* → one face model, rendered as the card, the inspector and in
   place in 3D; demo `agents/design/claw-faces/index.html` with his Croiser Claw Node and Twin Key Gyro LFO models (not in git).
+- The claw demo (`agents/design/claw-faces/index.html`, concept §9d rounds 5–7) is the proof of concept – Tilman: *"ja das ist gut als proof
+  of concept! davon können wir jetzt alle weiteren sachen auch scutoons und osct entwickeln."* Modules with a face and an inside, one list of
+  links, faces as card / inspector / 3D, glass hoses with bubbles, LFO→LFO, sampler→Output, rigged arm and jaw, local storage.
 - [ ] Open: decisions D1–D16 (concept §12) and the priority against #322 / the logic follow-ups.
 
 ## 2026-11-25 – The stage's environment world and look up refactored out, the experience's own HDRI (6.22.0, #371)

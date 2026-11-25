@@ -337,6 +337,11 @@ and one in the inspector."*
   achse sitzt dort wo es rot ist … so riggen, dass der arm sich mit jaw im verhaeltnis zum arm bewegt. es sollte eiern"*): the arm – the
   hook, its bolts and the jaw – hangs on a pivot in the neck joint (part 3); the start modulation turns it about the claw's x axis, the
   length modulation about its y axis (3 rad per unit of modulation); the jaw rides on the arm and keeps its own swing.
+- Round 7c (Tilman's last fixes): the claw's motion follows the value it plays – knob plus modulation (*"sonst ändert sich nix wenn ich
+  am wert drehe"*): the jaw with the pitch, the arm about x with the start and about y with the length; a model is selected by a click
+  and gets the gizmo then (Move / Rotate, W / E), Esc or a click into the room deselects, its body can also be dragged (Alt turns it);
+  the claw's audio out is the small port low on its back; the middle mouse button pans, the wheel zooms to the pointer. Tilman: *"ja das
+  ist gut als proof of concept! davon können wir jetzt alle weiteren sachen auch scutoons und osct entwickeln."*
 - Demo: `agents/design/claw-faces/index.html` – the Claw (Croiser Claw Node) and two LFOs (Twin Key Gyro LFO) with one live state:
   the inside drawn blueprint-style, face 1 the Logic cards, face 2 the inspector, face 3 three.js with the models and wires (beads run
   with the LFOs, the jaw follows *pitch*, a click on the claw triggers). To run it: copy the two `.glb` from the SCUTOONS character
