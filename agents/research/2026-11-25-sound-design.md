@@ -1,388 +1,257 @@
-Status 2026-11-25: concept (the epic links here; PLAN.md Phase 8 points to it). No code changed. Read from OSCT at
-ab33c089 (6.22.0) and samarecordings' `theme/sama/assets/js/motion.js` + `sound-panel.js` (2026-11-25). §8 holds the
-decisions for Tilman.
+Status 2026-11-25, round 2: concept for epic #373. No code changed. Read from OSCT at 9fb8e4ae (6.23.0), samarecordings'
+`theme/sama/assets/js/motion.js` + `sound-panel.js`, and SCUTOONS (main 99ca65565): `agents/research/redesign/NETWORK.md`,
+`lap2/SPORES-VIEW.md`, `research/audio-nodes-foundation.md`, `decisions/{creator,deck,law}.md`, `deck/kit/src/base/signal.rs`,
+`deck/engine/src/route.rs`. Round 2 replaces round 1's own slot / patch / bus model with SCUTOONS' spores (§0). §12 holds the
+decisions for Tilman. Drafts: `agents/design/sound-design.html`.
 
-# Sound design – a modular sound engine for OSCT, from samarecordings' engine
+# Sound design – one sound network, woven like SCUTOONS' spores
 
-The ask (Tilman, 2026-11-25): *"i want to apply the sound design engine i made for samarecordings into our osct editor"* –
-*"we do have sounds, but i want a more modular approach"* – *"so events get triggered, and we can use hooks or direct
-events send to a sound module or slot or something. then there needs to be a base sound engine and then there needs to
-be plugins for special synths. same as our other plugins"*.
+The asks (Tilman, 2026-11-25, in order):
+*"apply the sound design engine i made for samarecordings into our osct editor"* · *"we do have sounds, but i want a more modular
+approach"* · *"events get triggered … hooks or direct events send to a sound module or slot … a base sound engine and … plugins
+for special synths. same as our other plugins"* · *"some stuff is part of the 2d app … on the experience level and then we got in
+place on targets"* · *"we go for stereo. but spatialisation basics are needed"* · *(ambisonics?)* · *"3D/HRTF is maybe better for our
+purpose"* · *"overlaps … with our audio engine for video playbacks and voice overs … a common solution that will help performance and
+audio mixing"* · *"presets … to the library as well as samples … convert samples from wav to mp3 into our quality resolutions"* ·
+*"a master sound panel where we can mix and apply perhaps some effect … patchable … audio bed effects like in radio"* · **round 2:**
+*"in scutoons i use the same wiring spores for audio as for other logic and events. since we are kind of developing along side each
+other. i would like to stick to one dogma … checkout how scutoons is doing it now in the new spores wiring audio any signal view.
+across a network of things"*.
 
 ## 0 · In short
 
-1. **Today OSCT has four fixed sounds.** `client/src/services/FeedbackService.ts` plays
-   `assets/sounds/{tick,tap,found,unlock}.wav` and a vibration per event; volumes, cooldowns and patterns are constants
-   in the code. An author can neither change nor add a sound.
-2. **The shape** – three layers, each replaceable:
-   - **Events** – what happens: the bus the engine already has (core events `targetFound …`, scene events, plugins'
-     events), plus the reader's UI moments emitted onto it (`tap`, `tick`, `entryOpen` …).
-   - **Slots** – where a sound plays: a named mixer channel that **listens to** events (the hook) or is played
-     **directly** (`sound.play("found")` from the reader, a rule's `{ sound: "found" }`, a plugin's `api.sound.play`).
-     A slot has its preset, volume, mute, cooldown and vibration.
-   - **Presets on the base engine** – a source → FX chain → master, with one LFO. The **base sound engine** owns the
-     audio context, slots, the chain, the LFO, the sample player and two plain synths; **special synths are plugins**,
-     registered as every other plugin kind: `api.registerSynth(name, SPEC, factory)`.
-3. samarecordings' synths (FM, pluck, grain, wind/noise colours) become the **first synth plugin**, shipped as a
-   first-party plugin of the demo/osct experiences – the proof that the seam works.
-4. The four WAV files stay – as the default slots' **sample presets** – so a book without sound data sounds as today
-   (nothing removed, RULES #1).
-5. The editor gets a **Sound panel** (slots mixer + preset editor) whose synth rows come from the synth's spec, exactly as a
-   component's or a material's parameters do today.
+1. **One dogma with SCUTOONS: audio is not a system of its own – it is spores and threads in the one network.** In SCUTOONS a node
+   is a *spore*, connecting is *weaving*, a cable is a *thread*; one signal table (`deck/kit/src/base/signal.rs`) types every port:
+   event, control, clock, **audio**, picture, address, vote, scene, far, job, asset – each with its shape and colour. Audio threads
+   (cyan squares) run on the same canvas as event threads (white triangles) and control threads (green dots). OSCT's Logic canvas
+   already draws the `audio` signal (`editor/src/lib/logic/signals.ts`, taken from the same table, RULES #38's exception).
+2. **So round 1's special concepts dissolve into spores:**
+   | Round 1 (own concepts) | Round 2 (the network) |
+   |---|---|
+   | a *slot* that listens / is played | a source spore with a **⚡ inlet** (the one inlet of everything that can be woken, SPORES-VIEW.md) – an event thread or a rule wakes it. ("Slot" is SCUTOONS' word for an *asset holder*, so OSCT does not use it for sounds.) |
+   | a *preset* (synth + FX chain + LFO, values included) | split in two, as SCUTOONS: an **instrument** = the woven group of spores with exposed knobs (`node`, `link`, `out`, `expose`); a **preset** = a saved set of values for one instrument's knobs – an instrument has many presets (Tilman: *"an instrument can have presets"*). Both Library documents |
+   | *buses*, *inserts*, *master* | `bus` and effect spores threaded in order; the master is a `bus` before `out`, with a `limiter` |
+   | a *duck patch* | a **`follower`** spore (audio in → control `level` out, attack / release / threshold) threaded into a **`vca`**'s control in – the radio bed is woven, not a special type |
+   | a *send patch* | a `bus` with a send to another `bus` (the deck's `bus`: sends from `pre` / `out`) |
+   | *space* (stereo / 3D) | a **`pan`** spore (the deck's: equal power, VBAP, DBAP – OSCT adds `hrtf`), fed with the target's pose |
+   | `registerSynth` + `registerSoundEffect` | **one plugin kind for audio spore types** – plugins define spore types (SCUTOONS 2026-11-21), ports from the spec (OSCT L-T6) |
+   | the Sound panel's mixer | the **Mix view**: a view over the `bus` spores (Ableton-like strips, 0 dB and the last peak, Reaper's solo rule – SCUTOONS 2026-11-09, #683) – not a second truth |
+3. **Spore names and knobs follow the deck's factory set** (`audio-nodes-foundation.md` §2.3: `osc`, `noise`, `env`, `vca`, `filter`,
+   `delay`, `reverb`, `convolver`, `mixer`, `bus`, `pan`, `follower` …), so a sound woven in OSCT reads the same in a deck rig and can
+   move there later. samarecordings' synths (FM, pluck, grain, wind) are plugin spores.
+4. **Across the network:** a reader's events (a found target, a tap) already cross into SCUTOONS' shows by the relay (NETWORK.md §2);
+   what crosses lanes is **event and control, never audio** – each runtime (the reader's audio context, a deck's engine) renders its
+   own sound. The reader's sound network is one *runtime lane* ("xr · reader audio") in the network view.
+5. **The engine:** Web Audio nodes in OSCT's engine now (light; HRTF `PannerNode` and video routing are native there), behind the same
+   spore contract, so the deck's wasm engine could replace it later (D1).
 
 ## 1 · What exists
 
 ### OSCT
 | Piece | Where | What it does |
 |---|---|---|
-| UI / AR feedback | `client/src/services/FeedbackService.ts` | events `tick tap found unlock`; Web Audio buffers from WAV; vibration; cooldown (found 4 s per target); settings *Sound* / *Vibration*, Info → Settings |
-| Media sound | `engine/src/scene/media.ts` | videos with sound where the browser allows; `setMediaSound` = the reader's Sound switch |
-| Audio assets | `ASSET_TYPES` (`shared/types/game-config.ts`) | `audio` asset type with quality levels (#331); plugins can load one (`assetType: "audio"` → `HTMLAudioElement`) |
-| Event bus | `engine/src/scene/plugin-runtime.ts`, `shared/types/behaviour.ts` | core events (scene only), scene events (anyone), `api.events.on/emit`; rules listen to events and run `play pause stop show hide set emit goto` |
-| Plugin kinds | plugin API | `registerComponent / Layer / Pass / NodeType / Material / Texture / Appearance / CardLook` – a name, a SPEC (parameters with `kind`, label, range), a factory |
-| Logic canvas | `editor/src/lib/logic/signals.ts` | an `audio` signal colour already exists |
-| Plan | PLAN Phase 8, #301 | final sounds as a file swap; sounds compressed / in levels |
+| UI / AR feedback | `client/src/services/FeedbackService.ts` | events `tick tap found unlock`; four WAV files; vibration; cooldown (found 4 s per target); settings *Sound* / *Vibration* |
+| Media sound | `engine/src/scene/media.ts` | videos (narration inside them, #257) play through the element's own output; muted / silenced / tap to restore |
+| Audio assets | `ASSET_TYPES`, `MEDIA_LEVELS.audio = [64, 128, 192]` kbps (#331) | no entity plays one yet |
+| Logic | `shared/types/behaviour.ts`, `logic.ts`, `editor/src/lib/logic/` (xyflow canvas, ports from specs, `listens`, signal colours incl. `audio`) | rules listen to events, run actions; the canvas is OSCT's view of the XR scope of the network |
+| Plugins | `register{Component,Layer,Pass,NodeType,Material,Texture,Appearance,CardLook}` – name, SPEC, factory | the pattern a new spore type follows |
+| Videos | loaded with `crossOrigin = "anonymous"` (`scene/textures.ts`, `scene/assets.ts`) | so `createMediaElementSource` can take their sound into Web Audio |
 
-### samarecordings
-- **Preset** = synth + knobs (pitch, length, volume, tone, shape, glitch; a sample: start, length, attack, release,
-  semitones, pan) → drive → filter (+ envelope) → ping-pong delay → reverb → master; one LFO (sine, triangle, square,
-  random; rate, fade, retrigger) with routes onto any knob.
-- **Mixer**: event → preset, volume (0–150 %), mute. Synths `noise sine fm pluck grain wind sample`, all in one file.
-- **Lifecycle** worth keeping: no AudioContext while sound is off; context only while a sound plays (+ tail), then
-  `suspend()`; reverb impulses and drive curves cached; samples fetched on the first gesture, skipped if not ready in
-  150 ms; touch devices skip hover sounds; a continuous source runs only while it is needed.
-- **Panel**: events list (preset, ▶, ↺, M), preset in signal-flow order, LFO scope, L/R meter, A/B (saved vs. edits),
-  WAV/AIFF/FLAC → MP3 in the browser, a sample's selection cut into its own snippet on save.
+### SCUTOONS (the dogma)
+| Piece | Where | What it says |
+|---|---|---|
+| The spore network | `redesign/NETWORK.md`, `decisions/creator.md` 2026-11-21 | spores, weaving, threads; ports (data) and pores (organic matter); one network of scopes (story · XR · show · rig · deck scene); documents are the truth, the graph a projection, an edge knows its `home`, edits are ops |
+| The inlet | `lap2/SPORES-VIEW.md` | everything that can be woken has one ⚡ inlet; several listeners per event; a thread or the inlet's picker writes the same line |
+| Signals | `deck/kit/src/base/signal.rs` | 11 kinds with shape and colour; `audio` = square, cyan; they keep their colour under palette D |
+| Audio spores | `research/audio-nodes-foundation.md` | factory modules `osc noise env vca filter delay reverb convolver mixer arp transpose stepseq drumseq follower`; routing `bus` (sum, fader, mute / solo, sends pre / out, folder buses), `pan` (equal power, VBAP, DBAP), `downmix`, `out`, `feedback`; the core keeps clock, buses / sends / solo, the limiter, the analysis |
+| Instruments, rigs | `lap2/MODULES-RIGS.md`, `INSTRUMENTS.md` | an instrument = a wired group (`node`, `link`, one `out`, `expose` knobs with ranges); a rig = tracks (instrument + mixer strip) |
+| The mixer | `decisions/deck.md` 2026-11-09 | relative to the level of the tree (a tab per level), compact like Ableton's strip, 0 dB and the last peak; the mixer keeps its colours (strips, meters – RULES H11) |
+| Sound design workspace | `lap3/NOTES.md` 20 | the creator's own Sound design workspace and mixer are legacy – "done in the deck"; assignment in layers (a module's params → what it exposes → events across the universe → hardware) |
 
-## 2 · Events → slots → presets
+### samarecordings (what we bring)
+Synths `noise sine fm pluck grain wind sample`, the chain drive → filter (+ envelope) → ping-pong delay → reverb, one LFO with routes,
+tuned defaults; the lifecycle (no context while sound is off, suspend after the tail, cached reverb impulses, samples on the first
+gesture, skipped when late); the panel's ideas (events list, signal-flow order, A/B, meter); WAV/AIFF/FLAC → MP3 in the browser.
+
+## 2 · The sound network
 
 ```
- events (the bus)                     slots (mixer)                      presets (base engine + synth plugins)
- targetFound ───listens──▶  found   ─ volume, mute, cooldown, haptic ─▶  "Pew"   = sample(found.wav) → filter → reverb
- tap (reader UI) ─listens─▶  tap    ─────────────────────────────────▶  "Blip"  = osc(sine)        → delay
- any rule  { sound: "unlock" } ────▶  unlock ────────────────────────▶  "Jingle"= fm (plugin synth) → delay → reverb
- a plugin  api.sound.play("hum")  ─▶  hum (loop) ────────────────────▶  "Hum"   = grain (plugin synth), LFO → cutoff
+ ⚡ targetFound (P.12) ─event─▶ [sample "found"] ─audio─▶ [filter] ─audio─▶ [bus Sounds] ─┐
+ ⚡ ui.tap ─────────event─▶ [osc "blip"] ─audio─▶ [env/vca] ─▶ [bus UI] ─────────────────┤
+ [video P.12, voice] ─audio─▶ [bus Voice] ─┬───────────────────────────────────────────┤
+                                           └─audio─▶ [follower] ─control─▶ [vca] (Bed) ─┤
+ [video P.14] ─audio─▶ [pan hrtf ◀─pose P.14] ─▶ [vca] ─▶ [bus Bed] ─────────────────────┤
+                                                                                        ▼
+                                             [bus Master] ─▶ [limiter] ─▶ [out]
 ```
 
-- **Hook**: a slot's `listens: ["targetFound"]` – the base engine subscribes on the bus; a payload filter
-  (`{ target: "…" }`) narrows it, as a rule's `when` does.
-- **Direct**: `sound.play(slot, { key, volume, pan })` – the reader's `feedback(…)` call sites, a rule's new action
-  `{ sound: <slot> }` (behaviour action, schema MINOR), `api.sound.play / stop` in plugin code.
-- A slot is one-shot or **continuous** (`loop: true`: plays from `play` until `stop`, or while a listened state holds –
-  ambience, a hum near a target).
-- The reader's UI moments become bus events the reader emits (`ui.tap`, `ui.tick`, `ui.entryOpen` …), so a slot
-  or a rule can listen to them like to any other event – no second event system.
+- **Spores** are the boxes, **threads** the lines, typed by the one signal table. An audio thread joins only audio ports; a control
+  thread may drive any number knob (sama's LFO routes become control threads from an `lfo` spore).
+- **Waking**: a source spore's ⚡ inlet takes event threads (any event of the bus: `targetFound`, a node's `found`, `ui.*`, a named
+  event, another spore's `fire`) – several per inlet, several listeners per event. A rule's action `{ sound: "<spore>" }` and plugin
+  code (`api.sound.play(id)`) wake it directly; both are the same line written from the other side (the inlet's line).
+- **Continuous** sources (a loop, a hum while found) have `play` and `stop` inlets; *while found* = `found → play`, `lost → stop`.
+- **Groups**: a woven group with exposed knobs and one out is an **instrument** (§6); on the canvas it folds into one spore, which
+  plays one of the instrument's **presets** (a knob set) or its own values.
 
-### Two homes for slots (Tilman, 2026-11-25: *"some stuff is part of the 2d app … those are on the experience level and
-then we got in place on targets"*)
+## 3 · The audio spore set (names and knobs as the deck's)
 
-| Home | What | Listens to | Plays |
+| Spore | Ports in → out | Knobs | Built in OSCT as |
 |---|---|---|---|
-| **Experience** (`experience.sound`) | the 2D app's sounds – buttons, slider, entry open/close, unlock jingle, scene change; a session-wide ambience | `ui.*` events, core events of any target (`targetFound` …), named events | stereo, non-spatial, across scene switches |
-| **Target** (`target.sound`) | sounds **in place** – a hum on a page, a creak when this picture is found, a loop while it is in view | the target's own `found lost tap unlocked` (as a node's rules), named events | **at the target, in stereo**: pan from where the target sits left/right of the camera, volume from its distance, optionally duller with distance – updated from the AR frame; stops when the target's scene goes |
+| `sample` | ⚡ play / stop → audio | asset (an audio asset, its level), start, length, attack, release, semi, loop | `AudioBufferSourceNode` |
+| `osc` | ⚡, pitch (control) → audio | wave (sine / tri / saw / pulse / noise), semi, fine, length + env | `OscillatorNode` / noise buffer |
+| `env` | ⚡ gate → control, audio | a d s r, curve | param automation |
+| `vca` | audio, cv (control) → audio | gain (dB), cv amount | `GainNode` |
+| `filter` | audio, cutoff (control) → audio | mode, cutoff, res, drive | `BiquadFilter` + `WaveShaper` |
+| `delay` | audio → audio | time, feedback, damp, mix, spread (ping-pong) | `DelayNode` pair |
+| `reverb` | audio → audio | size, decay, damp, predelay, width, mix | `ConvolverNode` with a generated impulse (cached) |
+| `convolver` | audio, asset `ir` → audio | ir, gain, predelay, mix, length | `ConvolverNode` |
+| `eq`, `compressor`, `limiter`, `gate` | audio → audio (compressor: + sidechain audio in) | as their kind | `BiquadFilter`s, `DynamicsCompressorNode` |
+| `lfo` | → control | shape, rate, fade, retrigger, amount | an `OscillatorNode` into gains / a timer for discrete knobs |
+| `follower` | audio → control `level`, event `gate` | attack, release, threshold (dB) | a small `AudioWorklet` (or the media's play state – D9) |
+| `bus` | audio (many) → audio, send | volume, mute, solo, pan, sends (pre / post) | `GainNode`s |
+| `pan` | audio, pose (control) → audio | mode `stereo` (equal power) · `hrtf` · on decks `vbap` / `dbap`; distance, rolloff, muffle, cone | `StereoPannerNode` / `PannerNode` |
+| `video` | – → audio | (the video node's own) | `createMediaElementSource` |
+| `haptic` | ⚡ → | pattern | `navigator.vibrate` |
+| `out` | audio → | – | the context's destination |
 
-- A target slot is the same `SoundSlot` with `place: "target"` implied; presets are shared – a target names an
-  experience preset (`preset: "hum"`) or carries its own.
-- Priority: a target slot that listens to `found` plays **instead of** the experience slot `found` for that target when it
-  says `replaces: "found"` – so one page can have its own find sound without a rule.
-- **Stereo, with basic spatialisation** (Tilman, 2026-11-25: *"we go for stereo. but spatialisation basics are needed"*):
-  no 3D / HRTF panner. A target slot's `space: { pan, distance, rolloff, muffle }` – `pan` 0–1 how far the target's
-  horizontal position (camera space, −1…1) moves the `StereoPannerNode`; `distance` the reference distance in m where the
-  volume is full; `rolloff` how fast it falls beyond (inverse, as Web Audio's); `muffle` 0–1 a low-pass that closes with
-  distance. Smoothed (`setTargetAtTime`, ~50 ms) so tracking jitter never clicks; a lost target fades out over the
-  slot's release. The math is pure (`engine/src/audio/space.ts`, tested), the AR frame only feeds it the anchor.
-- **3D with HRTF** (Tilman, 2026-11-25: *"since our phone has a position towards the target. can we build on some
-  ambisonics for spatialisation?"* – then *"3D/HRTF is maybe better for our purpose"*): yes. The anchor gives the full
-  pose of the camera relative to every found target, so Web Audio's own 3D panning fits: the **listener** is the camera
-  (position + forward/up from the pose, each AR frame), each target slot a **`PannerNode`** at its target's anchor (plus
-  an offset in the target's plane, `space.at`). Two modes per slot:
-  1. **Stereo** (base): pan / distance / muffle as above – cheap, right for phone speakers.
-  2. **3D** (`space.mode: "3d"`): `PannerNode` with `panningModel "HRTF"` when the reader says *Headphones (3D sound)*
-     (a setting under Sound, off by default – headphones cannot be detected reliably), else `"equalpower"` (the same
-     positions, rendered as stereo – HRTF filtering sounds odd on a phone's speaker). Distance from the panner's own
-     model (`inverse`, `refDistance` = `space.distance`, `rolloffFactor` = `space.rolloff`); `muffle` stays our low-pass;
-     an optional cone (`coneInnerAngle` …) so a sound faces out of the page.
-  - Why not ambisonics first: OSCT has few point sources at a time (the engine tracks 4 targets), each on a page – an
-    HRTF panner per source is built into every browser, needs no dependency and no decode stage. Ambisonics pays off for
-    **recorded sound fields** (AmbiX ambience that stays put while the phone turns) and many sources – kept as a later
-    option (Omnitone, Apache-2.0), not in this epic.
-  - Positions are smoothed (`setTargetAtTime` / `linearRampToValueAtTime`, ~50 ms) so tracking jitter never zips;
-    the listener updates only while a 3D slot plays. A lost target fades its slot out over the release (no reference).
-  - Risk: HRTF costs a convolution per source – fine for ≤ 4 – and Safari's `PannerNode` HRTF is older but present;
-    phone test with headphones in T11.
-- Later (not this epic): a slot on an entity (a node inside the target's tree) – the same thing with the node's position.
+Missing in the deck's set and needed here: `sample` as a plain spore, `eq`, `compressor`, `gate`, `video`, `haptic`, `pan` mode `hrtf`
+– proposed to SCUTOONS' set too (one table, D3).
 
-## 2b · One mixer for everything that sounds – video, voice, slots
+## 4 · Two homes, and the space (Tilman: experience for the 2D app, targets in place)
 
-Tilman, 2026-11-25: *"where is overlaps of this with our audio engine for video playbacks and voice overs. or are they
-just on a separate track? can we somehow find a common solution that will help performance and audio mixing?"*
+- **Experience** (`experience.sound`): the 2D app's sounds (`ui.*` events), session-wide ambience, the buses, the master. Lives across
+  scene switches.
+- **Target** (`target.sound`): sounds in place – woven like the experience's, their `pan` fed by the target's pose. A target's spores
+  thread into the experience's buses (the Mix is one, the experience's). A target's own find sound replaces the experience's when its
+  spore says `replaces: "found"` (D7).
+- **Space** (the `pan` spore): **stereo** is the base – pan from the target's left / right in camera space, volume by distance
+  (inverse, `distance` = full within, `rolloff`), `muffle` a low-pass closing with distance, smoothed ~50 ms. **3D** = mode `hrtf`:
+  the listener is the camera (its pose each AR frame), the spore a `PannerNode` at the target's anchor; HRTF when the reader turns on
+  *Headphones (3D sound)*, equal power otherwise (same positions, stereo on the speaker). Ambisonics later, for AmbiX recordings.
+- A lost target fades its spores out over their release; the listener updates only while a 3D spore sounds.
 
-**Today they are separate tracks.** A video node's sound (narration included – #257: the voice is in the video) plays
-through the `<video>` element's own output (`engine/src/scene/media.ts`: muted / silenced / tap to restore); the UI sounds
-through `FeedbackService`'s own `AudioContext`. Nothing knows the other: a find jingle plays at full level over a voice,
-two contexts run on iOS, and a video at a target cannot be placed in space.
+## 5 · One mixer for everything that sounds (video, voice, sounds)
 
-**Proposal: one `AudioContext`, one mixer, four buses** (the engine's `SoundEngine` owns it; the reader and the editor's
-stage hand it nothing but settings):
+Today videos and narration (in the video, #257) play through the element's own output and the UI sounds through `FeedbackService`'s
+own `AudioContext`: two worlds, no ducking, no space for a video, two contexts on iOS. In the network:
+- **One `AudioContext`** (the engine's), one unlock gesture, one `suspend()` when nothing sounds.
+- **A video is a source spore**: its node's sound goes through `createMediaElementSource` (videos already load with
+  `crossOrigin = "anonymous"`), into a `pan` at its target and a `bus` (`media` by default, `voice` for a voice – D8). `media.ts` stays
+  the one place for play / muted / silenced.
+- **The radio bed** is a weave: `bus Voice → follower → vca` on the Bed / Sounds buses. `follower` by **level** (a worklet: the bed
+  rises in the pauses) or by **play state** (the engine knows when a video plays: no analysis, the cheap default – D9).
+- **Master**: `bus Master → limiter → out`; several videos and a jingle never clip.
+- iOS risks to test: a routed media element follows the context's state (resume on the first tap, after background); a routed element
+  can never be unrouted (the engine routes on creation, the source goes with the element).
 
-```
- ui slots ──────────────▶ [UI bus]     ─┐
- sound slots (exp+target)▶ [Sounds bus] ─┤  (ducked by Voice)
- video nodes ───────────▶ [Media bus]  ─┼─▶ master ─▶ limiter (DynamicsCompressor) ─▶ out
- voice videos ──────────▶ [Voice bus]  ─┘
-```
+## 6 · Library: instruments and samples
 
-- **Videos join through `createMediaElementSource(video)`** – possible because the engine already loads every video with
-  `crossOrigin = "anonymous"` (`scene/textures.ts`, `scene/assets.ts`; a WebGL video texture needs it anyway). The element
-  keeps decoding and the autoplay rules (`media.ts` stays the one place for play / muted / silenced); its sound now goes
-  through a gain and, at a target, through the same **space** as a target slot (stereo or 3D) – a video on a page sounds
-  from the page.
-- **Voice** = a video node marked `voice: true` (or every video with subtitles – D10). While a voice speaks, the Sounds
-  and Media buses **duck** (`mix.duck: { amount: −9 dB, attack 0.08 s, release 0.6 s }`) – gain automation on the bus,
-  no analyser needed because the engine knows when the voice plays (play / pause / ended events). The UI bus is not
-  ducked (taps stay audible) but a slot can say `duck: true`.
-- **Bus levels** in the content: `experience.sound.mix: { ui, sounds, media, voice }` (0–1), set in the Sound panel's
-  head beside Master; later possibly the reader's own sliders (Info → Sound).
-- **Limiter** on the master: several targets with video + an unlock jingle no longer clip; one node for all.
+- **Instruments are Library documents** (a new kind `instrument`, beside `shader`, `subtitles`, `hdri` in `ASSET_KINDS`): a woven
+  group – `node`, `link`, one `out`, `expose` (named knobs with ranges) – the SCUTOONS Instrument's shape, as JSON. *Save as
+  instrument* folds a woven group into one.
+- **Presets are Library documents too** (kind `preset`): `{ instrument, values }` – a named set of values for one instrument's exposed
+  knobs, as SCUTOONS' rig presets (`rig-preset:<id>`, a policy's `@preset`). An instrument has many presets; a placed instrument plays
+  one preset or its own values (*Save as preset* stores them); a control thread or a rule may switch the preset (`@preset`). A preset of
+  an instrument that changed keeps the values of the knobs that still exist and reports the rest.
+- The content build bundles the used instruments and presets into the configuration (no extra files for the reader, content schema
+  MINOR). samarecordings brings **one instrument** (its synth → filter → delay → reverb chain with an LFO, exposing sama's knobs) and
+  its sounds **as presets of it** (Hiss, Thud, Breeze, Swell, Chime, Rise, Fall, Tick).
+- **Samples are `audio` assets with levels**: WAV / AIFF / FLAC → the browser encodes **MP3 at 64 / 128 / 192 kbps** (lamejs, loaded
+  only then; 44.1 kHz; mono stays mono), uploads them as the asset's `levels` (#331's decision: light media's levels are made in the
+  browser), keeps the original as the source (not published, D11). Cap 60 s. A `sample` spore's start / length plays from the level;
+  cutting it into its own file is the release step's (#304).
 
-**Performance**
-- One context instead of two (FeedbackService's + the slots'): iOS allows few; one unlock gesture for all, one
-  `suspend()` when nothing sounds – a playing video keeps it running, which costs nothing extra (the element would
-  output audio anyway).
-- Ducking by gain automation, not by analysing the signal: no `AnalyserNode` in the reader (only the editor's meter).
-- 3D for videos is the same `PannerNode` as for slots – ≤ 4 targets in view, so ≤ 4 HRTF convolutions in the worst case.
-- Element-routed media cannot be pre-decoded – they stream as today; only short slots' samples are decoded buffers.
+## 7 · Plugins: spore types
 
-**Risks to test on the phones (T12)**
-- iOS Safari: a `MediaElementSource` follows the context's state – a suspended context silences the video; the context
-  must resume with the first tap (the same gesture `media.ts` already waits for). Older iOS had a bug where routed
-  media went silent after a page hide; test resume after background.
-- A media element routed once can never be unrouted: the engine routes it on creation and keeps it (entities dispose
-  what they create – the source node goes with the element).
-- The editor's stage (Live off: no sound, #275) uses the same mixer with the master at 0.
-
-## 2c · Library: presets and samples
-
-Tilman, 2026-11-25: *"presets we need to save to the library as well as samples. and we need to convert samples from wav
-to mp3 into our quality resolutions."*
-
-**Presets are Library items** – a new Library kind `sound` (`ASSET_KINDS` in `shared/api/rules.ts`, beside `shader`,
-`subtitles`, `hdri`): one JSON file per preset (`<name>.sound.json`, a `SoundPreset`), uploaded, renamed, credited,
-deleted and found by usage like every other Library item. A slot names a preset by its Library id
-(`slot.preset: "hum"`); the content build reads the used presets into the configuration
-(`experience.sound.presets`, so the reader loads no extra files and the content schema change stays a MINOR – no new
-`ASSET_TYPES` value). The Sound panel's *Presets* section is a filtered view of the Library (kind `sound`); *Save as
-preset* from a slot's inline edit writes a new Library item. A preset can be copied to another experience the way
-other Library items are (import/export, #346).
-
-**Samples are `audio` assets with levels** (#331: `MEDIA_LEVELS.audio = [64, 128, 192]` kbps; the decision of #331 that
-the browser makes the levels of light media applies – *"images and maps (and light audio) in the browser"*):
-- Upload WAV / AIFF / FLAC (or MP3 / M4A) in the Library or from a slot's Source → the browser decodes it
-  (`decodeAudioData`; AIFF parsed by hand as in samarecordings) and encodes **MP3 at 64, 128 and 192 kbps** (lamejs,
-  loaded only then; 44.1 kHz; mono stays mono at half the rate); the three files are uploaded as the asset's
-  `levels`, the highest as `src`. The reader picks the level as for every levelled medium (`media-levels.ts`).
-- Length cap for samples 60 s (longer audio is music → a video/media question, not a slot).
-- The original file: kept in the Library as the asset's source (not published) so levels can be made again – D13.
-- A slot's **selection** (start / length) plays from the level file; cutting the selection into its own short file (as
-  samarecordings does on save) is an optimisation for the release step (#304), not needed for the first version.
-- **MP3, not Opus/AAC** for samples: `decodeAudioData` reads MP3 on every target browser incl. older iOS, and lamejs
-  encodes it in the browser; #301's Opus/AAC plan concerns the app's own UI sounds and long media – D12 aligns them.
-
-## 2d · The master mixer: buses, effects and patches
-
-Tilman, 2026-11-25: *"we will also need a master sound panel where we can mix and apply perhaps some effect. these should
-be patchable so we can create audio bed effects like in radio when someone speaks we can lower the volume of the
-effects for example or of a second video"*.
-
-§2b's four fixed buses become a **patchable mixer**:
-
-```
- slot "found" ─┐                       ┌──────── patch: duck ────────┐
- slot "tap"  ──┼▶ [UI]    ─ inserts ─┐ │  from: voice   level −30 dB │
- slot "hum"  ──┼▶ [Sounds]─ inserts ─┤ │  to:   bed, sounds  −12 dB  │
- video P.12 (voice) ▶ [Voice] ─ EQ, comp ─┤ └───────────────────────┘
- video P.14 (2nd) ──▶ [Bed]   ─ filter ──┤──▶ [Master] ─ EQ ─ comp ─ limiter ─▶ out
- any bus ── send 20 % ─▶ [Room] (reverb, return) ─┘
-```
-
-- **Buses** are named and the author adds their own: the four defaults (`ui`, `sounds`, `media`, `voice`) plus any
-  (`bed`, `music`, `room`). Each has volume, mute, solo (editor only), pan, an **insert chain** and an output (master or
-  another bus – a group).
-- **Every source names its bus**: a slot (`bus`, default `sounds`, the 2D app's `ui`), a video node (`bus`, default
-  `media`, `voice` when it is a voice – D10). A second video goes to `bed` and is ducked by the first.
-- **Inserts** are effects in order, each a toggled section (`enabled`): built-in `eq` (3 bands + low/high cut),
-  `compressor`, `limiter`, `filter`, `delay`, `reverb`, `gate` – the preset chain's stages reused, plus the dynamics.
-  **Special effects are plugins** – `api.registerSoundEffect(name, SPEC, factory)`, the same pattern as synths (§4);
-  so §7's "FX plugins later" moves into this epic.
-- **Patches** connect what the chain alone cannot:
-  - `duck` – the radio audio bed: *while `from` sounds, lower `to` by `amount`*, with attack / hold / release.
-    `from` and `to` are buses, slots or video nodes. Two ways to know "sounds" (D15): **playing** (the engine knows
-    when a video or slot plays – no analysis, cheapest, the default) or **level** (an envelope follower on `from`, an
-    `AudioWorklet` – ducks only while the voice actually speaks, rises in its pauses, as a radio's sidechain does;
-    `threshold` in dB).
-  - `send` – a share of a bus or slot to another bus used as a return (one reverb `room` for many sources instead of
-    one per preset – cheaper than per-voice reverbs).
-  - Later, same shape: `follow` (a bus level drives a parameter – a filter opens with the voice), `gate` sidechains.
-- **Master**: volume, its inserts (EQ, compressor, **limiter last, always on**), the L/R meter.
-- Content: `experience.sound.mix` (§3); the target home has no mixer of its own – a target's slots and videos name buses of
-  the experience.
-
-**Editor**
-- A **Mix** view (a free panel/workspace beside Logic, since panels are free – #364 – the sheet's 300 px is too narrow for
-  strips): one vertical strip per bus – name, meter, fader (`<scrub-number>` drawn upright), M / S, inserts as a short
-  list (click → its section), output. The master strip at the right.
-- **Patches** as rows under the strips (*Voice ducks Bed, Sounds −12 dB · level −30 dB · 80 / 200 / 600 ms*) and as
-  **wires on the Logic canvas** with the `audio` signal colour (RULES #38's exception) – patchable by dragging from a
-  bus's out-pin to another bus's duck-pin; the same data, two views (as slots and rules).
-- Solo and the meters are editor-only (no analysers in the reader, except a level patch's follower).
-
-**Performance**
-- Buses are `GainNode`s; an insert costs only while enabled; a send to one shared reverb replaces per-voice reverbs.
-- `playing` ducking is gain automation on an event – free. `level` ducking is one small worklet per patch source (a
-  few per experience at most); the editor warns from 4 on.
-- The compressor/limiter on the master is one `DynamicsCompressorNode`.
-
-## 3 · Model (contract, `shared/types/sound.ts`)
-
+One plugin kind for every audio spore type – a synth, an effect, an analyser – as plugins define spore types in SCUTOONS:
 ```ts
-interface SoundData {                         // ExperienceData.sound and TargetData.sound
-                                              // (a target's: slots only, presets optional – it may name the experience's)
-  master?: number;                            // 0–1
-  slots: Record<string, SoundSlot>;           // slot name (camelCase) → slot
-  presets: Record<string, SoundPreset>;       // built from the Library's `sound` items the slots use (§2c)
-  mix?: MixData;                              // experience only (§2d)
-}
-interface MixData {
-  buses: Record<string, { volume?; muted?; pan?; inserts?: InsertData[]; output?: string }>;  // + ui sounds media voice
-  master?: { volume?; inserts?: InsertData[] };                                              // limiter last, always
-  patches?: (
-    | { duck: { from: string; to: string[]; amount: number /* dB */; attack?; hold?; release?;
-               detect?: "playing" | "level"; threshold?: number } }
-    | { send: { from: string; to: string; amount: number } }
-  )[];
-}
-interface InsertData { effect: string /* eq compressor limiter filter delay reverb gate | a plugin's */; enabled?; params? }
-interface SoundSlot {
-  preset: string;
-  listens?: (string | { event: string; where?: Record<string, BehaviourValue> })[];   // the hook
-  volume?: number; muted?: boolean; loop?: boolean;
-  cooldown?: number;                          // ms, per key (found: per target)
-  haptic?: number | number[];                 // vibration pattern, same row
-  bus?: string;                               // default sounds (experience: ui for the 2D app's)
-}
-interface SoundPreset {
-  name?: string;
-  source: { synth: string; params?: Record<string, unknown>; asset?: string };  // synth: built-in or a plugin's
-  filter?: { enabled?: boolean; drive; cutoff; resonance; envelope; decay };
-  delay?:  { enabled?: boolean; time; feedback; mix; width };
-  reverb?: { enabled?: boolean; size; mix; width };
-  lfo?:    { enabled?: boolean; shape; rate; fade; amount; retrigger; routes: { knob; depth; phase?; offset? }[] };
-}
+api.registerAudioSpore("fm", {
+  label: "FM bell",
+  ports: { in: { play: "event", pitch: "control" }, out: { out: "audio" } },   // the signal table's kinds
+  params: { pitch: { kind: "number", min: 40, max: 8000, log: true, default: 880 }, ratio: { … }, index: { … } },
+}, ({ params, audio, inputs, outputs }) => ({ start?(at), stop?(at), dispose?() }));
 ```
-- Words, not sama's short keys (`cutoff`, not `cut`): the editor's rows and the MCP read them (RULES #32).
-- Each FX stage is a toggled group (`enabled`) – off keeps its values (RULES #32 "a section with a toggle").
-- The FX chain's knobs (range, default, log) live once in `SOUND_KNOBS` (shared). A synth's own knobs come from **its
-  spec** (`source.params`), checked like a component's params – an unknown param or synth is skipped with a warning
-  (RULES #10 MINOR), the build and the editor's API stay strict.
-- No `sound` → the built-in default: slots `tick tap found unlock` with today's volumes, cooldown and vibration, each
-  a sample preset of its WAV.
+- Ports and params come from the spec (OSCT L-T6: ports from the specs); the canvas, the inspector rows and the guard read it.
+- The plugin gets the `AudioContext`, its own inputs and outputs – never the master or another spore; disposed when the plugin is
+  uninstalled (the editor's Run), as feedback buffers are.
+- First plugin: **sama synths** – `fm`, `pluck`, `grain`, `wind` – from `motion.js` with its tuned numbers.
 
-## 4 · Base engine and synth plugins (`engine/src/audio/`, three-free)
+## 8 · The engine (`engine/src/audio/`, three-free)
 
-**Base** (in the engine, always there):
-- `sound-engine.ts` – `SoundEngine`: context lifecycle (lazy, unlock on a gesture, suspend after the tail; none while
-  sound is off), master bus, slots (bus subscriptions, cooldowns, continuous slots), `play / stop`.
-- `chain.ts` – drive → filter (+ envelope) → ping-pong delay → reverb (cached impulses), per voice.
-- `lfo.ts` – shapes, routes, smoothing (pure math – tested without Web Audio).
-- Built-in synths: `sample` (an audio asset: start, length, attack, release, semitones, pan – through `contentUrl` and
-  its quality level, #331/#301) and `oscillator` (sine / triangle / square / saw / noise; pitch, length, envelope). Enough
-  for every UI sound; anything more is a plugin.
-- The engine knows no store, settings storage or i18n (RULES #32): the host passes `soundOn()` and the haptics hook.
+- The **projector** turns the content's weave (`experience.sound`, `target.sound`, instruments) into a Web Audio graph; edits are ops
+  on the documents (as the Logic canvas's `apply.ts`), never on the graph.
+- Built-in spores (§3), the plugin registry (§7), the context lifecycle (sama's rules: none while sound is off; suspend after the
+  last tail; samples only for spores that can sound; touch devices skip hover-like events), the listener from the AR frame.
+- `FeedbackService` keeps the settings, the unlock and the click listener; its `play(event)` becomes `emit("ui.<event>")`; vibration is
+  the `haptic` spore, so a moment is one weave.
+- No sound data → the default weave: `ui.tick / ui.tap / targetFound / targetUnlocked` → four `sample` spores of today's WAV files (+
+  `haptic`) → `bus UI` / `bus Sounds` → master; a book without sound data sounds as today.
+- Later option (D1): the deck's engine as wasm in an `AudioWorklet` behind the same contract – one engine across products.
 
-**Synth plugins** – a new plugin kind, as every other one:
-```ts
-api.registerSynth("fm", SPEC, ({ params, audio, time, destination, preset }) => ({
-  start(): void,                  // build nodes into `destination`, schedule from `time`
-  stop?(at: number): void,        // continuous synths
-  pitched?: AudioParam[],         // what the LFO's pitch route moves (sama's `tune()`)
-}));
-```
-- `SPEC` = the usual parameter spec (`kind: "number"` with min / max / log, `choice` …): the editor draws the synth's
-  rows from it, the guard checks `source.params` against the recorded spec, the LFO can route to any number param.
-- The plugin gets the `AudioContext` and a destination, never the master or another slot – a plugin's voice is disposed
-  when it ends or when the plugin is uninstalled (the editor's Run), as feedback buffers are (`feedback.ts`).
-- Also on the API: `api.sound.play(slot, opts)` / `api.sound.stop(slot)` – plugin code triggers slots directly.
-- **Effect plugins** the same way (§2d): `api.registerSoundEffect(name, SPEC, ({ params, audio }) => ({ input, output, dispose? }))`
-  – an insert on a bus or the master; its SPEC draws the insert's rows.
-- First plugin: **sama synths** – `fm`, `pluck` (Karplus), `grain`, `wind`, the noise colours – ported from
-  `motion.js` with its tuned defaults.
+## 9 · Editor
 
-## 5 · Reader
+- **The weave is drawn on the Logic canvas** – OSCT's view of its scope of the network (NETWORK.md Q1: OSCT keeps "Logic"; whether it
+  becomes "Spores" in OSCT is D2). Audio spores beside the rules, threads in their signal's colour; the add menu filtered by the dragged
+  signal; a group folds into an instrument.
+- **The Mix view**: a view over the `bus` spores – one strip per bus (sources, its effect spores in order, sends, fader, meter, duck
+  meter, M / S, output), master at the right; compact like Ableton's strip, 0 dB and the last peak, Reaper's solo rule, as SCUTOONS'
+  mixer. Its strips and meters keep their colours as SCUTOONS' (RULES H11) – an exception to OSCT's RULES #38 (D4).
+- **The inspector** of a spore or instrument: its knobs from the spec in signal-flow order, sections with toggles, ▶ / A/B / *Undo
+  edits*; a `sample`'s waveform with start / length.
+- **The target's Sound section** lists the target's spores and their `pan` (mode, distance, rolloff, muffle, cone) – a short cut into
+  the same weave.
+- Autosave (RULES #37), help in the Info view, monochrome except signals and (D4) the mixer.
+- API `PUT …/sound` for the experience's and a target's weave; MCP `get_sound` / `put_sound`.
 
-- `FeedbackService` keeps the settings, the gesture unlock and the click listener; its `play(event, key)` becomes
-  `emit("ui.<event>")` + the engine's slot machinery; vibration moves into the slot (`haptic`).
-- The Sound switch stays the one switch (media + feedback).
-- iOS: Web Audio follows the silent switch – Phase 8's open item stays open.
+## 10 · Across the network
 
-## 6 · Editor – the Sound panel
+- OSCT's experience is the **XR scope** of the network; its sound weave is inside it, in the reader's runtime lane ("xr · reader audio").
+- What crosses scopes is **event and control** (a found target fires a show's row by the relay; a show's control could set an exposed
+  knob of an OSCT instrument), never an audio stream – every runtime renders its own sound (as SCUTOONS' crowd show, 2026-11-08:
+  triggers and parameters, not audio).
+- The assignment layers SCUTOONS is drafting (a spore's params → what an instrument exposes → events and controls across the universe →
+  hardware) are the same here; OSCT's layer is the `expose` list.
 
-- Where: the experience's sheet, beside Appearance / Environment / Passes (`panels/SoundPanel.svelte`).
-- **Slots** (compact first, as in sama): one row per slot – name, preset chip, volume `<scrub-number>`, mute toggle, ▶,
-  closed it shows what it listens to. Open: listens (events picked from the bus vocabulary the Logic view already knows,
-  `uses`), cooldown, loop, vibration.
-- **Preset**: Source (synth picker: built-ins + every registered synth plugin; its rows from the spec) → Filter → Delay
-  → Reverb → Out, each a `Section` with a toggle in its head; LFO section with routes (swept range on the knob). ▶ Play,
-  ⧉ copy, delete.
-- Editor dogma, not sama's look: monochrome (RULES #38), `<scrub-number>`, help in the Info view, **autosave** (RULES #37 –
-  sama's A/B becomes *Undo edits* + an A/B play toggle against the saved version).
-- The Logic canvas shows slots as nodes with the `audio` signal: events wire into a slot (= `listens`), a rule's
-  `sound` action wires out of it – the same data as the panel, two views.
-- API: `PUT /api/editor/experiences/<id>/sound`; MCP `get_sound` / `put_sound`.
-- Design before build: concept layouts with Tilman's corrections first.
+## 11 · Out of scope
 
-## 7 · Out of scope here
+Ambisonics; a spore on an entity (a node inside a target's tree); scene-level overrides; the deck's wasm engine in the reader;
+hardware assignment (MIDI / DMX).
 
-A slot on an entity (a node inside a target's tree), scene-level slot overrides, cutting a sample's selection into its own file (#304). (Target slots, in place, **are** in scope – §2 "Two homes".)
-
-## 8 · Decisions for Tilman
+## 12 · Decisions for Tilman
 
 | # | Question | Options | Recommendation |
 |---|---|---|---|
-| D1 | Where the engine lives | (a) TS port in OSCT's engine; (b) a package shared with samarecordings | **(a)** – samarecordings is a WordPress theme without a build; share later through the XR core (`2026-11-20-shared-xr-core.md`) |
-| D2 | What the base ships | (a) sample + oscillator, the rest plugins; (b) all sama synths built in | **(a)** – your "base engine + plugins for special synths" |
-| D3 | The four WAV files | (a) default sample presets; (b) replaced | **(a)** – nothing removed, you retune or swap |
-| D4 | Reader UI moments on the bus | today's 4 + a list | the 4 + `entryOpen`, `entryClose`, `sceneChange`, `cardFlip` – with the designers (Phase 8) |
-| D5 | Vibration in the slot | yes / stays in code | **yes** – one row per moment |
-| D6 | Homes | experience + target (Tilman's message) / + scene, + entity | **experience + target now**; scene and entity later |
-| D7 | A target's find sound | `replaces: "found"` on the target slot / only through a rule | **`replaces`** – no rule needed for the common case |
-| D9 | 3D rendering | (a) `PannerNode` HRTF per source (headphones) / equalpower (speakers); (b) ambisonics (FOA bus, Omnitone) | **(a)** – Tilman's lean; ambisonics later for AmbiX recordings |
-| D10 | Which videos are a voice | `voice: true` on the video node / every video with subtitles | **`voice: true`**, defaulting to on for a video with subtitles |
-| D11 | Videos through the mixer | yes (one context, buses, ducking, space) / keep them apart | **yes** – after a phone test (T12) |
-| D12 | Sample format | MP3 levels in the browser (lamejs) / Opus+AAC (#301) | **MP3** for samples now; #301 follows it for the UI sounds |
-| D13 | Keep the original WAV | in the Library as the source, never published / discard after encoding | **keep** – levels can be remade, a better encoder later |
-| D14 | Where the mixer is edited | a Mix view (strips) + patches as wires on the Logic canvas / only rows in the Sound panel | **Mix view + Logic wires** |
-| D15 | How a duck knows "sounds" | `playing` (state) / `level` (envelope follower) | **both, `playing` the default**; `level` for real radio beds |
-| D8 | Priority | now / after #322 and the logic follow-ups (HANDOFF "Next") | your call – it completes Phase 8 |
+| D1 | The engine | (a) Web Audio nodes in OSCT's engine behind the spore contract; (b) the deck's engine as wasm in an `AudioWorklet` | **(a)** now – HRTF, video routing and size; (b) stays possible because the contract is the deck's |
+| D2 | OSCT's words | keep "Logic", "node", "wire" / take "Spores", "spore", "thread", "weaving" | **take SCUTOONS' words** for the audio work and the canvas (one dogma); the tab's name with #334's next step |
+| D3 | Signal table and spore set | adopt the deck's; add `sample`, `eq`, `compressor`, `gate`, `video`, `haptic`, `pan hrtf` | **one table, one set** – the additions proposed to SCUTOONS' deck session |
+| D4 | Mixer colours | stay monochrome / strips and meters keep their colours (as SCUTOONS' H11) | **as SCUTOONS** – extends RULES #38's exception |
+| D5 | The default weave | today's four WAV files as `sample` spores / replaced | **keep** – nothing removed |
+| D6 | Reader UI events on the bus | today's 4 + `entryOpen`, `entryClose`, `sceneChange`, `cardFlip` | as listed, with the designers (Phase 8) |
+| D7 | A target's own find sound | `replaces: "found"` / only by a rule | **`replaces`** |
+| D8 | Which video is a voice | `voice: true` on the video node, on by default with subtitles | **as said** |
+| D9 | The follower | by level (worklet) / by play state | **both, play state the default** |
+| D10 | 3D | `pan` mode `hrtf` (Headphones setting) / ambisonics | **`hrtf`**; ambisonics later |
+| D11 | Samples | MP3 levels in the browser, original kept | **yes** |
+| D12 | Priority | now / after #322 and the logic follow-ups | your call |
 
-## 9 · Plan (the epic's tasks)
+## 13 · Plan (the epic's tasks)
 
 | T | Task | Size | Depends on |
 |---|---|---|---|
-| T1 | Contract: `shared/types/sound.ts` (slots, presets, `SOUND_KNOBS`, guard, default), `ExperienceData.sound`, the `sound` behaviour action, schema MINOR, docs/content.md | M | D1–D5 |
-| T2 | Base engine `engine/src/audio/`: lifecycle, slots (listens / direct / loop / cooldown), chain, LFO, `sample` + `oscillator`; tests of the pure parts | L | T1 |
-| T3 | Plugin kind `registerSynth` + `api.sound.play/stop`, recorded specs, docs/plugins.md | M | T2 |
-| T4 | First synth plugin: sama synths (fm, pluck, grain, wind, noise colours) | M | T3 |
-| T5 | Reader: `FeedbackService` → bus + slots, WAVs as default presets, D4's moments emitted | M | T2, D4 |
-| T6 | Editor concept layouts for the Sound panel (slots, preset, LFO, Logic node) – Tilman's corrections | M | T1 |
-| T7 | Editor Sound panel + API route + autosave; the stage plays through the same engine | L | T2, T6 |
-| T8 | Logic: slots as canvas nodes, the `sound` action wired | M | T7 |
-| T9 | MCP `get_sound` / `put_sound`, `docs/sound.md` | S | T7 |
-| T10 | Target slots in place: `TargetData.sound`, the engine's panner from the anchor, `replaces`, the target's Sound section in the editor | M | T2, T7 |
-| T12 | One mixer: buses UI / Sounds / Media / Voice, limiter, videos through `createMediaElementSource` at their target's space, voice ducking, `mix` in the Sound panel; iPhone + S22 test (background/resume) | M | T2, D10, D11 |
-| T15 | Patchable mixer: named buses, inserts (eq, compressor, limiter, filter, delay, reverb, gate), master, patches `duck` (playing / level worklet) and `send`; a video's and a slot's `bus` | L | T12 |
-| T16 | Effect plugins `registerSoundEffect` + the editor's Mix view (strips, meters, M/S, inserts, patch rows) and patches as audio wires on the Logic canvas | L | T15, T7, D14 |
-| T13 | Library kind `sound` (presets as JSON items: API rules, Library view, usages, build into the configuration), *Save as preset* | M | T1 |
-| T14 | Samples: WAV/AIFF/FLAC → MP3 64/128/192 kbps in the browser (lamejs, lazy), uploaded as `levels`, original kept; waveform with start/length in the Source | M | T13, D12, D13 |
-| T11 | 3D mode: the listener from the camera pose, a `PannerNode` per target slot, HRTF / equalpower by the *Headphones* setting, cone; phone test with headphones | M | T10, D9 |
+| T1 | Contract: `shared/types/sound.ts` – the weave (spores, threads with signals, instruments' `expose`), `experience.sound` / `target.sound`, the `sound` action, the audio spore specs; schema MINOR | M | D2, D3 |
+| T2 | Engine: projector → Web Audio graph, built-in spores (§3), lifecycle, default weave; tests of the pure parts | L | T1 |
+| T3 | Plugin kind `registerAudioSpore`, `api.sound.play/stop`, docs/plugins.md | M | T2 |
+| T4 | Plugin: sama synths (fm, pluck, grain, wind); sama's chain as an instrument with its sounds as presets | M | T3, T6 |
+| T5 | Reader: `FeedbackService` → `ui.*` events and the engine; the `haptic` spore | M | T2, D6 |
+| T6 | Library: kinds `instrument` and `preset`, *Save as instrument* / *Save as preset*, switching a preset (`@preset`), the build bundles them | M | T1 |
+| T7 | Samples: WAV/AIFF/FLAC → MP3 64/128/192 kbps in the browser, levels, original kept, waveform | M | T6, D11 |
+| T8 | Mixer and video: one context, `video` spores, `bus`, `follower`, `limiter`, voice; iPhone + S22 test | M | T2, D8, D9 |
+| T9 | Space: `pan` stereo from the target's pose; mode `hrtf` + the Headphones setting; target homes, `replaces` | M | T2, D7, D10 |
+| T10 | Editor drafts round 3 (canvas with audio spores, Mix view, inspector, target section) – Tilman's corrections | M | T1 |
+| T11 | Editor: audio spores on the Logic canvas, the inspector, the target's Sound section, autosave, API route | L | T2, T10 |
+| T12 | Editor: the Mix view over the buses | M | T8, T11, D4 |
+| T13 | MCP `get_sound` / `put_sound`, `docs/sound.md`; the table's additions proposed to SCUTOONS | S | T11, D3 |
 
-Order: T1 → T2 → (T3 → T4) ‖ T5 ‖ T6 ‖ (T12 → T15) ‖ T13 → T14 → T7 → T16 → (T8 ‖ T9 ‖ T10) → T11. Drafts: `agents/design/sound-design.html`. T1 + T2 + T5 ship alone: the reader sounds as today, from data.
+Order: T1 → T2 → (T3, T5, T6, T8, T9, T10 in parallel where files allow) → T4, T7, T11 → T12 → T13. T1 + T2 + T5 ship alone: the reader
+sounds as today, from the default weave.

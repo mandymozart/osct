@@ -139,12 +139,40 @@
   .wire { display: flex; align-items: center; gap: 6px; }
   .wire .pin { width: 10px; height: 10px; border: 2px solid #bbb; border-radius: 50%; flex: none; }
   .wire .line { flex: 1; height: 2px; background: #bbb; min-width: 20px; }
+
+  /* --- weave (the Logic canvas with audio spores) --- */
+  .weave { flex-direction: column; padding: 24px; gap: 12px; background: var(--stage); }
+  .canvasbox { position: relative; height: 560px; border: 1px solid var(--line);
+               background: radial-gradient(circle, rgba(255,255,255,.10) 1px, transparent 1.2px) 0 0/16px 16px, #0c0c0c; }
+  .canvasbox > svg.threads { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .spore { position: absolute; background: rgba(30,30,30,.94); border: 1px solid #5a5a5a; font-size: 11px; }
+  .spore.grp { border-color: #9a9a9a; }
+  .spore .sh { padding: 4px 6px; border-bottom: 1px solid #444; display: flex; flex-direction: column; }
+  .spore .sh small { color: var(--muted); font-size: 10px; }
+  .spore .prow { display: flex; justify-content: space-between; padding: 2px 0; }
+  .spore .pi, .spore .po { display: flex; align-items: center; gap: 4px; }
+  .spore .pi { margin-left: -5px; } .spore .po { margin-right: -5px; }
+  .spore .sk { padding: 3px 6px; color: var(--muted); border-top: 1px solid #383838; font-size: 10px; }
+  .legend { display: flex; gap: 16px; color: var(--muted); font-size: 11px; align-items: center; }
+  .legend span { display: flex; gap: 5px; align-items: center; }
 </style>
 </head>
 <body>
 <div class="draftbar"><b>Sound design drafts (#373)</b>
-  <a href="#flow">Flow &amp; interfaces</a><a href="#app">Experience: the 2D app's slots</a><a href="#preset">Preset</a><a href="#target">Target: in place</a><a href="#mix">Mix: buses and patches</a>
+  <a href="#weave">Weave (round 2)</a><a href="#flow">Round 1: flow &amp; interfaces</a><a href="#app">Experience: the 2D app's slots</a><a href="#preset">Preset</a><a href="#target">Target: in place</a><a href="#mix">Mix: buses and patches</a>
 </div>
+
+
+<!-- ============ WEAVE ============ -->
+<section class="frame weave" id="weave">
+  <div class="legend"><b style="color:var(--text)">Logic · experience osct · sound</b>
+    <span><svg width="10" height="10"><polygon points="1,1 9,5 1,9" fill="#f3f3f0"/></svg> event</span><span><svg width="10" height="10"><circle cx="5" cy="5" r="4" fill="#46d36a"/></svg> control</span><span><svg width="10" height="10"><rect x="1" y="1" width="8" height="8" fill="#19b8d8"/></svg> audio</span>
+    <span style="margin-left:auto">the deck's signal table · threads in their signal's colour</span></div>
+  <div class="canvasbox">
+    <svg class="threads"><path d="M160,71 C185.0,71 185.0,51 210,51" stroke="#f3f3f0" stroke-width="2" fill="none" opacity=".9"/><path d="M160,181 C185.0,181 185.0,171 210,171" stroke="#f3f3f0" stroke-width="2" fill="none" opacity=".9"/><path d="M360,268 C285.0,268 285.0,69 210,69" stroke="#46d36a" stroke-width="2" fill="none" opacity=".9" stroke-dasharray="4 3"/><path d="M400,51 C520.0,51 520.0,51 640,51" stroke="#19b8d8" stroke-width="2" fill="none" opacity=".9"/><path d="M360,171 C500.0,171 500.0,171 640,171" stroke="#19b8d8" stroke-width="2" fill="none" opacity=".9"/><path d="M170,361 C405.0,361 405.0,361 640,361" stroke="#19b8d8" stroke-width="2" fill="none" opacity=".9"/><path d="M170,361 C290.0,361 290.0,361 410,361" stroke="#19b8d8" stroke-width="2" fill="none" opacity=".9"/><path d="M170,481 C190.0,481 190.0,471 210,471" stroke="#19b8d8" stroke-width="2" fill="none" opacity=".9"/><path d="M360,471 C385.0,471 385.0,471 410,471" stroke="#19b8d8" stroke-width="2" fill="none" opacity=".9"/><path d="M560,361 C485.0,361 485.0,489 410,489" stroke="#46d36a" stroke-width="2" fill="none" opacity=".9"/><path d="M560,471 C600.0,471 600.0,471 640,471" stroke="#19b8d8" stroke-width="2" fill="none" opacity=".9"/><path d="M760,51 C795.0,51 795.0,251 830,251" stroke="#19b8d8" stroke-width="2" fill="none" opacity=".9"/><path d="M760,171 C795.0,171 795.0,251 830,251" stroke="#19b8d8" stroke-width="2" fill="none" opacity=".9"/><path d="M760,361 C795.0,361 795.0,251 830,251" stroke="#19b8d8" stroke-width="2" fill="none" opacity=".9"/><path d="M760,471 C795.0,471 795.0,251 830,251" stroke="#19b8d8" stroke-width="2" fill="none" opacity=".9"/><path d="M950,251 C950.0,251 950.0,361 950,361" stroke="#19b8d8" stroke-width="2" fill="none" opacity=".9"/><path d="M950,361 C950.0,361 950.0,471 950,471" stroke="#19b8d8" stroke-width="2" fill="none" opacity=".9"/></svg>
+    <div class="spore" id="e1" style="left:20px;top:40px;width:140px"><div class="sh"><small>event</small><b>targetFound · P. 12</b></div><div class="prow"><span></span><span class="po">fire<svg width="10" height="10"><polygon points="1,1 9,5 1,9" fill="#f3f3f0"/></svg></span></div></div><div class="spore" id="e2" style="left:20px;top:150px;width:140px"><div class="sh"><small>event</small><b>ui.tap</b></div><div class="prow"><span></span><span class="po">fire<svg width="10" height="10"><polygon points="1,1 9,5 1,9" fill="#f3f3f0"/></svg></span></div></div><div class="spore grp" id="s1" style="left:210px;top:20px;width:190px"><div class="sh"><small>instrument</small><b>Pew · preset Bright ▾</b></div><div class="prow"><span class="pi"><svg width="10" height="10"><polygon points="1,1 9,5 1,9" fill="#f3f3f0"/></svg>⚡ play</span><span class="po">out<svg width="10" height="10"><rect x="1" y="1" width="8" height="8" fill="#19b8d8"/></svg></span></div><div class="prow"><span class="pi"><svg width="10" height="10"><circle cx="5" cy="5" r="4" fill="#46d36a"/></svg>pitch</span><span></span></div><div class=sk>sample found.wav → filter → reverb</div></div><div class="spore" id="s2" style="left:210px;top:140px;width:150px"><div class="sh"><small>osc</small><b>Blip</b></div><div class="prow"><span class="pi"><svg width="10" height="10"><polygon points="1,1 9,5 1,9" fill="#f3f3f0"/></svg>⚡ play</span><span class="po">out<svg width="10" height="10"><rect x="1" y="1" width="8" height="8" fill="#19b8d8"/></svg></span></div><div class=sk>sine · 1800 Hz · 40 ms</div></div><div class="spore" id="l1" style="left:210px;top:245px;width:150px"><div class="sh"><small>lfo</small><b>Wobble</b></div><div class="prow"><span></span><span class="po">level<svg width="10" height="10"><circle cx="5" cy="5" r="4" fill="#46d36a"/></svg></span></div><div class=sk>sine · 1.5 Hz</div></div><div class="spore" id="v1" style="left:20px;top:330px;width:150px"><div class="sh"><small>video</small><b>P. 12 · Mark speaks</b></div><div class="prow"><span></span><span class="po">sound<svg width="10" height="10"><rect x="1" y="1" width="8" height="8" fill="#19b8d8"/></svg></span></div><div class=sk>voice · subtitles</div></div><div class="spore" id="v2" style="left:20px;top:450px;width:150px"><div class="sh"><small>video</small><b>P. 14 · second video</b></div><div class="prow"><span></span><span class="po">sound<svg width="10" height="10"><rect x="1" y="1" width="8" height="8" fill="#19b8d8"/></svg></span></div></div><div class="spore" id="p1" style="left:210px;top:440px;width:150px"><div class="sh"><small>pan</small><b>hrtf ◀ pose P. 14</b></div><div class="prow"><span class="pi"><svg width="10" height="10"><rect x="1" y="1" width="8" height="8" fill="#19b8d8"/></svg>in</span><span class="po">out<svg width="10" height="10"><rect x="1" y="1" width="8" height="8" fill="#19b8d8"/></svg></span></div><div class=sk>0.4 m · rolloff 1</div></div><div class="spore" id="f1" style="left:410px;top:330px;width:150px"><div class="sh"><small>follower</small><b>Voice level</b></div><div class="prow"><span class="pi"><svg width="10" height="10"><rect x="1" y="1" width="8" height="8" fill="#19b8d8"/></svg>in</span><span class="po">level<svg width="10" height="10"><circle cx="5" cy="5" r="4" fill="#46d36a"/></svg></span></div><div class="prow"><span></span><span class="po">gate<svg width="10" height="10"><polygon points="1,1 9,5 1,9" fill="#f3f3f0"/></svg></span></div><div class=sk>−30 dB · 80 / 600 ms</div></div><div class="spore" id="g1" style="left:410px;top:440px;width:150px"><div class="sh"><small>vca</small><b>Bed duck</b></div><div class="prow"><span class="pi"><svg width="10" height="10"><rect x="1" y="1" width="8" height="8" fill="#19b8d8"/></svg>in</span><span class="po">out<svg width="10" height="10"><rect x="1" y="1" width="8" height="8" fill="#19b8d8"/></svg></span></div><div class="prow"><span class="pi"><svg width="10" height="10"><circle cx="5" cy="5" r="4" fill="#46d36a"/></svg>cv</span><span></span></div><div class=sk>−12 dB at full level</div></div><div class="spore" id="b1" style="left:640px;top:20px;width:120px"><div class="sh"><small>bus</small><b>Sounds</b></div><div class="prow"><span class="pi"><svg width="10" height="10"><rect x="1" y="1" width="8" height="8" fill="#19b8d8"/></svg>in</span><span class="po">out<svg width="10" height="10"><rect x="1" y="1" width="8" height="8" fill="#19b8d8"/></svg></span></div></div><div class="spore" id="b2" style="left:640px;top:140px;width:120px"><div class="sh"><small>bus</small><b>UI</b></div><div class="prow"><span class="pi"><svg width="10" height="10"><rect x="1" y="1" width="8" height="8" fill="#19b8d8"/></svg>in</span><span class="po">out<svg width="10" height="10"><rect x="1" y="1" width="8" height="8" fill="#19b8d8"/></svg></span></div></div><div class="spore" id="b3" style="left:640px;top:330px;width:120px"><div class="sh"><small>bus</small><b>Voice</b></div><div class="prow"><span class="pi"><svg width="10" height="10"><rect x="1" y="1" width="8" height="8" fill="#19b8d8"/></svg>in</span><span class="po">out<svg width="10" height="10"><rect x="1" y="1" width="8" height="8" fill="#19b8d8"/></svg></span></div></div><div class="spore" id="b4" style="left:640px;top:440px;width:120px"><div class="sh"><small>bus</small><b>Bed</b></div><div class="prow"><span class="pi"><svg width="10" height="10"><rect x="1" y="1" width="8" height="8" fill="#19b8d8"/></svg>in</span><span class="po">out<svg width="10" height="10"><rect x="1" y="1" width="8" height="8" fill="#19b8d8"/></svg></span></div></div><div class="spore" id="m1" style="left:830px;top:220px;width:120px"><div class="sh"><small>bus</small><b>Master</b></div><div class="prow"><span class="pi"><svg width="10" height="10"><rect x="1" y="1" width="8" height="8" fill="#19b8d8"/></svg>in</span><span class="po">out<svg width="10" height="10"><rect x="1" y="1" width="8" height="8" fill="#19b8d8"/></svg></span></div></div><div class="spore" id="m2" style="left:830px;top:330px;width:120px"><div class="sh"><small>limiter</small><b>−1 dB</b></div><div class="prow"><span class="pi"><svg width="10" height="10"><rect x="1" y="1" width="8" height="8" fill="#19b8d8"/></svg>in</span><span class="po">out<svg width="10" height="10"><rect x="1" y="1" width="8" height="8" fill="#19b8d8"/></svg></span></div></div><div class="spore" id="m3" style="left:830px;top:440px;width:120px"><div class="sh"><small>out</small><b>Speaker / headphones</b></div><div class="prow"><span class="pi"><svg width="10" height="10"><rect x="1" y="1" width="8" height="8" fill="#19b8d8"/></svg>in</span><span></span></div></div>
+  </div>
+</section>
 
 <!-- ============ FLOW ============ -->
 <section class="frame flow" id="flow">
@@ -246,7 +274,7 @@ feedback("tap")  <i>// emits ui.tap + vibration
     <div class="row" style="padding:0 8px;margin-top:4px"><span class="l">Master</span><div class="num"><div class="fill" style="width:80%"></div><span>80</span><span>%</span></div></div>
     <div class="row" style="padding:0 8px"><span class="l">Out</span><div class="meter"><div></div><div></div></div><span class="ib">▶</span></div>
     <div class="sec">
-      <div class="sec-head"><span class="chev">▾</span><span class="t">Experience slots</span><span class="sum">the 2D app · 7</span><span class="ib" title="Add a slot">+</span></div>
+      <div class="sec-head"><span class="chev">▾</span><span class="t">Experience sounds</span><span class="sum">the 2D app · 7</span><span class="ib" title="Add a slot">+</span></div>
       <div class="slot"><span class="m">M</span><span class="name"><b>tap</b><small>ui.tap · vib 10</small></span><span class="ctl">Blip</span><div class="num"><div class="fill" style="width:47%"></div><span>70</span><span>%</span></div><span class="ib">▶</span></div>
       <div class="slot"><span class="m">M</span><span class="name"><b>tick</b><small>ui.tick · vib 8</small></span><span class="ctl">Tick</span><div class="num"><div class="fill" style="width:33%"></div><span>50</span><span>%</span></div><span class="ib">▶</span></div>
       <div class="slot sel"><span class="m">M</span><span class="name"><b>found</b><small>targetFound · 4 s / target</small></span><span class="ctl">Pew</span><div class="num"><div class="fill" style="width:53%"></div><span>80</span><span>%</span></div><span class="ib">▶</span></div>
@@ -256,10 +284,10 @@ feedback("tap")  <i>// emits ui.tap + vibration
       <div class="slot"><span class="m">M</span><span class="name"><b>room</b><small>loop · sceneChanged</small></span><span class="ctl">Air</span><div class="num"><div class="fill" style="width:20%"></div><span>30</span><span>%</span></div><span class="ib">■</span></div>
     </div>
     <div class="sec">
-      <div class="sec-head"><span class="chev">▾</span><span class="t">found</span><span class="sum">slot</span></div>
+      <div class="sec-head"><span class="chev">▾</span><span class="t">found</span><span class="sum">sound</span></div>
       <div class="sec-body">
         <div class="row"><span class="l">Listens to</span><div class="chips"><span class="chip on">targetFound ×</span><span class="chip">+ event</span></div></div>
-        <div class="row"><span class="l">Preset</span><span class="ctl">Pew · sample found.wav</span><span class="ib" title="Open the preset">→</span></div>
+        <div class="row"><span class="l">Instrument</span><span class="ctl">Sample player · preset Pew</span><span class="ib" title="Open the preset">→</span></div>
         <div class="row"><span class="l">Cooldown</span><div class="num"><div class="fill" style="width:40%"></div><span>4</span><span>s / target</span></div></div>
         <div class="row"><span class="l">Vibration</span><span class="ctl">18</span></div>
         <div class="row"><span class="l">Loop</span><span class="tog"></span></div>
@@ -275,7 +303,8 @@ feedback("tap")  <i>// emits ui.tap + vibration
 <section class="frame stage" id="preset">
   <div class="panel">
     <div class="tabs"><span>Scenes</span><span>Look</span><span class="on">Sound</span><span>Logic</span><span>Code</span></div>
-    <div class="row" style="padding:0 8px;margin-top:4px"><span class="ib">←</span><span class="ctl" style="font-weight:600">Jingle</span><span class="ib" title="Copy">⧉</span><span class="ib" title="Delete">🗑</span></div>
+    <div class="row" style="padding:0 8px;margin-top:4px"><span class="ib">←</span><span class="ctl" style="font-weight:600">Bell (instrument)</span><span class="ib" title="Copy">⧉</span><span class="ib" title="Delete">🗑</span></div>
+    <div class="row" style="padding:0 8px"><span class="l">Preset</span><span class="ctl">Jingle ▾ · 4 presets</span><span class="ib" title="Save as preset">＋</span></div>
     <div class="flowline"><span>FM bell</span>→<span>Filter</span>→<span>Delay</span>→<span>Reverb</span>→<span>Out</span></div>
     <div class="sec">
       <div class="sec-head"><span class="chev">▾</span><span class="t">Source</span><span class="sum"></span></div>
@@ -332,7 +361,7 @@ feedback("tap")  <i>// emits ui.tap + vibration
       <div class="slot"><span class="m">M</span><span class="name"><b>creak</b><small>found · replaces found</small></span><span class="ctl">Creak</span><div class="num"><div class="fill" style="width:53%"></div><span>80</span><span>%</span></div><span class="ib">▶</span></div>
     </div>
     <div class="sec">
-      <div class="sec-head"><span class="chev">▾</span><span class="t">hum</span><span class="sum">slot</span></div>
+      <div class="sec-head"><span class="chev">▾</span><span class="t">hum</span><span class="sum">sound</span></div>
       <div class="sec-body">
         <div class="row"><span class="l">Plays</span><div class="seg"><span>on event</span><span class="on">while found</span></div></div>
         <div class="row"><span class="l">Preset</span><span class="ctl">Hum · grain <span class="plug">sama synths</span></span><span class="ib">→</span></div>
@@ -407,7 +436,11 @@ feedback("tap")  <i>// emits ui.tap + vibration
 
 <script>
   const NOTES = {
-    flow: ["Three layers: events (the one bus, the 2D app's ui.* added), slots (two homes: experience and target), the base engine with synth plugins.",
+    weave: ["Round 2, one dogma with SCUTOONS: the sound is woven on the same canvas as the logic. Spores are the boxes, threads the lines, in the deck's signal table colours (event triangle, control dot, audio square).",
+            "Events wake a spore's ⚡ inlet. An instrument (a woven group, folded) plays one of its presets. An lfo spore drives a knob through a control thread.",
+            "The radio bed is woven: the voice video's sound feeds a follower, whose level thread drives the vca on the second video's path into the Bed bus. The second video sounds from its page through a pan spore in hrtf mode.",
+            "Buses → Master → limiter → out. The Mix view (frame Mix) is a view over the bus spores, not a second truth."],
+    flow: ["ROUND 1 – superseded by the weave (round 2); kept for the record.", "Three layers: events (the one bus, the 2D app's ui.* added), slots (two homes: experience and target), the base engine with synth plugins.",
            "A slot is reached two ways: it <b>listens to</b> events (the hook), or something plays it <b>directly</b> (the reader, a rule's sound action, api.sound.play).",
            "Synth plugins use the same pattern as every register*: name, SPEC (its params draw the editor's rows and are LFO targets), factory."],
     app: ["The experience's Sound tab: the 2D app's slots as a mixer (M = mute, the preset, volume, ▶). Closed, a slot row shows what it listens to.",
@@ -427,7 +460,7 @@ feedback("tap")  <i>// emits ui.tap + vibration
   const params = new URLSearchParams(location.search);
   if (params.has("shot")) document.body.classList.add("shot");
   function show() {
-    const id = (location.hash || "#flow").slice(1);
+    const id = (location.hash || "#weave").slice(1);
     document.querySelectorAll(".frame").forEach(f => f.classList.toggle("on", f.id === id));
     document.querySelectorAll(".draftbar a").forEach(a => a.classList.toggle("on", a.getAttribute("href") === "#" + id));
     document.getElementById("notes").innerHTML = "<ul>" + (NOTES[id] || []).map(n => "<li>" + n + "</li>").join("") + "</ul>";
