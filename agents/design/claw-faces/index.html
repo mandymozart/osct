@@ -46,9 +46,10 @@
   .card.sel { border-color: #e8edf2; }
   .waves { display: flex; gap: 2px; padding: 0 6px 4px; } .waves button { flex: 1; font-size: 12px; } #insp .waves button { padding: 6px 0; font-size: 13px; }
   .seqrow { display: flex; align-items: center; gap: 4px; padding: 0 0 0 4px; } .seqrow .sp { flex: 1; } .seqrow .pin { margin-right: -5px; } .seqrow .knob { width: 42px; } .seqrow .kn { display: flex; } .seqrow .push { padding: 0 4px; }
-  .steps { display: flex; gap: 2px; padding: 3px 6px; } .pin s.clk { border-radius: 50%; background: #e5484d; } i.beat { width: 8px; height: 8px; border-radius: 50%; background: #3a1a1c; display: inline-block; } .step { flex: 1; min-width: 0; height: 12px; display: block; font: 9px var(--mono); color: var(--muted); background: #262d35; border: 1px solid #4a525b; cursor: pointer; padding: 0; }
-  .step.on { background: #e8edf2; color: #111; } .step.now { outline: 2px solid #46d36a; outline-offset: -1px; }
-  #insp .steps { padding: 10px; } #insp .step { height: 30px; font-size: 11px; }
+  .steps { display: flex; gap: 2px; padding: 3px 6px; } .pin s.clk { border-radius: 50%; background: #e5484d; } i.beat { width: 8px; height: 8px; border-radius: 50%; background: #3a1a1c; display: inline-block; } .step { flex: 1; min-width: 0; max-width: 14px; aspect-ratio: 1; border-radius: 50%; height: auto; display: block; font: 9px var(--mono); color: var(--muted); background: #262d35; border: 1px solid #4a525b; cursor: pointer; padding: 0; }
+  .step.on { background: #2f7dff; border-color: #6aa5ff; box-shadow: 0 0 7px rgba(47,125,255,.8); } .step.hand { outline: 1px dashed #f5a524; outline-offset: 1px; }
+  .step.now { background: #7a1d1d; border-color: #ff3b3b; box-shadow: 0 0 3px rgba(255,59,59,.5); } .step.on.now { background: #ff3b3b; box-shadow: 0 0 5px rgba(255,59,59,.6); } .step:hover { border-color: #e8edf2; } 
+  #insp .steps { padding: 10px; } #insp .step { max-width: 22px; font-size: 11px; }
   .card .knob { width: 40px; } .card .kr { padding: 1px 2px; }
   .kr { display: flex; gap: 0; padding: 2px 4px; flex-wrap: wrap; }
   .knob { display: flex; flex-direction: column; align-items: center; width: 46px; user-select: none; }
@@ -105,6 +106,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
 /* ================= the model: modules, their ports, one list of links ================= */
 const M = {
@@ -368,12 +370,17 @@ function renderLogic() {
 
 // the euclidean pattern: k hits spread over n steps (Bresenham), turned by r
 function pattern(st) { const n = Math.max(1, Math.round(st.steps)), k = Math.min(n, Math.max(0, Math.round(st.pulses))), r = Math.round(st.rotate) % n;
-  return Array.from({ length: n }, (_, i) => (((i + r) % n) * k) % n < k && k > 0 ? 1 : 0); }
+  const fl = new Set(st.flip || []);
+  return Array.from({ length: n }, (_, i) => ((((i + r) % n) * k) % n < k && k > 0 ? 1 : 0) ^ (fl.has(i) ? 1 : 0)); }
+// a step clicked by hand: flipped against the euclidean pattern (on → off, off → on); kept when the dials turn
+function flipStep(id, i) { const st = M[id].st, fl = new Set(st.flip || []); if (fl.has(i)) fl.delete(i); else fl.add(i);
+  st.flip = [...fl].sort((a, b) => a - b); dirty = true; playClick(pattern(st)[i] ? 1400 : 700); drawSeqSteps(); renderInsp(); }
+document.addEventListener('click', e => { const b = e.target.closest('.step'); if (b && b.dataset.s) { e.stopPropagation(); flipStep(b.dataset.s, +b.dataset.i); } }, true);
 const DIVS = [[4, '¼'], [2, '⅛'], [1, '1/16']];
 const divButtons = id => DIVS.map(([v, l]) => `<button class="push ${M[id].st.div === v ? 'on' : ''}" data-div="${id}" data-v="${v}">${l}</button>`).join('');
 function stepDots(box, id) { for (let i = 0; i < 16; i++) { const b = document.createElement('span'); b.className = 'step'; b.dataset.i = i; b.dataset.s = id; box.appendChild(b); } }
 function drawSeqSteps() { document.querySelectorAll('.step').forEach(b => { const id = b.dataset.s, pat = pattern(M[id].st), i = +b.dataset.i;
-  b.style.display = i < pat.length ? '' : 'none'; b.classList.toggle('on', !!pat[i]); b.classList.toggle('now', i === SQ[id].step); }); }
+  b.style.display = i < pat.length ? '' : 'none'; b.classList.toggle('on', !!pat[i]); b.classList.toggle('now', i === SQ[id].step); b.classList.toggle('hand', (M[id].st.flip || []).includes(i)); }); }
 /* ================= face 2: the inspector ================= */
 const insp = document.getElementById('insp');
 let inspSel = 'claw1';
@@ -414,7 +421,10 @@ function renderInsp() {
     sec('Euclid', `E(${Math.round(m.st.pulses)}, ${Math.round(m.st.steps)}) rotated ${Math.round(m.st.rotate)}`, '<div class="kgrid" id="ik"></div>'); ['steps', 'pulses', 'rotate'].forEach(k => insp.querySelector('#ik').append(mk(m.st, k, 44)));
     sec('Division', 'clock ticks are sixteenths', `<div class="waves" style="padding:10px">${divButtons(inspSel)}</div>`);
     insp.querySelectorAll('button[data-div]').forEach(b => b.onclick = () => { m.st.div = +b.dataset.v; dirty = true; renderInsp(); renderLogic(); });
-    sec('Pattern', 'now playing', '<div class="steps" id="isteps"></div>'); stepDots(insp.querySelector('#isteps'), inspSel);
+    const nf = (m.st.flip || []).length;
+    sec('Pattern', 'click a step to flip it', `<div class="steps" id="isteps"></div><div class="note" style="padding-top:0">${nf ? nf + ' step' + (nf > 1 ? 's' : '') + ' set by hand (dashed)' : 'pure euclidean'}</div>
+      <div class="trig" style="padding-top:0"><button id="clrflip" ${nf ? '' : 'disabled'}>Back to euclidean</button></div>`); stepDots(insp.querySelector('#isteps'), inspSel);
+    insp.querySelector('#clrflip').onclick = () => { m.st.flip = []; dirty = true; drawSeqSteps(); renderInsp(); };
     sec('Inlet clk', '', `<div class="note">${feeds(inspSel + '.clk').length ? 'follows the Clock' : 'not clocked – silent. Pull a cable from the Clock onto its red inlet.'}</div>`);
     sec('Transport', '', `<div class="trig"><button id="irun" class="${m.st.run ? 'on' : ''}">${m.st.run ? '■ Stop' : '▶ Run'}</button></div>`);
     insp.querySelector('#irun').onclick = () => { m.st.run = !m.st.run; dirty = true; renderInsp(); renderLogic(); };
@@ -675,11 +685,19 @@ function updDial(d, st, hv) {
     d.val.geometry.dispose(); d.val.geometry = new THREE.TorusGeometry(d.r, d.t * 1.1, 8, 96, al); d.glow.geometry.dispose(); d.glow.geometry = new THREE.TorusGeometry(d.r, d.t * 3.2, 8, 96, al);
     d.dot.position.set(Math.cos(al) * d.r, Math.sin(al) * d.r, 0); d.halo.position.copy(d.dot.position); d.lastF = f; }
 }
+const HALO_TEX = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d'), r = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  r.addColorStop(0, 'rgba(255,255,255,1)'); r.addColorStop(.35, 'rgba(255,255,255,.45)'); r.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = r; g.fillRect(0, 0, 64, 64);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; })();
+let GLOSS_ENV = null;   // a studio reflection for the glossy sequencer boards only (the rest of the scene keeps its light)
+const glossEnv = () => GLOSS_ENV = GLOSS_ENV || new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), .04).texture;
 function makeSeq(id, x, z) {
   const g = new THREE.Group(); g.position.set(x, 0, z); g.userData.mod = id; scene.add(g);
-  const slab = new THREE.Mesh(new THREE.BoxGeometry(1.6, .08, .32), new THREE.MeshStandardMaterial({ color: 0xdedad2, roughness: .45 })); slab.position.y = .04; g.add(slab);
-  const pads = Array.from({ length: 16 }, (_, i) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(.028, .028, .03, 20), new THREE.MeshStandardMaterial({ color: 0x1f3f8f, emissive: 0x000000, roughness: .5 }));
-    m.position.set(-.7 + i * .065, .095, 0); g.add(m); return m; });
+  const slab = new THREE.Mesh(new THREE.BoxGeometry(1.6, .08, .32), new THREE.MeshPhysicalMaterial({ color: 0xe6e2da, roughness: .12, metalness: .05, clearcoat: 1, clearcoatRoughness: .04, envMap: glossEnv(), envMapIntensity: 1.1 })); slab.position.y = .04; g.add(slab);
+  const pads = Array.from({ length: 16 }, (_, i) => { const m = new THREE.Mesh(new THREE.SphereGeometry(.026, 28, 18), new THREE.MeshPhysicalMaterial({ color: 0xffffff, transparent: true, opacity: .28, roughness: 0, metalness: 0, clearcoat: 1, clearcoatRoughness: 0, envMap: glossEnv(), envMapIntensity: 1.6, depthWrite: false }));
+    m.position.set(-.7 + i * .065, .106, 0); m.userData.seqPad = [id, i]; g.add(m); hits.push(m);
+    const core = new THREE.Mesh(new THREE.SphereGeometry(.014, 20, 14), new THREE.MeshStandardMaterial({ color: 0x7c8792, emissive: 0x000000, roughness: .4 })); core.raycast = () => {}; m.add(core); m.userData.core = core;   // the light inside the glass
+    const h = new THREE.Sprite(new THREE.SpriteMaterial({ map: HALO_TEX, color: 0xffffff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
+    h.position.set(0, .03, 0); h.scale.setScalar(.12); h.raycast = () => {}; m.add(h); m.userData.halo = h; return m; });
   const dials = [dialAt(g, id, 'steps', .38, -.02, .04), dialAt(g, id, 'pulses', .51, -.02, .04), dialAt(g, id, 'rotate', .64, -.02, .04)];
   const run = sock(0x46d36a, .022); run.position.set(.51, .1, .125); run.userData.seqRun = id; g.add(run); hits.push(run);
   g.updateMatrixWorld(true);
@@ -837,7 +855,7 @@ renderer.domElement.addEventListener('pointerdown', e => {
   const po = nearPort(e, q => q.endsWith('.out'), 20); if (po) { const from = po.split('.')[0]; startWiring(from, kindOf(from) === 'control' ? .3 : null, e); return; }   // an outlet wins over the parts in front of it
   const p = nearPort(e, q => !q.endsWith('.out'), 24); if (p) { const l = feeds(p).pop(); if (l) { unplug(l, e); return; } }
   const o = pick(e);
-  if (!o || !(o.userData.port || o.userData.link || o.userData.key || o.userData.lens || o.userData.trig || o.userData.wave || o.userData.clockRun || o.userData.seqRun)) {
+  if (!o || !(o.userData.port || o.userData.link || o.userData.key || o.userData.lens || o.userData.trig || o.userData.wave || o.userData.clockRun || o.userData.seqRun || o.userData.seqPad)) {
     const id = pickModule(e); if (!id) { emptyDown = { x: e.clientX, y: e.clientY }; return; }
     select(id); setRay(e); const g = R3[id].g, grab = ray.intersectObject(g, true).map(h => h.point)[0] || g.position.clone();
     const floor = new THREE.Plane().setFromNormalAndCoplanarPoint(camera.getWorldDirection(new THREE.Vector3()), grab);
@@ -850,6 +868,7 @@ renderer.domElement.addEventListener('pointerdown', e => {
   if (o.userData.lens) { lfoButton(o.userData.lens.mod, o.userData.lens.kind); return; }
   if (o.userData.wave) { const id = o.userData.wave; setWave(id, WAVES[(WAVES.indexOf(M[id].st.wave || 'sine') + 1) % WAVES.length]); return; }
   if (o.userData.clockRun) { M.clock.st.run = !M.clock.st.run; dirty = true; renderLogic(); renderInsp(); return; }
+  if (o.userData.seqPad) { if (o.visible) flipStep(...o.userData.seqPad); return; }
   if (o.userData.seqRun) { const st = M[o.userData.seqRun].st; st.run = !st.run; dirty = true; renderLogic(); renderInsp(); return; }
   if (o.userData.trig) trigger(o.userData.trig.mod, o.userData.trig.kind);
 });
@@ -988,7 +1007,7 @@ listeners.push(() => { if (masterG) masterG.gain.value = M.out.st.master; });
 function tick() {
   const t = clock.getElapsedTime(), dt = Math.min(.05, t - prevT); prevT = t;
   LFOS.forEach(id => { lfoPh[id] += rateOf(id) * dt; }); LFOS.forEach(id => { LV[id] = lfoVal(id); const h = lfoHist[id]; h.push(LV[id]); if (h.length > 141) h.shift(); }); CLAWS.forEach(compute);
-  seqTick(dt, t); { const k = SEQS.map(id => SQ[id].step + ':' + pattern(M[id].st).join('')).join(); if (k !== lastDrawnStep) { lastDrawnStep = k; drawSeqSteps(); } }
+  seqTick(dt, t); { const k = SEQS.map(id => SQ[id].step + ':' + pattern(M[id].st).join('') + ':' + (M[id].st.flip || []).join('.')).join(); if (k !== lastDrawnStep) { lastDrawnStep = k; drawSeqSteps(); } }
   document.querySelectorAll('i.beat').forEach(b => { b.style.background = (t - CK.flash) < .12 ? '#ff4d5e' : '#3a1a1c'; });
   voices.forEach(v => { const P2 = played(v.claw); v.src.playbackRate.setTargetAtTime(Math.pow(2, P2.pitch / 12), ac.currentTime, .03); v.p.pan.setTargetAtTime(P2.panned ? P2.pan : 0, ac.currentTime, .03); });
   if (dirty && t - lastSave > .5) { save(); lastSave = t; }
@@ -1039,7 +1058,14 @@ function tick() {
     SEQS.forEach(id => { if (!R3[id]) return; const sq = R3[id], st = M[id].st, q = SQ[id], fs = Math.max(0, 1 - (t - q.flash) * 4), pat = pattern(st);
       sq.dials.forEach(d => updDial(d, st, hv)); sq.tag.textContent = `E(${Math.round(st.pulses)},${Math.round(st.steps)}) +${Math.round(st.rotate)} · ${DIVS.find(d => d[0] === st.div)[1]}`;
       sq.run.material.color.set(st.run ? 0x46d36a : 0x5a5a5a);
-      sq.pads.forEach((m, i) => { m.visible = i < pat.length; const on = pat[i], now = i === q.step; m.material.color.set(on ? 0xe8edf2 : 0x1f3f8f); m.material.emissive.setRGB(now ? .25 + .5 * fs : 0, now ? .6 * (on ? 1 : .3) + .3 * fs : 0, now ? .3 : 0); m.position.y = .095 - (now && on ? .01 * fs : 0); });
+      sq.pads.forEach((m, i) => { m.visible = i < pat.length; const on = pat[i], now = i === q.step, h = m.userData.halo;
+        // a trigger (hit) glows blue; the step being played lights red, flaring when it fires
+        const k = now ? (on ? .7 + .3 * fs : .55) : 0, cm = m.userData.core.material;
+        if (now) { cm.color.set(0xff3b3b); cm.emissive.setRGB(.35 * k + .15, .03, .02); h.material.color.setRGB(1, .2, .15); }
+        else if (on) { cm.color.set(0x2f7dff); cm.emissive.setRGB(.05, .25, .8); h.material.color.setRGB(.2, .5, 1); }
+        else { cm.color.set(0x7c8792); cm.emissive.setRGB(0, 0, 0); }
+        h.material.opacity = now ? .1 + .12 * k : on ? .22 : 0; h.scale.setScalar(now ? .07 + (on ? .015 * fs : 0) : .07);
+        m.position.y = .106 - (now && on ? .006 * fs : 0); });
     });
     CLAWS.forEach(id => ['t1', 't2'].forEach(p => { const q = id + '.' + p; if (ports[q]) ports[q].ring.scale.setScalar(wiring ? (wiring.over === q ? 1.8 : fits(wiring.from, q) ? 1.15 + .15 * Math.sin(t * 8) : .7) : 1); }));
     R3.out.meter.forEach(b => { b.scale.y = .05 + level * 3; b.position.y = .3 + .15 * b.scale.y; }); R3.out.cone.position.z = .18 + level * .03;
@@ -1076,7 +1102,7 @@ function tick() {
   controls.update(); renderer.render(scene, camera); requestAnimationFrame(tick);
 }
 window.__dbg = { inside: () => INSIDE, played, links: () => links };
-window.__links = () => links; window.__hov = () => hoverMod; window.__ports = ports; window.__portPos = portPos; window.__camera = camera; window.__M = M; window.__R3 = R3; window.__tc = tc;
+window.__links = () => links; window.__hov = () => hoverMod; window.__ports = ports; window.__portPos = portPos; window.__camera = camera; window.__controls = controls; window.__M = M; window.__R3 = R3; window.__tc = tc;
 requestAnimationFrame(tick);
 </script>
 </body>
