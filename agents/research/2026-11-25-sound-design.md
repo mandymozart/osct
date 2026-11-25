@@ -333,6 +333,10 @@ and one in the inspector."*
   (60 % of the radius, a bright rim and a highlight, spawned while something flows) – the deck's look (`space.wgsl` fs_tube /
   fs_ghost). Move / Rotate attach three's TransformControls to a model (its ports ride along). State in `localStorage`
   (`osct-claw-demo-v2`; Reset forgets it). Needs `three/jsm/controls/TransformControls.js` beside the page as well.
+- Round 7b (*"das obere teil der claw am start und end modulation inlet koppeln. start an x achse rotation und end auf y achse … die
+  achse sitzt dort wo es rot ist … so riggen, dass der arm sich mit jaw im verhaeltnis zum arm bewegt. es sollte eiern"*): the arm – the
+  hook, its bolts and the jaw – hangs on a pivot in the neck joint (part 3); the start modulation turns it about the claw's x axis, the
+  length modulation about its y axis (3 rad per unit of modulation); the jaw rides on the arm and keeps its own swing.
 - Demo: `agents/design/claw-faces/index.html` – the Claw (Croiser Claw Node) and two LFOs (Twin Key Gyro LFO) with one live state:
   the inside drawn blueprint-style, face 1 the Logic cards, face 2 the inspector, face 3 three.js with the models and wires (beads run
   with the LFOs, the jaw follows *pitch*, a click on the claw triggers). To run it: copy the two `.glb` from the SCUTOONS character
