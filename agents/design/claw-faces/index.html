@@ -42,6 +42,7 @@
   .val { padding: 0 6px 4px; font-family: var(--mono); color: var(--muted); font-size: 10px; }
   .xp { font-size: 9px; color: var(--muted); border: 1px solid #444; padding: 0 3px; margin-left: 3px; }
   .card.sel { border-color: #e8edf2; }
+  .waves { display: flex; gap: 2px; padding: 0 6px 4px; } .waves button { flex: 1; font-size: 12px; } #insp .waves button { padding: 6px 0; font-size: 13px; }
   .steps { display: flex; gap: 2px; padding: 3px 6px; } .step { flex: 1; min-width: 0; height: 18px; font: 9px var(--mono); color: var(--muted); background: #262d35; border: 1px solid #4a525b; cursor: pointer; padding: 0; }
   .step.on { background: #e8edf2; color: #111; } .step.now { outline: 2px solid #46d36a; outline-offset: -1px; }
   #insp .steps { padding: 10px; } #insp .step { height: 30px; font-size: 11px; }
@@ -89,7 +90,7 @@
   <div class="pane gridbg" id="logic"><h2><b>Face 1</b> · Logic · osct › P. 12</h2><svg class="wires" id="w-logic"></svg></div>
   <div class="pane" id="view3d"><h2><b>Face 3</b> · in place: the models, wired</h2>
     <div class="tools"><button id="tMove" title="click a model, then drag the arrows (W)">✥ Move</button><button id="tRot" title="click a model, then drag the rings (E)">⟲ Rotate</button><button id="snd">🔈 Click to start the sound</button><button id="reset" title="forget the saved layout, values and cables">Reset</button></div>
-    <div class="hint">pull a cable from an outlet onto a socket (an LFO onto a claw's pitch · start · length · pan, a claw's audio out onto the Output) · grab a plug to move it, drop it in the air to cut it · drag a key to turn it · tap a lens (retrigger · invert), an emblem (reverse) or a jaw (trigger) · a sequencer's white cable onto a claw's jaw (trigger) or emblem (reverse); its pads switch steps, the dial sets the tempo, the green button runs it · click a model to get its gizmo (Move / Rotate or W / E), or drag its body; Alt+drag turns it · Esc or a click into the room deselects · saved in this browser</div></div>
+    <div class="hint">pull a cable from an outlet onto a socket (an LFO onto a claw's pitch · start · length · pan, a claw's audio out onto the Output) · grab a plug to move it, drop it in the air to cut it · drag a key to turn it · tap a lens (rate in · invert) or a cross's face (its waveform), an emblem (reverse) or a jaw (trigger) · a sequencer's white cable onto a claw's jaw (trigger) or emblem (reverse); its pads switch steps, the dial sets the tempo, the green button runs it · click a model to get its gizmo (Move / Rotate or W / E), or drag its body; Alt+drag turns it · Esc or a click into the room deselects · saved in this browser</div></div>
   <div class="pane" id="insp"></div>
 </div>
 
@@ -101,9 +102,9 @@ import { TransformControls } from 'three/addons/controls/TransformControls.js';
 
 /* ================= the model: modules, their ports, one list of links ================= */
 const M = {
-  cross1: { type: 'lfo', name: 'Cross 1', st: { amp: .6, phase: 0, offset: 0, freq: .6, invert: false } },
-  cross2: { type: 'lfo', name: 'Cross 2', st: { amp: .4, phase: .25, offset: .1, freq: 2.1, invert: false } },
-  cross3: { type: 'lfo', name: 'Cross 3', st: { amp: .8, phase: 0, offset: 0, freq: .25, invert: false } },
+  cross1: { type: 'lfo', name: 'Cross 1', st: { amp: .6, phase: 0, offset: 0, freq: .6, invert: false, wave: 'sine' } },
+  cross2: { type: 'lfo', name: 'Cross 2', st: { amp: .4, phase: .25, offset: .1, freq: 2.1, invert: false, wave: 'sine' } },
+  cross3: { type: 'lfo', name: 'Cross 3', st: { amp: .8, phase: 0, offset: 0, freq: .25, invert: false, wave: 'sine' } },
   claw1: { type: 'sampler', name: 'Claw 1', st: { pitch: -5, start: .12, length: 1.8, volume: .7, pan: -.35, reverse: false } },
   claw2: { type: 'sampler', name: 'Claw 2', st: { pitch: 7, start: .45, length: .9, volume: .6, pan: .35, reverse: false } },
   out: { type: 'output', name: 'Output', st: { master: .8 } },
@@ -148,7 +149,13 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 // each LFO runs its own phase, so a rate modulated by another LFO glides instead of jumping (FM between LFOs)
 const lfoPh = { cross1: 0, cross2: 0, cross3: 0 }, lfoHist = { cross1: [], cross2: [], cross3: [] };
 const rateOf = id => M[id].st.freq * Math.pow(2, 2 * modSum(id + '.f'));   // ±2 octaves at full depth
-const lfoVal = id => { const c = M[id].st; const v = clamp(c.offset + c.amp * Math.sin(2 * Math.PI * (lfoPh[id] + c.phase)), -1, 1); return c.invert ? -v : v; };
+// the waveform: a setting of the LFO, not a port – sine, square, saw, or random (a new value each cycle: sample and hold)
+const WAVES = ['sine', 'square', 'saw', 'random'], WAVE_SIGN = { sine: '∿', square: '⊓', saw: '⩘', random: '⁂' };
+const rnd = n => { const x = Math.sin(n * 12.9898 + 78.233) * 43758.5453; return (x - Math.floor(x)) * 2 - 1; };
+const wave = (w, x, seed) => { const fr = x - Math.floor(x);
+  return w === 'square' ? (fr < .5 ? 1 : -1) : w === 'saw' ? 2 * fr - 1 : w === 'random' ? rnd(Math.floor(x) + seed) : Math.sin(2 * Math.PI * x); };
+const lfoVal = id => { const c = M[id].st; const v = clamp(c.offset + c.amp * wave(c.wave || 'sine', lfoPh[id] + c.phase, LFOS.indexOf(id) * 101), -1, 1); return c.invert ? -v : v; };
+function setWave(id, w) { M[id].st.wave = w; dirty = true; playClick(1000); renderLogic(); renderInsp(); }
 const LV = { cross1: 0, cross2: 0, cross3: 0 };
 const modSum = to => feeds(to).reduce((s, l) => s + (l.depth || 0) * LV[l.from], 0);
 const live = {};
@@ -238,9 +245,9 @@ function renderLogic() {
     logic.appendChild(d); return d;
   };
   LFOS.forEach((id, i) => {
-    const c = card(8, 26 + i * 122, 205, id, 'module · lfo', `<div class="kr"></div><div class="rows"><div class="col">
+    const c = card(8, 22 + i * 134, 205, id, 'module · lfo', `<div class="kr"></div><div class="rows"><div class="col">
       ${lp('ctl', 'f · rate', id + '.f')}<div class="pin"><s class="evt"></s><button class="push" data-l="${id}" data-k="retrigger">retrigger</button><button class="push ${M[id].st.invert ? 'on' : ''}" data-l="${id}" data-k="invert">invert ${M[id].st.invert ? 'on' : 'off'}</button></div></div>
-      <div class="col r">${lp('ctl', 'mod', id + '.out')}</div></div>`);
+      <div class="col r">${lp('ctl', 'mod', id + '.out')}</div></div><div class="waves">${WAVES.map(w => `<button class="push ${(M[id].st.wave || 'sine') === w ? 'on' : ''}" data-wl="${id}" data-w="${w}" title="${w}">${WAVE_SIGN[w]}</button>`).join('')}</div>`);
     ['amp', 'phase', 'offset', 'freq'].forEach(k => c.querySelector('.kr').appendChild(mk(M[id].st, k, 24)));
   });
   CLAWS.forEach((id, i) => {
@@ -259,6 +266,7 @@ function renderLogic() {
     .querySelector('#outKn').appendChild(mk(M.out.st, 'master', 26));
   logic.querySelectorAll('button[data-c]').forEach(b => b.onclick = () => trigger(b.dataset.c, b.dataset.k));
   logic.querySelectorAll('button[data-l]').forEach(b => b.onclick = () => lfoButton(b.dataset.l, b.dataset.k));
+  logic.querySelectorAll('button[data-wl]').forEach(b => b.onclick = () => setWave(b.dataset.wl, b.dataset.w));
 }
 
 function stepButtons(box) {
@@ -303,6 +311,8 @@ function renderInsp() {
   } else if (m.type === 'lfo') {
     sec('Knobs', 'the four keys', '<div class="kgrid" id="ik"></div>');
     ['amp', 'phase', 'offset', 'freq'].forEach(k => insp.querySelector('#ik').append(mk(m.st, k, 44)));
+    sec('Waveform', 'a switch, not a port', `<div class="waves" style="padding:10px">${WAVES.map(w => `<button class="push ${(m.st.wave || 'sine') === w ? 'on' : ''}" data-w="${w}">${WAVE_SIGN[w]} ${w}</button>`).join('')}</div>`);
+    insp.querySelectorAll('button[data-w]').forEach(b => b.onclick = () => setWave(inspSel, b.dataset.w));
     sec('Buttons', 'the lenses', `<div class="trig"><button data-k="retrigger">Retrigger</button><button data-k="invert" class="${m.st.invert ? 'on' : ''}">Phase invert ${m.st.invert ? 'on' : 'off'}</button></div>`);
     insp.querySelectorAll('.trig button').forEach(b => b.onclick = () => lfoButton(inspSel, b.dataset.k));
     sec('Inlet f · rate', 'another LFO bends its frequency', '<div id="fin"></div>');
@@ -442,7 +452,9 @@ function makeCross(id, src, x, z, scale) {
   const lens = (p, kind) => { const s = sock(0xffffff, .03 * scale); s.position.copy(g.worldToLocal(p.clone().add(new THREE.Vector3(0, 0, .05)))); s.userData.lens = { mod: id, kind }; g.add(s); hits.push(s); return s; };
   ringPort(g, id + '.f', left.clone().add(new THREE.Vector3(0, 0, .03)), left.clone().sub(hub).setZ(0).normalize(), 0x46d36a, .045 * scale);   // the left lens: rate in
   label('rate', 'ctl', ports[id + '.f'].ring, new THREE.Vector3(-.08, .06, 0));
-  R3[id] = { g, pivots, inv: lens(right, 'invert') };
+  const face = parts.tripo_part_30; face.material = face.material.clone(); face.userData.wave = id; hits.push(face);
+  const waveTag = label('', 'knob', face, new THREE.Vector3(0, -.06, .05));
+  R3[id] = { g, pivots, inv: lens(right, 'invert'), face, waveTag };
 }
 
 /* ---- a sampler: sockets as sketched, pan on the left side's port, audio out at the back; the jaw turns about its hinge ---- */
@@ -596,7 +608,7 @@ renderer.domElement.addEventListener('pointerdown', e => {
   const po = nearPort(e, q => q.endsWith('.out'), 20); if (po) { const from = po.split('.')[0]; startWiring(from, kindOf(from) === 'control' ? .3 : null, e); return; }   // an outlet wins over the parts in front of it
   const p = nearPort(e, q => !q.endsWith('.out'), 24); if (p) { const l = feeds(p).pop(); if (l) { unplug(l, e); return; } }
   const o = pick(e);
-  if (!o || !(o.userData.port || o.userData.link || o.userData.key || o.userData.lens || o.userData.trig || o.userData.step !== undefined || o.userData.seqRun)) {
+  if (!o || !(o.userData.port || o.userData.link || o.userData.key || o.userData.lens || o.userData.trig || o.userData.wave || o.userData.step !== undefined || o.userData.seqRun)) {
     const id = pickModule(e); if (!id) { emptyDown = { x: e.clientX, y: e.clientY }; return; }
     select(id); setRay(e); const g = R3[id].g, grab = ray.intersectObject(g, true).map(h => h.point)[0] || g.position.clone();
     const floor = new THREE.Plane().setFromNormalAndCoplanarPoint(camera.getWorldDirection(new THREE.Vector3()), grab);
@@ -607,6 +619,7 @@ renderer.domElement.addEventListener('pointerdown', e => {
   if (o.userData.link) { unplug(o.userData.link, e); return; }
   if (o.userData.key) { const k = o.userData.key; drag = { k, y: e.clientY, v0: M[k.mod].st[k.k] }; controls.enabled = false; try { renderer.domElement.setPointerCapture(e.pointerId); } catch (x) {} return; }
   if (o.userData.lens) { lfoButton(o.userData.lens.mod, o.userData.lens.kind); return; }
+  if (o.userData.wave) { const id = o.userData.wave; setWave(id, WAVES[(WAVES.indexOf(M[id].st.wave || 'sine') + 1) % WAVES.length]); return; }
   if (o.userData.step !== undefined) { const i = o.userData.step; M.seq.st.steps[i] = M.seq.st.steps[i] ? 0 : 1; dirty = true; renderLogic(); renderInsp(); return; }
   if (o.userData.seqRun) { M.seq.st.run = !M.seq.st.run; dirty = true; renderLogic(); renderInsp(); return; }
   if (o.userData.trig) trigger(o.userData.trig.mod, o.userData.trig.kind);
@@ -742,6 +755,7 @@ function tick() {
         const on = hv && hv.mod === id && hv.n === p.n; p.meshes.forEach(o => o.material.emissive && o.material.emissive.setRGB(on ? .12 : 0, on ? .3 : 0, on ? .14 : 0));
         p.tag.textContent = `${SPEC[p.k].label} ${SPEC[p.k].fmt(val)}`;
       });
+      r.waveTag.textContent = 'wave ' + WAVE_SIGN[M[id].st.wave || 'sine'] + ' ' + (M[id].st.wave || 'sine');
       r.inv.material.color.setRGB(M[id].st.invert ? 1 : .45, M[id].st.invert ? .35 : .45, M[id].st.invert ? .35 : .45);
     });
     CLAWS.forEach(id => { const r = R3[id], fl = flashAmt(id);
