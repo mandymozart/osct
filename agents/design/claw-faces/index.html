@@ -337,27 +337,44 @@ Promise.all([load('lfo.glb'), load('claw.glb'), load('lfo.glb')]).then(([lfoA, c
       if (d < .1 || d >= .27 || Math.abs(u) < .08 || Math.abs(v) < .08) return;
       const q = u > 0 ? (v > 0 ? 1 : 2) : (v > 0 ? 4 : 3); if (!collars[q] || d > collars[q].d) collars[q] = { c, d };
     });
+    // a key's own axis: the principal axis of its vertices through their centroid – the key turns about it without wobbling
+    const keyAxis = meshes => {
+      const pts = [], v = new THREE.Vector3();
+      meshes.forEach(o => { const p = o.geometry.attributes.position, st = Math.max(1, Math.floor(p.count / 1500)); for (let i = 0; i < p.count; i += st) pts.push(v.fromBufferAttribute(p, i).applyMatrix4(o.matrixWorld).clone()); });
+      const m = new THREE.Vector3(); pts.forEach(p => m.add(p)); m.divideScalar(pts.length);
+      const c = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
+      pts.forEach(p => { const d = [p.x - m.x, p.y - m.y, p.z - m.z]; for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) c[i][j] += d[i] * d[j]; });
+      let a = m.clone().sub(hub).normalize();
+      for (let k = 0; k < 40; k++) { a = new THREE.Vector3(c[0][0] * a.x + c[0][1] * a.y + c[0][2] * a.z, c[1][0] * a.x + c[1][1] * a.y + c[1][2] * a.z, c[2][0] * a.x + c[2][1] * a.y + c[2][2] * a.z).normalize(); }
+      if (a.dot(m.clone().sub(hub)) < 0) a.negate();
+      let t0 = Infinity, t1 = -Infinity; pts.forEach(p => { const t = p.clone().sub(m).dot(a); t0 = Math.min(t0, t); t1 = Math.max(t1, t); });
+      return { m, a, t0, t1, pts };
+    };
     const pivots = [1, 2, 3, 4].map(n => {
       const meshes = keys[n]; if (!meshes.length) return null;
-      let dir;
-      if (collars[n]) dir = collars[n].c.clone().sub(hub);
-      else { const kb = new THREE.Box3(); meshes.forEach(o => kb.expandByObject(o)); dir = kb.getCenter(new THREE.Vector3()).sub(hub); }
-      dir.z = 0; dir.normalize();
-      // the pivot sits in the hub's centre, so the key turns about its arm like a key in a lock
-      const pivot = new THREE.Object3D(); pivot.position.copy(g.worldToLocal(hub.clone()));
-      pivot.quaternion.identity(); g.add(pivot); g.updateMatrixWorld(true); meshes.forEach(o => pivot.attach(o));
+      const K = keyAxis(meshes), dir = K.a;
+      const pivot = new THREE.Object3D(); pivot.position.copy(g.worldToLocal(K.m.clone()));
+      g.add(pivot); g.updateMatrixWorld(true); meshes.forEach(o => pivot.attach(o));
       meshes.forEach(o => { o.material = o.material.clone(); o.userData.key = { cross: which, n, k: knobsOf[n - 1] }; });
-      // the value arc: a ring around the arm, 270° like the 2D knob; grey track, the value in green
-      const ringR = size.x * .135, tube = size.x * .012;
-      const ring = new THREE.Group(); ring.position.copy(g.worldToLocal(hub.clone().addScaledVector(dir, size.x * .27)));
-      ring.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), dir); g.add(ring);
+      // the ring sits on the same axis, near the arm's inner end; its radius clears the arm there
+      const tr = K.t0 + (K.t1 - K.t0) * .3, ringAt = K.m.clone().addScaledVector(dir, tr);
+      let rad = 0; K.pts.forEach(p => { const d = p.clone().sub(K.m), t = d.dot(dir); if (Math.abs(t - tr) < (K.t1 - K.t0) * .08) rad = Math.max(rad, d.addScaledVector(dir, -t).length()); });
+      const ringR = Math.max(rad * 1.35, size.x * .05), tube = ringR * .07;
+      const ring = new THREE.Group(); ring.position.copy(g.worldToLocal(ringAt)); ring.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), dir); g.add(ring);
       const spin = new THREE.Group(); spin.rotation.z = -Math.PI * .75; ring.add(spin);   // the gap of the 270° arc at the bottom
-      const track = new THREE.Mesh(new THREE.TorusGeometry(ringR, tube * .6, 6, 64, Math.PI * 1.5), new THREE.MeshBasicMaterial({ color: 0x8b98a5, depthTest: false, transparent: true, opacity: .8 })); track.renderOrder = 7;
-      const val = new THREE.Mesh(new THREE.TorusGeometry(ringR, tube, 6, 64, .01), new THREE.MeshBasicMaterial({ color: 0x46d36a, depthTest: false, transparent: true })); val.renderOrder = 8;
-      const dot = sock(0xffffff, tube * 2.2); dot.material.depthTest = false; dot.renderOrder = 9; spin.add(track, val, dot);
-      const tag = label('', 'ctl', pivot, dir.clone().multiplyScalar(size.x * .62).setZ(.05));
+      // the rail: a dark groove the value runs in
+      const rail = new THREE.Mesh(new THREE.TorusGeometry(ringR, tube * 1.5, 10, 96, Math.PI * 1.5), new THREE.MeshStandardMaterial({ color: 0x2a323b, metalness: .6, roughness: .35 }));
+      const railEdge = new THREE.Mesh(new THREE.TorusGeometry(ringR, tube * 1.65, 6, 96, Math.PI * 1.5), new THREE.MeshBasicMaterial({ color: 0x8b98a5, wireframe: false, transparent: true, opacity: .18, depthWrite: false }));
+      // the value: a bright core and a soft glow around it
+      const glowMat = new THREE.MeshBasicMaterial({ color: 0x46d36a, transparent: true, opacity: .28, blending: THREE.AdditiveBlending, depthWrite: false });
+      const coreMat = new THREE.MeshBasicMaterial({ color: 0x9dffb8 });
+      const val = new THREE.Mesh(new THREE.TorusGeometry(ringR, tube * 1.1, 8, 96, .01), coreMat);
+      const glow = new THREE.Mesh(new THREE.TorusGeometry(ringR, tube * 3.2, 8, 96, .01), glowMat); glow.renderOrder = 9;
+      const dot = sock(0xffffff, tube * 2.4); const halo = sock(0x9dffb8, tube * 5); halo.material.transparent = true; halo.material.opacity = .25; halo.material.blending = THREE.AdditiveBlending; halo.material.depthWrite = false;
+      spin.add(rail, railEdge, val, glow, dot, halo);
+      const tag = label('', 'ctl', pivot, dir.clone().multiplyScalar((K.t1 - K.t0) * .75).setZ(.05));
       const f0 = frac(knobsOf[n - 1], S[which][knobsOf[n - 1]]);
-      return { pivot, dir, meshes, n, k: knobsOf[n - 1], tag, f0, ringR, tube, val, dot, lastF: -1 };
+      return { pivot, dir, meshes, n, k: knobsOf[n - 1], tag, f0, ringR, tube, val, glow, dot, halo, lastF: -1 };
     }).filter(Boolean);
     // the two red lenses: 1 retrigger (left), 2 hold (right)
     const lensL = centre(parts.tripo_part_8), lensR = centre(parts.tripo_part_19);
@@ -434,6 +451,11 @@ Promise.all([load('lfo.glb'), load('claw.glb'), load('lfo.glb')]).then(([lfoA, c
   controls.target.copy(ctr); const ext = all.getSize(new THREE.Vector3()), vf = camera.fov * Math.PI / 180, hf = 2 * Math.atan(Math.tan(vf / 2) * camera.aspect);
   const dist = Math.max((ext.x / 2) / Math.tan(hf / 2), (ext.y / 2) / Math.tan(vf / 2)) * 1.18 + ext.z / 2;
   controls.target.x += 0; camera.position.set(controls.target.x - dist * .28, ctr.y + dist * .42, ctr.z + dist * .98); camera.near = size / 100; camera.far = size * 20; camera.updateProjectionMatrix();
+  // ?focus – a close look at Cross 1 (for checking the keys); ?v=a,p,o,f sets its four values
+  const qs = new URLSearchParams(location.search);
+  if (qs.has('v')) { const [a, p, o, f] = qs.get('v').split(',').map(Number); Object.assign(S.cross1, { amp: a, phase: p, offset: o, freq: f }); }
+  if (qs.has('focus')) { const cb2 = new THREE.Box3().setFromObject(cross.g), c2 = cb2.getCenter(new THREE.Vector3()), r2 = cb2.getSize(new THREE.Vector3()).length();
+    controls.target.copy(c2); camera.position.set(c2.x - r2 * .25, c2.y + r2 * .35, c2.z + r2 * 1.05); auto = false; }
   window.__ready = true;
 }).catch(e => { host.insertAdjacentHTML('beforeend', `<div class="lbl" style="left:50%;top:50%">could not load the models: ${e.message || e}</div>`); console.error(e); });
 let clawMats = [], crosses = [];
@@ -543,9 +565,14 @@ function tick() {
     crosses.forEach(c => c.pivots.forEach(p => {
       const val = S[c.which][p.k], f = frac(p.k, val);
       p.pivot.quaternion.setFromAxisAngle(p.dir, (f - p.f0) * 1.5 * Math.PI);
+      // the more the value, the more the arc lights: its glow and its core brighten with the value
+      p.glow.material.opacity = .08 + .5 * f; p.halo.material.opacity = .1 + .45 * f;
+      p.val.material.color.setRGB(.35 + .27 * f, .55 + .45 * f, .4 + .32 * f);
       if (Math.abs(f - p.lastF) > .002) {   // the arc follows the value (geometry rebuilt only on a change)
-        p.val.geometry.dispose(); p.val.geometry = new THREE.TorusGeometry(p.ringR, p.tube, 6, 64, Math.max(.01, f * Math.PI * 1.5));
-        p.dot.position.set(Math.cos(f * Math.PI * 1.5) * p.ringR, Math.sin(f * Math.PI * 1.5) * p.ringR, 0); p.lastF = f;
+        const arcLen = Math.max(.01, f * Math.PI * 1.5);
+        p.val.geometry.dispose(); p.val.geometry = new THREE.TorusGeometry(p.ringR, p.tube * 1.1, 8, 96, arcLen);
+        p.glow.geometry.dispose(); p.glow.geometry = new THREE.TorusGeometry(p.ringR, p.tube * 3.2, 8, 96, arcLen);
+        p.dot.position.set(Math.cos(arcLen) * p.ringR, Math.sin(arcLen) * p.ringR, 0); p.halo.position.copy(p.dot.position); p.lastF = f;
       }
       const on = hv && hv.cross === c.which && hv.n === p.n;
       p.meshes.forEach(o => o.material.emissive && o.material.emissive.setRGB(on ? .12 : 0, on ? .3 : 0, on ? .14 : 0));

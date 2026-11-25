@@ -311,6 +311,10 @@ and one in the inspector."*
   its modelled pose; a 270° ring around each arm shows the value (grey track, green value, a white dot) – the 2D knob's arc in 3D. The
   inside is drawn as OSCT Logic: the face as the level's white edges, spores `sample` (⇱ play 2, reverse 1, semi a, start b, length c),
   `env`, `filter`, `vca`, threads in the signal colours.
+- Round 5d (*"they are still eiern … the 3d cross also has to be in the center … make this glow a little and have a rail"*, *"the more
+  the value the more is light of the arch"*): a key's axis is the principal axis of its own vertices through their centroid (the
+  collar line missed the key's real axis), so it turns in place; the ring sits on that axis around the arm – a dark metal rail with the
+  value as a glowing arc whose glow grows with the value, and a bead at the value. `?focus&v=a,p,o,f` looks closely at Cross 1.
 - Demo: `agents/design/claw-faces/index.html` – the Claw (Croiser Claw Node) and two LFOs (Twin Key Gyro LFO) with one live state:
   the inside drawn blueprint-style, face 1 the Logic cards, face 2 the inspector, face 3 three.js with the models and wires (beads run
   with the LFOs, the jaw follows *pitch*, a click on the claw triggers). To run it: copy the two `.glb` from the SCUTOONS character
