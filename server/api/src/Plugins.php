@@ -47,14 +47,15 @@ final class Plugins
         Editor::user();
         Experiences::exists($experienceId);
         $plugins = [];
-        $rows = Db::run('SELECT p.id, p.source, p.files_json, p.origin_json, p.updated_at, u.email FROM plugins p LEFT JOIN users u ON u.id = p.updated_by WHERE p.experience_id = :experience ORDER BY p.id', ['experience' => $experienceId])->fetchAll();
+        $rows = Db::run('SELECT p.id, p.source, p.files_json, p.origin_json, p.sound_record_json, p.updated_at, u.email FROM plugins p LEFT JOIN users u ON u.id = p.updated_by WHERE p.experience_id = :experience ORDER BY p.id', ['experience' => $experienceId])->fetchAll();
         $texts = $rows ? self::draftTexts($experienceId) : [];
         foreach ($rows as $row) {
             $files = self::filesOf($row);
+            $registers = self::inventory($row);
             $plugins[] = [
                 'id' => $row['id'], 'size' => self::bytes($files), 'fileCount' => count($files), 'origin' => self::originOf($row),
-                'usages' => count(self::uses($texts, self::joined($files))),
-                'soundModules' => self::registers(self::joined($files))['soundModules'],
+                'usages' => count(self::uses($texts, $registers)),
+                'soundModules' => $registers['soundModules'],
                 'updatedAt' => Editor::iso((int) $row['updated_at']), 'updatedBy' => $row['email'],
             ];
         }
@@ -144,8 +145,8 @@ final class Plugins
     {
         Editor::user();
         Experiences::exists($experienceId);
-        $text = self::joined(self::filesOf(self::row($experienceId, $pluginId)));
-        Http::json(200, ['usages' => self::usagesOf($experienceId, $text), 'registers' => self::registers($text)]);
+        $registers = self::inventory(self::row($experienceId, $pluginId));
+        Http::json(200, ['usages' => self::uses(self::draftTexts($experienceId), $registers), 'registers' => $registers]);
     }
 
     /**
@@ -156,8 +157,9 @@ final class Plugins
     {
         $user = Editor::user();
         Experiences::exists($experienceId);
-        $files = self::filesOf(self::row($experienceId, $pluginId));
-        $usages = self::usagesOf($experienceId, self::joined($files));
+        $row = self::row($experienceId, $pluginId);
+        $files = self::filesOf($row);
+        $usages = self::uses(self::draftTexts($experienceId), self::inventory($row));
         if ($usages && ($_GET['force'] ?? '') !== '1') {
             throw new ApiError(409, 'plugin-in-use', 'The draft uses what the plugin registers – remove the uses first, or force the delete.', ['usages' => $usages]);
         }
@@ -189,15 +191,53 @@ final class Plugins
         return $found;
     }
 
-    /**
-     * Where the draft uses what the source registers: the experience (its passes, its appearance), scenes, targets, shared
-     * entities and entries whose JSON names one of its types – `"type":"<t>"` (a component, layer, node type, pass,
-     * material, look, a texture as `{ type }`), or a procedural texture's type as a parameter's value
-     * @return array<int, array{kind: string, ref: string}>
-     */
-    public static function usagesOf(string $experienceId, string $source): array
+    /** The stage records its successful run. The conditional update also rejects a save racing the run. */
+    public static function recordSound(string $experienceId, string $pluginId): never
     {
-        return self::uses(self::draftTexts($experienceId), $source);
+        Editor::user();
+        $body = Editor::body();
+        $row = self::row($experienceId, $pluginId);
+        $revision = self::revision($row);
+        if (($body->sourceRevision ?? null) !== $revision) throw new ApiError(409, 'stale-sound-registration', 'The saved plugin changed. Run the saved files again.');
+        if (!is_string($body->codeHash ?? null) || !preg_match('/^[a-f0-9]{64}$/D', $body->codeHash)
+            || !(($body->soundModules ?? null) instanceof stdClass)) throw new ApiError(400, 'invalid-registration', 'Expected the compiled SHA-256 digest and recorded sound Interfaces.');
+        foreach ($body->soundModules as $type => $spec) {
+            if (!preg_match('/^[a-z][a-zA-Z0-9]*$/D', (string) $type) || !$spec instanceof stdClass || !(($spec->interface ?? null) instanceof stdClass)) {
+                throw new ApiError(400, 'invalid-registration', 'Invalid recorded sound Interface.');
+            }
+        }
+        $record = Editor::encode((object) ['sourceRevision' => $revision, 'codeHash' => $body->codeHash, 'soundModules' => $body->soundModules]);
+        if (($row['sound_record_json'] ?? null) !== $record) {
+            Db::run('UPDATE plugins SET sound_record_json = :record WHERE experience_id = :experience AND id = :id AND updated_at = :updated',
+                ['record' => $record, 'experience' => $experienceId, 'id' => $pluginId, 'updated' => $row['updated_at']]);
+            $row = self::row($experienceId, $pluginId);
+            if (self::revision($row) !== $revision || $row['sound_record_json'] !== $record) throw new ApiError(409, 'stale-sound-registration', 'The plugin changed during registration.');
+        }
+        Http::json(200, ['usages' => count(self::uses(self::draftTexts($experienceId), self::inventory($row)))]);
+    }
+
+    private static function revision(array $row): string
+    {
+        return hash('sha256', self::filesKey(self::filesOf($row)));
+    }
+
+    public static function soundRecord(string $experienceId, string $pluginId): ?stdClass
+    {
+        return self::currentRecord(self::row($experienceId, $pluginId));
+    }
+
+    private static function currentRecord(array $row): ?stdClass
+    {
+        $record = json_decode((string) ($row['sound_record_json'] ?? ''));
+        return $record && $record->sourceRevision === self::revision($row) ? $record : null;
+    }
+
+    private static function inventory(array $row): array
+    {
+        $registers = self::registers(self::joined(self::filesOf($row)));
+        $record = self::currentRecord($row);
+        $registers['soundModules'] = $record ? array_keys(get_object_vars($record->soundModules)) : [];
+        return $registers;
     }
 
     /**
@@ -282,10 +322,10 @@ final class Plugins
      * @param array<int, array{kind: string, ref: string, text: string}> $texts
      * @return array<int, array{kind: string, ref: string}>
      */
-    private static function uses(array $texts, string $source): array
+    private static function uses(array $texts, array $registers): array
     {
         $needles = [];
-        foreach (self::registers($source) as $kind => $types) {
+        foreach ($registers as $kind => $types) {
             foreach ($types as $type) $needles[] = (match ($kind) { 'textures' => ':', 'soundModules' => '"module":', default => '"type":' }) . Editor::encode($type);
         }
         if (!$needles) return [];
@@ -527,7 +567,7 @@ final class Plugins
     {
         $files = self::filesOf($row);
         return [
-            'id' => $row['id'], 'files' => $files, 'size' => self::bytes($files),
+            'id' => $row['id'], 'sourceRevision' => self::revision($row), 'files' => $files, 'size' => self::bytes($files),
             'updatedAt' => Editor::iso((int) $row['updated_at']), 'updatedBy' => $row['email'] ?? null, 'origin' => self::originOf($row),
         ];
     }

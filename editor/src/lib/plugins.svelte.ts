@@ -2,14 +2,14 @@ import { SvelteMap } from "svelte/reactivity";
 import { nodeTypeFailure, pluginNodeTypesOf, uninstallPlugin } from "@engine/scene/plugins";
 import { getPlugins } from "@engine/content/game-config";
 import type { EntityData } from "@engine/types";
-import { deletePlugin, errorText, getPlugin, listPlugins, putPlugin, replacePluginFile, uploadPlugin, type PluginSource, type PluginSummary } from "./api";
+import { deletePlugin, errorText, getPlugin, listPlugins, putPlugin, recordPluginSound, replacePluginFile, uploadPlugin, type PluginSource, type PluginSummary } from "./api";
 import { library } from "./library.svelte";
 import type { CompileError } from "#lib/plugins/compile.js";
 import { buildPlugin } from "#lib/plugins/bundle.js";
 import { PLUGIN_ENTRY, pluginText, sortPluginFiles, type PluginFile } from "@shared/types/plugins";
 import type { PluginOrigin } from "@shared/api/editor";
 import type { Stage } from "#lib/stage/stage.svelte.js";
-import { NO_ANSWER, type StageLog } from "#lib/stage/stage-types.js";
+import { NO_ANSWER, type RunResult, type StageLog } from "#lib/stage/stage-types.js";
 import { trackUnsaved } from "#lib/unsaved.js";
 import { unsavedPlugin } from "#lib/library-code.js";
 import { nodeAt, withNode } from "./values";
@@ -307,10 +307,24 @@ class Plugins {
   }
 
   /** A stored plugin as the API answers it: its files and its link */
-  async readStored(experienceId: string, id: string): Promise<{ files: PluginFile[]; origin: PluginOrigin | null; updatedAt: string }> {
+  async readStored(experienceId: string, id: string): Promise<{ files: PluginFile[]; origin: PluginOrigin | null; sourceRevision?: string }> {
     const { plugin } = await getPlugin(experienceId, id);
     this.storedText.set(id, filesKey(plugin.files));
-    return { files: plugin.files, origin: plugin.origin ?? null, updatedAt: plugin.updatedAt };
+    return { files: plugin.files, origin: plugin.origin ?? null, sourceRevision: plugin.sourceRevision };
+  }
+
+  private async recordRun(experienceId: string, id: string, files: readonly PluginFile[], code: string, ran: Extract<RunResult, { ok: true }>): Promise<void> {
+    const names = Object.keys(ran.soundModules ?? {});
+    if (!ran.soundModules || !names.length || this.stateOf(id, files).state !== "saved") return;
+    const saved = await this.readStored(experienceId, id);
+    if (filesKey(saved.files) !== filesKey(files)) return;
+    if (!saved.sourceRevision) throw new Error("The server cannot record sound Interfaces for these files.");
+    const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(code));
+    const hash = Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, "0")).join("");
+    const { usages } = await recordPluginSound(experienceId, id, saved.sourceRevision, hash, ran.soundModules);
+    if (this.experienceId === experienceId) {
+      this.stored = this.stored.map(row => row.id === id ? { ...row, usages, soundModules: names } : row);
+    }
   }
 
   /** A stored plugin's text, read now – its files one after the other */
@@ -348,7 +362,7 @@ class Plugins {
    * and a page that froze on it (the mark stays in the browser) skips it the next time it opens. The Code tab's log
    * and the Run's error stay the Run's.
    */
-  async autoLoad(experienceId: string, stage: RunStage, { refresh = true }: { refresh?: boolean } = {}): Promise<void> {
+  async autoLoad(experienceId: string, stage: Pick<RunStage, "runPlugin" | "refresh">, { refresh = true }: { refresh?: boolean } = {}): Promise<void> {
     if (this.autoLoading) return;
     this.autoLoading = true;
     try {
@@ -391,6 +405,7 @@ class Plugins {
             this.status.set(id, { state: "failed", error: ran.error });
             continue;
           }
+          await this.recordRun(experienceId, id, files, result.code, ran);
           this.ran.set(id, files);
           this.status.set(id, this.stateOf(id, files));
           loaded += 1;
@@ -508,7 +523,10 @@ class Plugins {
       }
       const ran = await stage.runPlugin(id, result.code);
       this.status.set(id, ran.ok ? { state: "saved" } : { state: "failed", error: ran.error });
-      if (ran.ok) this.ran.set(id, files);
+      if (ran.ok) {
+        await this.recordRun(experienceId, id, files, result.code, ran);
+        this.ran.set(id, files);
+      }
     }
     if (!changed) return;
     // A verdict follows the saved files it was given (#366): the moved ones are checked again
@@ -661,6 +679,7 @@ class Plugins {
         this.runFailed(id, ran.error);
         return false;
       }
+      if (this.experienceId) await this.recordRun(this.experienceId, id, files, result.code, ran);
       this.ran.set(id, [...files]);
       if (this.stored.some(p => p.id === id)) this.status.set(id, this.stateOf(id, files));
       this.lastRun = { plugin: id, types: ran.types };

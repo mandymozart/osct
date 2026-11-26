@@ -1256,6 +1256,11 @@ than the saved source, is declared without them – its types are known when it 
 publish's confirm, never a stop; a plugin that does not build stops the publish with its file and line. Only saved sources go – the Code tab's unsaved edits do not. Whether the server compiles them instead once a server
 of ours can run Node is #266.
 
+For sound, the stage records the resolved module names and complete Interfaces after running saved files.
+The API binds this record to SHA-256 digests of the saved source files and the compiled module. The Library
+uses its names to find referencing cards. Publish checks both digests and the Interface before creating a version.
+After a source-only transfer, the editor can run the saved plugin with its usual permission prompt to open its draft.
+
 **From the content source, with the content build**: the content build – the same one
 that builds the experience from its source – type-checks every plugin, bundles it, runs it once to learn what it
 registers (so the nodes that use it are checked), and declares it in the configuration together with what it

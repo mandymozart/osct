@@ -1,4 +1,4 @@
-import type { EntityData } from "@engine/types";
+import type { EntityData, PluginRegistrations } from "@engine/types";
 
 /**
  * What the stage and the panels share (#340: the stage runs in the editor's page – these were the stage frame's messages
@@ -36,7 +36,7 @@ export interface StageLog {
 export const LOG_MAX = 2000;
 
 /** The result of running transpiled plugin code on the stage */
-export type RunResult = { ok: true; types: string[] } | { ok: false; error: string };
+export type RunResult = { ok: true; types: string[]; soundModules?: PluginRegistrations["soundModules"] } | { ok: false; error: string };
 
 /** How a run that did not finish in time begins (`Stage.runPlugin` with a timeout, #269) */
 export const NO_ANSWER = "the stage did not answer";

@@ -251,6 +251,7 @@ try {
         (bool) preg_match("#^GET /editor/experiences/($id)/plugins$#", $route, $match) => Plugins::list($match[1]),
         (bool) preg_match("#^POST /editor/experiences/($id)/plugins$#", $route, $match) => Plugins::upload($match[1]),
         (bool) preg_match("#^PUT /editor/experiences/($id)/plugins/($id)/file$#", $route, $match) => Plugins::replaceFile($match[1], $match[2]),
+        (bool) preg_match("#^PUT /editor/experiences/($id)/plugins/($id)/registration$#", $route, $match) => Plugins::recordSound($match[1], $match[2]),
         (bool) preg_match("#^GET /editor/experiences/($id)/plugins/($id)/usages$#", $route, $match) => Plugins::usages($match[1], $match[2]),
         (bool) preg_match("#^GET /editor/experiences/($id)/plugins/($id)$#", $route, $match) => Plugins::get($match[1], $match[2]),
         (bool) preg_match("#^PUT /editor/experiences/($id)/plugins/($id)$#", $route, $match) => Plugins::put($match[1], $match[2]),

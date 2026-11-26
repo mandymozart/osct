@@ -875,6 +875,15 @@ export interface PluginRegistrySnapshot {
 /** A spec as plain data (what survives JSON) */
 const plain = <T>(spec: T): T => JSON.parse(JSON.stringify(spec)) as T;
 
+/** Sound Interfaces installed by this plugin's current run, detached from its live objects. */
+export function recordedSoundModules(id: string): PluginRegistrations["soundModules"] {
+  let specs: PluginRegistrations["soundModules"];
+  for (const [type, registration] of pluginSoundFactories) {
+    if (registration.owner === id) (specs ??= {})[type] = plain(registration.spec);
+  }
+  return specs;
+}
+
 /** The registry as data: what a publish declares of the plugins that ran on the editor's stage (`publish-plugins.ts`) */
 export const pluginRegistrySnapshot = (): PluginRegistrySnapshot => {
   const plugins: Record<string, PluginRegistrations> = {};
@@ -910,9 +919,8 @@ export const pluginRegistrySnapshot = (): PluginRegistrySnapshot => {
       const registration = cardLookRegistration(type);
       if (registration?.owner === id) entry.cardLooks[type] = plain(registration.spec);
     });
-    for (const [type, registration] of pluginSoundFactories) {
-      if (registration.owner === id) (entry.soundModules ??= {})[type] = plain(registration.spec);
-    }
+    const sound = recordedSoundModules(id);
+    if (sound) entry.soundModules = sound;
     plugins[id] = entry;
   });
   return { plugins, failures: Object.fromEntries(failures) };

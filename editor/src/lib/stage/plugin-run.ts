@@ -1,6 +1,6 @@
-import { installPlugin, keepPlugin, PluginError, pluginTypes, type PluginModule } from "@engine/scene/plugins";
+import { installPlugin, keepPlugin, PluginError, recordedSoundModules, pluginTypes, type PluginModule } from "@engine/scene/plugins";
 import { importPluginCode } from "#lib/plugins/compile.js";
-import type { RunResult } from "./stage-types";
+import { NO_ANSWER, type RunResult } from "./stage-types";
 
 /**
  * The stage's half of the Code tab's **Run**: the TypeScript was transpiled (`transpilePlugin`); here the module is
@@ -23,7 +23,19 @@ export const runPluginCode = async (id: string, code: string, importer?: (url: s
   } catch (e) {
     return { ok: false, error: e instanceof PluginError ? e.message : `register failed – ${messageOf(e)}` };
   }
-  return { ok: true, types: pluginTypes(id) };
+  const soundModules = recordedSoundModules(id);
+  return { ok: true, types: pluginTypes(id), ...(soundModules && { soundModules }) };
 };
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+
+/** The same bounded run during draft recovery and on the mounted stage. */
+export const runStagePlugin = (id: string, code: string, timeoutMs?: number): Promise<RunResult> => {
+  const run = runPluginCode(id, code);
+  if (!timeoutMs) return run;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<RunResult>(resolve => {
+    timer = setTimeout(() => resolve({ ok: false, error: `${NO_ANSWER} within ${Math.round(timeoutMs / 1000)} s` }), timeoutMs);
+  });
+  return Promise.race([run, late]).finally(() => clearTimeout(timer));
+};

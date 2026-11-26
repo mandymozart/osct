@@ -9,11 +9,11 @@ import type { EntityData, NodeTimeline, PassData } from "@engine/types";
 import { nodeAt, removeNode, withNode } from "#lib/values.js";
 import { plugins } from "#lib/plugins.svelte.js";
 import { adoptRecordedSpecs } from "#lib/plugins/recorded.js";
-import { LOG_MAX, NO_ANSWER, REMOVED_ENTITY, type RunResult, type SurfacePick, type SurfaceSnapshot } from "./stage-types";
+import { LOG_MAX, REMOVED_ENTITY, type RunResult, type SurfacePick, type SurfaceSnapshot } from "./stage-types";
 import type { SurfaceReferences } from "./surfaces";
 import type { GizmoPlacement, StageTool } from "./gizmo";
 import type { PickFilter, StagePick } from "./pick";
-import { runPluginCode } from "./plugin-run";
+import { runStagePlugin } from "./plugin-run";
 import { type CameraFocus, type GhostPlace, type PickKeys, StageCore } from "./stage-core.svelte";
 import type { AxisView } from "./preview";
 
@@ -506,13 +506,7 @@ export class Stage {
    * blocks it – the auto-load's mark skips that source at the next open, `plugins.autoLoad`).
    */
   runPlugin(id: string, code: string, timeoutMs?: number): Promise<RunResult> {
-    const run = runPluginCode(id, code);
-    if (!timeoutMs) return run;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const late = new Promise<RunResult>(resolve => {
-      timer = setTimeout(() => resolve({ ok: false, error: `${NO_ANSWER} within ${Math.round(timeoutMs / 1000)} s` }), timeoutMs);
-    });
-    return Promise.race([run, late]).finally(() => clearTimeout(timer));
+    return runStagePlugin(id, code, timeoutMs);
   }
 
   /** The workspace closes: the stage goes, the plugins' lines stop, the registry is emptied (the draft's recorded specs stay known) */

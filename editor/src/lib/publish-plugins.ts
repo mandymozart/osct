@@ -24,7 +24,7 @@ export interface PublishedPlugin {
   api: string;
   /** The specs a stage run registered, as the content declares them; absent when the source has not run here */
   registered?: PluginRegistrations;
-  /** Saved source updatedAt, only when the stage recorded the sound Interface from these files. */
+  /** Saved source digest, only when the stage recorded the sound Interface from these files. */
   registrationRevision?: string;
 }
 

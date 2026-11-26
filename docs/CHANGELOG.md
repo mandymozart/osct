@@ -8,6 +8,12 @@ Sections per version: *Added*, *Changed*, *Fixed*, *Removed* (only those that ap
 1.1.2 are in the git history.
 
 
+## 6.28.2 – 2026-11-27
+
+### Fixed
+
+- Drafts, Library usage and publish use the Interface recorded by the saved sound plugin, including computed type names (#402).
+
 ## 6.28.1 – 2026-11-26
 
 ### Fixed

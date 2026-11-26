@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { runStagePlugin } from "#lib/stage/plugin-run.js";
   import { writeStoredJson } from "#lib/storage.js";
   import { onMount, tick, untrack } from "svelte";
   import { resolve } from "$app/paths";
@@ -566,12 +567,24 @@
   const start = async () => {
     loadError = null;
     try {
-      if (content.experienceId !== experienceId) {
-        const error = await content.load(experienceId);
-        if (error) {
-          loadError = `${error.msg}${error.details?.[0] ? ` – ${error.details[0]}` : ""}`;
-          return;
+      let recovered = false;
+      let error = content.experienceId === experienceId ? content.error : await content.load(experienceId);
+      // A source-only import can have sound cards before its first run on this installation.
+      if (error?.details?.some(detail => detail.includes("unknown sound module"))) {
+        await plugins.load(experienceId);
+        if (plugins.stored.length) {
+          const declined = await pluginGuard.check(experienceId, plugins.stored, [], session.user?.email ?? null, { ask: !render });
+          if (disposed) return;
+          plugins.declined.clear();
+          declined.forEach((why, id) => plugins.declined.set(id, why));
+          await plugins.autoLoad(experienceId, { runPlugin: runStagePlugin, refresh: async () => {} }, { refresh: false });
+          error = await content.load(experienceId);
+          recovered = !error;
         }
+      }
+      if (error) {
+        loadError = `${error.msg}${error.details?.[0] ? ` – ${error.details[0]}` : ""}`;
+        return;
       }
       if (disposed || !container) return;
       if (!stage) {
@@ -627,7 +640,7 @@
         // The Code tab's saved sources run when the stage starts (#269): their looks and components are known at once
         const started = stage;
         // before the first scene builds, so its nodes find what the code registers (#340)
-        started.onStarted = () => plugins.autoLoad(experienceId, started, { refresh: false });
+        started.onStarted = recovered ? null : () => plugins.autoLoad(experienceId, started, { refresh: false });
         // Their content modules never load: a saved source runs instead, a declined plugin not at all (#340)
         started.keptPlugins = () => [...plugins.stored.map(p => p.id), ...plugins.declined.keys()];
       }

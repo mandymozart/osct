@@ -1252,7 +1252,7 @@ final class Experiences
      *
      * `plugins` (#78) = the experience's Code tab sources as the editor transpiled them, `[{ id, code, api, registered?, registrationRevision? }]`: every
      * id a saved source of the experience, `code` the module (JavaScript, `export const register`), `api` the plugin API it was
-     * written against, `registrationRevision` the saved source updatedAt of a recorded sound Interface, `registered` the specs a stage run recorded (optional – without them the reader learns the types when
+     * written against, `registrationRevision` the saved source digest of a recorded sound Interface, `registered` the specs a stage run recorded (optional – without them the reader learns the types when
      * the plugin loads). Each goes into the version as `assets/content/plugins/<id>/plugin-<hash of the code>.js` and is
      * declared in its configuration (a compiled plugin of the same id gives way); the types the publish checks are read from
      * the saved source. The server compiles nothing: the code is the browser's transpile, not type-checked (#266).
@@ -1368,19 +1368,12 @@ final class Experiences
                 $problem = self::registeredProblem($plugin->registered);
                 if ($problem !== null) throw new ApiError(400, 'invalid-plugins', "$at.registered $problem");
                 $soundTypes = array_keys(get_object_vars($plugin->registered->soundModules ?? new stdClass()));
-                $revision = $plugin->registrationRevision ?? null;
-                if ($soundTypes || $revision !== null) {
-                    $updated = Db::value('SELECT updated_at FROM plugins WHERE experience_id = :experience AND id = :id', ['experience' => $experienceId, 'id' => $id]);
-                    if ($updated === null || $revision !== Editor::iso((int) $updated)) {
-                        throw new ApiError(409, 'stale-sound-registration', "$at: the sound provider changed since its Interface was recorded. Run the saved source again.");
-                    }
-                }
-                foreach ([$sources[$id], $code] as $text) {
-                    $literalTypes = Plugins::registers($text)['soundModules'];
-                    // A current stage run can also resolve computed registration names.
-                    $dynamic = $revision !== null && preg_match('/registerSoundModule\s*\(\s*(?![\s"\x27`])/', $text);
-                    if (array_diff($literalTypes, $soundTypes) || (!$dynamic && array_diff($soundTypes, $literalTypes))) {
-                        throw new ApiError(409, 'stale-sound-registration', "$at.registered.soundModules differs from the saved or compiled plugin. Run the current source and publish again.");
+                $record = Plugins::soundRecord($experienceId, $id);
+                if ($record || $soundTypes || isset($plugin->registrationRevision)) {
+                    if (!$record || $record->sourceRevision !== ($plugin->registrationRevision ?? null)
+                        || $record->codeHash !== hash('sha256', $code)
+                        || !self::sameInterface($record->soundModules, $plugin->registered->soundModules ?? null)) {
+                        throw new ApiError(409, 'stale-sound-registration', "$at: the compiled module or its Interface differs from the recorded run of the saved files.");
                     }
                 }
                 $registers['soundModules'] = $soundTypes;
@@ -1391,6 +1384,23 @@ final class Experiences
             $injected[$id] = ['declaration' => $declaration, 'code' => $code, 'registers' => $registers];
         }
         return $injected;
+    }
+
+    /** JSON object order is immaterial, unlike a port value's type or the order of a list. */
+    private static function sameInterface(mixed $left, mixed $right): bool
+    {
+        if ($left instanceof stdClass && $right instanceof stdClass) {
+            $left = get_object_vars($left);
+            $right = get_object_vars($right);
+            ksort($left);
+            ksort($right);
+        }
+        if (!is_array($left) || !is_array($right)) return $left === $right;
+        if (array_keys($left) !== array_keys($right)) return false;
+        foreach ($left as $key => $item) {
+            if (!self::sameInterface($item, $right[$key])) return false;
+        }
+        return true;
     }
 
     /**

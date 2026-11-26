@@ -710,6 +710,10 @@ export const getPlugin = (experienceId: string, pluginId: string) =>
 export const putPlugin = (experienceId: string, pluginId: string, files: readonly PluginFile[], origin?: { folder: string } | null) =>
   api<{ plugin: PluginSource }>("PUT", `/editor/experiences/${encodeURIComponent(experienceId)}/plugins/${encodeURIComponent(pluginId)}`, { files, ...(origin !== undefined ? { origin } : {}) });
 
+/** Record the sound Interface of a successful run against the exact files and compiled bytes. */
+export const recordPluginSound = (experienceId: string, id: string, sourceRevision: string, codeHash: string, soundModules: object) =>
+  api<{ usages: number }>("PUT", `/editor/experiences/${encodeURIComponent(experienceId)}/plugins/${encodeURIComponent(id)}/registration`, { sourceRevision, codeHash, soundModules });
+
 /** Refused while the draft uses a type it registers (409 plugin-in-use with the usages) unless forced */
 export const deletePlugin = (experienceId: string, pluginId: string, force = false) =>
   api<void>("DELETE", `/editor/experiences/${encodeURIComponent(experienceId)}/plugins/${encodeURIComponent(pluginId)}${force ? "?force=1" : ""}`);

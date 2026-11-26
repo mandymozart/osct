@@ -26,6 +26,23 @@ describe("runPluginCode", () => {
     expect(componentSpec("spin")?.description).toBe("Spins.");
   });
 
+  it("records the resolved Interface after a source-only ZIP transfer", async () => {
+    const { zipFiles, unzipTexts } = await import("../../plugins/code-editor");
+    const { pluginFromZip } = await import("../../plugins/plugin-files");
+    const text = `// api.registerSoundModule("oldSampler", spec, create)
+export const register = api => {
+  const name = "clawSample";
+  api.registerSoundModule(name, { description: "Transferred", interface: {} }, () => ({}));
+};`;
+    const zip = zipFiles([{ name: "sample/index.ts", text }]);
+    const plugin = pluginFromZip(await unzipTexts(zip), "sample.zip", []);
+    vi.spyOn(URL, "createObjectURL").mockImplementation(blob => { blobs.set("blob:sample", blob as Blob); return "blob:sample"; });
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
+    expect(await runPluginCode(plugin.id, plugin.files[0].text, importer)).toMatchObject({
+      ok: true, soundModules: { clawSample: { description: "Transferred", interface: {} } },
+    });
+  });
+
   it("answers why it did not run: the module did not load, register refused or threw", async () => {
     expect(await runPluginCode("fx", SPIN, () => Promise.reject(new Error("blocked")))).toEqual({ ok: false, error: "The module did not load – blocked" });
     expect(await runPluginCode("fx", "", async () => ({}))).toEqual({ ok: false, error: "fx: the module exports no register(api) function" });

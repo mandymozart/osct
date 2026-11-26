@@ -299,6 +299,7 @@ CREATE TABLE IF NOT EXISTS plugins (
 -- the folder `osct plugin push` linked it from ({ folder, by, at }; NULL: not linked)
 ALTER TABLE plugins ADD COLUMN files_json MEDIUMTEXT NULL DEFAULT NULL;
 ALTER TABLE plugins ADD COLUMN origin_json TEXT NULL DEFAULT NULL;
+ALTER TABLE plugins ADD COLUMN sound_record_json MEDIUMTEXT NULL DEFAULT NULL;
 ALTER TABLE `experiences` ADD COLUMN `plugins_json` TEXT NOT NULL DEFAULT '[]';
 
 -- A video's duration as its file states it (Assets.php, VideoInfo.php); width / height hold its picture's size

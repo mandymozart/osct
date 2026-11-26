@@ -1234,13 +1234,30 @@ try {
         'trigger' => ['signal' => 'event'], 'out' => ['signal' => 'audio', 'direction' => 'out']]];
     $factory = '({ context, sample, src }) => { const output = context.createGain(); return { output, async fire() { if (!src) return; const buffer = await sample(src); const player = context.createBufferSource(); player.buffer = buffer; player.connect(output); player.start(); }, dispose() { output.disconnect(); } }; }';
     $soundNames = ['bookSample', 'nodeSample', 'sceneSample'];
-    $soundCode = 'export const register = api => {' . implode('', array_map(static fn($type) =>
-        'api.registerSoundModule("' . $type . '",' . json_encode($soundSpec) . ',' . $factory . ');', $soundNames)) . '};';
+    $soundCode = '// api.registerSoundModule("oldSampler", spec, factory)' . "\n" . 'export const register = api => {' . implode('', array_map(static fn($type) =>
+        'const ' . $type . ' = "' . $type . '";api.registerSoundModule(' . $type . ',' . json_encode($soundSpec) . ',' . $factory . ');', $soundNames)) . '};';
     [$status] = call($api, 'PUT', "$soundPath/plugins/sample", ['source' => $soundCode], $editor);
     check($status === 200 || $status === 201, 'save the sample provider');
     $publishSound = static fn(array $plugins): array => call($api, 'POST', "$soundPath/publish", ['env' => 'local', 'plugins' => $plugins], $editor);
     [, $soundSource] = call($api, 'GET', "$soundPath/plugins/sample", null, $editor);
-    $provider = ['id' => 'sample', 'api' => '4.4', 'code' => $soundCode, 'registrationRevision' => $soundSource['plugin']['updatedAt']];
+    $revision = $soundSource['plugin']['sourceRevision'] ?? '';
+    $registeredSound = ['soundModules' => array_fill_keys($soundNames, $soundSpec)];
+    $provider = ['id' => 'sample', 'api' => '4.4', 'code' => $soundCode, 'registrationRevision' => $revision];
+    $receipt = ['sourceRevision' => $revision, 'codeHash' => hash('sha256', $soundCode)] + $registeredSound;
+    [$status] = $publishSound([$provider + ['registered' => $registeredSound]]);
+    check($status === 409, 'unrecorded sound Interface cannot be asserted by publish');
+    [$status] = call($api, 'PUT', "$soundPath/plugins/sample/registration", $receipt, $editor);
+    check($status === 200, 'record a successful run for the exact saved files');
+    [, $listed] = call($api, 'GET', "$soundPath/plugins", null, $editor);
+    [, $used] = call($api, 'GET', "$soundPath/plugins/sample/usages", null, $editor);
+    check(($listed['plugins'][0]['soundModules'] ?? []) === $soundNames && ($listed['plugins'][0]['usages'] ?? 0) === 3
+        && ($used['registers']['soundModules'] ?? []) === $soundNames, 'fresh draft and Library see all constant registrations, ignoring the commented name');
+    [$status] = call($api, 'DELETE', "$soundPath/plugins/sample", null, $editor);
+    check($status === 409, 'Library protects the referenced constant provider');
+    $changedSpec = clone $soundSpec;
+    $changedSpec->description = 'Earlier Interface';
+    [$status] = $publishSound([$provider + ['registered' => ['soundModules' => array_fill_keys($soundNames, $changedSpec)]]]);
+    check($status === 409, 'same names and current revision cannot mask a stale Interface');
     [$status, $failure] = $publishSound([]);
     check($status === 409 && ($failure['error']['soundModules'] ?? []) === $soundNames, 'missing compiled sound provider reports node, scene and experience types');
     [$status] = $publishSound([$provider]);
@@ -1263,6 +1280,24 @@ try {
         check(array_keys(get_object_vars($plugin->registered->soundModules)) === $soundNames
             && file_get_contents($dir . $plugin->src) === $soundCode, 'the published version carries the sound Interfaces and matching module');
     }
+
+    call($api, 'PUT', "$soundPath/plugins/sample", ['source' => $soundCode . ' // changed'], $editor);
+    [$status] = call($api, 'PUT', "$soundPath/plugins/sample/registration", $receipt, $editor);
+    check($status === 409, 'late registration cannot replace a newer saved revision');
+    [$status] = $publishSound([$provider + ['registered' => $registeredSound]]);
+    check($status === 409, 'saving new files invalidates the previous registration');
+
+    [, $changed] = call($api, 'GET', "$soundPath/plugins/sample", null, $editor);
+    $nextRecord = array_replace($receipt, ['sourceRevision' => $changed['plugin']['sourceRevision'], 'codeHash' => hash('sha256', $soundCode . ' // changed')]);
+    [$status] = call($api, 'PUT', "$soundPath/plugins/sample/registration", $nextRecord, $editor);
+    check($status === 200, 're-registering the new files restores the provider');
+    call($api, 'PUT', "$soundPath/logic", ['logic' => null], $editor);
+    call($api, 'PUT', "$soundPath/scenes/s1", ['logic' => null], $editor);
+    [, $used] = call($api, 'GET', "$soundPath/plugins/sample/usages", null, $editor);
+    check($used['usages'] === [['kind' => 'entity', 'ref' => 'claw']], 'Library identifies the remaining sound card');
+    call($api, 'PUT', "$soundPath/entities/claw", ['type' => 'group', 'assets' => []], $editor);
+    [$status] = call($api, 'DELETE', "$soundPath/plugins/sample", null, $editor);
+    check($status === 204, 'removing the final use releases the plugin');
 
     $tintSource = 'export default function register(api) { api.registerLayer("tint", { params: {} }); }';
     call($api, 'PUT', '/editor/experiences/osct-copy/plugins/tint', ['source' => $tintSource], $editor);

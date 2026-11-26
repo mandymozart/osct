@@ -252,6 +252,7 @@ ALTER TABLE experiences ADD COLUMN plugins_json TEXT NOT NULL DEFAULT '[]';
 -- the folder `osct plugin push` linked it from ({ folder, by, at }; null: not linked)
 ALTER TABLE plugins ADD COLUMN files_json TEXT NULL DEFAULT NULL;
 ALTER TABLE plugins ADD COLUMN origin_json TEXT NULL DEFAULT NULL;
+ALTER TABLE plugins ADD COLUMN sound_record_json TEXT NULL DEFAULT NULL;
 
 -- A video's duration (schema.mysql.sql has the notes)
 ALTER TABLE assets ADD COLUMN duration_ms INTEGER NULL DEFAULT NULL;

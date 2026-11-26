@@ -856,6 +856,8 @@ export interface PluginSummary {
 
 /** One plugin source (`GET`, `PUT`, `POST …/plugins`, `PUT …/file` – `{ plugin }`): its text, without the list's `usages` */
 export interface PluginSource {
+  /** Digest of the complete set of saved files. */
+  sourceRevision?: string;
   id: string;
   /** Its files, the entry (`index.ts`) first (#352) */
   files: PluginFile[];
