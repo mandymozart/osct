@@ -1,0 +1,17 @@
+# Local sound proof fixture
+
+From the repository root, run `npm --prefix scripts run sound-lab`. It prepares the assets, builds the
+fixture and starts the reader, API and editor on localhost. Stop the three processes with Ctrl+C.
+
+- Reader: http://localhost:5174/sound-lab/
+- Editor: http://localhost:5175/editor/
+- API: http://127.0.0.1:8080/api/health
+
+The local API uses the SQLite and sign-in configuration in [Try it](../../docs/editor.md#try-it-the-demo-experience-or-the-fixtures-studio-scenes).
+In the editor, choose **New → From an export → URL** and import
+`http://localhost:5174/src/game.config.json` with assets at `http://localhost:5174` into `sound-lab`.
+Open **5–6 The switch**. Use the tree's eye on **The screen** to simulate lost and found.
+
+The target image, video and four subtitle tracks come from the checkout's demo. The asset script
+copies the local sandbox models when they exist and generates simple shapes otherwise. It also
+generates the sample. All generated and copied assets are ignored.

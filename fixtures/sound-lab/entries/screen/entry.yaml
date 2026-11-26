@@ -1,0 +1,41 @@
+category: video
+title: The screen
+scene: the-switch
+body: The screen, two LFO crosses and a playable claw.
+tags: []
+target:
+  image: target.jpg
+  place: { x: 300, y: 100, width: 90 }
+  entity:
+    type: video
+    src: v1.mp4
+    params:
+      rotation: [90, 0, 0]
+      position: [0, 0, 0.2535]
+      scale: 0.9
+    components:
+      - { type: sound, module: video }
+    children:
+      - type: model
+        name: Cross 1
+        src: lfo.glb
+        params: { position: [-0.65, -0.1, 0.2], scale: 0.22 }
+        components:
+          - { type: sound, module: lfo, values: { freq: 0.6, amp: 0.6 } }
+      - type: model
+        name: Cross 2
+        src: lfo.glb
+        params: { position: [0.65, -0.1, 0.2], scale: 0.22 }
+        components:
+          - { type: sound, module: lfo, values: { freq: 2.1, amp: 0.6, phase: 0.25 } }
+      - type: model
+        name: Claw
+        src: claw.glb
+        params: { position: [0, -0.35, 0.45], scale: 0.28 }
+        components:
+          - type: sound
+            module: sampler
+            values: { sample: tide.wav, length: 3.5, volume: 0.7 }
+            body:
+              pores:
+                - { item: trigger, meshes: [tripo_part_2] }

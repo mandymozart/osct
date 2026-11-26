@@ -38,11 +38,40 @@ final class Logic
         $fail = static fn(string $message) => throw new ApiError(400, $code, $message);
         if (!$value instanceof stdClass) $fail("$path must be { rules, canvas? }.");
         foreach (array_keys(get_object_vars($value)) as $key) {
-            if (!in_array($key, ['rules', 'canvas'], true)) $fail("$path.$key: unknown field of logic (rules, canvas).");
+            if (!in_array($key, ['rules', 'canvas', 'sound'], true)) $fail("$path.$key: unknown field of logic (rules, canvas, sound).");
         }
         self::rules($value->rules ?? null, $home, "$path.rules", $code);
+        if (property_exists($value, 'sound')) self::sound($value->sound, "$path.sound", $code);
         if (property_exists($value, 'canvas')) self::canvas($value->canvas, "$path.canvas", $code);
         return $value;
+    }
+
+    private static function sound(mixed $value, string $path, string $code): void
+    {
+        $fail = static fn(string $message) => throw new ApiError(400, $code, $message);
+        $text = static fn(mixed $value): bool => is_string($value) && $value !== '';
+        $port = static fn(mixed $value): bool => $value instanceof stdClass && $text($value->at ?? null) && $text($value->item ?? null);
+        if (!$value instanceof stdClass || !($value->modules ?? null) instanceof stdClass || !is_array($value->links ?? null)) {
+            $fail("$path must be { modules, links }.");
+        }
+        foreach (get_object_vars($value->modules) as $id => $module) {
+            if ((string) $id === '' || !$module instanceof stdClass || !$text($module->module ?? null) ||
+                (property_exists($module, 'values') && !$module->values instanceof stdClass)) {
+                $fail("$path.modules.$id must be { module, values? }.");
+            }
+        }
+        foreach ($value->links as $i => $link) {
+            $at = "{$path}.links[$i]";
+            $from = $link->from ?? null;
+            $event = $from instanceof stdClass && $text($from->event ?? null) &&
+                (!property_exists($from, 'at') || $text($from->at));
+            if (!$link instanceof stdClass || (!$port($from) && !$event) || !$port($link->to ?? null)) {
+                $fail("$at must have a source port or event and a destination port.");
+            }
+            if (property_exists($link, 'depth') && ((!is_float($link->depth) && !is_int($link->depth)) || abs($link->depth) > 1)) {
+                $fail("$at.depth must be a number from -1 to 1.");
+            }
+        }
     }
 
     /** A list of rules of a home (`entity`, `scene`, `experience`); 400 `$code` naming the first problem */
