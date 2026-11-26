@@ -14,6 +14,8 @@ outcome in the line (or move it into a dated decision block).
   show"*) → the body face is the reader's control surface; what is not on it is reached only in the editor.
 - **A pore wins over the node's tap** (Tilman: *"pore wins today. so we can add multi hit zone onto a model"*): each pore is
   its own hit zone with its own event; a touch elsewhere on the model is still the node's `tap`.
+  A pore's zone is the mesh or meshes selected for it on the stage (Tilman: *"meshes selected :)"*); a radius only
+  where a model is one mesh.
 - Macros: one control source wired to many values; a wire carries depth, optionally a from–to range and a curve (proposal).
 - Pores are placed freely by clicking on a model (Tilman: *"beautiful … create without blender"*) or read from a Blender
   model by name; a mapping tool suggests, accepts and corrects, and mappings stay editable after the Interface exists.
