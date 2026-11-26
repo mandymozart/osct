@@ -24,4 +24,5 @@ interface ModuleOptions {
   video?: () => HTMLVideoElement | undefined;
   sample: (url: string) => Promise<AudioBuffer>;
 }
-export type Factory = (options: ModuleOptions) => Runtime;
+export type SoundFactory = (options: ModuleOptions) => Runtime;
+export type Factory = SoundFactory;

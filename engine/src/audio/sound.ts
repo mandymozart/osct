@@ -8,6 +8,7 @@ import { clamp, smooth } from "./parameters";
 export type { SoundLive } from "./runtime";
 export { lfoWave } from "./modules";
 
+export const pluginSoundFactories = new Map<string, { owner: string; spec: SoundModuleSpec; factory: Factory }>();
 const registry = new Map<string, { spec: SoundModuleSpec; factory: Factory }>();
 
 export const registerSoundModule = (type: string, spec: SoundModuleSpec, factory: Factory) => {
@@ -120,7 +121,7 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
     if (!data.has("master")) data.set("master", { module: "master" });
     if (options.page) data.set("page", { module: "bus" });
     for (const [id, module] of data) {
-      const registration = registry.get(module.module);
+      const registration = pluginSoundFactories.get(module.module) ?? registry.get(module.module);
       if (!registration) continue;
       const { spec, factory } = registration;
       const settings = { ...module.values };
@@ -240,8 +241,8 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
       for (const [at, module] of modules) {
         for (const [name, inlet] of inlets.get(at)!) {
           const base = module.settings[name];
-          const fallback = module.spec === SOUND_MODULES.lfo && name === "rate"
-            ? module.live.values.freq : inlet.item.default ?? 0;
+          const fallback = inlet.item.defaultFrom
+            ? module.live.values[inlet.item.defaultFrom] : inlet.item.default ?? 0;
           module.live.values[name] = modulatedValue(inlet.item, typeof base === "number" ? base : fallback, inlet.sum);
           if (inlet.item.integer) module.live.values[name] = Math.round(module.live.values[name]);
           inlet.sum = 0;

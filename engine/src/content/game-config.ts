@@ -165,6 +165,7 @@ export interface LoadOptions {
   assetsBase?: string;
   texts?: LoadTexts;
   /** The editor's stage: nodes may use component types its Code tab's plugins register at Run (`GuardOptions`) */
+  pendingSoundTypes?: readonly string[];
   unknownComponentTypes?: GuardOptions["unknownComponentTypes"];
   /** What this app knows of the contract (default `currentFeatures()`; a test reads content as an older app would) */
   knownFeatures?: KnownFeatures;
@@ -214,7 +215,7 @@ export const loadGameConfiguration = async (options: LoadOptions = {}): Promise<
       return configurationError;
     }
     const { config: readable, skipped } = skipUnknownFeatures(raw, known, { unknownComponentTypes: options.unknownComponentTypes });
-    assertGameConfiguration(readable, { unknownComponentTypes: options.unknownComponentTypes });
+    assertGameConfiguration(readable, { pendingSoundTypes: options.pendingSoundTypes, unknownComponentTypes: options.unknownComponentTypes });
     const { version } = readable;
     console.info(`[game-config] Content ${(version.hash ?? '').slice(0, 12)} (schema ${version.schema}, built with app ${version.version}) from ${versionUrl || 'the app'}.`);
     skippedFeatures = skipped;

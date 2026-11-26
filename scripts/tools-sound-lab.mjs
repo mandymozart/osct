@@ -9,6 +9,7 @@ const screen = join(local, "entries/screen");
 const demo = join(root, "fixtures/demo/entries/screen");
 const models = join(root, "agents/design/claw-faces");
 mkdirSync(screen, { recursive: true });
+cpSync(join(fixture, "plugins"), join(local, "plugins"), { recursive: true });
 cpSync(join(fixture, "scenes"), join(local, "scenes"), { recursive: true });
 for (const file of ["experience.yaml", "FIXTURE.md"]) copyFileSync(join(fixture, file), join(local, file));
 for (const file of ["target.jpg", "v1.mp4", ...["de", "en", "fr", "nl"].map(lang => `v1.${lang}.vtt`)]) {

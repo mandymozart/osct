@@ -38,7 +38,7 @@ final class Plugins
     private const REGISTERS = [
         'components' => 'registerComponent', 'layers' => 'registerLayer', 'nodeTypes' => 'registerNodeType', 'passes' => 'registerPass',
         'materials' => 'registerMaterial', 'textures' => 'registerTexture', 'appearances' => 'registerAppearance',
-        'cardLooks' => 'registerCardLook',
+        'cardLooks' => 'registerCardLook', 'soundModules' => 'registerSoundModule',
     ];
 
     /** GET /editor/experiences/{id}/plugins → { plugins: [{ id, size, fileCount, origin, usages, updatedAt, updatedBy }] } */
@@ -54,6 +54,7 @@ final class Plugins
             $plugins[] = [
                 'id' => $row['id'], 'size' => self::bytes($files), 'fileCount' => count($files), 'origin' => self::originOf($row),
                 'usages' => count(self::uses($texts, self::joined($files))),
+                'soundModules' => self::registers(self::joined($files))['soundModules'],
                 'updatedAt' => Editor::iso((int) $row['updated_at']), 'updatedBy' => $row['email'],
             ];
         }
@@ -285,7 +286,7 @@ final class Plugins
     {
         $needles = [];
         foreach (self::registers($source) as $kind => $types) {
-            foreach ($types as $type) $needles[] = ($kind === 'textures' ? ':' : '"type":') . Editor::encode($type);
+            foreach ($types as $type) $needles[] = (match ($kind) { 'textures' => ':', 'soundModules' => '"module":', default => '"type":' }) . Editor::encode($type);
         }
         if (!$needles) return [];
         $usages = [];

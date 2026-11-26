@@ -1,3 +1,4 @@
+import { withSoundSpecs, pluginSoundSpecs, soundSpecProblems } from "../types/sound";
 import { numericPassInputs, numericPluginInputs } from "../types/plugin-inputs";
 import type { SoundNodes, InterfaceItem } from "../types/sound";
 /**
@@ -64,6 +65,7 @@ export class GameConfigurationError extends Error {
 }
 
 export interface GuardOptions {
+  pendingSoundTypes?: readonly string[];
   /**
    * Component types the registry does not know (the default, `"declared"`): refused without plugins; with plugins that
    * all recorded what they register (schema 2.14) checked against those specs and refused when none registers them;
@@ -80,6 +82,19 @@ export interface GuardOptions {
  * the `GameConfiguration` contract. Also checks references: entity refs exist, ids are unique.
  */
 export function assertGameConfiguration(raw: unknown, options: GuardOptions = {}): asserts raw is GameConfiguration {
+  const declared = isObject(raw) ? raw.plugins : undefined;
+  const specs = recordedRegistrations(declared).soundModules;
+  for (const [type, spec] of specs) {
+    // The ordinary plugin declaration guard reports malformed specs; never use them to validate a node.
+    if (soundSpecProblems(type, spec).length) specs.delete(type);
+  }
+  if (options.unknownComponentTypes === "allow") {
+    for (const [type, spec] of pluginSoundSpecs) if (!specs.has(type)) specs.set(type, spec);
+  }
+  withSoundSpecs(specs, options.pendingSoundTypes ?? [], () => validateConfiguration(raw, options));
+}
+
+function validateConfiguration(raw: unknown, options: GuardOptions): void {
   const problems: string[] = [];
   const fail = (path: string, message: string) => problems.push(`${path}: ${message}`);
 

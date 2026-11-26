@@ -8,6 +8,12 @@ Sections per version: *Added*, *Changed*, *Fixed*, *Removed* (only those that ap
 1.1.2 are in the git history.
 
 
+## 6.28.0 – 2026-11-26
+
+### Added
+
+- Portable sound plugins with editable LFO and Sampler source in the Sound lab Library (#402). Select Claw to choose its audio file in the Inspector.
+
 ## 6.27.0 – 2026-11-26
 
 ### Added

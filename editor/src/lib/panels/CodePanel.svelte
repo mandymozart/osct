@@ -143,8 +143,10 @@
     renaming = null;
   };
 
+  let openRequest = 0;
   const openPlugin = async (id: string) => {
     if (buffer.unsaved && !window.confirm("Discard the unsaved changes?")) return;
+    const request = ++openRequest;
     buffer.open = id;
     buffer.adding = false;
     buffer.active = PLUGIN_ENTRY;
@@ -153,21 +155,25 @@
     try {
       if (storedIds.includes(id)) {
         const { files, origin } = await plugins.readStored(experienceId, id);
-        buffer.load(files, true, origin);
+        if (request === openRequest) buffer.load(files, true, origin);
       } else {
-        buffer.load(await plugins.declaredFiles(declared.find(d => d.id === id)!.src), false);
+        const files = await plugins.declaredFiles(declared.find(d => d.id === id)!.src);
+        if (request === openRequest) buffer.load(files, false);
       }
     } catch (e) {
+      if (request !== openRequest) return;
       buffer.load([{ name: PLUGIN_ENTRY, text: "" }], false);
       notice = `The source could not be read: ${errorText(e)}`;
     } finally {
-      loadingSource = false;
+      if (request === openRequest) loadingSource = false;
     }
   };
 
   /** A new plugin: the template, or the files of a dropped zip with the id its folder gives */
   const startNew = (files: PluginFile[] = [{ name: PLUGIN_ENTRY, text: NEW_PLUGIN_SOURCE }], id = "") => {
     if (buffer.unsaved && !window.confirm("Discard the unsaved changes?")) return;
+    openRequest++;
+    loadingSource = false;
     buffer.adding = true;
     buffer.open = null;
     buffer.newId = id;
@@ -248,9 +254,10 @@
 
   const download = async () => {
     const id = buffer.adding ? buffer.newId || "plugin" : buffer.open;
-    if (!id) return;
+    if (!id || loadingSource) return;
+    const files = sortPluginFiles(buffer.files);
     const { default: pluginApi } = await import("#lib/plugins/plugin-api.d.ts?raw");
-    const zip = zipFiles(downloadFiles(id, sortPluginFiles(buffer.files), pluginApi));
+    const zip = zipFiles(downloadFiles(id, files, pluginApi));
     const url = URL.createObjectURL(new Blob([zip as BlobPart], { type: "application/zip" }));
     const link = document.createElement("a");
     link.href = url;
@@ -585,7 +592,7 @@
     {/if}
   {/if}
   <span class="grow"></span>
-  <button type="button" class="text-link" onclick={download} disabled={!hasPlugin} title="The plugin's files as a zip, with plugin-api.d.ts and a tsconfig.json, so they type-check the same way in another editor – drop the zip here again to make it a plugin">Download</button>
+  <button type="button" class="text-link" onclick={download} disabled={!hasPlugin || loadingSource} title="The plugin's files as a zip, with plugin-api.d.ts and a tsconfig.json, so they type-check the same way in another editor – drop the zip here again to make it a plugin">Download</button>
   <button type="button" class="pill framed" onclick={run} disabled={plugins.running || !hasPlugin} title="Bundle in the browser and run it on the stage (Ctrl+Enter)">{plugins.running ? "Running…" : "Run"}</button>
   <button type="button" class="pill primary" onclick={save} disabled={saving || !dirty || !!filesProblem || (buffer.adding && !newIdOk)} title="Store the files (Ctrl+S) – a plugin compiled by the content build gets a copy of its files here">{saving ? "Saving…" : "Save"}</button>
 </div>

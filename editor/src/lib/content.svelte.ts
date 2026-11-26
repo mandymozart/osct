@@ -1,6 +1,6 @@
 import { getExperience as getConfigExperience, getConfigVersion, getGroups, getPlugins, getSkippedFeatures, getScenes, loadGameConfiguration, type SkippedFeature } from "@engine/content/game-config";
 import type { ExperienceAppearance, ErrorInfo, GroupData, LogicData, PassData, Scene, VariableDeclaration } from "@engine/types";
-import { authFetch, draftBaseUrl, getExperience } from "./api";
+import { authFetch, draftBaseUrl, getExperience, listPlugins } from "./api";
 import { adoptRecordedSpecs } from "#lib/plugins/recorded.js";
 import { plugins } from "./plugins.svelte";
 
@@ -45,7 +45,10 @@ class Content {
       }
       // The stage tries things out: a node may use a component the Code tab's plugins register at Run; targets switched off
       // stay with their entries – the editor works on them, only the reader leaves them out (#249)
+      const sources = plugins.experienceId === experienceId && !plugins.loading
+        ? plugins.stored : (await listPlugins(experienceId)).plugins;
       const error = await loadGameConfiguration({
+        pendingSoundTypes: sources.flatMap(source => source.soundModules ?? []),
         baseUrl: draftBaseUrl(experienceId), fetch: authFetch, assetsBase: this.assetsBase || undefined, unknownComponentTypes: "allow", keepSwitchedOffTargets: true,
       });
       this.experienceId = experienceId;

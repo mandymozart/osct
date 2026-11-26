@@ -39,6 +39,7 @@ export const declaredRegistrations = (entry: SnapshotEntry): PluginRegistrations
   nodeTypes: { ...entry.nodeTypes },
   passes: { ...entry.passes },
   materials: { ...entry.materials },
+  ...(entry.soundModules && { soundModules: { ...entry.soundModules } }),
   textures: { ...entry.textures },
   ...(Object.keys(entry.appearances ?? {}).length ? { appearances: { ...entry.appearances } } : {}),
   ...(Object.keys(entry.cardLooks ?? {}).length ? { cardLooks: { ...entry.cardLooks } } : {}),

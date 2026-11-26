@@ -29,4 +29,4 @@ npm --prefix client run content
 
 Drag the round centre of either cross to turn its LFO frequency. Release it to spring back to the authored frequency. The two outputs still feed the claw’s pitch and pan.
 
-Select the **sample** card in Logic. In the Inspector, choose an audio file under **Sample**, then press **Fire** beside **trigger** to hear it through the page mix while the target is found.
+Select the **Claw** card in Logic. In the Inspector, choose an audio file under **Sample**, then press **Fire** beside **trigger** to hear it through the page mix while the target is found.

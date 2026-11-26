@@ -1,3 +1,6 @@
+import { pluginSoundFactories } from "../audio/sound";
+import type { SoundFactory } from "../audio/runtime";
+import { pluginSoundSpecs, soundSpecProblems, type SoundModuleSpec } from "@shared/types/sound";
 import * as THREE from "three";
 import type { Object3D } from "three";
 import {
@@ -238,6 +241,8 @@ export interface PluginApi {
    * material's, a layer's, a component's, a node type's.
    */
   registerTexture<const S extends TextureSpec>(type: string, spec: S, draw: TextureDraw<ParamsOf<S>>): void;
+  /** Register an audio or control module. The factory gets one card's settings, live ports and audio context. */
+  registerSoundModule(type: string, spec: SoundModuleSpec, factory: SoundFactory): void;
   /**
    * A look of the plugin's own: how an entity appears and disappears. The factory runs once per animation with the
    * entity, its anchor, the resolved parameters and the moment (`AppearanceContext`) and returns
@@ -409,6 +414,11 @@ const removeRegistrations = (id: string): void => {
     deleteTextureRegistration(type);
     unregisterTextureSpec(type);
   });
+  for (const [type, registration] of pluginSoundFactories) {
+    if (registration.owner !== id) continue;
+    pluginSoundFactories.delete(type);
+    pluginSoundSpecs.delete(type);
+  }
   unregisterPassesOf(id);
   unregisterAppearancesOf(id);
   unregisterCardLooksOf(id);
@@ -426,6 +436,7 @@ const removeRegistrations = (id: string): void => {
 export const installPlugin = (id: string, module: PluginModule): void => {
   const register = module.register ?? module.default;
   if (typeof register !== "function") throw new PluginError(id, `${id}: the module exports no register(api) function`);
+  const sounds = new Map<string, { spec: SoundModuleSpec; factory: SoundFactory }>();
   const staged: {
     components: Map<string, ComponentRegistration>; layers: Map<string, LayerRegistration>; passes: Map<string, PassRegistrationStaged>;
     nodeTypes: Map<string, NodeTypeRegistration>; materials: Map<string, MaterialStaged>; textures: Map<string, TextureStaged>;
@@ -491,6 +502,15 @@ export const installPlugin = (id: string, module: PluginModule): void => {
       if (problems.length) throw new PluginError(id, `${id}: ${problems.join("; ")}`);
       staged.materials.set(type, { spec, build: build as MaterialBuild });
     },
+    registerSoundModule(type, spec, factory) {
+      const problems = soundSpecProblems(type, spec);
+      const previous = pluginSoundFactories.get(type);
+      if (previous && previous.owner !== id) problems.push(`already registered by ${previous.owner}`);
+      if (sounds.has(type)) problems.push("registered twice");
+      if (typeof factory !== "function") problems.push("expected a sound factory");
+      if (problems.length) throw new PluginError(id, `${id}: ${type}: ${problems.join(", ")}`);
+      sounds.set(type, { spec, factory });
+    },
     registerTexture: (type, spec, draw) => {
       const problems = textureSpecProblems(type, spec);
       const owner = textureRegistration(type)?.plugin;
@@ -535,6 +555,10 @@ export const installPlugin = (id: string, module: PluginModule): void => {
   }
   dropPluginListeners(id, { keepRun: run });
   removeRegistrations(id);
+  for (const [type, registration] of sounds) {
+    pluginSoundFactories.set(type, { owner: id, ...registration });
+    pluginSoundSpecs.set(type, registration.spec);
+  }
   staged.components.forEach((registration, type) => {
     components.set(type, registration);
     registerComponentSpec(type, registration.spec);
@@ -681,7 +705,9 @@ const withTextures = (specParams: NodeTypeSpec["params"], values: Record<string,
 /** Load and install the plugins a configuration declares; a plugin that fails is logged and skipped (RULES #16) */
 export const loadPlugins = async (
   plugins: readonly PluginData[],
-  importer: (url: string) => Promise<unknown> = url => import(/* @vite-ignore */ url),
+  // Compiled book plugins are standalone ES modules served from the content store.
+  // An absolute URL keeps Vite from rewriting a local public asset as a source import.
+  importer: (url: string) => Promise<unknown> = url => import(/* @vite-ignore */ new URL(url, document.baseURI).href),
 ): Promise<void> => {
   await Promise.all(plugins.map(plugin => {
     // The editor's stage runs the Code tab's saved source of this id instead (#269): the compiled module – maybe built
@@ -833,6 +859,7 @@ export interface PluginRegistrations {
   layers: Record<string, ComponentSpec>;
   nodeTypes: Record<string, NodeTypeSpec>;
   materials: Record<string, MaterialSpec>;
+  soundModules?: Record<string, SoundModuleSpec>;
   textures: Record<string, TextureSpec>;
   passes: Record<string, PassSpec>;
   appearances: Record<string, AppearanceSpec>;
@@ -883,6 +910,9 @@ export const pluginRegistrySnapshot = (): PluginRegistrySnapshot => {
       const registration = cardLookRegistration(type);
       if (registration?.owner === id) entry.cardLooks[type] = plain(registration.spec);
     });
+    for (const [type, registration] of pluginSoundFactories) {
+      if (registration.owner === id) (entry.soundModules ??= {})[type] = plain(registration.spec);
+    }
     plugins[id] = entry;
   });
   return { plugins, failures: Object.fromEntries(failures) };
@@ -902,3 +932,4 @@ export const resetPlugins = (): void => {
   failures.clear();
   revision += 1;
 };
+export type { SoundFactory } from "../audio/runtime";

@@ -9,6 +9,8 @@ export interface InterfaceItem {
   default?: number;
   unit?: string;
   integer?: boolean;
+  /** Another inlet supplies the default until this inlet is set or wired. */
+  defaultFrom?: string;
   accepts?: "one" | "many";
 }
 export const FACE_CONTROLS = ["none", "knob", "scrub", "button", "pills", "toggle", "wave", "scope", "level", "steps"] as const;
@@ -23,6 +25,8 @@ export function defaultFace(item: InterfaceItem, order: number, kind: "node" | "
 
 export interface SoundModuleSpec {
   description: string;
+  label?: string;
+  fields?: Record<string, { kind: "audio" | "toggle" | "choice"; label: string; options?: string[] }>;
   interface: Record<string, InterfaceItem>;
 }
 export interface SoundPore {
@@ -90,11 +94,11 @@ const numberOutput: InterfaceItem = { signal: "control", direction: "out" };
 export const SOUND_MODULES: Readonly<Record<string, SoundModuleSpec>> = {
   macro: { description: "One control for several destinations", interface: { value: control(0, 1, 0), out: numberOutput } },
   stick: { description: "Two-axis control", interface: { x: control(-1, 1, 0), y: control(-1, 1, 0), outX: numberOutput, outY: numberOutput } },
-  lfo: { description: "Low-frequency oscillator", interface: {
+  lfo: { fields: { wave: { kind: "choice", label: "Wave", options: ["sine", "square", "saw", "random"] }, invert: { kind: "toggle", label: "Invert" } }, description: "Low-frequency oscillator", interface: {
     freq: control(.05, 4, .6, "Hz"), amp: control(0, 1, .6), phase: control(0, 1, 0),
-    offset: control(-1, 1, 0), rate: control(.05, 4, .6, "Hz"), out: numberOutput,
+    offset: control(-1, 1, 0), rate: { ...control(.05, 4, .6, "Hz"), defaultFrom: "freq" }, out: { ...numberOutput, min: -1, max: 1 },
   } },
-  sampler: { description: "Plays a sample on each trigger", interface: {
+  sampler: { fields: { sample: { kind: "audio", label: "Sample" } }, description: "Plays a sample on each trigger", interface: {
     pitch: control(-24, 24, 0, "st"), start: control(0, 1, 0), length: control(.05, 4, 1.8, "s"),
     pan: control(-1, 1, 0), volume: control(0, 1, .7), attack: control(.002, 1, .01, "s"),
     release: control(.01, 2, .15, "s"), trigger: event, reverse: event, out: output,
@@ -114,8 +118,41 @@ export const SOUND_MODULES: Readonly<Record<string, SoundModuleSpec>> = {
   } },
 };
 
+export const pluginSoundSpecs = new Map<string, SoundModuleSpec>();
+export function soundSpecProblems(type: string, spec: unknown): string[] {
+  if (type === "constructor" || !/^[a-z][a-zA-Z0-9]*$/.test(type) || Object.prototype.hasOwnProperty.call(SOUND_MODULES, type)) return [`Invalid or reserved sound type "${type}"`];
+  if (!isObject(spec) || typeof spec.description !== "string" || !isObject(spec.interface)) return ["Expected a description and interface"];
+  for (const [name, port] of Object.entries(spec.interface)) {
+    if (["constructor", "prototype", "__proto__"].includes(name)) return [`Invalid sound port "${name}"`];
+    if (!isObject(port) || !["control","event","audio"].includes(String(port.signal)) ||
+      (port.direction !== undefined && !["in","out"].includes(String(port.direction)))) return [`Invalid sound port "${name}"`];
+  }
+  for (const [name, port] of Object.entries(spec.interface as Record<string, InterfaceItem>)) {
+    if ([port.min, port.max, port.default].some(v => v !== undefined && !Number.isFinite(v)) ||
+        (port.min ?? -Infinity) > (port.max ?? Infinity) ||
+        (port.default !== undefined && (port.default < (port.min ?? -Infinity) || port.default > (port.max ?? Infinity)))) return [`Invalid bounds for "${name}"`];
+    if (port.defaultFrom !== undefined) {
+      const base = spec.interface[port.defaultFrom];
+      if (!isObject(base) || base.signal !== "control" || base.direction === "out" || port.defaultFrom === name) return [`Invalid default inlet for "${name}"`];
+    }
+  }
+  if (spec.fields !== undefined && (!isObject(spec.fields) || Object.values(spec.fields).some(field =>
+    !isObject(field) || typeof field.label !== "string" || !["audio","toggle","choice"].includes(String(field.kind)) ||
+    (field.kind === "choice" && (!Array.isArray(field.options) || !field.options.length || !field.options.every(v => typeof v === "string")))))) return ["Invalid sound fields"];
+  return [];
+}
+// A book is validated synchronously before its executable plugins load.
+let validatingSpecs: ReadonlyMap<string, SoundModuleSpec> | undefined;
+let pendingSoundTypes: readonly string[] = [];
+export function withSoundSpecs<T>(specs: ReadonlyMap<string, SoundModuleSpec>, pending: readonly string[], check: () => T): T {
+  const previousPending = pendingSoundTypes;
+  pendingSoundTypes = pending;
+  const previous = validatingSpecs;
+  validatingSpecs = specs;
+  try { return check(); } finally { validatingSpecs = previous; pendingSoundTypes = previousPending; }
+}
 export const soundModuleSpec = (type: string): SoundModuleSpec | undefined =>
-  Object.prototype.hasOwnProperty.call(SOUND_MODULES, type) ? SOUND_MODULES[type] : undefined;
+  Object.prototype.hasOwnProperty.call(SOUND_MODULES, type) ? SOUND_MODULES[type] : (validatingSpecs ?? pluginSoundSpecs).get(type);
 const text = (value: unknown): value is string => typeof value === "string" && value.length > 0;
 const finite = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
 const vector = (value: unknown): boolean => Array.isArray(value) && value.length === 3 && value.every(finite);
@@ -125,15 +162,16 @@ const itemSpec = (spec: SoundModuleSpec | undefined, item: string): InterfaceIte
 export function soundModuleProblems(value: unknown, at: string, meshes?: ReadonlySet<string>): string[] {
   if (!isObject(value) || !text(value.module)) return [`${at}.module: expected a module type`];
   const spec = soundModuleSpec(value.module);
-  if (!spec) return [`${at}.module: unknown sound module "${value.module}"`];
+  if (!spec) return pendingSoundTypes.includes(value.module) ? [] : [`${at}.module: unknown sound module "${value.module}"`];
   const problems: string[] = [];
   if (value.values !== undefined) {
     if (!isObject(value.values)) problems.push(`${at}.values: expected an object`);
     else for (const [name, setting] of Object.entries(value.values)) {
       const item = itemSpec(spec, name);
-      if (value.module === "sampler" && name === "sample" && text(setting)) continue;
-      if (value.module === "lfo" && name === "wave" && ["sine", "square", "saw", "random"].includes(String(setting))) continue;
-      if (value.module === "lfo" && name === "invert" && typeof setting === "boolean") continue;
+      const field = spec.fields?.[name];
+      if (field?.kind === "audio" && text(setting)) continue;
+      if (field?.kind === "choice" && typeof setting === "string" && field.options?.includes(setting)) continue;
+      if (field?.kind === "toggle" && typeof setting === "boolean") continue;
       if (item?.signal !== "control" || item.direction === "out") problems.push(`${at}.values.${name}: unknown setting`);
       else if (!finite(setting) || setting < item.min! || setting > item.max!) {
         problems.push(`${at}.values.${name}: expected a number from ${item.min} to ${item.max}`);
@@ -232,7 +270,8 @@ export function soundProblems(value: unknown, at: string, nodes?: SoundNodes): s
       if (!group.members.every(visit)) problems.push(`${at}.compounds.${id}: cyclic ownership`);
       for (const [name, port] of Object.entries(group.interface)) {
         const dest = resolveSoundPort(port,compounds);
-        if (!dest || (modules.has(dest.at) && !soundModuleSpec(modules.get(dest.at)!)?.interface[dest.item])) problems.push(`${at}.compounds.${id}.interface.${name}: invalid interface item`);
+        const spec = dest && soundModuleSpec(modules.get(dest.at) ?? "");
+        if (!dest || (modules.has(dest.at) && (spec ? !spec.interface[dest.item] : !pendingSoundTypes.includes(modules.get(dest.at)!)))) problems.push(`${at}.compounds.${id}.interface.${name}: invalid interface item`);
       }
     }
   }

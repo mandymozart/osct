@@ -1,3 +1,4 @@
+import { pluginSoundSpecs, soundSpecProblems, type SoundModuleSpec } from "../../../shared/types/sound";
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -207,7 +208,7 @@ export async function recordPlugin(id: string, code: string, taken: Map<string, 
   const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'osct-plugin-')), `${id}.mjs`);
   fs.writeFileSync(file, code);
   const types: string[] = [];
-  const registered: Required<PluginRegistrations> = { components: {}, nodeTypes: {}, passes: {}, materials: {}, textures: {}, appearances: {}, cardLooks: {} };
+  const registered: Required<PluginRegistrations> = { soundModules: {}, components: {}, nodeTypes: {}, passes: {}, materials: {}, textures: {}, appearances: {}, cardLooks: {} };
   const record: PluginRecord = { types, registered };
   const take = (type: string, spec: ComponentSpec) => {
     const problems = componentSpecProblems(type, spec);
@@ -323,6 +324,16 @@ export async function recordPlugin(id: string, code: string, taken: Map<string, 
         registered.materials[type] = plain(spec);
       },
       // A procedural texture (API 1.4): its spec joins the registry, so a `texture` parameter that names it is checked
+      registerSoundModule(type: string, spec: SoundModuleSpec, factory: unknown) {
+        const problems = soundSpecProblems(type, spec);
+        if (taken.has(`sound:${type}`)) problems.push(`duplicate sound module ${type}`);
+        if (typeof factory !== "function") problems.push("expected a sound factory");
+        if (problems.length) { buildErrors.push(...problems.map(problem => `plugins/${id}: ${problem}`)); return; }
+        taken.set(`sound:${type}`, id);
+        types.push(type);
+        registered.soundModules[type] = plain(spec);
+        pluginSoundSpecs.set(type, spec);
+      },
       registerTexture: (type: string, spec: TextureSpec, draw: unknown) => {
         const problems = textureSpecProblems(type, spec);
         const key = `texture:${type}`;
@@ -394,9 +405,9 @@ export async function buildPlugins(): Promise<PluginBuild[]> {
     const { types, registered } = await recordPlugin(id, code, taken);
     console.log(`   ${id}: ${Math.round(code.length / 1024)} KB${types.length ? ` – ${types.join(', ')}` : ''}`);
     // Materials and textures (API 1.4), looks (API 1.8) and card looks (API 4.1) only when the plugin registers some
-    const { materials, textures, appearances, cardLooks, ...kinds } = registered;
+    const { materials, textures, appearances, cardLooks, soundModules, ...kinds } = registered;
     const recorded: PluginRegistrations = {
-      ...kinds, ...(Object.keys(materials).length ? { materials } : {}), ...(Object.keys(textures).length ? { textures } : {}),
+      ...kinds, ...(Object.keys(soundModules).length ? { soundModules } : {}), ...(Object.keys(materials).length ? { materials } : {}), ...(Object.keys(textures).length ? { textures } : {}),
       ...(Object.keys(appearances).length ? { appearances } : {}),
       ...(Object.keys(cardLooks).length ? { cardLooks } : {}),
     };

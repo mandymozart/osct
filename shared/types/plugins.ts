@@ -1,3 +1,4 @@
+import { soundSpecProblems, type SoundModuleSpec } from "./sound";
 /**
  * Plugins: the experience's own code as content (content schema 2.4, agents/research/2026-10-29-code-in-the-editor.md).
  * A plugin is a folder `plugins/<id>/` of the content source with an `index.ts` that exports `register(api)`; the
@@ -53,7 +54,7 @@ import { isBuiltInPassType, type PassSpec } from "./passes";
 import { materialSpecProblems, textureSpecProblems, type MaterialSpec, type TextureSpec } from "./materials";
 import { isObject } from "../guards/primitives";
 
-export const PLUGIN_API_VERSION = "4.3";
+export const PLUGIN_API_VERSION = "4.4";
 
 /**
  * What a plugin registered, as the content build recorded it (schema 2.14); a missing kind = none of it. Since schema 5.1
@@ -70,6 +71,7 @@ export interface PluginRegistrations {
   /** Its materials (`registerMaterial`, API 1.4 – schema 2.17), type → spec */
   materials?: Record<string, MaterialSpec>;
   /** Its procedural textures (`registerTexture`, API 1.4 – schema 2.17), type → spec */
+  soundModules?: Record<string, SoundModuleSpec>;
   textures?: Record<string, TextureSpec>;
   /** Its looks (`registerAppearance`, API 1.8 – schema 2.29), type → spec */
   appearances?: Record<string, AppearanceSpec>;
@@ -113,7 +115,7 @@ export const pluginProblems = (raw: unknown, path = "plugins"): string[] => {
   return problems;
 };
 
-const KINDS = ["components", "nodeTypes", "passes", "materials", "textures", "appearances", "cardLooks"] as const;
+const KINDS = ["components", "nodeTypes", "passes", "materials", "textures", "appearances", "cardLooks", "soundModules"] as const;
 
 /** Problems of a plugin's recorded `registered`: every spec checked as the engine checks it when the plugin registers it */
 export const registrationProblems = (raw: unknown, path: string): string[] => {
@@ -128,6 +130,7 @@ export const registrationProblems = (raw: unknown, path: string): string[] => {
       ...(isBuiltInPassType(type) ? [`"${type}" is a built-in pass`] : []),
     ],
     materials: materialSpecProblems,
+    soundModules: soundSpecProblems,
     textures: textureSpecProblems,
     // A look's spec is a component's without nodeTypes, too; never a built-in look's name
     appearances: (type, spec) => [
@@ -158,6 +161,7 @@ export interface RecordedRegistrations {
   nodeTypes: Map<string, NodeTypeSpec>;
   passes: Map<string, PassSpec>;
   materials: Map<string, MaterialSpec>;
+  soundModules: Map<string, SoundModuleSpec>;
   textures: Map<string, TextureSpec>;
   appearances: Map<string, AppearanceSpec>;
   cardLooks: Map<string, AppearanceSpec>;
@@ -173,7 +177,7 @@ export const recordedRegistrations = (plugins: unknown): RecordedRegistrations =
   const recorded = {
     components: new Map<string, unknown>(), nodeTypes: new Map<string, unknown>(), passes: new Map<string, unknown>(),
     materials: new Map<string, unknown>(), textures: new Map<string, unknown>(), appearances: new Map<string, unknown>(),
-    cardLooks: new Map<string, unknown>(),
+    soundModules: new Map<string, unknown>(), cardLooks: new Map<string, unknown>(),
     complete: Array.isArray(plugins),
   };
   for (const plugin of Array.isArray(plugins) ? plugins : []) {

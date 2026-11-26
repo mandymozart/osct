@@ -1,3 +1,4 @@
+import { installPlugin, uninstallPlugin } from "../../scene/plugins";
 import { describe, expect, it, vi } from "vitest";
 import { applySound, inletValue, lfoWave } from "../sound";
 
@@ -26,6 +27,32 @@ function mockAudio() {
 }
 
 describe("sound graph", () => {
+  it("runs the installed book's oscillator and removes its factory on uninstall", () => {
+    const render = () => {
+      const graph = applySound({ modules: { osc: { module: "portableOsc" } }, links: [] }, mockAudio());
+      graph.tick(.1);
+      const value = graph.live.get("osc")?.values.out;
+      graph.dispose();
+      return value;
+    };
+    const install = (owner: string, output: number) => installPlugin(owner, { register(api) {
+      api.registerSoundModule("portableOsc", {
+        description: "Test oscillator", interface: { out: { signal: "control", direction: "out" } },
+      }, ({ live }) => ({ tick() { live.values.out = output; }, dispose() {} }));
+    } });
+    try {
+      install("testOsc", -.875);
+      expect(render()).toBe(-.875);
+      expect(() => install("otherSource", .4)).toThrow("already registered");
+      expect(render()).toBe(-.875);
+      install("testOsc", .3125);
+      expect(render()).toBe(.3125);
+    } finally {
+      uninstallPlugin("testOsc");
+    }
+    expect(render()).toBeUndefined();
+  });
+
   it("sums, clamps and limits one-input controls", () => {
     expect(inletValue({ signal: "control", min: -1, max: 1 }, .5, [.2, .4])).toBe(1);
     expect(inletValue({ signal: "control", accepts: "one" }, .4, [.1, .3])).toBe(.5);

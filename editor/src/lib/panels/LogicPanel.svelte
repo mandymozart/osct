@@ -2,7 +2,8 @@
   import { updateFace } from "#lib/logic/sound-face.js";
   import { compoundView, wrapSound } from "#lib/logic/sound-compound.js";
   import { connectSound, editSoundLink } from "#lib/logic/sound.js";
-  import { defaultFace, soundModuleSpec, FACE_CONTROLS, type FaceItem, type SoundLink, type SoundData } from "@shared/types/sound";
+  import { plugins as soundPlugins } from "#lib/plugins.svelte.js";
+  import { pluginSoundSpecs, defaultFace, soundModuleSpec, FACE_CONTROLS, type FaceItem, type SoundLink, type SoundData } from "@shared/types/sound";
   import { nodeAt, withNode } from "#lib/values.js";
   import { onMount, tick, untrack, type Component } from "svelte";
   import { page } from "$app/state";
@@ -654,9 +655,13 @@
     return rows;
   });
   /** The menu's head: the verb and the kind – where it goes is the breadcrumb's (Tilman, 2026-11-21) */
-  const soundTypes = [
-    ["macro", "Macro"], ["stick", "XY stick"], ["lfo", "LFO"], ["sampler", "Sampler"], ["video", "Video sound"], ["follower", "Follower"], ["vca", "VCA"],
-  ];
+  const soundTypes = $derived.by(() => {
+    void soundPlugins.version;
+    return [
+    ["macro", "Macro"], ["stick", "XY stick"], ["video", "Video sound"], ["follower", "Follower"], ["vca", "VCA"],
+      ...Array.from(pluginSoundSpecs, ([type, spec]) => [type, spec.label ?? type]),
+    ];
+  });
   const addSound = (type: string) => {
     const doc = soundScene();
     const sound = soundData() ?? { modules: {}, links: [] };

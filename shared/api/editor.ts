@@ -839,6 +839,8 @@ export interface AssetUsages {
 
 /** A plugin source in the list (`GET /editor/experiences/{id}/plugins`) */
 export interface PluginSummary {
+  /** Sound types a saved source will register when the stage runs it. */
+  soundModules?: string[];
   id: string;
   /** Its files' bytes together */
   size: number;

@@ -86,7 +86,7 @@ export interface KnownFeatures {
 }
 
 /** The kinds of a plugin's recorded registrations the content can use */
-export type PluginKind = "components" | "nodeTypes" | "passes" | "materials" | "appearances" | "cardLooks";
+export type PluginKind = "components" | "nodeTypes" | "passes" | "materials" | "appearances" | "cardLooks" | "soundModules";
 
 /** What this app knows right now (the registered components included) */
 export const currentFeatures = (): KnownFeatures => ({
@@ -102,7 +102,7 @@ export const currentFeatures = (): KnownFeatures => ({
   behaviourActions: BEHAVIOUR_ACTIONS,
   paramKinds: PARAM_KINDS,
   pluginApi: PLUGIN_API_VERSION,
-  pluginKinds: ["components", "nodeTypes", "passes", "materials", "appearances", "cardLooks"],
+  pluginKinds: ["components", "nodeTypes", "passes", "materials", "appearances", "cardLooks", "soundModules"],
 });
 
 /** What a skipped feature is */
@@ -149,7 +149,7 @@ export const skipUnknownFeatures = (
   const skipped: SkippedFeature[] = [];
   const skip = (path: string, kind: SkippedKind, name: string) => skipped.push({ path, kind, name });
 
-  if (known.components.includes("sound")) skipUnknownSound(config, known, skip);
+
 
   // The declared plugins: a newer plugin API, a recorded parameter of a kind this app does not know
   const plugins = Array.isArray(config.plugins) ? config.plugins : [];
@@ -172,6 +172,10 @@ export const skipUnknownFeatures = (
     }
   });
   const all = recordedRegistrations(plugins);
+  if (known.components.includes("sound")) {
+    const types = known.pluginKinds.includes("soundModules") ? [...known.soundModules, ...all.soundModules.keys()] : known.soundModules;
+    skipUnknownSound(config, { ...known, soundModules: types }, skip);
+  }
   const none = new Map<string, never>();
   const recorded = {
     components: known.pluginKinds.includes("components") ? all.components : none,

@@ -6,3 +6,6 @@ export type { MaterialBuild, MaterialContext, MaterialInstance } from "../../../
 export type { TextureContext, TextureDraw, TextureInstance } from "../../../engine/src/scene/textures";
 export type { Feedback, FeedbackChannel, FeedbackOptions, FeedbackType } from "../../../engine/src/scene/feedback-spec";
 export type { ComponentParamSpec, ComponentSpec, MaterialSpec, NodeSrcKind, NodeTypeSpec, PassSpec, TextureSpec, TextureValue, SpecLogic, SpecUses, ParamBuilders, ParamsOf, ActionsOf, EventsOf } from "../../../engine/src/types/index";
+
+export type { SoundFactory } from "../../../engine/src/audio/runtime";
+export type { SoundModuleSpec } from "../../../shared/types/sound";

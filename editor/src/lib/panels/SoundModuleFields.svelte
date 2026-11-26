@@ -38,25 +38,28 @@
   const mapFeed = (wire: SoundLink, patch: Partial<SoundLink>) => {
     if (sound) onlinks?.(sound.links.map(link => link === wire ? { ...link, ...patch } : link));
   };
-  const waveforms = ["sine", "square", "saw", "random"];
+  const fields = $derived(Object.entries(soundModuleSpec(module.module)?.fields ?? {}));
 </script>
 
-{#if module.module === "sampler"}
-  {@const current = typeof module.values?.sample === "string" ? module.values.sample : ""}
+{#each fields as [key, field] (key)}
+  {@const value = module.values?.[key]}
   <div class="sound-row">
-    <span>Sample</span>
-    <select aria-label="Sample" value={current} onchange={event => set("sample", event.currentTarget.value)}>
-      {#if current}<option value={current}>{library.bySrc(current)?.name ?? fileNameOf(current)}</option>{:else}<option value="" disabled>Choose an audio asset</option>{/if}
-      {#each library.assets.filter(asset => asset.kind === "audio" && asset.url !== current) as asset (asset.url)}
-        <option value={asset.url}>{asset.name}</option>
-      {/each}
-    </select>
+    <span>{field.label}</span>
+    {#if field.kind === "audio"}
+      {@const current = typeof value === "string" ? value : ""}
+      <select aria-label={field.label} value={current} onchange={event => set(key, event.currentTarget.value)}>
+        {#if current}<option value={current}>{library.bySrc(current)?.name ?? fileNameOf(current)}</option>{:else}<option value="" disabled>Choose an audio asset</option>{/if}
+        {#each library.assets.filter(asset => asset.kind === "audio" && asset.url !== current) as asset (asset.url)}
+          <option value={asset.url}>{asset.name}</option>
+        {/each}
+      </select>
+    {:else if field.kind === "choice" && field.options}
+      <Segmented options={field.options} value={String(value ?? field.options[0])} onchange={v => set(key, v)} />
+    {:else if field.kind === "toggle"}
+      <Toggle label={field.label} on={value === true} onchange={v => set(key, v)} />
+    {/if}
   </div>
-{/if}
-{#if module.module === "lfo"}
-  <div class="sound-row"><span>Wave</span><Segmented options={waveforms} value={String(module.values?.wave ?? "sine")} onchange={value => set("wave", value)} /></div>
-  <div class="sound-row"><span>Invert</span><Toggle label="Invert" on={module.values?.invert === true} onchange={value => set("invert", value)} /></div>
-{/if}
+{/each}
 {#each items as {name,spec:item,face:entry}, i (name)}
   {#if entry.section && entry.section !== items[i-1]?.face.section}<h4>{entry.section}</h4>{/if}
   {#if face?.[name]?.control || item.direction === "out"}

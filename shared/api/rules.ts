@@ -38,6 +38,7 @@ export const PLUGIN_REGISTER_FUNCTIONS = {
   textures: "registerTexture",
   appearances: "registerAppearance",
   cardLooks: "registerCardLook",
+  soundModules: "registerSoundModule",
 } as const;
 
 /** The types a plugin source registers, by kind, each once in the order of the source */

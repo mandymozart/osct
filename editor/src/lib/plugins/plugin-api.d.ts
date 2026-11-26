@@ -7,6 +7,104 @@ import { AnimationClip, Group, Material, Object3D, PerspectiveCamera, Texture, V
 import { Pass } from 'three/examples/jsm/postprocessing/Pass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 
+type SoundSignal = "control" | "audio" | "event";
+interface InterfaceItem {
+	signal: SoundSignal;
+	direction?: "in" | "out";
+	min?: number;
+	max?: number;
+	default?: number;
+	unit?: string;
+	integer?: boolean;
+	/** Another inlet supplies the default until this inlet is set or wired. */
+	defaultFrom?: string;
+	accepts?: "one" | "many";
+}
+declare const FACE_CONTROLS: readonly [
+	"none",
+	"knob",
+	"scrub",
+	"button",
+	"pills",
+	"toggle",
+	"wave",
+	"scope",
+	"level",
+	"steps"
+];
+type FaceControl = typeof FACE_CONTROLS[number];
+interface FaceItem {
+	control: FaceControl;
+	port: boolean;
+	order: number;
+	section?: string;
+}
+type FacePatch = Record<string, Partial<FaceItem>>;
+export interface SoundModuleSpec {
+	description: string;
+	label?: string;
+	fields?: Record<string, {
+		kind: "audio" | "toggle" | "choice";
+		label: string;
+		options?: string[];
+	}>;
+	interface: Record<string, InterfaceItem>;
+}
+interface SoundModuleData {
+	module: string;
+	values?: Record<string, number | string | boolean>;
+}
+interface SoundPort {
+	at: string;
+	item: string;
+}
+interface SoundEvent {
+	event: string;
+	at?: string;
+}
+interface SoundLink {
+	from: SoundPort | SoundEvent;
+	to: SoundPort;
+	depth?: number;
+	/** Destination units at the low and high ends of the source control. */
+	range?: [
+		number,
+		number
+	];
+	curve?: "linear" | "ease-in" | "ease-out";
+}
+interface SoundCompound {
+	members: string[];
+	interface: Record<string, SoundPort>;
+}
+interface SoundData {
+	compounds?: Record<string, SoundCompound>;
+	modules: Record<string, SoundModuleData>;
+	links: SoundLink[];
+}
+type Values = NonNullable<SoundModuleData["values"]>;
+interface SoundLive {
+	values: Record<string, number>;
+	fired: Record<string, number>;
+}
+interface Runtime {
+	input?: AudioNode;
+	output?: AudioNode;
+	tick?(dt: number): void;
+	fire?(item: string): void;
+	hold?(): void;
+	resume?(): void;
+	dispose(): void;
+}
+interface ModuleOptions {
+	context: AudioContext;
+	id: string;
+	settings: Values;
+	live: SoundLive;
+	video?: () => HTMLVideoElement | undefined;
+	sample: (url: string) => Promise<AudioBuffer>;
+}
+export type SoundFactory = (options: ModuleOptions) => Runtime;
 declare enum EntryCategory {
 	Glossary = "glossary",
 	Video = "video",
@@ -262,58 +360,6 @@ export interface TextureSpec extends SpecLogic {
 interface MaterialData {
 	type: string;
 	params?: Record<string, unknown>;
-}
-declare const FACE_CONTROLS: readonly [
-	"none",
-	"knob",
-	"scrub",
-	"button",
-	"pills",
-	"toggle",
-	"wave",
-	"scope",
-	"level",
-	"steps"
-];
-type FaceControl = typeof FACE_CONTROLS[number];
-interface FaceItem {
-	control: FaceControl;
-	port: boolean;
-	order: number;
-	section?: string;
-}
-type FacePatch = Record<string, Partial<FaceItem>>;
-interface SoundModuleData {
-	module: string;
-	values?: Record<string, number | string | boolean>;
-}
-interface SoundPort {
-	at: string;
-	item: string;
-}
-interface SoundEvent {
-	event: string;
-	at?: string;
-}
-interface SoundLink {
-	from: SoundPort | SoundEvent;
-	to: SoundPort;
-	depth?: number;
-	/** Destination units at the low and high ends of the source control. */
-	range?: [
-		number,
-		number
-	];
-	curve?: "linear" | "ease-in" | "ease-out";
-}
-interface SoundCompound {
-	members: string[];
-	interface: Record<string, SoundPort>;
-}
-interface SoundData {
-	compounds?: Record<string, SoundCompound>;
-	modules: Record<string, SoundModuleData>;
-	links: SoundLink[];
 }
 declare const BEHAVIOUR_SCOPES: readonly [
 	"scene",
@@ -1219,6 +1265,8 @@ export interface PluginApi {
 	 * material's, a layer's, a component's, a node type's.
 	 */
 	registerTexture<const S extends TextureSpec>(type: string, spec: S, draw: TextureDraw<ParamsOf<S>>): void;
+	/** Register an audio or control module. The factory gets one card's settings, live ports and audio context. */
+	registerSoundModule(type: string, spec: SoundModuleSpec, factory: SoundFactory): void;
 	/**
 	 * A look of the plugin's own: how an entity appears and disappears. The factory runs once per animation with the
 	 * entity, its anchor, the resolved parameters and the moment (`AppearanceContext`) and returns
