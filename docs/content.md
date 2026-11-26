@@ -1,5 +1,7 @@
 # Content guide
 
+See [Sound networks](sound.md) for the Interface, wiring, and local sound lab.
+
 How an experience's content is organised for the app – for artists, designers and editors.
 Everything the app shows comes from the content folder (`content/` below): small text files (YAML) plus the media
 next to them. No code is involved. The content folder is not in the app repository – it lives in a folder
@@ -1153,7 +1155,7 @@ current schema (a test checks that it matches `CONTENT_SCHEMA_VERSION`, so a new
 | 6.2 | 6.11.0 | in develop | **a plugin is a folder of files** (#352, [plugins](plugins.md) "A plugin of several files"): `index.ts` and the TypeScript and shader files next to it (`shared/types/plugins.ts` the names and limits, `shared/types/plugin-shader-files.d.ts` a shader import's type). The content build bundles the folder (a shader as a string) and writes `files.json` next to `plugin.js`; the configuration's `plugins` list is unchanged | not touched: a plugin still arrives as one module |
 | 6.3 | 6.16.0 | in develop | **the card look** (#361, "How the card is picked up" above): the experience's `appearance.card` – how the marginalia card is picked up, `{ type, …parameters }`: the built-in `cardFlight` with its values (`near`, `far`, `fill`, `lift`, `spins`, `impact`, `rumble`) or a plugin's card look (`registered.cardLooks`, plugin API 4.1 `registerCardLook`) | dropped (forward compatibility): the app flies its own card |
 | 6.4 | 6.17.0 | in develop | **the landing's texts and shop** (#365, "The landing's texts and shop" below): `experience.landing.texts` – by language (`en`, `de`, `fr`, `nl`) the page's own `intro`, `getApp`, `openOnPhone` and `shop` heading – and `experience.landing.shop` – up to 4 items `{ label, url, image? \| cover: true }`, `[]` = no shop; a landing may hold them **without a pick** (`scene`, `target` optional – but both or neither, and `hero` / `cover` only with them). Publish writes them into `landing.json` (`texts`, `shopItems`) | ignored: a 6.3 app reads neither field and shows the app's texts and shop. It would refuse a landing without a pick – publish leaves such a landing out of the readers' configuration (its texts and shop reach the landing in `landing.json`); a **content build** keeps it (its configuration is also the import's source), so a 6.3 app refuses such a build |
-| 6.5 | | local | Optional experience and scene `logic.sound` networks and node `sound` components (#379) | A 6.4 reader skips the field and component and continues loading the scene |
+| 6.5 | 6.26.0 | local | Optional experience and scene `logic.sound` networks and node `sound` components (#379) | A 6.4 reader skips the field and component and continues loading the scene |
 
 Several schema bumps may share one app version. Each bump gets its own row when it merges, and a rebase that meets
 another bump takes the next free number. *released* = on production (`main`), *in develop* = on staging only.

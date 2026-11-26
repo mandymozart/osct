@@ -1,5 +1,7 @@
 # Editor: the authors' tool at /editor
 
+See [Sound networks](sound.md) for the Interface, wiring, and local sound lab.
+
 The editor is a SvelteKit app of its own (`editor/`, served at `/editor` next to the reader) for the people who make
 the experience's content: it runs the **engine** – the same AR scene the reader renders – over a **simulated page** instead
 of a camera picture, so an entity (model, video, image, chroma key) can be placed and tuned at the desk, on the desktop

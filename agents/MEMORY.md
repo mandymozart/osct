@@ -4,6 +4,13 @@ Decisions and context that are not obvious from the code. Newest first.
 Add new entries at the top with a date. Tick `[x]` open items when resolved and note the
 outcome in the line (or move it into a dated decision block).
 
+## 2026-11-26 · Local sound lap (#373)
+
+- Schema 6.5 adds the sound contract. The reader and editor stage use the Web Audio graph in
+  `engine/src/audio/sound.ts` and the scene's existing found and lost events.
+- The sound-lab fixture reuses the demo screen and its subtitles, with local models and a generated sample.
+  Physical tracking and an ear check remain open. The 3D face stretch ticket is outside this local pass.
+
 ## 2026-11-26 – Sound design: Interface, three faces, pores (#373, wording and model – concept not yet rewritten)
 - Tilman's wording, settled in the session: a module has one **Interface** (the contract: items with a signal, a range, and
   how many connections they accept). Three **faces** each show their own selection of it: the **node face** (the Logic

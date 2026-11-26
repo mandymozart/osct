@@ -3,9 +3,11 @@
 From the repository root, run `npm --prefix scripts run sound-lab`. It prepares the assets, builds the
 fixture and starts the reader, API and editor on localhost. Stop the three processes with Ctrl+C.
 
-- Reader: http://localhost:5174/sound-lab/
-- Editor: http://localhost:5175/editor/
-- API: http://127.0.0.1:8080/api/health
+- [Reader](http://localhost:5174/sound-lab/)
+- [Editor](http://localhost:5175/editor/)
+- [Local API health](http://127.0.0.1:8080/api/health)
+
+Use a narrow desktop window to open the reader instead of its desktop landing page.
 
 The local API uses the SQLite and sign-in configuration in [Try it](../../docs/editor.md#try-it-the-demo-experience-or-the-fixtures-studio-scenes).
 In the editor, choose **New → From an export → URL** and import

@@ -102,3 +102,9 @@ a stretch; lap 2 is #386, lap 3 #387. Branch `feature/373-sound-lap1`, **local o
 This demo stays as the reference; it is not replaced.
 
 - Not yet listened to by ear: the attack/release tails, and in 2/in 3 flames reacting (verified only in 1).
+
+## Local implementation
+
+The graph is in `engine/src/audio/sound.ts`, with the scene lifecycle in
+`engine/src/scene/ar-scene.ts` and pore hit testing in `engine/src/scene/sound-nodes.ts`.
+Run `npm --prefix scripts run sound-lab` from the repository root. See `docs/sound.md`.

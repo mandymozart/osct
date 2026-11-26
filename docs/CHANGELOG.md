@@ -8,6 +8,14 @@ Sections per version: *Added*, *Changed*, *Fixed*, *Removed* (only those that ap
 1.1.2 are in the git history.
 
 
+## 6.26.0 – 2026-11-26
+
+### Added
+
+- Optional sound networks in scene and experience Logic (content schema 6.5). The Web Audio engine plays samplers,
+  mixes video audio, and holds scene sound when tracking is lost. Model pores can trigger sound. The editor shows
+  modules and wires in Logic, and the local sound lab demonstrates modulation and voice ducking (#373).
+
 ## 6.25.0 – 2026-11-25
 
 ### Added

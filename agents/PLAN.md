@@ -70,7 +70,7 @@ spores (one dogma): audio spores and threads on the Logic canvas, instruments wi
 
 **The build, in three laps** (2026-11-26, Tilman; concept §14 and **§15 the model**: Interface · node, Inspector and body face · pores; drawings `agents/design/sound-*.html` and `shots/`; built by Codex; the sandbox demo
 `agents/design/claw-faces/` stays the reference):
-- [ ] **Lap 1 – the engine and the contract, proven locally**: the Interface, modules as components on model nodes / on the
+- [~] **Lap 1 – the engine and the contract, proven locally**: the Interface, modules as components on model nodes / on the
   scene / on the experience, links (schema 6.5), `engine/src/audio/` (lfo, sampler, video, follower, vca, the page bus with
   hold on lost and resume on found, the implicit master), pores as press zones, cards with ports and wires and the Inspector
   section, the proof scene `sound-lab` (the demo book's page 5–6: two LFOs, one claw, the video's voice ducking the claw). Branch

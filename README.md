@@ -53,6 +53,7 @@ optimised copy of the media (`client/public/assets/content/`); neither is in git
 - [Game store](docs/game-store.md) · [Managers](docs/managers.md) · [BaseStore](docs/base-store.md) – the reader's state
 - [Pages](docs/pages.md) · [Components](docs/components.md) · [Error page](docs/error-page.md) – the UI
 - [Tracking](docs/tracking.md) · [Look-around](docs/look-around.md) – the AR scene, the trigger trial and the load test
+- [Sound networks](docs/sound.md) – modules, Logic wiring, playback, and the local sound lab.
 - [Editor](docs/editor.md) – the authors' tool at `/editor`: books, import and publish, the book page, the workspace's
   tree, stage and panels, saving to the database
 - [Documentation site](docs/docs-site.md) – the users' documentation at `/docs/` (`client/public/docs/`): the editor guide, tutorials
