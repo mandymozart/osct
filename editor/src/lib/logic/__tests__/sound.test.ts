@@ -34,6 +34,26 @@ describe("sound in the Logic canvas", () => {
     expect(inner.edges.filter(e=>e.sound)).toHaveLength(1);
   });
 
+  it("projects a plugin wire through nested module borders without changing its runtime address", () => {
+    const sound: SoundData = { modules: { dial: { module: "macro" } }, links: [
+      { from: { at: "dial", item: "out" }, to: { at: "cross@params", item: "spin.speed" } }
+    ] };
+    const base = project({ scenes: [{ id: "lab", label: "Lab", targets: [], sound }] }, { level: "scene", scene: "lab" });
+    const pin: PortSpec = { id: "p:spin.speed", label: "Speed", dir: "in", signal: "control", sound: sound.links[0].to };
+    const cross = { ...base.nodes.find(n => n.soundAddress === "dial")!, id: "node:cross", soundAddress: "cross", ports: [pin] };
+    const view = { ...base, nodes: [...base.nodes, cross] };
+    const first = wrapSound(sound, [cross])!;
+    const card = compoundView(view, first.sound).nodes.find(n => n.soundAddress === first.id)!;
+    const second = wrapSound(first.sound, [card])!;
+    expect(second.sound.links).toEqual(sound.links);
+    expect(compoundView(view, second.sound).edges.find(e => e.sound)?.to[0]).toBe("compound:" + second.id);
+    for (const [level, member] of [[second.id, "compound:" + first.id], [first.id, cross.id]]) {
+      expect(compoundView(view, second.sound, level).edges).toContainEqual(expect.objectContaining({
+        from: expect.arrayContaining(["border:in"]), to: expect.arrayContaining([member])
+      }));
+    }
+  });
+
   it("rejects mismatched signals and replaces a single inlet's wire", () => {
     const sound: SoundData = {
       modules: {}, links: [{ from: { at: "old", item: "out" }, to: { at: "duck", item: "gain" } }],

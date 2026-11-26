@@ -50,6 +50,21 @@ export function compoundView(view: View, sound: SoundData, inside?: string): Vie
     const end = resolveSoundPort(port,groups);
     return end && original.get(end.at)?.ports.find(p => p.sound && "item" in p.sound && p.sound.item === end.item);
   };
+  // Plugin inlets already have a public runtime address. Project them through each
+  // enclosing card and border while leaving the serialized link at that address.
+  const pluginPins = new Map<string, PortSpec[]>();
+  for (const card of original.values()) {
+    if (!card.soundAddress) continue;
+    const pins = card.ports.filter(p => p.sound?.at === card.soundAddress + "@params");
+    if (!pins.length) continue;
+    const seen = new Set<string>();
+    for (let id = parent.get(card.soundAddress); id && !seen.has(id); id = parent.get(id)) {
+      seen.add(id);
+      pluginPins.set(id, [...(pluginPins.get(id) ?? []), ...pins.map(pin => ({
+        ...pin, id: "plugin:" + key(pin.sound!), label: card.label + " · " + pin.label,
+      }))]);
+    }
+  }
   for (const [id,group] of Object.entries(groups)) {
     const ports: PortSpec[] = [];
     const exposedItems: NonNullable<GraphNode["exposedItems"]> = {};
@@ -61,6 +76,7 @@ export function compoundView(view: View, sound: SoundData, inside?: string): Vie
       if (end && spec && leaf) exposedItems[item] = { spec,port:end,value:Number(leaf.soundModule?.values?.[end.item] ?? spec.default ?? 0),pick:leaf.pick };
       if (member) ports.push({ ...member,id:"sound:"+item,label:item,sound:{at:id,item} });
     }
+    ports.push(...pluginPins.get(id) ?? []);
     cards.push({ id:"compound:"+id,kind:"node",label:id,detail:"module",ports,exposedItems,soundAddress:id,pick:null });
   }
   const visible = cards.filter(n => n.soundAddress ? parent.get(n.soundAddress) === inside : !inside);
@@ -84,6 +100,12 @@ export function compoundView(view: View, sound: SoundData, inside?: string): Vie
         const border: [string,string] = [box.id,name];
         const edge: GraphEdge = {id:"expose:"+name,from:dir==="in"?border:dest,to:dir==="in"?dest:border,signal:spec.signal,label:"",home:null};
         edges.push(edge);
+      }
+      if (dir === "in") for (const pin of pluginPins.get(inside) ?? []) {
+        const dest = pins.get(key(pin.sound!));
+        if (!dest) continue;
+        box.ports.push({ ...pin, dir: "out", sound: undefined });
+        edges.push({ id: "expose:" + pin.id, from: [box.id, pin.id], to: dest, signal: pin.signal, label: "", home: null });
       }
       visible.push(box);
     }
