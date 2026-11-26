@@ -98,7 +98,7 @@ it("groups all exposed sampler knobs including attack, preserves scrub overrides
     flushSync();
     const knobs = [...document.querySelectorAll('[role="slider"]')];
     expect(knobs.map(el => el.getAttribute("aria-label"))).toEqual(["pitch", "start", "length", "pan", "volume", "attack"]);
-    expect(knobs[0].parentElement).toBe(knobs[5].parentElement);
+    expect(knobs[0].closest(".knobs")).toBe(knobs[5].closest(".knobs"));
     expect(knobs[0].querySelector(".live-dot")).toBeTruthy();
     expect(knobs[5].querySelector(".modulation")).toBeNull();
     expect(document.querySelector('input[inputmode="decimal"][aria-label="release"]')).toBeTruthy();
@@ -134,6 +134,9 @@ it.each([false, true])("uses the inherited frequency for rate and its mapped ran
     expect(knob.querySelector(".modulation")).toBeTruthy();
     knob.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
     expect(onchange).toHaveBeenCalledWith(alias ? {} : { freq: 2 });
+    document.querySelector<HTMLButtonElement>(`[aria-label="Cables for ${name}"]`)!.click();
+    flushSync();
+    expect(document.querySelector(`section[aria-label="${name} cables"]`)).toBeTruthy();
     const feed = document.querySelector<HTMLSelectElement>(`select[aria-label="Feed ${name}"]`);
     expect(Array.from(feed?.options ?? []).some(option => option.textContent.includes("dial"))).toBe(false);
   } finally { await unmount(ui); }

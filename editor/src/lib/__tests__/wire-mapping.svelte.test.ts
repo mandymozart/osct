@@ -24,6 +24,8 @@ it("uses the same accessible mapping controls in the sound Inspector", async () 
     sound:{modules:{dial:{module:"macro"}},links:[link]}, onchange:vi.fn(),onlinks}});
   try {
     flushSync();
+    document.querySelector<HTMLButtonElement>('[aria-label="Cables for gain"]')!.click();
+    flushSync();
     document.querySelector<HTMLButtonElement>('[role="switch"][aria-label="Range"]')!.click();
     expect(onlinks).toHaveBeenCalledWith([{...link,range:[0,1]}]);
   } finally { await unmount(ui); }

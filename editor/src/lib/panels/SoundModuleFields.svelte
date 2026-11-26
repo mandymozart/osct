@@ -4,7 +4,7 @@
   import { library } from "#lib/library.svelte.js";
   import { fileNameOf } from "#lib/library-place.js";
   import { plugins } from "#lib/plugins.svelte.js";
-  import WireMapping from "./WireMapping.svelte";
+  import FaceCableDrawer from "#lib/components/faces/FaceCableDrawer.svelte";
   import SampleWaveform from "#lib/components/faces/SampleWaveform.svelte";
   import FaceControl from "#lib/components/faces/FaceControl.svelte";
   import { soundSetting, withSoundSetting, soundFaceItems, displayBase, waveformSource, type SoundFaceEntry } from "#lib/logic/sound-face.js";
@@ -62,16 +62,27 @@
     const end = "item" in link.from && resolveSoundPort(link.from, sound?.compounds);
     return end && end.at === source.at && end.item === source.item;
   });
-  const wireLabel = (link: SoundLink) => "event" in link.from ? link.from.event : `${link.from.at} · ${link.from.item}`;
   const outletChoices = (signal: SoundSignal) => Object.entries({ ...sound?.modules, ...nodeSources }).flatMap(([address, module]) =>
     Object.entries(soundModuleSpec(module.module)?.interface ?? {})
       .filter(([, item]) => item.direction === "out" && item.signal === signal)
       .map(([item]) => ({ at: address, item })));
-  const updateFeed = (link: SoundLink, depth?: number) => {
-    if (!sound) return;
-    onlinks?.(depth === undefined ? sound.links.filter(item => item !== link)
-      : sound.links.map(item => item === link ? { ...item, depth } : item));
-  };
+  const owner = $props.id();
+  let selection = $state<{ at: string; type: string; name: string; from?: SoundLink["from"] }>();
+  const selected = $derived(selection?.at === at && selection?.type === module.module ? selection?.name : undefined);
+  const select = (name: string, from?: SoundLink["from"]) => { selection = at ? { at, type: module.module, name, from } : undefined; };
+  const inlets = $derived(items.filter((item): item is Extract<SoundFaceEntry, {type:"port"}> =>
+    item.type === "port" && item.face.port && item.spec.direction !== "out"));
+  function destinations(name: string, signal: SoundSignal, wire: SoundLink) {
+    return inlets.filter(inlet => {
+      if (inlet.name === name || inlet.spec.signal !== signal) return false;
+      const incoming = feeds(inlet.name);
+      if (incoming.includes(wire) || (inlet.spec.accepts === "one" && incoming.length)) return false;
+      const source = "item" in wire.from && resolveSoundPort(wire.from, sound?.compounds);
+      return source ? !fedBy(incoming, source) : !incoming.some(other =>
+        "event" in other.from && "event" in wire.from && other.from.at === wire.from.at && other.from.event === wire.from.event);
+    }).map(inlet => inlet.name);
+  }
+  const detach = (wire: SoundLink) => { if (sound) onlinks?.(sound.links.filter(link => link !== wire)); };
   const mapFeed = (wire: SoundLink, patch: Partial<SoundLink>) => {
     if (sound) onlinks?.(sound.links.map(link => link === wire ? { ...link, ...patch } : link));
   };
@@ -82,6 +93,19 @@
   }));
   const chooseFile = (key: string, url: string) => key === "src" && registered?.src ? onsrc?.(url) : set(key, url);
 </script>
+
+{#snippet socket(port: Extract<SoundFaceEntry, {type:"port"}>)}
+  {#if port.face.port && at && sound && onlinks && port.spec.direction !== "out"}
+    {@const count = feeds(port.name).length}
+    <button type="button" class="socket" style:--cable={'var(--signal-' + port.spec.signal + ')'}
+      id={owner + "-socket-" + port.name} data-inlet={port.name} data-owner={owner} aria-label={'Cables for ' + port.name}
+      title={port.name + ' · ' + count + ' connected'} aria-expanded={selected === port.name}
+      aria-controls={selected === port.name ? owner + '-cables' : undefined}
+      onclick={()=>{ if (selected === port.name) selection=undefined; else select(port.name); }}>
+      <i class:filled={count>0}></i><span>{count || '+'}</span>
+    </button>
+  {/if}
+{/snippet}
 
 {#each fields as [key, field] (key)}
   {@const value = key === "src" && registered?.src ? module.src ?? module.values?.sample : module.values?.[key]}
@@ -115,10 +139,13 @@
     <SampleWaveform src={waveformSource(module)} display={group.display} base={key => displayBase(module,key)} read={key => read?.(key)} />
   {:else if first.face.control === "knob"}
     <div class="knobs">
-      {#each group.ports as {name, spec} (name)}
+      {#each group.ports as port (port.name)}
+        {@const {name,spec} = port}
         {@const {value, reset} = setting(name, spec)}
-        <FaceControl kind="knob" label={name} {spec} {value} {reset} range={at ? rangeFor(at, name, value) : undefined}
+        <div class="dial"><FaceControl kind="knob" label={name} {spec} {value} {reset} range={at ? rangeFor(at, name, value) : undefined}
           read={() => read?.(name)} inherit={() => set(name, null)} change={v => set(name, v)} fire={() => ontrigger?.(name)} />
+          {@render socket(port)}
+        </div>
       {/each}
     </div>
   {:else if first.face.control !== "none"}
@@ -130,41 +157,31 @@
         <FaceControl kind={first.face.control} label={name} spec={first.spec} value={setting(name, first.spec).value}
           read={samples => read?.(name, samples)} change={v => set(name,v)} fire={() => ontrigger?.(name)} />
       {/if}
+      {@render socket(first)}
     </div>
+  {:else if first.face.port && first.spec.direction !== "out" && at && sound && onlinks}
+    <div class="sound-row"><span>{first.name}</span>{@render socket(first)}</div>
   {/if}
-  {#each group.ports as {name, spec:item, face:entry} (name)}
-    {#if entry.port && at && sound && onlinks && item.direction !== "out"}
-      {@const sources = outletChoices(item.signal).filter(source => !fedBy(feeds(name), source))}
-      {#each feeds(name) as link (link)}
-        <div class="sound-row feed">
-          <span>{name}</span>
-          <div>
-            <span>{wireLabel(link)}</span>
-            {#if item.signal === "control"}
-              <WireMapping wire={link} max={item.max} onchange={patch => mapFeed(link, patch)}/>
-            {/if}
-            <button type="button" class="pill" aria-label={`Disconnect ${wireLabel(link)}`} onclick={() => updateFeed(link)}>×</button>
-          </div>
-        </div>
-      {/each}
-      {#if sources.length}
-        <div class="sound-row feed">
-          <span>{name}</span>
-          <select aria-label={`Feed ${name}`} value="" onchange={event => {
-            const source = sources[Number(event.currentTarget.value)];
-            if (!source) return;
-            const links = item.accepts === "one" ? sound!.links.filter(link => !feeds(name).includes(link)) : sound!.links;
-            onlinks?.([...links, { from: source, to: { at: at!, item: name }, ...(item.signal === "control" ? { depth: 1 } : {}) }]);
-          }}>
-            <option value="" disabled>＋ feed</option>
-            {#each sources as source, index (JSON.stringify(source))}
-              <option value={index}>{source.at} · {source.item}</option>
-            {/each}
-          </select>
-        </div>
-      {/if}
-    {/if}
-  {/each}
+  {@const inlet = group.ports.find(port => port.name === selected && port.face.port && port.spec.direction !== "out")}
+  {#if inlet && at && sound && onlinks}
+    {@const name = inlet.name}
+    {@const item = inlet.spec}
+    {@const incoming = feeds(name)}
+    {#key at + ':' + name}
+      <FaceCableDrawer id={owner + '-cables'} {owner} {name} links={incoming} initialSource={selection?.from} signal={item.signal} max={item.max}
+        sources={outletChoices(item.signal).filter(source => !fedBy(incoming,source))}
+        destinations={wire => destinations(name,item.signal,wire)}
+        attach={source => {
+          const links = item.accepts === "one" ? sound!.links.filter(link=>!incoming.includes(link)) : sound!.links;
+          onlinks?.([...links,{from:source,to:{at:at!,item:name},...(item.signal === "control" ? {depth:1} : {})}]);
+        }} {detach} change={mapFeed} move={(wire,dest) => {
+          if (!destinations(name,item.signal,wire).includes(dest)) return;
+          mapFeed(wire,{to:{at:at!,item:dest}});
+          select(dest,wire.from);
+          document.getElementById(owner + "-socket-" + dest)?.focus();
+        }}/>
+    {/key}
+  {/if}
 {/each}
 
 <style>
@@ -173,7 +190,13 @@
   .knobs :global(.knob) { min-width: 3.25rem; }
   .sample-file { display: flex; align-items: center; gap: .25rem; }
   .sample-file select { min-width: 0; }
-  .feed { color: var(--muted); }
-  .feed > div { display: flex; align-items: center; gap: .25rem; }
+  .dial { display:flex; flex-direction:column; align-items:center; }
+  .socket { display:inline-flex; align-items:center; justify-content:center; gap:.18rem; min-height:1.35rem; width:fit-content;
+    background:transparent; color:var(--muted); border:1px solid transparent; font-size:.7rem; padding:0 .2rem; }
+  .socket[aria-expanded=true] { border-color:var(--line); }
+  .socket:global(.can-drop) { outline:1px solid var(--cable); }
+  .socket i { box-sizing:border-box; width:.65rem; height:.65rem; border:1.5px solid var(--cable); border-radius:50%; }
+  .socket i.filled { background:var(--cable); box-shadow:inset 0 0 0 1.5px var(--surface); }
+  .sound-row:has(.socket) { grid-template-columns:5rem minmax(0,1fr) auto; }
   select { width: 100%; }
 </style>
