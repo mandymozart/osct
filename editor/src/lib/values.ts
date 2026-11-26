@@ -392,6 +392,8 @@ export const contentEntity = (entity: EntityData, uniformScale: boolean): Entity
   else delete result.params;
   if (entity.components) {
     result.components = entity.components.map((component, i) => {
+      // Sound owns a structured module, values and body outside the generic Inspector rows.
+      if (component.type === "sound") return component;
       // A behaviour's rules are no rows: written in the content's shortest form (#88)
       if (component.type === BEHAVIOUR_TYPE) return behaviourData(behaviourRules(component)) as ComponentData;
       const keep: Record<string, unknown> = { type: component.type };
