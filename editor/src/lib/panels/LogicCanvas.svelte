@@ -310,13 +310,15 @@
     chosen = { nodes: new Set(nodeIds), edges: new Set(edgeIds) };
     onselect(nodeIds, edgeIds.map(id => wireOf(id)?.edge ?? id));
   };
+  let canvas: HTMLDivElement;
   const clearPane = () => {
+    canvas.focus({ preventScroll: true });
     choose([], []);
     onblank?.();
   };
 </script>
 
-<div class="flow" class:editable role="presentation" data-drop="logic" onpointerleave={() => (hovered = null)}>
+<div bind:this={canvas} class="flow" class:editable role="presentation" tabindex="-1" data-drop="logic" onpointerleave={() => (hovered = null)}>
   {#key level}
     <SvelteFlow bind:nodes bind:edges {nodeTypes} {edgeTypes} fitView fitViewOptions={{ padding: 0.12, maxZoom: 1.2 }} minZoom={0.1} maxZoom={2}
       autoPanOnNodeDrag={false} nodesDraggable={editable} snapGrid={[GRID, GRID]} selectNodesOnDrag={false}
@@ -347,9 +349,16 @@
         wireStart = null;
         const from = state.fromHandle;
         // xyflow names no handle it would not take: the one under the pointer is where the wire was let go
-        const to = state.toHandle ?? handleAt(event);
+        const to = handleAt(event) ?? state.toHandle;
         if (editable && state.isValid !== true && from?.nodeId && to?.nodeId && `${to.nodeId}|${to.id}` !== `${from.nodeId}|${from.id}`) {
-          onrefused([from.nodeId, portOf(from.id)], [to.nodeId, portOf(to.id)]);
+          const startPort: [string, string] = [from.nodeId, portOf(from.id)];
+          const endPort: [string, string] = [to.nodeId, portOf(to.id)];
+          const reverse = from.type === "target";
+          const source = reverse ? endPort : startPort;
+          const target = reverse ? startPort : endPort;
+          // A moving canvas can put the final socket under the pointer after the last mousemove.
+          if (to.id?.startsWith(reverse ? "out:" : "in:") && canconnect(source, target)) onconnect(source, target);
+          else onrefused(source, target);
         } else if (editable && state.isValid !== true && from?.nodeId && from.id && !to && start) {
           // Let go over no handle (#334): the menu of what can be made there and wired to the port
           const at = "clientX" in event ? { x: event.clientX, y: event.clientY } : { x: event.changedTouches[0]?.clientX ?? 0, y: event.changedTouches[0]?.clientY ?? 0 };
@@ -373,7 +382,11 @@
         if (editable && !box.stub && !box.pill) choose(event.shiftKey ? [...chosen.nodes, node.id] : [node.id], event.shiftKey ? [...chosen.edges] : []);
         onpick(box);
       }}
-      onedgeclick={({ edge, event }) => { if (editable && wireOf(edge.id)) choose(event.shiftKey ? [...chosen.nodes] : [], event.shiftKey ? [...chosen.edges, edge.id] : [edge.id]); }}
+      onedgeclick={({ edge, event }) => {
+        if (!editable || !wireOf(edge.id)) return;
+        choose(event.shiftKey ? [...chosen.nodes] : [], event.shiftKey ? [...chosen.edges, edge.id] : [edge.id]);
+        canvas.focus({ preventScroll: true });
+      }}
       onpaneclick={clearPane}
       onnodecontextmenu={({ node, event }) => {
         event.preventDefault();

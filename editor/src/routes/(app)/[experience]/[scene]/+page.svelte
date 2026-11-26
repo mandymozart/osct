@@ -1097,6 +1097,16 @@
   };
   /** Shift or Ctrl held turns snapping around while dragging (#190) */
   const snapKey = (event: KeyboardEvent) => stage?.setSnapModifier(event.shiftKey || event.ctrlKey);
+  // An SVG or a remounted panel can leave keyboard focus on the document body.
+  // Only a pointer interaction on the stage gives its destructive shortcut that fallback.
+  let stageOwnsDelete = false;
+  $effect(() => {
+    const track = (event: Event) => {
+      if (event.target instanceof Element) stageOwnsDelete = !!event.target.closest(".stage-host, .box-select");
+    };
+    window.addEventListener("pointerdown", track, true);
+    return () => window.removeEventListener("pointerdown", track, true);
+  });
   const onKey = (event: KeyboardEvent) => {
     if (event.key === "Shift" || event.key === "Control") snapKey(event);
     // Ctrl / ⌘ + L, in a field too: the Library and its search (#330)
@@ -1124,7 +1134,12 @@
     // Esc deselects a selected surface (#314, the Surface mode): the scene is selected again
     if (event.key === "Escape" && selection.surface && !picking) selection.clear();
     // Delete removes the selected node (the tree does the same when it has the focus and stops the event)
-    if ((event.key === "Delete" || event.key === "Backspace") && removeSelectedNode()) event.preventDefault();
+    if (event.key === "Delete" || event.key === "Backspace") {
+      const target = event.target;
+      const onStage = target instanceof Element && target.closest(".stage-host, .box-select");
+      const unfocused = target === document.body || target === window || target === document;
+      if ((onStage || (unfocused && stageOwnsDelete)) && removeSelectedNode()) event.preventDefault();
+    }
   };
   const onKeyUp = (event: KeyboardEvent) => {
     if (event.key === "Shift" || event.key === "Control") snapKey(event);
