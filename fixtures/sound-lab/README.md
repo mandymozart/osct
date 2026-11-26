@@ -30,3 +30,5 @@ npm --prefix client run content
 Drag the round centre of either cross to turn its LFO frequency. Release it to spring back to the authored frequency. The two outputs still feed the claw’s pitch and pan.
 
 Select the **Claw** card in Logic. In the Inspector, choose an audio file under **Sample**, then press **Fire** beside **trigger** to hear it through the page mix while the target is found.
+
+Select **voice** in Logic to adjust its **threshold** (dBFS). Above the threshold the detector lowers the **Page** mix, including new sounds connected to Page. The video feeds **Master** directly, so its voice keeps its level. Attack and release control how quickly the background falls and returns.

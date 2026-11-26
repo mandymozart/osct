@@ -8,7 +8,7 @@ logic:
   rules: []
   sound:
     modules:
-      voice: { module: follower, values: { attack: 0.02, release: 0.12 } }
+      voice: { module: voiceSidechain, values: { attack: 0.02, release: 0.12 } }
       duck: { module: vca }
     links:
       - from: { at: screen/0, item: out }
@@ -22,9 +22,9 @@ logic:
       - from: { at: screen, item: out }
         to: { at: voice, item: in }
       - from: { at: voice, item: out }
-        to: { at: duck, item: gain }
+        to: { at: page, item: gain }
         depth: -0.8
       - from: { at: duck, item: out }
         to: { at: page, item: in }
       - from: { at: screen, item: out }
-        to: { at: page, item: in }
+        to: { at: master, item: in }
