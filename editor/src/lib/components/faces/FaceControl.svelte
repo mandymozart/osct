@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { FaceControl, InterfaceItem } from "@shared/types/sound";
   import Knob from "./Knob.svelte";
+  import ScrubNumber from "../ScrubNumber.svelte";
   let { kind, label, spec, value, reset = spec.default ?? 0, compact = false, range, read, inherit, change, fire }: {
     kind: FaceControl; label: string; spec: InterfaceItem; value: number;
     inherit?: () => void; reset?: number; compact?: boolean; range?: [number, number];
@@ -8,6 +9,7 @@
   } = $props();
   let canvas = $state<HTMLCanvasElement>();
   const min = $derived(spec.min ?? (spec.direction === "out" ? -1 : 0)), max = $derived(spec.max ?? 1);
+  const step = $derived(spec.integer ? 1 : Math.min(.01, 10 ** Math.floor(Math.log10((max - min) / 50 || .01))));
   $effect(() => {
     if (!["wave","scope","level","steps"].includes(kind)) return;
     const samples = spec.signal === "audio" ? new Float32Array(256) : undefined;
@@ -41,7 +43,7 @@
 </script>
 {#if kind === "knob"}
   <Knob showLabel {label} {value} {min} {max} {compact} {range} {read} {reset} onreset={spec.defaultFrom ? inherit : undefined} unit={spec.unit} integer={spec.integer}
-    step={spec.integer ? 1 : Math.min(.01, 10 ** Math.floor(Math.log10((max - min) / 50 || .01)))} onchange={change}/>
+    {step} onchange={change}/>
 {:else if kind === "button"}
   <button type="button" aria-label={"Fire "+label} onclick={fire}>▶</button>
 {:else if kind === "pills"}
@@ -51,12 +53,15 @@
 {:else if kind === "toggle"}
   <button type="button" aria-label={label} aria-pressed={value > (min+max)/2} onclick={() => change(value > (min+max)/2 ? min : max)}>{value > (min+max)/2 ? max : min}</button>
 {:else if kind === "scrub"}
-  <input type="number" aria-label={label} {min} {max} step="any" {value} onchange={e => Number.isFinite(e.currentTarget.valueAsNumber) && change(Math.max(min,Math.min(max,e.currentTarget.valueAsNumber)))}/>
+  <span class="scrub-face" class:compact><ScrubNumber precise {label} {value} {min} {max} strict {step} unit={spec.unit} integer={spec.integer}
+    onchange={v => { if (v !== value) change(v); }} /></span>
 {:else if kind !== "none"}
   <canvas bind:this={canvas} width="72" height="16" aria-label={label}></canvas>
 {/if}
 <style>
-  button, input, canvas { font: inherit; max-width: 3.5rem; height: 1rem; vertical-align: middle; }
+  .scrub-face { display: inline-flex; max-width: 6rem; }
+  .scrub-face.compact { max-width: 4rem; --control-height: 1.25rem; }
+  button, canvas { font: inherit; max-width: 3.5rem; height: 1rem; vertical-align: middle; }
   .pills { display: inline-flex; }
   .pills button { font-size: .65rem; padding: 0 .1rem; }
   canvas { width: 2.5rem; }

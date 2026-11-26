@@ -1,5 +1,7 @@
 <script lang="ts">
   import { soundModuleSpec, type SoundComponentData, type SoundPore } from "@shared/types/sound";
+  import ScrubNumber from "#lib/components/ScrubNumber.svelte";
+  import Toggle from "#lib/components/Toggle.svelte";
   import type { Stage } from "#lib/stage/stage.svelte.js";
 
   let { stage, target, path, module, onchange }: {
@@ -48,6 +50,8 @@
 <details data-body-face>
   <summary>Body face · {pores.length} pores</summary>
   {#each pores as pore, i}
+    {@const min = pore.range?.[0] ?? items[pore.item]?.min ?? 0}
+    {@const max = pore.range?.[1] ?? items[pore.item]?.max ?? 1}
     <fieldset><legend>{pore.item}</legend>
       <span>{pore.meshes?.join(", ") || pore.point?.map(x => x.toFixed(2)).join(", ")}</span>
       {#if defaultGesture(pore.item) === "slide"}
@@ -64,15 +68,15 @@
             {#each Object.keys(items).filter(name => name !== pore.item && defaultGesture(name) === "slide") as name}<option>{name}</option>{/each}
           </select></label>
         {/if}
-        <label>Min <input type="number" step="any" value={pore.range?.[0] ?? items[pore.item]?.min} onchange={e=>{
-          const max = pore.range?.[1] ?? items[pore.item]?.max ?? 1;
-          if (Number.isFinite(e.currentTarget.valueAsNumber) && e.currentTarget.valueAsNumber < max) replace(i,{range:[e.currentTarget.valueAsNumber,max]});
-        }}/></label>
-        <label>Max <input type="number" step="any" value={pore.range?.[1] ?? items[pore.item]?.max} onchange={e=>{
-          const min = pore.range?.[0] ?? items[pore.item]?.min ?? 0;
-          if (Number.isFinite(e.currentTarget.valueAsNumber) && e.currentTarget.valueAsNumber > min) replace(i,{range:[min,e.currentTarget.valueAsNumber]});
-        }}/></label>
-        <label><input type="checkbox" checked={pore.spring} onchange={e => replace(i, { spring:e.currentTarget.checked })}/> Spring</label>
+        <div class="range">
+          <span>Min</span><ScrubNumber precise label={pore.item + " range minimum"} value={min}
+            step={.01} validate={v => v < max ? null : "must be below Max"}
+            onchange={value => { if (value !== min) replace(i, { range: [value, max] }); }}/>
+          <span>Max</span><ScrubNumber precise label={pore.item + " range maximum"} value={max}
+            step={.01} validate={v => v > min ? null : "must be above Min"}
+            onchange={value => { if (value !== max) replace(i, { range: [min, value] }); }}/>
+        </div>
+        <span>Spring</span><Toggle label={pore.item + " spring"} on={pore.spring ?? false} onchange={spring => replace(i, { spring })}/>
       {/if}
       <label>Clip <select value={pore.clip ?? ""} onchange={e => replace(i, { clip:e.currentTarget.value || undefined })}>
         <option value="">None</option>
@@ -87,3 +91,7 @@
   <button type="button" onclick={suggest}>Find named pores</button>
   {#each suggestions as p}<button type="button" onclick={() => { onchange([...pores,p]); suggestions = suggestions.filter(entry => entry !== p); }}>Map {p.meshes?.join(", ")} to {p.item}</button>{/each}
 </details>
+
+<style>
+  .range { display: grid; grid-template-columns: auto minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: .3rem; }
+</style>

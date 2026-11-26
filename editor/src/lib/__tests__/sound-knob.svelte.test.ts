@@ -101,7 +101,7 @@ it("groups all exposed sampler knobs including attack, preserves scrub overrides
     expect(knobs[0].parentElement).toBe(knobs[5].parentElement);
     expect(knobs[0].querySelector(".live-dot")).toBeTruthy();
     expect(knobs[5].querySelector(".modulation")).toBeNull();
-    expect(document.querySelector('input[type="number"][aria-label="release"]')).toBeTruthy();
+    expect(document.querySelector('input[inputmode="decimal"][aria-label="release"]')).toBeTruthy();
     expect(document.querySelector('input[type="range"]')).toBeNull();
   } finally { await unmount(ui); }
 });
