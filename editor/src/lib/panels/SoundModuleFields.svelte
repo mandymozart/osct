@@ -2,6 +2,7 @@
   import { defaultFace, type FacePatch, type InterfaceItem, soundModuleSpec, type SoundData, type SoundLink, type SoundModuleData, type SoundSignal } from "@shared/types/sound";
   import { library } from "#lib/library.svelte.js";
   import { fileNameOf } from "#lib/library-place.js";
+  import WireMapping from "./WireMapping.svelte";
   import FaceControl from "#lib/components/FaceControl.svelte";
   import ScrubNumber from "#lib/components/ScrubNumber.svelte";
   import Segmented from "#lib/components/Segmented.svelte";
@@ -82,20 +83,7 @@
         <div>
           <span>{wireLabel(link)}</span>
           {#if item.signal === "control"}
-            <ScrubNumber value={link.depth ?? 1} min={-1} max={1} step={.01} fallback={1} label={`${name} depth`}
-              oninput={depth => updateFeed(link, depth)} />
-          {/if}
-          {#if item.signal === "control"}
-            <details><summary>Map</summary>
-              <label>Range <input type="checkbox" checked={!!link.range} onchange={e => mapFeed(link, { range: e.currentTarget.checked ? [0, item.max ?? 1] : undefined })} /></label>
-              {#if link.range}
-                <label>From <input type="number" step="any" value={link.range[0]} onchange={e => Number.isFinite(e.currentTarget.valueAsNumber) && mapFeed(link, { range: [e.currentTarget.valueAsNumber, link.range![1]] })} /></label>
-                <label>To <input type="number" step="any" value={link.range[1]} onchange={e => Number.isFinite(e.currentTarget.valueAsNumber) && mapFeed(link, { range: [link.range![0], e.currentTarget.valueAsNumber] })} /></label>
-              {/if}
-              <label>Curve <select value={link.curve ?? "linear"} onchange={e => mapFeed(link, { curve: e.currentTarget.value as SoundLink["curve"] })}>
-                {#each ["linear", "ease-in", "ease-out"] as curve}<option value={curve}>{curve}</option>{/each}
-              </select></label>
-            </details>
+            <WireMapping wire={link} max={item.max} onchange={patch => mapFeed(link, patch)}/>
           {/if}
           <button type="button" class="pill" aria-label={`Disconnect ${wireLabel(link)}`} onclick={() => updateFeed(link)}>×</button>
         </div>

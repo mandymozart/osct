@@ -15,3 +15,16 @@ it.each(["model@params", "pass:scan:0@params"])("edits range and curve on a wire
     expect(change).toHaveBeenCalledWith({ curve: "ease-in" });
   } finally { await unmount(ui); }
 });
+
+it("uses the same accessible mapping controls in the sound Inspector", async () => {
+  const { default: Fields } = await import("../panels/SoundModuleFields.svelte");
+  const link: SoundLink = {from:{at:"dial",item:"out"},to:{at:"amp",item:"gain"}};
+  const onlinks = vi.fn();
+  const ui = mount(Fields, {target:document.body, props: {module:{module:"vca"}, at:"amp",
+    sound:{modules:{dial:{module:"macro"}},links:[link]}, onchange:vi.fn(),onlinks}});
+  try {
+    flushSync();
+    document.querySelector<HTMLButtonElement>('[role="switch"][aria-label="Range"]')!.click();
+    expect(onlinks).toHaveBeenCalledWith([{...link,range:[0,1]}]);
+  } finally { await unmount(ui); }
+});
