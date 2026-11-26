@@ -1,5 +1,5 @@
 <script lang="ts">
-  import Knob from "./Knob.svelte";
+  import Knob from "./faces/Knob.svelte";
   import Icon from "./Icon.svelte";
   import { parseNumber } from "#lib/values.js";
 

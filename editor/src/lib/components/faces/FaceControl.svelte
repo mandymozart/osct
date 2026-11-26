@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { FaceControl, InterfaceItem } from "@shared/types/sound";
-  import Knob from "#lib/components/Knob.svelte";
+  import Knob from "./Knob.svelte";
   let { kind, label, spec, value, reset = spec.default ?? 0, compact = false, range, read, inherit, change, fire }: {
     kind: FaceControl; label: string; spec: InterfaceItem; value: number;
     inherit?: () => void; reset?: number; compact?: boolean; range?: [number, number];

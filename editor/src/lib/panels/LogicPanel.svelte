@@ -1,9 +1,9 @@
 <script lang="ts">
-  import { updateFace, withSoundSetting } from "#lib/logic/sound-face.js";
+  import { updateFace, withSoundSetting, soundFaceItems } from "#lib/logic/sound-face.js";
   import { compoundView, wrapSound } from "#lib/logic/sound-compound.js";
   import { connectSound, editSoundLink } from "#lib/logic/sound.js";
   import { plugins as soundPlugins } from "#lib/plugins.svelte.js";
-  import { pluginSoundSpecs, defaultFace, soundModuleSpec, FACE_CONTROLS, type FaceItem, type SoundLink, type SoundData } from "@shared/types/sound";
+  import { pluginSoundSpecs, soundModuleSpec, FACE_CONTROLS, type FaceItem, type SoundLink, type SoundData } from "@shared/types/sound";
   import { nodeAt, withNode } from "#lib/values.js";
   import { onMount, tick, untrack, type Component } from "svelte";
   import { page } from "$app/state";
@@ -144,7 +144,7 @@
       inside = undefined;
     }
   });
-  const projected = $derived(project(logic, context));
+  const projected = $derived.by(() => { void soundPlugins.version; return project(logic, context); });
   const rangeFor = $derived(soundRanges(soundData(), Object.fromEntries(projected.nodes.flatMap(node =>
     node.soundAddress && node.soundModule ? [[node.soundAddress, node.soundModule] as const] : []))));
   const view = $derived.by(() => {
@@ -433,11 +433,10 @@
     const ids = kind === "inspector" && picked.includes(id) ? picked : [id];
     for (const cardId of ids) {
       const card = view.nodes.find(n => n.id === cardId);
-      const spec = card?.exposedItems ? Object.fromEntries(Object.entries(card.exposedItems).map(([n,i])=>[n,i.spec])) :
-        card?.soundModule && soundModuleSpec(card.soundModule.module)?.interface;
-      if (!spec || !spec[name]) continue;
-      const base = defaultFace(spec[name],Object.keys(spec).indexOf(name),kind);
-      faces = updateFace(faces, cardId, kind, name, base, patch);
+      const spec = card?.exposedItems ? { interface: Object.fromEntries(Object.entries(card.exposedItems).map(([n,i])=>[n,i.spec])) } :
+        card?.soundModule && soundModuleSpec(card.soundModule.module);
+      const entry = spec && soundFaceItems(spec, kind).find(entry => entry.name === name);
+      if (entry) faces = updateFace(faces, cardId, kind, name, entry.base, patch);
     }
     const canvas = { ...levelCanvas, faces };
     logicEdit.setCanvas(scene ? { doc:"scene", scene, canvas } : { doc:"experience", canvas });
@@ -905,9 +904,20 @@
       const outlet = Object.keys(spec.interface).find(k => spec.interface[k].direction === "out" && spec.interface[k].signal === "control");
       if (outlet) items.push({ key:"assign",label: assigning ? "Finish Assign" : "Assign to controls",select:() => { assigning = assigning ? null : [box.id,"sound:"+outlet]; } });
       for (const kind of ["node","inspector"] as const) items.push({key:"face:"+kind,label:kind === "inspector" ? "Create inspector face from selection…" : "Edit node face…",select:() => {
-        menu = { at, head:"Choose an interface item", add:null, items:Object.entries(spec.interface).map(([name,item],index) => ({
-          key:name,label:name,select:() => {
-            const f = { ...defaultFace(item,index,kind), ...levelCanvas?.faces?.[box.id]?.[kind]?.[name] };
+        const entries = soundFaceItems(spec, kind, levelCanvas?.faces?.[box.id]?.[kind]);
+        const first = Math.min(0, ...entries.map(entry => entry.face.order)) - 1;
+        menu = { at, head:"Choose a face item", add:null, items:entries.map(entry => ({
+          key: entry.name, label: entry.name, select: () => {
+            const { name, face: f } = entry;
+            const firstSlot = { key:"first", label:"Move to first slot", select:() => setFace(box.id,kind,name,{order:first}) };
+            if (entry.type === "display") {
+              menu = { at, head:name, add:null, items:[
+                { key:"visible", label:f.control === "wave" ? "Hide waveform" : "Show waveform",
+                  select:() => setFace(box.id,kind,name,{control:f.control === "wave" ? "none" : "wave"}) }, firstSlot,
+              ] };
+              return;
+            }
+            const item = entry.spec;
             const choices = item.direction === "out" ? ["none","wave","scope","level","steps"] : item.signal === "control" ? ["none","knob","scrub","pills","toggle","level"] : item.signal === "event" ? ["none","button"] : ["none","level"];
             menu = { at,head:name,add:null,items:[
               ...FACE_CONTROLS.filter(c => choices.includes(c)).map(control => ({key:control,label:control,select:() => setFace(box.id,kind,name,{control})})),
@@ -915,7 +925,7 @@
               ...(kind === "inspector" ? [{key:"section",label:"Set section…",select:()=>askMenu({at,head:"Inspector section",add:null,items:[],input:{
                 placeholder:"Section name",label:"Section",items:typed=>[{key:"save",label:typed || "Main section",select:()=>setFace(box.id,kind,name,{section:typed.trim() || undefined})}]
               }})}] : []),
-              {key:"first",label:"Move to first slot",select:() => setFace(box.id,kind,name,{order:Math.min(0,...Object.values(levelCanvas?.faces?.[box.id]?.[kind] ?? {}).map(v=>v.order ?? 0))-1})}
+              firstSlot,
             ] };
           }
         })) };

@@ -612,9 +612,24 @@ interface FaceItem {
 	section?: string;
 }
 type FacePatch = Record<string, Partial<FaceItem>>;
+/** A read-only editor view over the registered audio source. Bindings name the module's control inlets.
+ * start is normalized, length/attack/release are seconds, and pitch is in semitones.
+ * playhead and reverse name runtime readings: file position (0..1, absent while idle) and direction (0/1). */
+export interface SampleWaveformDisplay {
+	kind: "sampleWaveform";
+	source: "src";
+	start?: string;
+	length?: string;
+	attack?: string;
+	release?: string;
+	pitch?: string;
+	playhead?: string;
+	reverse?: string;
+}
 export interface SoundModuleSpec extends Pick<NodeTypeSpec, "src"> {
 	description: string;
 	label?: string;
+	displays?: Record<string, SampleWaveformDisplay>;
 	fields?: Record<string, {
 		kind: "audio" | "toggle" | "choice";
 		label: string;
@@ -664,6 +679,8 @@ interface Runtime {
 	input?: AudioNode;
 	output?: AudioNode;
 	tick?(dt: number): void;
+	/** Optional display telemetry, read on demand and separate from the module's wireable ports. */
+	read?(name: string): number | undefined;
 	fire?(item: string): void;
 	hold?(): void;
 	resume?(): void;

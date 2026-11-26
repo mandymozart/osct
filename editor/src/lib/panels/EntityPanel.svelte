@@ -177,6 +177,10 @@
   /** The selected node's file kinds (a plugin's node type declares them – #77), undefined when it takes no file */
   const fileKinds = $derived.by(() => { void plugins.version; return current ? nodeAssetKinds(current.type) : undefined; });
   /** The selected node's plugin node type: its description heads its rows; null for a built-in type */
+  function hasSoundModule(type: string) {
+    void plugins.version;
+    return !!soundModuleSpec(type);
+  }
   const nodeSpec = $derived.by(() => { void plugins.version; return current ? nodeTypeSpec(current.type) ?? null : null; });
   /** The selected node's plugin material (#188): its spec heads its rows; the materials it may take instead */
   const materialOf = $derived.by(() => { void plugins.version; return current?.material ? materialSpec(current.material.type) ?? null : null; });
@@ -1110,7 +1114,7 @@
     {#each current.components ?? [] as component, i (i)}
       <div class="section"><span class="section-label">component · {component.type}{component.type === "sound" ? ` · ${component.module}` : ""}</span>
         <button type="button" class="text-link" onclick={() => current && applyNode(removeComponent(current, i))}>remove</button></div>
-      {#if component.type === "sound" && typeof component.module === "string" && soundModuleSpec(component.module)}
+      {#if component.type === "sound" && typeof component.module === "string" && hasSoundModule(component.module)}
         <SoundModuleFields onpickfile={pickFor} read={(item,samples)=>stage?.soundValue(nodeSoundAddress,item,false,samples)} face={logicEdit.sceneCanvas(sceneId)?.faces?.["node:"+target?.id+"/"+node.join(".")]?.inspector} module={component as unknown as SoundComponentData} onchange={values => patchSound(i, { values })} onsrc={src => patchSound(i, { src })}
           at={nodeSoundAddress} sound={sceneSound} {nodeSources} onlinks={links => setLinks(links, sceneId)}
           ontrigger={item => void stage?.fireSound(nodeSoundAddress, item)} />

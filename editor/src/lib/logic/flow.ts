@@ -1,3 +1,5 @@
+import { soundModuleSpec } from "@shared/types/sound";
+import { soundFaceItems } from "./sound-face";
 import type { LogicCanvas, LogicCanvasPoint } from "@engine/types";
 import { LOGIC_SIZE, layoutLogic, type LayoutSize } from "./layout";
 import { neverFires, stubNeverFires } from "./navigation";
@@ -94,6 +96,23 @@ export interface FlowBox {
   group?: string;
   /** Its display rows (a plugin's reads, sets, drives – #334): text, no pins */
   rows: FlowRow[];
+}
+
+/** Full-width face items occupy their own vertical space between paired pin rows. */
+export const WAVEFORM_ROW = 2 * GRID;
+export function waveformRows(node: GraphNode | null, rows: ReturnType<typeof rowsOf>) {
+  const spec = node?.soundModule && soundModuleSpec(node.soundModule.module);
+  if (!spec?.displays) return [];
+  const entries = soundFaceItems(spec, "node", node?.face);
+  const orders = new Map(entries.map(entry => [entry.name, entry.face.order]));
+  return entries.flatMap(entry => {
+    if (entry.type !== "display" || entry.face.control !== "wave") return [];
+    const before = Array.from({ length: rows.count }, (_, i) => {
+      const names = [rows.ins[i], rows.outs[i]].filter(port => port?.id.startsWith("sound:"));
+      return names.length ? Math.min(...names.map(port => orders.get(port.label) ?? 0)) : -Infinity;
+    }).findIndex(order => order >= entry.face.order);
+    return [{ ...entry, before: before < 0 ? rows.count : before }];
+  });
 }
 
 /** A display row as drawn: its id and its text */
@@ -208,10 +227,10 @@ export const DIVIDER = GRID / 4;
 export const rowText = (row: DisplayRow): string => `${row.id === "goto" ? "goes to" : row.id} ${row.names.join(", ")}`;
 
 /** A box's height: its head, a row per named port and its display rows, grown to the grid (folded: the head alone) */
-export const boxHeight = (ports: readonly FlowPort[], folded = false, displayRows = 0): number => {
+export const boxHeight = (ports: readonly FlowPort[], folded = false, displayRows = 0, waveforms = 0): number => {
   const { count } = rowsOf(ports);
-  if (folded || (!count && !displayRows)) return BOX_HEAD;
-  return snapUp(BOX_HEAD + count * PORT_ROW + (displayRows ? DIVIDER + displayRows * DISPLAY_ROW : 0) + GRID / 4);
+  if (folded || (!count && !displayRows && !waveforms)) return BOX_HEAD;
+  return snapUp(BOX_HEAD + count * PORT_ROW + waveforms * WAVEFORM_ROW + (displayRows ? DIVIDER + displayRows * DISPLAY_ROW : 0) + GRID / 4);
 };
 
 /** A handle's id: the port's id with its side, so an inlet and an outlet of one name stay apart */
@@ -240,7 +259,11 @@ export const flowOf = (view: View, canvas: LogicCanvas | undefined = undefined, 
   const folds = new Set(canvas?.folds ?? []);
   const positions: Record<string, LogicCanvasPoint> = canvas?.positions ?? {};
   // The tallest box sets the rows' height: a box with exposed ports must not reach into the next one
-  const size = { ...base, h: Math.max(base.h, ...view.nodes.map(n => boxHeight(n.ports.filter(p => !p.hidden).map(flowPort), folds.has(n.id), n.rows?.length ?? 0))) };
+  const heights = view.nodes.map(node => {
+    const ports = node.ports.filter(p => !p.hidden).map(flowPort);
+    return boxHeight(ports, folds.has(node.id), node.rows?.length ?? 0, waveformRows(node, rowsOf(ports)).length);
+  });
+  const size = { ...base, h: Math.max(base.h, ...heights) };
   // A reference places like a wire: a variable a plugin reads before it, one it sets after it
   const refs = view.refs ?? [];
   const refEdges = refs.map(r => (r.dir === "in" ? { from: r.to, to: r.from[0], label: r.from[1] } : { from: r.from[0], to: r.to, label: r.from[1] }));
@@ -313,7 +336,7 @@ export const flowOf = (view: View, canvas: LogicCanvas | undefined = undefined, 
     const rows = (node.rows ?? []).map(row => ({ id: row.id, text: rowText(row) }));
     return {
       id: node.id, x: snap(at.x), y: snap(at.y), node, stub: null, ports, hidden: node.ports.filter(p => p.hidden).map(flowPort),
-      w: CARD_W, h: boxHeight(ports, folded, rows.length), colour: kindColour(node, ports), pinned: !!positions[node.id], folded, rows,
+      w: CARD_W, h: boxHeight(ports, folded, rows.length, waveformRows(node, rowsOf(ports)).length), colour: kindColour(node, ports), pinned: !!positions[node.id], folded, rows,
     };
   });
   // A wire's colour is its source port's (a value's type: a number control, true / false a vote …)

@@ -174,8 +174,9 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
     live, hold, resume, fire, dispose,
     read(at, item, samples) {
       const module = modules.get(at);
-      const spec = module?.spec.interface[item];
-      if (!module || !spec) return;
+      if (!module) return;
+      const spec = module.spec.interface[item];
+      if (!spec) return module.runtime.read?.(item);
       if (spec.signal === "event") return module.live.fired[item] === undefined ? 0 :
         Math.max(0, 1 - (context.currentTime - module.live.fired[item]) * 5);
       if (!samples || spec.signal !== "audio") return module.live.values[item];

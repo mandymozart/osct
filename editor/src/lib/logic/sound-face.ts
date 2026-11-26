@@ -1,5 +1,33 @@
 import type { LogicCanvas } from "@shared/types/logic";
-import { soundModuleSpec, type FaceItem, type InterfaceItem, type SoundModuleData } from "@shared/types/sound";
+import { defaultFace, soundModuleSpec, type FaceItem, type FacePatch, type InterfaceItem, type SampleWaveformDisplay, type SoundModuleData, type SoundModuleSpec } from "@shared/types/sound";
+
+type FaceEntry = { name: string; base: FaceItem; face: FaceItem };
+type PortEntry = FaceEntry & { type: "port"; spec: InterfaceItem };
+type DisplayEntry = FaceEntry & { type: "display"; display: SampleWaveformDisplay };
+export type SoundFaceEntry = PortEntry | DisplayEntry;
+
+/** A face can present signal ports and read-only displays in the same authored order. */
+export function soundFaceItems(spec: Pick<SoundModuleSpec, "interface" | "displays">, kind: "node" | "inspector", patch?: FacePatch): SoundFaceEntry[] {
+  const displays = Object.entries(spec.displays ?? {});
+  const items: SoundFaceEntry[] = displays.map(([name, display], index) => {
+    const base: FaceItem = { control: kind === "inspector" ? "wave" : "none", port: false, order: index - displays.length };
+    return { type: "display", name, display, base, face: { ...base, ...patch?.[name] } };
+  });
+  Object.entries(spec.interface).forEach(([name, spec], index) => {
+    const base = defaultFace(spec, index, kind);
+    items.push({ type: "port", name, spec, base, face: { ...base, ...patch?.[name] } });
+  });
+  return items.sort((a, b) => a.face.order - b.face.order);
+}
+
+export function waveformSource(module: SoundModuleData): string | undefined {
+  return module.src ?? (typeof module.values?.sample === "string" ? module.values.sample : undefined);
+}
+
+export function displayBase(module: SoundModuleData, name: string): number | undefined {
+  const item = soundModuleSpec(module.module)?.interface[name];
+  return item && soundSetting(module, name, item).value;
+}
 
 /** An inherited inlet uses its sibling's authored base until given its own value. */
 export function soundSetting(module: SoundModuleData | undefined, name: string, item: InterfaceItem) {

@@ -1,12 +1,13 @@
 <script lang="ts">
-  import { resolveSoundPort, defaultFace, type FacePatch, type InterfaceItem, soundModuleSpec, type SoundData, type SoundLink, type SoundModuleData, type SoundModuleSpec, type SoundSignal } from "@shared/types/sound";
+  import { resolveSoundPort, type SampleWaveformDisplay, type FacePatch, type InterfaceItem, soundModuleSpec, type SoundData, type SoundLink, type SoundModuleData, type SoundModuleSpec, type SoundSignal } from "@shared/types/sound";
   import type { LibraryPick } from "#lib/library-pick.js";
   import { library } from "#lib/library.svelte.js";
   import { fileNameOf } from "#lib/library-place.js";
   import { plugins } from "#lib/plugins.svelte.js";
   import WireMapping from "./WireMapping.svelte";
-  import FaceControl from "#lib/components/FaceControl.svelte";
-  import { soundSetting, withSoundSetting } from "#lib/logic/sound-face.js";
+  import SampleWaveform from "#lib/components/faces/SampleWaveform.svelte";
+  import FaceControl from "#lib/components/faces/FaceControl.svelte";
+  import { soundSetting, withSoundSetting, soundFaceItems, displayBase, waveformSource, type SoundFaceEntry } from "#lib/logic/sound-face.js";
   import { soundRanges } from "#lib/logic/sound-ranges.js";
   import Segmented from "#lib/components/Segmented.svelte";
   import Toggle from "#lib/components/Toggle.svelte";
@@ -26,15 +27,19 @@
     onchange: (values: NonNullable<SoundModuleData["values"]>) => void;
   } = $props();
   const registered = $derived.by(() => { void plugins.version; return soundModuleSpec(module.module); });
-  const items = $derived(Object.entries(exposed ?? registered?.interface ?? {}).map(([name,spec],i) => ({
-    name,spec,face:{...defaultFace(spec,i,"inspector"),...face?.[name]}
-  })).sort((a,b)=>a.face.order-b.face.order));
+  const items = $derived(soundFaceItems(exposed ? { interface: exposed } : registered ?? { interface: {} }, "inspector", face));
   const groups = $derived.by(() => {
-    const groups: (typeof items)[] = [];
+    type Group = { name: string; section?: string; ports: Extract<SoundFaceEntry, { type: "port" }>[]; display?: SampleWaveformDisplay };
+    const groups: Group[] = [];
     for (const item of items) {
+      const section = item.face.section;
+      if (item.type === "display") {
+        if (item.face.control === "wave") groups.push({ name: item.name, section, ports: [], display: item.display });
+        continue;
+      }
       const last = groups.at(-1);
-      if (item.face.control === "knob" && last?.[0].face.control === "knob" && last[0].face.section === item.face.section) last.push(item);
-      else groups.push([item]);
+      if (item.face.control === "knob" && last?.ports[0]?.face.control === "knob" && last.section === section) last.ports.push(item);
+      else groups.push({ name: item.name, section, ports: [item] });
     }
     return groups;
   });
@@ -103,12 +108,14 @@
     {/if}
   </div>
 {/each}
-{#each groups as group, index (group[0].name)}
-  {@const first = group[0]}
-  {#if first.face.section && first.face.section !== groups[index-1]?.[0].face.section}<h4>{first.face.section}</h4>{/if}
-  {#if first.face.control === "knob"}
+{#each groups as group, index (group.name)}
+  {@const first = group.ports[0]}
+  {#if group.section && group.section !== groups[index-1]?.section}<h4>{group.section}</h4>{/if}
+  {#if group.display}
+    <SampleWaveform src={waveformSource(module)} display={group.display} base={key => displayBase(module,key)} read={key => read?.(key)} />
+  {:else if first.face.control === "knob"}
     <div class="knobs">
-      {#each group as {name, spec} (name)}
+      {#each group.ports as {name, spec} (name)}
         {@const {value, reset} = setting(name, spec)}
         <FaceControl kind="knob" label={name} {spec} {value} {reset} range={at ? rangeFor(at, name, value) : undefined}
           read={() => read?.(name)} inherit={() => set(name, null)} change={v => set(name, v)} fire={() => ontrigger?.(name)} />
@@ -125,7 +132,7 @@
       {/if}
     </div>
   {/if}
-  {#each group as {name, spec:item, face:entry} (name)}
+  {#each group.ports as {name, spec:item, face:entry} (name)}
     {#if entry.port && at && sound && onlinks && item.direction !== "out"}
       {@const sources = outletChoices(item.signal).filter(source => !fedBy(feeds(name), source))}
       {#each feeds(name) as link (link)}

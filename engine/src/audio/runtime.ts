@@ -10,6 +10,8 @@ export interface Runtime {
   input?: AudioNode;
   output?: AudioNode;
   tick?(dt: number): void;
+  /** Optional display telemetry, read on demand and separate from the module's wireable ports. */
+  read?(name: string): number | undefined;
   fire?(item: string): void;
   hold?(): void;
   resume?(): void;

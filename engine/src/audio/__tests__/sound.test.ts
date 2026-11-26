@@ -53,6 +53,24 @@ describe("sound graph", () => {
     expect(render()).toBeUndefined();
   });
 
+  it("reads optional display telemetry without adding a sound port or replacing ordinary controls", () => {
+    installPlugin("readDisplay", { register(api) {
+      api.registerSoundModule("displayTest", {
+        description: "Read-only display", interface: { gain: { signal: "control", default: .75 } },
+      }, () => ({ read: name => name === "cursor" || name === "gain" ? .25 : undefined, dispose() {} }));
+    } });
+    const graph = applySound({ modules: { example: { module: "displayTest" } }, links: [] }, mockAudio());
+    try {
+      expect(graph.read("example", "cursor")).toBe(.25);
+      expect(graph.read("example", "gain")).toBe(.75);
+      expect(graph.read("example", "missing")).toBeUndefined();
+      expect(graph.live.get("example")?.values).not.toHaveProperty("cursor");
+    } finally {
+      graph.dispose();
+      uninstallPlugin("readDisplay");
+    }
+  });
+
   it("sums, clamps and limits one-input controls", () => {
     expect(inletValue({ signal: "control", min: -1, max: 1 }, .5, [.2, .4])).toBe(1);
     expect(inletValue({ signal: "control", accepts: "one" }, .4, [.1, .3])).toBe(.5);

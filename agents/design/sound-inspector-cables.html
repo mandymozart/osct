@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="en" data-scheme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Claw · Inspector cable studies</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:light;--text:#222;--muted:#616161;--line:#d4d4d4;--surface:#fff;--head:#f3f3f3;--control:#fafafa;--pressed:#e5e5e5;--desk:#e9e9e9;--signal:#278843;--signal-fill:#e7f4e9;font:14px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--text);background:var(--desk)}
+:root[data-scheme=dark]{color-scheme:dark;--text:#f3f3f3;--muted:#aaa;--line:#484848;--surface:#2c2c2c;--head:#242424;--control:#353535;--pressed:#464646;--desk:#1d1d1d;--signal:#73cc86;--signal-fill:#304c35}
+body{margin:0}button,input,select{font:inherit;color:inherit}button,select,input[type=number]{background:var(--control);border:1px solid var(--line);border-radius:2px;min-height:25px}
+button,select{cursor:pointer}button:hover,select:hover{border-color:var(--muted)}:focus-visible{outline:2px solid var(--text);outline-offset:2px}
+header,main{max-width:1340px;margin:auto;padding:0 clamp(16px,3vw,44px)}
+header{padding-top:26px;padding-bottom:17px;display:flex;justify-content:space-between;align-items:start;gap:16px}h1{font-size:clamp(22px,3vw,32px);letter-spacing:-.035em;font-weight:620;line-height:1.12;margin:0}header p{margin:.55rem 0 0;color:var(--muted);max-width:720px}nav,.tools{display:flex;flex-wrap:wrap;gap:4px}nav{align-items:center;margin:0 0 23px}nav button,.tools button{font-size:12px;padding:3px 10px;min-height:28px}button[aria-pressed=true]{background:var(--pressed);border-color:var(--muted)}
+#studies{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));align-items:start;gap:clamp(12px,1.6vw,23px);padding-bottom:42px}.study{min-width:0;max-width:400px;width:100%}.study h2{font-size:16px;font-weight:600;margin:0 0 3px}.note{color:var(--muted);font-size:12px;min-height:3.1em;margin:0 0 12px}
+.panel{position:relative;display:flex;flex-direction:column;background:var(--surface);border:1px solid var(--line);box-shadow:0 2px 8px #0001;color:var(--text);font-size:12px}.bar{display:flex;align-items:center;gap:8px;background:var(--head);border-bottom:1px solid var(--line);padding:6px 9px}.grip{display:inline-block;width:8px;height:12px;background:radial-gradient(var(--muted) .85px,transparent 1px) 0 0/4px 4px}.bar b{font-size:12px}.bar small{margin-left:auto;color:var(--muted)}
+.inner{padding:11px 12px}.section{font-size:10px;letter-spacing:.09em;text-transform:uppercase;color:var(--muted);margin:0 0 7px;font-weight:650}.asset{display:flex;align-items:center;gap:10px;margin-bottom:8px}.asset select{min-width:0;flex:1;max-width:100%;padding:2px 5px}
+.wave{width:100%;height:65px;display:block;background:var(--head);border:1px solid var(--line)}.caption{font-size:10px;color:var(--muted);display:flex;justify-content:space-between;gap:5px;margin-top:2px;font-variant-numeric:tabular-nums}.divider{height:1px;background:var(--line);margin:12px -12px 9px}
+.bank{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));align-items:start;gap:5px}.dialbox{min-width:0;text-align:center}.knob{display:inline-flex;align-items:center;flex-direction:column;min-width:42px;cursor:ns-resize;touch-action:none;user-select:none;font-variant-numeric:tabular-nums}.knob svg{width:44px;height:44px;display:block}.knob b,.knob small{font-size:11px;line-height:1.2;white-space:nowrap}.knob small{color:var(--muted);margin:2px 0}.rail,.arc,.mod{fill:none;stroke-linecap:round}.rail{stroke:var(--line);stroke-width:3}.arc{stroke:var(--text);stroke-width:3}.mod{stroke:var(--signal);stroke-width:2}.dot{fill:var(--signal)}
+.socketBtn{background:none;border:1px solid transparent;padding:1px 4px;display:inline-flex;align-items:center;justify-content:center;gap:3px;line-height:1.2;font-size:10px;color:var(--muted);min-height:22px}.socketBtn[aria-expanded=true]{border-color:var(--line);background:var(--signal-fill)}.sock{display:inline-block;flex:none;width:10px;height:10px;border:1.5px solid var(--signal);border-radius:100%;vertical-align:middle;background:var(--surface)}.sock.filled{background:var(--signal);box-shadow:inset 0 0 0 1.5px var(--surface)}.path{display:inline-flex;align-items:center;white-space:nowrap;gap:0}.path svg{width:26px;height:14px;overflow:visible}.path svg path{fill:none;stroke:var(--signal);stroke-width:1.6}.path i{font-style:normal}
+.drawer,.tray{border:1px solid var(--line);margin-top:9px}.drawer h4,.tray h4,.inlet h4{font-size:12px;font-weight:600;margin:0}.grouphead{padding:6px 8px;display:flex;align-items:center;gap:6px;background:var(--head)}.grouphead small{margin-left:auto;color:var(--muted)}.socketbox{padding:7px}.feed{display:flex;gap:6px;align-items:center;min-height:29px}.feed button{font-size:11px;padding:2px 6px}.feed .pick{display:flex;gap:4px;align-items:center;border-color:transparent;background:transparent;text-align:left}.feed .pick.active{border-color:var(--line);background:var(--pressed)}.cut{margin-left:auto;font-size:11px}.mapping{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;margin:6px 0 9px}.mapping label{display:flex;flex-direction:column;font-size:10px;color:var(--muted);gap:2px}.mapping input,.mapping select{color:var(--text);width:100%;min-width:0;padding:2px 4px;font-size:12px;font-variant-numeric:tabular-nums}.mapping label:last-child{grid-column:span 3}.add{display:flex;gap:4px;margin-top:6px;align-items:center}.add select{min-width:0;flex:1}.add button{padding:2px 7px}.empty{color:var(--muted);font-size:11px;margin:3px 0}
+.inlet{border-top:1px solid var(--line);padding:5px 0}.inrow{display:flex;gap:7px;align-items:center}.inrow h4{min-width:38px}.inrow .knob{flex-direction:row;min-width:65px;gap:3px}.inrow .knob svg,.compact .knob svg{width:30px;height:30px}.inrow .knob small{display:none}.mini-plugs{flex:1;display:flex;gap:2px;flex-wrap:wrap;align-items:center}.mini-plugs button{border:1px solid transparent;background:none;min-height:21px;padding:0 2px;font-size:10px}.mini-plugs button[aria-pressed=true]{background:var(--signal-fill)}.mini-plugs .path svg{width:16px}.inlet .socketbox{margin:4px 0 4px 30px;border-left:2px solid var(--line)}.compact{gap:2px}.tray{margin:22px -12px -11px;border-left:0;border-right:0;border-bottom:0;min-height:185px}.tray .feed{min-height:24px}.tray .grouphead select{margin-left:auto;max-width:48%}.tray .add{border-top:1px solid var(--line);padding-top:7px}.sr{position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden}
+@media(max-width:750px){header{align-items:start;flex-direction:column}.note{min-height:0}#studies{gap:25px}}@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
+[data-plug]{cursor:grab;touch-action:none;user-select:none;min-height:20px}
+html.patching,html.patching *{cursor:grabbing}
+html.patching .socketBtn[data-accept]{outline:1px solid var(--signal);outline-offset:1px}
+html.patching .socketBtn[data-over]{background:var(--signal-fill);outline-width:2px}
+#drag-wire{position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;z-index:50;overflow:visible}
+#drag-wire[hidden]{display:none}
+#drag-wire path{fill:none;stroke:var(--signal);stroke-width:2;stroke-linecap:round}
+#drag-wire circle{stroke:var(--signal);stroke-width:2;fill:var(--surface)}
+</style>
+</head>
+<body>
+<header><div><h1>Inspector cable studies</h1><p>Three ways to patch the same sampler. Turn a knob to edit its base value. Use a socket to edit its cables. Drag a connected plug to another socket, or drop it in empty space to disconnect.</p></div>
+<div class="tools"><button id="run" type="button" aria-pressed="false">Run LFOs</button><button id="theme" type="button">Night</button></div></header>
+<main><nav aria-label="View studies"><button data-view="all" aria-pressed="true">Compare all</button><button data-view="A">A · Socket drawer</button><button data-view="B">B · Inlet list</button><button data-view="C">C · Cable tray</button></nav><div id="studies"></div></main>
+<svg id="drag-wire" aria-hidden="true" hidden><path/><circle r="4"/></svg>
+<div id="announce" class="sr" aria-live="polite"></div>
+<script>
+"use strict";
+const specs={
+  start:{label:"Start",min:0,max:1,base:.1,initial:.1},
+  length:{label:"Length",min:0,max:1,base:.5,initial:.5},
+  pitch:{label:"Pitch",min:-24,max:24,base:0,initial:0},
+  pan:{label:"Pan",min:-1,max:1,base:0,initial:0}
+};
+const studies={
+  A:{name:"Socket drawer",note:"One socket under each knob. Opening an inlet reveals its cables and one mapping at a time."},
+  B:{name:"Inlet list",note:"Sources sit beside their inlet. Each row can stay open for comparing mappings, at the cost of vertical space."},
+  C:{name:"Cable tray",note:"A single tray holds every cable and its endpoints. Mapping stays in one place while you switch cables."}
+};
+const sources=["Cross 1","Cross 2","Macro"];const samples=[{name:"PolygrowthPhenomenon.wav",duration:24.77},{name:"Short sample.wav",duration:6}];
+let file=0, tick=0, playing=false, view="all", serial=3;
+const wires=[{id:1,source:"Cross 1",at:"start",depth:.35,low:0,high:.35,curve:"linear"},{id:2,source:"Cross 2",at:"length",depth:.5,low:-.25,high:.25,curve:"ease-in"},{id:3,source:"Macro",at:"length",depth:.2,low:0,high:.2,curve:"linear"}];
+const selected={A:"length",B:"length",C:"length"},active={A:2,B:2,C:2},openB=new Set(["length"]);
+const root=document.querySelector("#studies"), id=(n,k)=>n+"-"+k, clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const seconds=n=>(Math.round((n+Number.EPSILON*Math.abs(n))*100)/100).toFixed(2)+" s";
+const timeInlet=k=>k==="length"||k==="start";
+const show=(k,v)=>timeInlet(k)?seconds(v*samples[file].duration):k==="pitch"?Number(v.toFixed(2))+" st":v.toFixed(2);
+const fmt=v=>Number(v.toFixed(4));const feeds=k=>wires.filter(w=>w.at===k);
+function signal(n){return n==="Macro"?.5:(1+Math.sin(tick*(n==="Cross 1"?1.2:2.1)+(n==="Cross 1"?0:1)))/2}
+function live(k){const s=specs[k];let v=s.base;if(playing)for(const w of feeds(k)){const a=signal(w.source);const t=w.curve==="ease-in"?a*a:w.curve==="ease-out"?a*(2-a):a;v+=w.depth*(w.low+(w.high-w.low)*t)}return clamp(v,s.min,s.max)}
+function endpoints(k){let lo=specs[k].base,hi=lo;for(const w of feeds(k)){lo+=Math.min(w.low*w.depth,w.high*w.depth);hi+=Math.max(w.low*w.depth,w.high*w.depth)}return [lo,hi].map(v=>clamp(v,specs[k].min,specs[k].max))}
+function point(r,t){const a=(135+270*t)*Math.PI/180;return [24+r*Math.cos(a),24+r*Math.sin(a)]}
+function arc(r,a,b){const p=point(r,a),q=point(r,b);return "M"+p+" A"+r+","+r+" 0 "+((b-a)>.6667?1:0)+" 1 "+q}
+const sock=n=>'<i class="sock '+(n?'filled':'')+'" aria-hidden="true"></i>';
+const plug=w=>'<span class="path" data-plug="'+w.id+'" title="Drag '+w.source+' cable to another socket or drop in empty space to disconnect" aria-hidden="true">'+sock(true)+'<svg viewBox="0 0 28 14"><path d="M0 7 C8 7 13 1 19 5 S24 8 28 7"/></svg></span>';
+function knob(k){return '<span class="knob" tabindex="0" role="slider" aria-label="'+specs[k].label+' base" data-knob="'+k+'" title="Drag vertically. Arrow keys adjust; Shift for fine steps. Double-click to reset."><svg viewBox="0 0 48 48" aria-hidden="true"><path class="rail"/><path class="arc"/><path class="mod"/><circle class="dot" r="2.3"/></svg><b></b><small>'+specs[k].label+'</small></span>'}
+function socket(n,k){const count=feeds(k).length;return '<button class="socketBtn" data-select="'+k+'" aria-label="'+specs[k].label+' socket, '+count+' cables" aria-expanded="'+(n==="B"?openB.has(k):selected[n]===k)+'">'+sock(count)+(count||"+")+'</button>'}
+function mapping(w){return '<div class="mapping">'+[["Depth","depth"],["Range from","low"],["Range to","high"]].map(([label,key])=>'<label>'+label+'<input data-wire="'+w.id+'" data-field="'+key+'" type="number" step="0.05" '+(key==="depth"?'min="-1" max="1"':'')+' value="'+w[key]+'"></label>').join("")+'<label>Curve<select data-wire="'+w.id+'" data-field="curve">'+["linear","ease-in","ease-out"].map(c=>'<option '+(w.curve===c?'selected':'')+'>'+c+'</option>').join("")+'</select></label></div>'}
+function add(n,k){const used=feeds(k).map(w=>w.source),available=sources.filter(s=>!used.includes(s));return available.length?'<div class="add"><select aria-label="Source to connect to '+specs[k].label+'" data-source="'+k+'">'+available.map(s=>'<option>'+s+'</option>').join("")+'</select><button data-attach="'+k+'">Connect</button></div>':'<p class="empty">All three sources connected</p>'}
+function list(n,k,all=false){const ws=all?wires:feeds(k),current=ws.find(w=>w.id===active[n]);return ws.map(w=>'<div class="feed"><button class="pick '+(current===w?'active':'')+'" aria-pressed="'+(current===w)+'" data-pick="'+w.id+'">'+plug(w)+w.source+(all?' → '+specs[w.at].label:' · out')+'</button><button class="cut" data-cut="'+w.id+'" aria-label="Disconnect '+w.source+' from '+specs[w.at].label+'">Disconnect</button></div>').join("")+(ws.length?'':'<p class="empty">No cable connected</p>')+(current?mapping(current):'')}
+function bank(n){return '<div class="bank '+(n==="C"?'compact':'')+'">'+Object.keys(specs).map(k=>'<div class="dialbox">'+knob(k)+'<div>'+socket(n,k)+'</div></div>').join("")+'</div>'}
+function detail(n){const k=selected[n];if(n==="A")return bank(n)+(k?'<div class="drawer"><div class="grouphead">'+sock(feeds(k).length)+'<h4>'+specs[k].label+' cables</h4><small>'+feeds(k).length+' connected</small></div><div class="socketbox">'+list(n,k)+add(n,k)+'</div></div>':'');
+  if(n==="B")return Object.keys(specs).map(key=>'<div class="inlet"><div class="inrow"><h4>'+specs[key].label+'</h4>'+knob(key)+'<div class="mini-plugs">'+feeds(key).map(w=>'<button data-pick="'+w.id+'" aria-pressed="'+(active.B===w.id)+'" aria-label="Edit '+w.source+' cable into '+specs[key].label+'">'+plug(w)+w.source+'</button>').join("")+'</div>'+socket(n,key)+'</div>'+(openB.has(key)?'<div class="socketbox">'+feeds(key).map(w=>'<div class="feed">'+plug(w)+'<b>'+w.source+'</b><button class="cut" data-cut="'+w.id+'" aria-label="Disconnect '+w.source+' from '+specs[key].label+'">Disconnect</button></div>'+mapping(w)).join("")+add(n,key)+'</div>':'')+'</div>').join("");
+  return bank(n)+'<div class="tray"><div class="grouphead"><h4>Cables</h4><select aria-label="Destination for new cable" data-tray-dest>'+Object.keys(specs).map(p=>'<option value="'+p+'" '+(k===p?'selected':'')+'>'+specs[p].label+'</option>').join("")+'</select></div><div class="socketbox">'+list(n,k,true)+add(n,k)+'</div></div>'}
+function panel(n){return '<article class="study" data-study="'+n+'"><h2>'+n+' · '+studies[n].name+'</h2><p class="note">'+studies[n].note+'</p><div class="panel"><div class="bar"><span class="grip" aria-hidden="true"></span><b>Inspector</b><small>Claw / Sampler</small></div><div class="inner"><p class="section">Source</p><div class="asset"><label for="'+id(n,"file")+'">Sample</label><select id="'+id(n,"file")+'" data-file>'+samples.map((f,i)=>'<option value="'+i+'" '+(file===i?'selected':'')+'>'+f.name+'</option>').join("")+'</select></div><canvas class="wave" role="img" aria-label="Illustrative waveform showing the selected start and length"></canvas><div class="caption"><span class="region"></span><span class="end"></span></div><div class="divider"></div><p class="section">Controls</p>'+detail(n)+'</div></div></article>'}
+function render(focus){root.innerHTML=(view==="all"?Object.keys(studies):[view]).map(panel).join("");paint();if(focus)root.querySelector(focus)?.focus({preventScroll:true})}
+function paint(){for(const el of root.querySelectorAll("[data-knob]")){const k=el.dataset.knob,s=specs[k],norm=v=>(v-s.min)/(s.max-s.min),[lo,hi]=endpoints(k);el.setAttribute("aria-valuemin",s.min);el.setAttribute("aria-valuemax",s.max);el.setAttribute("aria-valuenow",fmt(s.base));el.setAttribute("aria-valuetext",show(k,s.base));el.querySelector("b").textContent=show(k,s.base);el.querySelector(".rail").setAttribute("d",arc(15,0,1));el.querySelector(".arc").setAttribute("d",arc(15,0,norm(s.base)));el.querySelector(".mod").setAttribute("d",feeds(k).length?arc(20,norm(lo),norm(hi)):"");const dot=el.querySelector(".dot"),[x,y]=point(20,norm(live(k)));dot.setAttribute("cx",x);dot.setAttribute("cy",y);dot.style.visibility=feeds(k).length?"visible":"hidden"}
+  for(const panel of root.querySelectorAll(".panel"))drawWave(panel)}
+function drawWave(panel){const c=panel.querySelector(".wave"),r=c.getBoundingClientRect(),d=window.devicePixelRatio||1,w=Math.max(1,Math.round(r.width)),h=65;if(c.width!==Math.round(w*d)||c.height!==Math.round(h*d)){c.width=Math.round(w*d);c.height=Math.round(h*d)}const ctx=c.getContext("2d"),st=getComputedStyle(document.documentElement);ctx.setTransform(d,0,0,d,0,0);ctx.clearRect(0,0,w,h);const start=live("start"),len=live("length"),end=Math.min(1,start+len);ctx.fillStyle=st.getPropertyValue("--signal-fill");ctx.fillRect(start*w,0,(end-start)*w,h);for(let x=0;x<w;x+=2){const u=x/w;const env=.15+.82*Math.abs(Math.sin(u*(file?11:8)+.7)*Math.cos(u*3));const mag=(.25+.75*Math.abs(Math.sin(u*743)*Math.cos(u*79)))*env*27;ctx.fillStyle=st.getPropertyValue(u>=start&&u<=end?"--text":"--muted");ctx.fillRect(x,32-mag,1,mag*2)}ctx.fillStyle=st.getPropertyValue("--signal");ctx.fillRect(start*w,0,1.5,h);ctx.fillRect(Math.min(w-1.5,end*w),0,1.5,h);const dur=samples[file].duration;panel.querySelector(".region").textContent=seconds(start*dur)+" – "+seconds(end*dur);panel.querySelector(".end").textContent=seconds(dur)}
+function select(n,k){selected[n]=k;active[n]=feeds(k)[0]?.id??null}
+function report(t){document.querySelector("#announce").textContent=t}
+function focusAt(n,selector){return '[data-study="'+n+'"] '+selector}
+function disconnect(w){
+  wires.splice(wires.indexOf(w),1);
+  for(const n of Object.keys(studies))if(active[n]===w.id)active[n]=feeds(w.at)[0]?.id??null;
+  report(w.source+" disconnected from "+specs[w.at].label);
+}
+const dragWire=document.querySelector("#drag-wire");
+let patch=null, suppressPlugClick=false;
+function clearPatch(){
+  if(!patch)return;
+  const {el,pointerId}=patch;patch=null;
+  if(el.hasPointerCapture(pointerId))el.releasePointerCapture(pointerId);
+  dragWire.hidden=true;dragWire.setAttribute("hidden","");document.documentElement.classList.remove("patching");
+  for(const socket of root.querySelectorAll("[data-accept],[data-over]")){delete socket.dataset.accept;delete socket.dataset.over}
+}
+function drawCable(x,y){
+  const dx=x-patch.x,dy=y-patch.y;
+  dragWire.querySelector("path").setAttribute("d","M"+patch.x+" "+patch.y+" C"+(patch.x+dx*.45)+" "+(patch.y+Math.min(25,Math.abs(dy)*.3+6))+" "+(x-dx*.35)+" "+y+" "+x+" "+y);
+  const end=dragWire.querySelector("circle");end.setAttribute("cx",x);end.setAttribute("cy",y);
+}
+root.addEventListener("pointerdown",e=>{
+  const el=e.target.closest("[data-plug]");if(!el||e.button!==0||!e.isPrimary)return;
+  const wire=wires.find(w=>w.id===+el.dataset.plug);if(!wire)return;
+  patch={el,wire,n:el.closest(".study").dataset.study,x:e.clientX,y:e.clientY,pointerId:e.pointerId,moved:false};
+  el.setPointerCapture(e.pointerId);
+});
+root.addEventListener("pointermove",e=>{
+  if(!patch||e.pointerId!==patch.pointerId)return;
+  if(!patch.moved){
+    if(Math.hypot(e.clientX-patch.x,e.clientY-patch.y)<6)return;
+    patch.moved=true;document.documentElement.classList.add("patching");dragWire.removeAttribute("hidden");
+    for(const socket of root.querySelectorAll("[data-select]")){
+      if(!feeds(socket.dataset.select).some(w=>w!==patch.wire&&w.source===patch.wire.source))socket.dataset.accept="";
+    }
+  }
+  drawCable(e.clientX,e.clientY);
+  const hit=document.elementFromPoint(e.clientX,e.clientY)?.closest("[data-select][data-accept]");
+  for(const socket of root.querySelectorAll("[data-over]"))delete socket.dataset.over;
+  if(hit)hit.dataset.over="";
+});
+root.addEventListener("pointerup",e=>{
+  if(!patch||e.pointerId!==patch.pointerId)return;
+  const {wire,n,moved}=patch;
+  if(!moved){clearPatch();return}
+  // The pointer is captured on the plug; hit-test at the release position for its destination.
+  const hit=document.elementFromPoint(e.clientX,e.clientY),socket=hit?.closest("[data-select]");
+  const allowed=socket?.hasAttribute("data-accept"),dest=socket?.dataset.select,old=wire.at;
+  clearPatch();suppressPlugClick=true;setTimeout(()=>suppressPlugClick=false,0);
+  if(dest&&allowed){
+    if(dest===old)return;
+    wire.at=dest;
+    for(const study of Object.keys(studies))if(active[study]===wire.id){selected[study]=dest}
+    const targetStudy=socket.closest(".study").dataset.study;
+    selected[targetStudy]=dest;active[targetStudy]=wire.id;if(targetStudy==="B")openB.add(dest);
+    report(wire.source+" moved from "+specs[old].label+" to "+specs[dest].label);
+    render(focusAt(targetStudy,'[data-select="'+dest+'"]'));
+  }else if(hit&&!socket&&!hit.closest("button, select, input, label, [data-knob], [data-plug], .mapping, nav, header")){
+    disconnect(wire);render(focusAt(n,'[data-select="'+old+'"]'));
+  }
+});
+root.addEventListener("pointercancel",clearPatch);root.addEventListener("lostpointercapture",clearPatch);
+document.addEventListener("keydown",e=>{if(e.key==="Escape"&&patch){clearPatch();e.preventDefault()}});
+root.addEventListener("click",e=>{if(suppressPlugClick){e.preventDefault();e.stopImmediatePropagation()}},true);
+root.addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;const n=b.closest(".study").dataset.study;
+  if(b.dataset.select){const k=b.dataset.select;if(n==="B"){openB.has(k)?openB.delete(k):openB.add(k);select(n,k)}else if(n==="A"&&selected.A===k)selected.A=null;else select(n,k);render(focusAt(n,'[data-select="'+k+'"]'));return}
+  if(b.dataset.pick){const w=wires.find(w=>w.id===+b.dataset.pick);selected[n]=w.at;active[n]=w.id;if(n==="B")openB.add(w.at);render(focusAt(n,'[data-pick="'+w.id+'"]'));return}
+  if(b.dataset.attach){const k=b.dataset.attach,src=b.parentNode.querySelector("select").value;if(feeds(k).some(w=>w.source===src))return;const w={id:++serial,at:k,source:src,depth:.5,low:0,high:timeInlet(k)?.25:specs[k].max/2,curve:"linear"};wires.push(w);active[n]=w.id;selected[n]=k;report(src+" connected to "+specs[k].label);render(focusAt(n,'[data-cut="'+w.id+'"]'));return}
+  if(b.dataset.cut){const i=wires.findIndex(w=>w.id===+b.dataset.cut);if(i<0)return;const w=wires[i];disconnect(w);render(focusAt(n,'[data-select="'+w.at+'"]'))}});
+root.addEventListener("change",e=>{const el=e.target,n=el.closest(".study")?.dataset.study;if(!n)return;if(el.hasAttribute("data-file")){file=+el.value;render(focusAt(n,"[data-file]"));return}
+  if(el.hasAttribute("data-tray-dest")){select(n,el.value);render(focusAt(n,"[data-tray-dest]"));return}if(el.dataset.wire){const w=wires.find(w=>w.id===+el.dataset.wire),k=el.dataset.field;if(k==="curve")w.curve=el.value;else if(el.value!==""&&Number.isFinite(el.valueAsNumber))w[k]=k==="depth"?clamp(el.valueAsNumber,-1,1):el.valueAsNumber;render(focusAt(n,'[data-wire="'+w.id+'"][data-field="'+k+'"]'))}});
+let drag=null;root.addEventListener("pointerdown",e=>{const k=e.target.closest("[data-knob]");if(!k||e.button!==0)return;e.preventDefault();k.focus({preventScroll:true});drag={k:k.dataset.knob,y:e.clientY,v:specs[k.dataset.knob].base,id:e.pointerId};k.setPointerCapture(e.pointerId)});
+root.addEventListener("pointermove",e=>{if(!drag||drag.id!==e.pointerId)return;const s=specs[drag.k];s.base=clamp(drag.v+(drag.y-e.clientY)/130*(s.max-s.min)*(e.shiftKey?.1:1),s.min,s.max);paint()});for(const ev of ["pointerup","pointercancel","lostpointercapture"])root.addEventListener(ev,()=>drag=null);
+root.addEventListener("dblclick",e=>{const k=e.target.closest("[data-knob]")?.dataset.knob;if(k){specs[k].base=specs[k].initial;paint()}});
+root.addEventListener("keydown",e=>{const k=e.target.closest("[data-knob]")?.dataset.knob;if(!k)return;const s=specs[k],d=(s.max-s.min)*(e.shiftKey?.001:.01);if(e.key==="Home")s.base=s.min;else if(e.key==="End")s.base=s.max;else if(["ArrowUp","ArrowRight"].includes(e.key))s.base=clamp(s.base+d,s.min,s.max);else if(["ArrowDown","ArrowLeft"].includes(e.key))s.base=clamp(s.base-d,s.min,s.max);else return;e.preventDefault();paint()});
+document.querySelector("nav").onclick=e=>{const b=e.target.closest("[data-view]");if(!b)return;view=b.dataset.view;for(const opt of document.querySelectorAll("[data-view]"))opt.setAttribute("aria-pressed",opt===b);render()};
+document.querySelector("#theme").onclick=e=>{const dark=document.documentElement.dataset.scheme!=="dark";document.documentElement.dataset.scheme=dark?"dark":"light";e.target.textContent=dark?"Day":"Night";paint()};
+let timer;document.querySelector("#run").onclick=e=>{playing=!playing;e.target.setAttribute("aria-pressed",playing);e.target.textContent=playing?"Stop LFOs":"Run LFOs";if(playing){timer=setInterval(()=>{if(!document.hidden){tick+=.05;paint()}},50)}else{clearInterval(timer);paint()}};
+window.addEventListener("resize",paint);render();
+</script></body></html>

@@ -1,0 +1,117 @@
+type DecodedSample = Pick<AudioBuffer, "duration" | "sampleRate" | "length" | "numberOfChannels" | "getChannelData">;
+
+export interface SamplePeaks {
+  duration: number;
+  sampleRate: number;
+  low: Float32Array;
+  high: Float32Array;
+}
+
+/** Min/max across channels preserves isolated transients and avoids stereo phase cancellation. */
+export function samplePeaks(buffer: DecodedSample, columns = 2048): SamplePeaks {
+  const count = Math.min(columns, buffer.length);
+  const low = new Float32Array(count).fill(Infinity);
+  const high = new Float32Array(count).fill(-Infinity);
+  for (let channel = 0; channel < buffer.numberOfChannels; channel++) {
+    const data = buffer.getChannelData(channel);
+    let i = 0;
+    for (let x = 0; x < count; x++) {
+      const stop = Math.floor((x + 1) * data.length / count);
+      let min = low[x], max = high[x];
+      for (; i < stop; i++) {
+        min = Math.min(min, data[i]);
+        max = Math.max(max, data[i]);
+      }
+      low[x] = min; high[x] = max;
+    }
+  }
+  return { duration: buffer.duration, sampleRate: buffer.sampleRate, low, high };
+}
+
+type Load = (url: string, signal: AbortSignal) => Promise<SamplePeaks>;
+
+/** One decode for all visible faces. Only the small peak arrays survive a completed request. */
+export function peakCache(load: Load, limit = 24) {
+  const cache = new Map<string, SamplePeaks>();
+  const pending = new Map<string, { controller: AbortController; users: number; ready: Promise<SamplePeaks> }>();
+  return (url: string) => {
+    const peaks = cache.get(url);
+    if (peaks) {
+      cache.delete(url);
+      cache.set(url, peaks);
+      return { ready: Promise.resolve(peaks), release() {} };
+    }
+    let request = pending.get(url);
+    if (!request) {
+      const controller = new AbortController();
+      const ready = load(url, controller.signal).then(result => {
+        if (!controller.signal.aborted) {
+          cache.set(url, result);
+          if (cache.size > limit) cache.delete(cache.keys().next().value!);
+        }
+        return result;
+      }).finally(() => { if (pending.get(url)?.controller === controller) pending.delete(url); });
+      request = { controller, users: 0, ready };
+      pending.set(url, request);
+    }
+    const active = request;
+    active.users++;
+    return { ready: active.ready, release() {
+      if (--active.users === 0 && pending.get(url) === active) {
+        pending.delete(url);
+        active.controller.abort();
+      }
+    } };
+  };
+}
+
+export const loadSamplePeaks = peakCache(async (url, signal) => {
+  const response = await fetch(url, { signal });
+  if (!response.ok) throw new Error(`Audio returned ${response.status}`);
+  const bytes = await response.arrayBuffer();
+  signal.throwIfAborted();
+  // Decodes with no audio output or autoplay permission, even before the stage is running.
+  const decoder = new OfflineAudioContext(1, 1, 44100);
+  const buffer = await decoder.decodeAudioData(bytes);
+  signal.throwIfAborted();
+  return samplePeaks(buffer);
+});
+
+interface WindowValues {
+  start?: number;
+  length?: number;
+  attack?: number;
+  release?: number;
+  pitch?: number;
+  reverse?: number;
+}
+
+export interface SampleWindow { start: number; attackEnd: number; releaseStart: number; releaseEnd: number; end: number }
+
+/** Start and length are in source time. The sampler's envelope is in playback time. */
+export function sampleWindow(sample: Pick<SamplePeaks, "duration" | "sampleRate">, values: WindowValues): SampleWindow {
+  const duration = sample.duration;
+  const rate = 2 ** ((values.pitch ?? 0) / 12);
+  const start = Math.max(0, Math.min(duration - 1 / sample.sampleRate, (values.start ?? 0) * duration));
+  const release = Math.max(0, values.release ?? 0) * rate;
+  const end = Math.min(duration, start + Math.max(0, values.length ?? duration) + release);
+  const releaseStart = Math.max(start, end - release);
+  const fraction = (time: number) => values.reverse ? (duration - time) / duration : time / duration;
+  return {
+    start: fraction(start),
+    attackEnd: fraction(start + Math.max(0, values.attack ?? 0) * rate),
+    releaseStart: fraction(releaseStart),
+    releaseEnd: fraction(releaseStart + release),
+    end: fraction(end),
+  };
+}
+
+/** The sampler uses setTargetAtTime with attack/3 and release/5. Release starts at the attained level. */
+export function sampleEnvelope(range: SampleWindow, position: number): number {
+  const elapsed = Math.abs(position - range.start);
+  const sustain = Math.abs(range.releaseStart - range.start);
+  const attack = Math.abs(range.attackEnd - range.start);
+  const release = Math.abs(range.releaseEnd - range.releaseStart);
+  const level = attack > 0 ? -Math.expm1(-3 * Math.min(elapsed, sustain) / attack) : 1;
+  return release > 0 && elapsed > sustain ? level * Math.exp(-5 * (elapsed - sustain) / release) : level;
+}

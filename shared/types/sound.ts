@@ -24,9 +24,25 @@ export function defaultFace(item: InterfaceItem, order: number, _kind: "node" | 
   return { control, port: true, order };
 }
 
+/** A read-only editor view over the registered audio source. Bindings name the module's control inlets.
+ * start is normalized, length/attack/release are seconds, and pitch is in semitones.
+ * playhead and reverse name runtime readings: file position (0..1, absent while idle) and direction (0/1). */
+export interface SampleWaveformDisplay {
+  kind: "sampleWaveform";
+  source: "src";
+  start?: string;
+  length?: string;
+  attack?: string;
+  release?: string;
+  pitch?: string;
+  playhead?: string;
+  reverse?: string;
+}
+
 export interface SoundModuleSpec extends Pick<NodeTypeSpec, "src"> {
   description: string;
   label?: string;
+  displays?: Record<string, SampleWaveformDisplay>;
   fields?: Record<string, { kind: "audio" | "toggle" | "choice"; label: string; options?: string[] }>;
   interface: Record<string, InterfaceItem>;
 }
@@ -142,6 +158,27 @@ export function soundSpecProblems(type: string, spec: unknown): string[] {
   if (spec.fields !== undefined && (!isObject(spec.fields) || Object.values(spec.fields).some(field =>
     !isObject(field) || typeof field.label !== "string" || !["audio","toggle","choice"].includes(String(field.kind)) ||
     (field.kind === "choice" && (!Array.isArray(field.options) || !field.options.length || !field.options.every(v => typeof v === "string")))))) return ["Invalid sound fields"];
+  if (spec.displays !== undefined) {
+    if (!isObject(spec.displays)) return ["Invalid sound displays"];
+    const inlets = spec.interface;
+    for (const [id, display] of Object.entries(spec.displays)) {
+      if (!/^[a-z][a-zA-Z0-9]*$/.test(id) || id in inlets) return [`Invalid sound display name "${id}"`];
+      if (!isObject(display) || display.kind !== "sampleWaveform" || display.source !== "src" || spec.src !== "audio")
+        return [`Sound display "${id}" needs a registered audio source`];
+      for (const key of ["start", "length", "attack", "release", "pitch"]) {
+        const name = display[key];
+        if (name === undefined) continue;
+        const port = typeof name === "string" && Object.prototype.hasOwnProperty.call(inlets, name) ? inlets[name] : undefined;
+        if (!isObject(port) || port.signal !== "control" || port.direction === "out")
+          return [`Sound display "${id}.${key}" needs a control inlet`];
+      }
+      for (const key of ["playhead", "reverse"]) {
+        const name = display[key];
+        if (name !== undefined && (typeof name !== "string" || !/^[a-z][a-zA-Z0-9]*$/.test(name) || name in inlets))
+          return [`Invalid runtime reading for "${id}.${key}"`];
+      }
+    }
+  }
   return [];
 }
 // A book is validated synchronously before its executable plugins load.

@@ -1,7 +1,7 @@
 import { flushSync, mount, unmount } from "svelte";
 import { expect, it, vi } from "vitest";
 import { SOUND_MODULES, type SoundData } from "@shared/types/sound";
-import Knob from "../components/Knob.svelte";
+import Knob from "../components/faces/Knob.svelte";
 import Fields from "../panels/SoundModuleFields.svelte";
 import { compoundView } from "../logic/sound-compound";
 import { project } from "../logic/project";

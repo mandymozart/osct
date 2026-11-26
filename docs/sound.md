@@ -49,3 +49,21 @@ Select sound cards and choose **Create node face from selection** to make a modu
 Use **Assign to controls** on a control source to feed several inputs. Each control wire has its own depth, range and curve. Macro outputs, LFOs and the two axes of a stick can also feed numeric settings on plugin nodes, components, materials and post-processing passes. A pass takes its values through its live update hook. A numeric plugin spec can request a scrub field, slider or knob.
 
 In the body face, choose an Interface item and pick the meshes for its zone. Choose a gesture, bounds, and optionally a spring return or animation clip. Name Blender meshes `pore.<signal>.<name>` and actions `drive.<name>` to get mapping suggestions. Scrubbed clips contribute offsets from their first frame, so two controls can animate the same part.
+
+## Sample waveform face
+
+The editor UI kit keeps its sound-face components in `editor/src/lib/components/faces/`. A plugin can add a named read-only display to its registration.
+
+```ts
+displays: {
+  waveform: {
+    kind: "sampleWaveform", source: "src",
+    start: "start", length: "length", attack: "attack", release: "release",
+    pitch: "pitch", playhead: "playhead", reverse: "reversed",
+  },
+},
+```
+
+The source is the plugin's registered audio file. Only bind the controls and runtime readings the module provides. Start and playhead are fractions of the original recording. Length, attack and release are in seconds. Pitch is in semitones. A plugin can supply a position from its runtime `read` hook during playback and return `undefined` while idle.
+
+The Inspector shows the file beneath the sample picker. The region follows the start and length controls, including incoming modulation. The fade overlay shows the envelope and the playhead follows the sample being played. A card's face settings can show the same display in Logic or hide it in the Inspector. The display itself accepts no cables.

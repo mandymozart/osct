@@ -36,12 +36,14 @@
 
 <script lang="ts">
   import { defaultFace, soundModuleSpec } from "@shared/types/sound";
-  import { soundSetting } from "#lib/logic/sound-face.js";
-  import FaceControl from "#lib/components/FaceControl.svelte";
-  import { Handle, Position, useViewport } from "@xyflow/svelte";
+  import { soundSetting, waveformSource, displayBase } from "#lib/logic/sound-face.js";
+  import SampleWaveform from "#lib/components/faces/SampleWaveform.svelte";
+  import FaceControl from "#lib/components/faces/FaceControl.svelte";
+  import { untrack } from "svelte";
+  import { Handle, Position, useUpdateNodeInternals, useViewport } from "@xyflow/svelte";
   import { contentUrl } from "@engine/content/game-config";
   import Icon from "#lib/components/Icon.svelte";
-  import { BOX_HEAD, DISPLAY_ROW, DIVIDER, PORT_ROW, handleId, rowsOf, type FlowPort } from "#lib/logic/flow.js";
+  import { BOX_HEAD, DISPLAY_ROW, DIVIDER, PORT_ROW, WAVEFORM_ROW, handleId, rowsOf, waveformRows, type FlowPort } from "#lib/logic/flow.js";
   import { LABEL_ZOOM, SIGNAL_STYLES, signalToken } from "#lib/logic/signals.js";
 
   /**
@@ -79,7 +81,18 @@
   const headIns = $derived(box.ports.filter(p => p.dir === "in" && !rows.ins.includes(p)));
   const headOuts = $derived(box.ports.filter(p => p.dir === "out" && !rows.outs.includes(p)));
   const headTop = (i: number, n: number) => (box.folded ? BOX_HEAD / 2 : ((i + 1) / (n + 1)) * BOX_HEAD);
-  const rowTop = (i: number) => BOX_HEAD + i * PORT_ROW + PORT_ROW / 2;
+  const waveforms = $derived(box.folded ? [] : waveformRows(node, rows));
+  const refreshPins = useUpdateNodeInternals();
+  // Reordering a full-width item can move pins without changing the box height.
+  const wavePositions = $derived(waveforms.map(w => w.before).join(","));
+  let lastPositions = "";
+  $effect(() => {
+    if (wavePositions !== lastPositions) {
+      lastPositions = wavePositions;
+      untrack(() => refreshPins(box.id));
+    }
+  });
+  const rowTop = (i: number) => BOX_HEAD + i * PORT_ROW + PORT_ROW / 2 + waveforms.filter(w => w.before <= i).length * WAVEFORM_ROW;
   const KIND_WORD: Record<string, string> = {
     event: "event", rule: "rule", variable: "variable", node: "node", plugin: "plugin", scene: "scene", group: "group", entity: "entity", far: "elsewhere",
   };
@@ -106,8 +119,8 @@
   };
   const pinOf = (p: FlowPort, extra = "") => pinClass(p, extra);
   const displayRows = $derived(box.folded ? [] : box.rows);
-  const dividerTop = $derived(BOX_HEAD + rows.count * PORT_ROW + DIVIDER / 2);
-  const displayTop = (i: number) => BOX_HEAD + rows.count * PORT_ROW + DIVIDER + i * DISPLAY_ROW;
+  const dividerTop = $derived(BOX_HEAD + rows.count * PORT_ROW + waveforms.length * WAVEFORM_ROW + DIVIDER / 2);
+  const displayTop = (i: number) => BOX_HEAD + rows.count * PORT_ROW + waveforms.length * WAVEFORM_ROW + DIVIDER + i * DISPLAY_ROW;
 
   const face = (p: FlowPort) => {
     const exposed = node?.exposedItems?.[p.label];
@@ -209,6 +222,15 @@
     </span>
     {#if f?.port !== false}<Handle type="source" position={Position.Right} id={handleId(p)} class={pinOf(p)} style={pinStyle(p, rowTop(i))} isConnectable={data.editable} title={portTitle(p)} />{/if}
   {/each}
+  {#each waveforms as wave, i (wave.name)}
+    {#if node?.soundModule}
+      {@const module = node.soundModule}
+      <div class="face-wave" style:top="{BOX_HEAD + wave.before * PORT_ROW + i * WAVEFORM_ROW}px" style:height="{WAVEFORM_ROW}px">
+        <SampleWaveform compact src={waveformSource(module)} display={wave.display}
+          base={key => displayBase(module, key)} read={key => data.readsound?.(box, key)} />
+      </div>
+    {/if}
+  {/each}
   {#if displayRows.length}
     <span class="divider" style:top="{dividerTop}px" aria-hidden="true"></span>
   {/if}
@@ -225,6 +247,7 @@
 </div>
 
 <style>
+  .face-wave { position: absolute; left: .375rem; right: .375rem; padding: 2px 0; box-sizing: border-box; }
   .sound-control { pointer-events: auto; position: relative; z-index: 1; }
   /* The deck's node card (node_card.rs): radius 0.54rem, the control fill, one 1px border in the kind's colour at 55 %, no shadow */
   .box {

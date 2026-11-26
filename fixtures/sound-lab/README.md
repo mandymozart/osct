@@ -32,3 +32,4 @@ Drag the round centre of either cross to turn its LFO frequency. Release it to s
 Select the **Claw** card in Logic. In the Inspector, choose an audio file under **Sample**, then press **Fire** beside **trigger** to hear it through the page mix while the target is found.
 
 Select **voice** in Logic to adjust its **threshold** (dBFS). Above the threshold the detector lowers the **Page** mix, including new sounds connected to Page. The video feeds **Master** directly, so its voice keeps its level. Attack and release control how quickly the background falls and returns.
+The sampler's read-only waveform appears below **Sample** in the Inspector and as a compact strip on Claw's Logic card. Fire **targetFound** to run the scene. The two crosses move the live sample start and length over the recorded waveform. Fire Claw's trigger to see the playhead. Attack and release shape the fade overlay.
