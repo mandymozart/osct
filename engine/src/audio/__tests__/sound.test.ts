@@ -70,7 +70,7 @@ describe("sound graph", () => {
         {from:{at:"mix",item:"level"},to:{at:"duck",item:"gain"},range:[0,1],curve:"ease-in"},
         {from:{at:"mix",item:"level"},to:{at:"target@params",item:"spin.speed"},range:[0,100]},
       ],
-    },{...audio,parameters:new Map([["target@params",{items:{"spin.speed":{signal:"control",min:0,max:100,default:0}},update}]])});
+    },{...audio,parameters:new Map([["target@params",{items:{"spin.speed":{signal:"control",min:0,max:100,default:0}, independent:{signal:"control",default:3,min:0,max:8}},update}]])});
     graph.tick(.01); graph.tick(.01);
     expect(graph.live.get("duck")?.values.gain).toBe(.25);
     expect(update).toHaveBeenLastCalledWith({"spin.speed":50});

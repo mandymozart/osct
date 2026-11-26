@@ -137,14 +137,24 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
         .map(([name, item]) => [name, { item, sum: 0 }])));
 
     }
+    const wired = new Map<string, Set<string>>();
+    for (const link of sound.links) {
+      const port = resolveSoundPort(link.to, sound.compounds);
+      if (!port || !options.parameters?.has(port.at)) continue;
+      const items = wired.get(port.at) ?? new Set<string>();
+      items.add(port.item);
+      wired.set(port.at, items);
+    }
     for (const [at, binding] of options.parameters ?? []) {
       if (modules.has(at)) continue;
-      const spec = { description:"Plugin parameters",interface:binding.items };
+      const items = Object.entries(binding.items).filter(([name]) => wired.get(at)?.has(name));
+      if (!items.length) continue;
+      const spec = { description: "Plugin parameters", interface: Object.fromEntries(items) };
       const state: SoundLive = {values:{},fired:{}};
       const runtime: Runtime = {tick:() => binding.update(state.values),dispose() {}};
       modules.set(at,{spec,settings:{},live:state,runtime});
       live.set(at,state);
-      inlets.set(at,new Map(Object.entries(binding.items).map(([name,item]) => [name,{item,sum:0}])));
+      inlets.set(at,new Map(items.map(([name,item]) => [name,{item,sum:0}])));
     }
     sessionOutput.connect(modules.get("master")!.runtime.input!);
     if (!sound.links.some(link => "item" in link.from && link.from.at === "page" &&
