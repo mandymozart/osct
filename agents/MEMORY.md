@@ -12,6 +12,9 @@ outcome in the line (or move it into a dated decision block).
 - A port and a control are two switches per item and face (a pin a wire plugs into · a knob or button you set by hand).
 - **Everything the reader shows is playable** (Tilman: *"in osct everything is playable we define in the reader there is no
   show"*) → the body face is the reader's control surface; what is not on it is reached only in the editor.
+- **A pore wins over the node's tap** (Tilman: *"pore wins today. so we can add multi hit zone onto a model"*): each pore is
+  its own hit zone with its own event; a touch elsewhere on the model is still the node's `tap`.
+- Macros: one control source wired to many values; a wire carries depth, optionally a from–to range and a curve (proposal).
 - Pores are placed freely by clicking on a model (Tilman: *"beautiful … create without blender"*) or read from a Blender
   model by name; a mapping tool suggests, accepts and corrects, and mappings stay editable after the Interface exists.
   Motion from Blender: a clip per control, scrubbed by the value (proposal, untested).
