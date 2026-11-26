@@ -29,6 +29,7 @@ import { Subtitles } from "./subtitles";
 import { endTap, holdMedia, releaseMedia, restoreSound, setMediaSound } from "./media";
 import { textureMedia } from "./textures";
 import { holdFeedbacks } from "./feedback";
+import { createSoundGesture } from "./sound-gesture";
 import { onAppUi } from "./ui";
 import { ArView } from "./view";
 import { numericPassInputs, numericPluginInputs } from "@shared/types/plugin-inputs";
@@ -885,20 +886,18 @@ export class ArScene implements IArScene {
     const { pore, node, at } = hit;
     const items = soundModuleSpec(node.module.module)!.interface;
     const ids = pore.gesture === "tilt" && pore.yItem ? [pore.item, pore.yItem] : [pore.item];
-    const origin = ids.map(id => this.sceneSound?.base(at, id) ?? Number(node.module.values?.[id] ?? items[id].default ?? 0));
+    const axes = ids.map(id => ({
+      value: this.sceneSound?.base(at, id) ?? Number(node.module.values?.[id] ?? items[id].default ?? 0),
+      min: Math.max(items[id].min ?? 0, pore.range?.[0] ?? -Infinity),
+      max: Math.min(items[id].max ?? 1, pore.range?.[1] ?? Infinity),
+    }));
+    const drag = createSoundGesture(pore.gesture, axes, !!pore.spring, values =>
+      this.sceneSound?.tune(at, Object.fromEntries(ids.map((id, i) => [id, values[i]]))));
     const x = event.clientX, y = event.clientY;
-    const set = (values: number[]) => this.sceneSound?.tune(at, Object.fromEntries(ids.map((id, i) => [id, values[i]])));
     this.dragSound = {
       id: event.pointerId, target: node.target,
-      move: e => {
-        const dx = (e.clientX - x) / 140, dy = (y - e.clientY) / 140;
-        set(ids.map((id, i) => {
-          const min = Math.max(items[id].min ?? 0,pore.range?.[0] ?? -Infinity), max = Math.min(items[id].max ?? 1,pore.range?.[1] ?? Infinity);
-          const change = pore.gesture === "pull" || i === 1 ? dy : pore.gesture === "turn" ? dx + dy : dx;
-          return Math.min(max, Math.max(min, origin[i] + change * (max - min)));
-        }));
-      },
-      end: () => { if (pore.spring) set(origin); },
+      move: e => drag.move(e.clientX - x, e.clientY - y),
+      end: drag.end,
     };
     event.preventDefault();
     event.stopImmediatePropagation();

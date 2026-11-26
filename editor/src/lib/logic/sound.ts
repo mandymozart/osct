@@ -112,3 +112,10 @@ export function connectSound(sound: SoundData, source: PortSpec, target: PortSpe
   });
   return { ...sound, links: [...links, link] };
 }
+
+/** Change one assigned wire's mapping. An absent patch disconnects it. */
+export function editSoundLink(sound: SoundData, link: SoundLink, patch?: Partial<Pick<SoundLink, "depth" | "range" | "curve">>): SoundData {
+  const links = patch === undefined ? sound.links.filter(item => item !== link)
+    : sound.links.map(item => item === link ? { ...item, ...patch } : item);
+  return { ...sound, links };
+}

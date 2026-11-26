@@ -1,6 +1,8 @@
+import { updateFace } from "../sound-face";
+import { resolveSoundPort, defaultFace } from "@shared/types/sound";
 import { describe, expect, it } from "vitest";
 import type { SoundData } from "@shared/types/sound";
-import { connectSound } from "../sound";
+import { connectSound, editSoundLink } from "../sound";
 import { compoundView, wrapSound } from "../sound-compound";
 import { project } from "../project";
 import type { PortSpec } from "../types";
@@ -52,6 +54,33 @@ describe("sound in the Logic canvas", () => {
         from: expect.arrayContaining(["border:in"]), to: expect.arrayContaining([member])
       }));
     }
+  });
+
+  it("unwraps nested public ports back to the assigned inlet and preserves its wire mapping", () => {
+    const at = "dial", item = "out";
+    const source: PortSpec = { signal:"control", dir:"out", id:item,label:item,sound:{at,item} };
+    const inlet: PortSpec = { signal:"control", dir:"in", id:"gain",label:"gain",sound:{at:"amp",item:"gain"} };
+    const connected = connectSound({modules:{dial:{module:"macro"},amp:{module:"vca"}},links:[]},source,inlet)!;
+    const assigned = editSoundLink(connected, connected.links[0], {depth:-.4, range:[.1,.9], curve:"ease-out"});
+    expect(assigned.links[0]).toMatchObject({ depth: -.4, range: [.1,.9], curve: "ease-out" });
+    expect(connected.links[0]).toMatchObject({ depth: 1 });
+    const view = project({scenes:[{id:"s",label:"S",targets:[],sound:assigned}]},{level:"scene",scene:"s"});
+    const first = wrapSound(assigned,view.nodes.filter(n=>n.soundAddress==="amp"))!;
+    const second = wrapSound(first.sound,compoundView(view,first.sound).nodes.filter(n=>n.soundAddress===first.id))!;
+    const wire = second.sound.links[0];
+    expect({...wire,to:resolveSoundPort(wire.to,second.sound.compounds)}).toEqual(assigned.links[0]);
+    expect(first.sound.links[0].to.at).toBe(first.id);
+  });
+
+  it("keeps node and Inspector derivatives independent and removes restored defaults", () => {
+    const base = {signal:"control"} as const;
+    const card = defaultFace(base,0,"node"), inspector = defaultFace(base,0,"inspector");
+    const node = updateFace({}, "box", "node", "gain", card, {port:false});
+    const both = updateFace(node, "box", "inspector", "gain", inspector, {section:"Mix"});
+    expect(both.box).toEqual({node:{gain:{port:false}},inspector:{gain:{section:"Mix"}}});
+    const one = updateFace(both, "box", "node", "gain", card, {port:true});
+    expect(updateFace(one, "box", "inspector", "gain", inspector, {section:undefined})).toEqual({});
+    expect(both.box.node?.gain.port).toBe(false);
   });
 
   it("rejects mismatched signals and replaces a single inlet's wire", () => {

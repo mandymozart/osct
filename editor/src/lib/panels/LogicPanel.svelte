@@ -1,6 +1,7 @@
 <script lang="ts">
+  import { updateFace } from "#lib/logic/sound-face.js";
   import { compoundView, wrapSound } from "#lib/logic/sound-compound.js";
-  import { connectSound } from "#lib/logic/sound.js";
+  import { connectSound, editSoundLink } from "#lib/logic/sound.js";
   import { defaultFace, soundModuleSpec, FACE_CONTROLS, type FaceItem, type SoundLink, type SoundData } from "@shared/types/sound";
   import { nodeAt, withNode } from "#lib/values.js";
   import { onMount, tick, untrack, type Component } from "svelte";
@@ -421,24 +422,15 @@
   };
   const setFace = (id: string, kind: "node" | "inspector", name: string, patch: Partial<FaceItem>) => {
     const scene = soundScene();
-    const faces = { ...levelCanvas?.faces };
+    let faces = levelCanvas?.faces ?? {};
     const ids = kind === "inspector" && picked.includes(id) ? picked : [id];
     for (const cardId of ids) {
-      const old = faces[cardId] ?? {};
-      const entries = { ...old[kind] };
-      const next = { ...entries[name], ...patch };
       const card = view.nodes.find(n => n.id === cardId);
       const spec = card?.exposedItems ? Object.fromEntries(Object.entries(card.exposedItems).map(([n,i])=>[n,i.spec])) :
         card?.soundModule && soundModuleSpec(card.soundModule.module)?.interface;
       if (!spec || !spec[name]) continue;
       const base = defaultFace(spec[name],Object.keys(spec).indexOf(name),kind);
-      for (const key of Object.keys(next) as (keyof FaceItem)[]) if (next[key] === base[key]) delete next[key];
-      if (Object.keys(next).length) entries[name] = next;
-      else delete entries[name];
-      const updated = { ...old, [kind]: entries };
-      if (!Object.keys(entries).length) delete updated[kind];
-      if (Object.keys(updated).length) faces[cardId] = updated;
-      else delete faces[cardId];
+      faces = updateFace(faces, cardId, kind, name, base, patch);
     }
     const canvas = { ...levelCanvas, faces };
     logicEdit.setCanvas(scene ? { doc:"scene", scene, canvas } : { doc:"experience", canvas });
@@ -477,9 +469,7 @@
     const sound = soundData();
     const link = view.edges.find(edge => edge.id === id)?.sound;
     if (!editable || !sound || !link) return false;
-    const links = patch === undefined ? sound.links.filter(item => item !== link)
-      : sound.links.map(item => item === link ? { ...item, ...patch } : item);
-    logicEdit.setSound(soundScene(), { ...sound, links });
+    logicEdit.setSound(soundScene(), editSoundLink(sound, link, patch));
     return true;
   };
   /** The handles that take a wire dragged from a port (the canvas lights them): every port on the other side the op would take */

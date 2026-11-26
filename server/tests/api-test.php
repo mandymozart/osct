@@ -2573,6 +2573,21 @@ try {
     [$status2, $data] = call($api, 'PUT', '/editor/experiences/osct/entities/castle', $entity, $editor);
     check($status === 200 && $status2 === 400 && str_contains($data['error']['message'], 'expression'), 'a set value is an expression, a number or true / false – an object is refused');
     call($api, 'PUT', '/editor/experiences/osct/variables', ['variables' => null], $editor);
+    // Unwrap through the editor's existing Undo: the member and its mapped wire return together.
+    $wire = ['from' => ['at' => 'dial', 'item' => 'out'], 'to' => ['at' => 'amp', 'item' => 'gain'],
+        'depth' => -0.4, 'range' => [0.1, 0.9], 'curve' => 'ease-out'];
+    $unwrapped = ['rules' => [], 'sound' => ['modules' => ['dial' => ['module' => 'macro'], 'amp' => ['module' => 'vca']], 'links' => [$wire]]];
+    $wrapped = $unwrapped;
+    $wrapped['sound']['compounds'] = ['module' => ['members' => ['amp'], 'interface' => ['gain' => $wire['to']]]];
+    $wrapped['sound']['links'][0]['to']['at'] = 'module';
+    [$before] = call($api, 'PUT', '/editor/experiences/osct/logic', ['logic' => $unwrapped], $editor);
+    [$after] = call($api, 'PUT', '/editor/experiences/osct/logic', ['logic' => $wrapped], $editor);
+    [, $log] = call($api, 'GET', '/editor/experiences/osct/changes?limit=1', null, $editor);
+    [$undo] = call($api, 'POST', '/editor/experiences/osct/changes/revert', ['ids' => [$log['changes'][0]['id']], 'apply' => true], $editor);
+    [, $manifest] = call($api, 'GET', '/editor/experiences/osct/draft/latest.json', null, $editor);
+    [, $draft] = call($api, 'GET', "/editor/experiences/osct/draft/{$manifest['build']}/game.config.json", null, $editor);
+    check($before === 200 && $after === 200 && $undo === 200 && $draft['experience']['logic'] == $unwrapped,
+        'Undo unwraps a sound compound and restores its original mapped wire');
     call($api, 'PUT', '/editor/experiences/osct/logic', ['logic' => null], $editor);
     call($api, 'PUT', "/editor/experiences/osct/scenes/$logicScene", ['logic' => null], $editor);
     [, $draftNow] = $draftOf();
