@@ -16,7 +16,7 @@ import { Gizmo, isGizmoTool, type GizmoPlacement, type GizmoSelection, type Stag
 import { SurfaceGizmo, type SurfaceGizmoMode } from "./surface-gizmo";
 import { LightHelpers } from "./light-helper";
 import { applyShading, HOVER_COLOR, OTHER_SELECTION_COLOR, outline, SELECTION_COLOR, type Outline } from "./shading";
-import { type AxisView, getPreview, parseNodeKey, setPreviewActive, setTargetHidden, subscribePreview, surfaceGridOf, type ShadingMode } from "./preview";
+import { type AxisView, getPreview, isSoundVideoTarget, simulateTrackingEvent, parseNodeKey, setPreviewActive, setTargetHidden, subscribePreview, surfaceGridOf, type ShadingMode } from "./preview";
 import { NodeHiding } from "./node-hiding";
 import { MockStage } from "./mock-stage";
 import { type CameraSpot, MockTracker } from "./mock-tracker";
@@ -441,6 +441,12 @@ export class StageCore {
 
   /** Show a scene on the stage (the scene runs as soon as it is asked to) */
   async open(sceneId: string): Promise<void> {
+    if (this.sceneId !== sceneId) {
+      // Sound-video targets wait for a simulated find before starting playback.
+      for (const target of getTargets(sceneId)) {
+        if (isSoundVideoTarget(target)) setTargetHidden(target.id, true);
+      }
+    }
     this.sceneId = sceneId;
     this.found = [];
     await this.arScene.load(sceneId);
@@ -1064,6 +1070,9 @@ export class StageCore {
    */
   fire(event: string, payload?: Record<string, unknown>): string | null {
     if (this.status !== "running") return "The stage is not running.";
+    if (event === "targetFound" || event === "targetLost") {
+      return simulateTrackingEvent(event, this.sceneId ? getTargets(this.sceneId) : [], payload?.targetId);
+    }
     this.byHand = event;
     try {
       this.panelEvents.emit(event, payload);

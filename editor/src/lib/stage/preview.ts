@@ -1,3 +1,4 @@
+import type { Target } from "@engine/types";
 /**
  * The editor's preview (three-free, main chunk): the AR scene runs over a simulated camera picture – the mock
  * tracker and the mock stage (`ar/mock-tracker.ts`, `ar/mock-stage.ts`) stand in for the camera and the engine.
@@ -387,6 +388,26 @@ export const setTargetHidden = (targetId: string, hidden: boolean): void => {
   const without = state.hidden.filter(id => id !== targetId);
   updatePreview({ hidden: hidden ? [...without, targetId] : without });
 };
+
+type PreviewTarget = Pick<Target, "id" | "entity" | "imageSrc">;
+
+export const isSoundVideoTarget = (target: PreviewTarget): boolean =>
+  target.entity?.type === "video" && !!target.entity.components?.some(c => c.type === "sound" && c.module === "video");
+
+/** The mock tracker emits the event with its target ID after updating the anchor and media. */
+export function simulateTrackingEvent(event: "targetFound" | "targetLost", targets: readonly PreviewTarget[], requested: unknown): string | null {
+  const images = targets.filter(target => target.imageSrc);
+  if (!images.length) return "This scene has no image targets.";
+  const videos = images.filter(isSoundVideoTarget);
+  const candidates = videos.length === 1 ? videos : images;
+  const id = requested ?? (candidates.length === 1 ? candidates[0].id : undefined);
+  if (id === undefined) return "Fire with a payload and choose a targetId from this scene.";
+  if (!images.some(target => target.id === id) || typeof id !== "string") return "Unknown targetId for this scene.";
+  const hidden = event === "targetLost";
+  if (getPreview().hidden.includes(id) === hidden) return hidden ? "The target is already lost." : "The target is already found.";
+  setTargetHidden(id, hidden);
+  return null;
+}
 
 /** Show or hide a node of a target's entity on the stage only (#311): it and its children are not drawn */
 export const setNodeHidden = (targetId: string, path: readonly number[], hidden: boolean): void => {

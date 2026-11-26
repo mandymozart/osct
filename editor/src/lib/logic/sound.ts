@@ -89,10 +89,10 @@ export function projectSound(view: View, content: LogicContent): View {
       home: null, sound: link,
     });
   });
-  if (scene) for (const [event, item, label] of [["targetFound","resume","First found"],["targetLost","hold","Last lost"]]) {
+  if (scene) for (const [event, item] of [["targetFound","resume"],["targetLost","hold"]]) {
     if (sound.links.some(link => link.to.at === "page" && link.to.item === item)) continue;
     const id = "sound:default:" + item;
-    cards.set(id,{id,kind:"event",label,detail:"Tracking",pick:null,ports:[{id:"out",dir:"out",label:event,signal:"event",sound:{event}}]});
+    cards.set(id,{id,kind:"event",label:event,detail:"Tracking",pick:null,ports:[{id:"out",dir:"out",label:event,signal:"event",sound:{event}}]});
     edges.push({id,from:[id,"out"],to:["sound:page","sound:"+item],signal:"event",label:"default",home:null});
   }
   return { ...view, nodes: [...cards.values()], edges: [...view.edges, ...edges] };

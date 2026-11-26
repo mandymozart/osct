@@ -13,7 +13,7 @@ The local API uses the SQLite and sign-in configuration in [Try it](../../docs/e
 In the editor, choose **New → From an export → URL** and import
 `http://localhost:5174/src/game.config.json` with assets at `http://localhost:5174` into `sound-lab`.
 On this machine the local Demo Book draft also has the [sound scene on pages 5–6](http://localhost:5175/editor/demo/the-switch/). The two green hoses run from the crosses to the pitch and pan sockets on the claw.
-Open **5–6 The switch**. Use the tree's eye on **The screen** to simulate lost and found.
+Open **5–6 The switch**. The editor starts with **The screen** lost. In Logic, fire **targetFound** to show it and start the video. Fire **targetLost** to hide it and pause the video. The tree’s eye drives the same tracker.
 
 The target image, video and four subtitle tracks come from the checkout's demo. The asset script
 copies the local sandbox models when they exist and generates simple shapes otherwise. It also

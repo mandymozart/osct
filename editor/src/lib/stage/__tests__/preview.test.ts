@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   clampGrid, getPreview, isNodeHidden, isNodeKey, MAX_HIDDEN_NODES, nodeKey, parseHiddenNodes, parseNodeKey, parseSettings, setNodeHidden, setPreviewActive,
-  parseSurfaceGrids, setTargetHidden, subscribePreview, surfaceGridOf, updatePreview, viewSummary,
+  parseSurfaceGrids, setTargetHidden, simulateTrackingEvent, subscribePreview, surfaceGridOf, updatePreview, viewSummary,
 } from "../preview";
 
 describe("editor preview settings", () => {
@@ -22,6 +22,21 @@ describe("editor preview settings", () => {
     setPreviewActive(false);
     expect(seen).toEqual([true, false]);
     unsubscribe();
+  });
+
+  it("drives the sound-video target through found and lost among other images", () => {
+    const targets = [
+      { id: "print", imageSrc: "p.jpg" },
+      { id: "screen", imageSrc: "s.jpg", entity: { type: "video", assets: [], components: [{ type: "sound", module: "video" }] } },
+    ];
+    setTargetHidden("screen", true);
+    expect(simulateTrackingEvent("targetFound", targets, undefined)).toBeNull();
+    expect(getPreview().hidden).toEqual([]);
+    expect(simulateTrackingEvent("targetLost", targets, undefined)).toBeNull();
+    expect(getPreview().hidden).toEqual(["screen"]);
+    expect(simulateTrackingEvent("targetLost", targets, "print")).toBeNull();
+    expect(getPreview().hidden).toEqual(["screen", "print"]);
+    expect(simulateTrackingEvent("targetFound", targets, "missing")).toContain("Unknown targetId");
   });
 
   it("stores the settings on the device, not the hidden targets or the active flag", () => {
