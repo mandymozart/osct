@@ -94,11 +94,11 @@ Debug hooks: `window.__R3`, `__M`, `__links()`, `__camera`, `__controls`, `__tc`
 
 ## Open / next
 
-**The build is lap 1 of the epic #373** (concept §14 in `agents/research/2026-11-25-sound-design.md`, screens
-`agents/design/sound-lap1.html`). Tickets, in order: #379 the contract (`logic.sound`) → #380 the audio engine
+**The build is lap 1 of the epic #373** (`agents/research/2026-11-25-sound-design.md`: **§15 the model** – Interface, node /
+Inspector / body face, pores – and §14 the laps; drawings `agents/design/sound-*.html` and `agents/design/shots/`). Tickets, in order: #379 the contract (`logic.sound`) → #380 the audio engine
 (`engine/src/audio/`) → #381 the scene runs its sound → #382 the proof scene `sound-lab` (the demo book's page 5–6: two LFOs,
 one claw, the video's voice ducking the claw) → #383 sound modules on the Logic canvas → #384 close the lap; #385 (3D faces) is
-a stretch. Branch `feature/373-sound-lap1`, **local only**: nothing into `develop`, staging untouched.
+a stretch; lap 2 is #386, lap 3 #387. Branch `feature/373-sound-lap1`, **local only**: nothing into `develop`, staging untouched.
 This demo stays as the reference; it is not replaced.
 
 - Not yet listened to by ear: the attack/release tails, and in 2/in 3 flames reacting (verified only in 1).

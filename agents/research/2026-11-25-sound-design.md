@@ -439,6 +439,9 @@ faces. It is not replaced and not ported file by file.
 
 The sound network becomes a part of OSCT Logic, not a system beside it:
 
+*(Superseded in part by §15: a module with a model is a component on its node; the faces, pores and the page bus. The
+tickets follow §15.)*
+
 - **Content**: `logic.sound` in the same `logic` the rules live in (`scene.logic`, `experience.logic`):
   `{ modules: { <id>: { type, node?, params? } }, links: [{ from: "<id>.<port>", to: "<id>.<port>", depth? }] }`.
   One optional field: schema MINOR 6.5, older apps skip it. No new rule verb (a new enum value would be a MAJOR): events
@@ -482,3 +485,84 @@ and the landing page's scene with sound as the proof on staging. Its tickets fol
 The tasks of §13 map onto the laps: lap 1 = T1 and T2 in their smallest form, the video and follower part of T8, the
 canvas part of T11; lap 2 = T14, T15, the rest of T11, T5's engine side; lap 3 = T5, the default weave, then T3, T4,
 T6, T7, T9, T12, T13 as their own issues.
+
+## 15 · The model (round 10, 2026-11-26 – settled with Tilman, replaces the flat modules of §14's first draft)
+
+Drafts: `agents/design/sound-words.html` (the words), `sound-port-knob.html` (port and control), `sound-create-face.html`
+(a face from a selection), `sound-levels.html` (the event logic on every Logic level), `sound-lap1-editor.html` (in the
+editor's shell). They are drawings in the editor's day theme, not running code.
+
+### Words
+
+- **Module**: a unit of sound logic (a sampler, an LFO, a follower …).
+- **Interface**: what a module offers – the contract, as in object-oriented programming. A list of **items**; each has a
+  name, a signal (`control` · `audio` · `event`), a direction, for a control a range and a default, and how many
+  connections it accepts (`accepts: "one" | "many"`, and how several combine: sum for control, mix for audio, any for
+  events). An item can be an outlet too (an LFO's out, a stick's x and y).
+- **Inside**: what is wired within a module that is made of other modules. Entered as one more Logic level; the Interface
+  stands there as two cards at the level's borders.
+- **Faces**: three, each showing **its own selection** of the Interface:
+  - the **node face** – the module's card in the Logic view,
+  - the **Inspector face** – its section in the Inspector (always able to show everything),
+  - the **body face** – what is on the 3D model on the stage. A port on the body is a **pore** (SCUTOONS' word).
+- **Port and control are two switches** per item and face: a port is where a wire plugs in, a control is where a hand sets
+  the value (knob, scrub field, button, display). An item can have either, both or neither on a face.
+- A face entry = the item + whether it has a port + a **UI component type** from a fixed set (scrub, pills, toggle, button,
+  knob, and displays: wave, scope, level, steps) + a **position rule** (node face: a slot in the card's flow · Inspector:
+  section and order · body: an anchor on the model).
+
+### Where a module lives
+
+The model is the node; the logic is a component on it (Tilman: *"if a 3d model is provided it needs … a component attached
+that defines the logic"*). A module with a model is a **component on that node** – it moves, copies and is deleted with
+it, and it is held with its target. A module without a model (follower, vca, a page's bus) lives on the **scene**; the
+**Master** and the experience-wide sounds on the **experience**. Both ways of building a video on paper stay possible
+(plugins are flexible); the rule is the convention for sound, not a migration of videos.
+
+### Events on every level
+
+- Experience: the core events (`targetFound`, `targetUnlocked`, `sceneChanged`) wired into samplers are today's UI
+  sounds; every page's bus and they end in the Master.
+- Scene: a **page bus** carries everything that sounds on the page. **Lost holds it, found resumes it** – the claw's voice
+  and the LFOs stop where they are and continue, as the video does (Tilman: *"on lost it should stop and than continue,
+  this goes also for the audio"*). A sample cannot be paused in the browser: it is stopped and restarted at its position.
+- Target: a node's own events (found, lost, tap) and where its sound leaves the level.
+- Module: hold and resume reach what is inside.
+
+### The reader plays
+
+*"in osct everything is playable we define in the reader there is no show"* – the body face is the reader's control
+surface: what is on it a reader can press, turn, pull; what is not is reached only in the editor. A reader's changes are
+not saved into the content. **A pore wins over the node's tap**, so one model carries several hit zones; a pore's zone
+is **the mesh or meshes selected for it** (a radius only where a model is one mesh).
+
+### Making faces, mapping models
+
+- Right-click one or many nodes → **Create face from selection** → node face (the nodes are wrapped into one module whose
+  card carries the face), Inspector face, or body face. A per-card change is a **derivative** of the module's default
+  face (only the differences are stored), not a clone.
+- Right-click an outlet lists every inlet that fits, an inlet every outlet – on a card's pin, on a pore, on an Inspector
+  row. A wire is content, not plugin code: any numeric plugin parameter can be fed, as far as the plugin applies changed
+  values live.
+- **Pores are placed freely** by clicking on a model (*"beautiful … create without blender"*) – the default way to start.
+  A model made in Blender can bring them by name (`pore.<signal>.<name>`), and its motion as **one clip per control,
+  scrubbed by the value** (`drive.<name>`; a trigger's clip plays once), with custom properties for the gesture (`turn`,
+  `slide`, `pull`, `press`, `tilt`), range and `spring`. A **mapping tool** suggests, accepts and corrects; mappings stay
+  editable after the Interface exists. A stick with `tilt` is an XY controller: two outlets from one gesture.
+  Untested: two clips driving the same part (additive blending).
+- **Macros**: one control source wired to many values. A wire carries a depth, optionally a from–to range (the Elektron
+  way) and a curve. A module's Interface knob that fans out inside is a macro.
+
+### Storage
+
+The draft is rows in the database; publishing builds the files on the CDN. The Interface, the inside and the body face
+are content and reach the reader. The node face and the Inspector face are the editor's and stay in the draft
+(`logic.canvas`, where the editor already keeps which hidden ports a card shows).
+
+### What this means for the laps
+
+- **Lap 1** proves the engine and the contract with the smallest faces: built-in module types with a fixed Interface,
+  cards with ports and wires, Inspector rows, pores as press zones on the body, the page bus with hold and resume.
+- **Lap 2** nails the faces in: node faces with controls (the knob), Create face from selection, entering a module and
+  its inside, the derivative per card, the mapping tool and the Blender convention, the other gestures, macros' ranges.
+- **Lap 3** as before: staging, today's sounds replaced, experience-wide effects, the landing scene.

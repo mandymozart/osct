@@ -68,19 +68,21 @@ spores (one dogma): audio spores and threads on the Logic canvas, instruments wi
 (`registerAudioSpore`), one mixer with video and voice, experience and in-place target sound (stereo / HRTF), knobs and one LFO assigned to many knobs, modules with a face (the inspector) and an inside (a Logic level); nothing across the network yet. Concept
 `agents/research/2026-11-25-sound-design.md` (round 4), drafts `agents/design/sound-design.html`; decisions D1–D16 open.
 
-**The build, in three laps** (2026-11-26, Tilman; concept §14, screens `agents/design/sound-lap1.html`; built by Codex; the sandbox demo
+**The build, in three laps** (2026-11-26, Tilman; concept §14 and **§15 the model**: Interface · node, Inspector and body face · pores; drawings `agents/design/sound-*.html` and `shots/`; built by Codex; the sandbox demo
 `agents/design/claw-faces/` stays the reference):
-- [ ] **Lap 1 – the engine on OSCT Logic, proven locally**: `logic.sound` (modules + links, schema 6.5), `engine/src/audio/`
-  (lfo, sampler, video, follower, vca, the implicit master), sound boxes on the Logic canvas, the proof scene `sound-lab`
-  (the demo book's page 5–6: two LFOs, one claw, the video's voice ducking the claw through wiring). Branch
+- [ ] **Lap 1 – the engine and the contract, proven locally**: the Interface, modules as components on model nodes / on the
+  scene / on the experience, links (schema 6.5), `engine/src/audio/` (lfo, sampler, video, follower, vca, the page bus with
+  hold on lost and resume on found, the implicit master), pores as press zones, cards with ports and wires and the Inspector
+  section, the proof scene `sound-lab` (the demo book's page 5–6: two LFOs, one claw, the video's voice ducking the claw). Branch
   `feature/373-sound-lap1`, local instance only – nothing into `develop`, staging untouched. Done when Tilman's morning
   test passes.
   Tickets: #379 contract · #380 engine · #381 scene hookup · #382 proof scene · #383 Logic canvas · #384 close the lap ·
   #385 3D faces (stretch); label `agent:codex`.
 - [ ] **Lap 2 – review and refactor**: the coupling tight (one door into the audio engine, one `AudioContext`), the faces
-  nailed in (face + inside, inspector, Logic box and 3D face; knobs and the assign).
+  nailed in (node faces with controls, Create face from selection, a module's inside, the body face with gestures, the
+  mapping tool, macros) – #386.
 - [ ] **Lap 3 – staging**: merge, today's sounds replaced by the engine (default weave), experience-wide sound effects, the
-  landing page's scene with sound as the proof.
+  landing page's scene with sound as the proof – #387.
 
 Built as a first step (2026-09-26, `FeedbackService`, see MEMORY): events tick (spread slider), tap
 (buttons), found, unlock; generated chiptune placeholder sounds (a calm second take was reverted 2026-09-26); Info → Settings "Sound & vibration".
