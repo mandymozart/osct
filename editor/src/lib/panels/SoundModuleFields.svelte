@@ -4,6 +4,7 @@
   import { library } from "#lib/library.svelte.js";
   import { fileNameOf } from "#lib/library-place.js";
   import { plugins } from "#lib/plugins.svelte.js";
+  import { soundSourceLabels, type InspectorSoundNode } from "#lib/logic/sound-source-labels.js";
   import FaceCableDrawer from "#lib/components/faces/FaceCableDrawer.svelte";
   import SampleWaveform from "#lib/components/faces/SampleWaveform.svelte";
   import FaceControl from "#lib/components/faces/FaceControl.svelte";
@@ -21,7 +22,7 @@
     read?: (item: string, samples?: Float32Array<ArrayBuffer>) => number | undefined;
     at?: string;
     sound?: SoundData;
-    nodeSources?: Record<string, SoundModuleData>;
+    nodeSources?: Record<string, InspectorSoundNode>;
     onlinks?: (links: SoundLink[]) => void;
     ontrigger?: (item: string) => void;
     onchange: (values: NonNullable<SoundModuleData["values"]>) => void;
@@ -62,6 +63,7 @@
     const end = "item" in link.from && resolveSoundPort(link.from, sound?.compounds);
     return end && end.at === source.at && end.item === source.item;
   });
+  const sourceLabel = $derived.by(() => { void plugins.version; return soundSourceLabels(sound, nodeSources); });
   const outletChoices = (signal: SoundSignal) => Object.entries({ ...sound?.modules, ...nodeSources }).flatMap(([address, module]) =>
     Object.entries(soundModuleSpec(module.module)?.interface ?? {})
       .filter(([, item]) => item.direction === "out" && item.signal === signal)
@@ -168,7 +170,7 @@
     {@const item = inlet.spec}
     {@const incoming = feeds(name)}
     {#key at + ':' + name}
-      <FaceCableDrawer id={owner + '-cables'} {owner} {name} links={incoming} initialSource={selection?.from} signal={item.signal} max={item.max}
+      <FaceCableDrawer id={owner + '-cables'} {owner} {name} {sourceLabel} links={incoming} initialSource={selection?.from} signal={item.signal} max={item.max}
         sources={outletChoices(item.signal).filter(source => !fedBy(incoming,source))}
         destinations={wire => destinations(name,item.signal,wire)}
         attach={source => {

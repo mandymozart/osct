@@ -3,14 +3,13 @@
   import type { SoundLink, SoundPort } from "@shared/types/sound";
   import WireMapping from "#lib/panels/WireMapping.svelte";
 
-  let { id, owner, name, links, initialSource, sources, destinations, signal, max, attach, detach, move, change }: {
+  let { id, owner, name, links, initialSource, sources, sourceLabel, destinations, signal, max, attach, detach, move, change }: {
     id: string; owner: string; name: string; links: SoundLink[]; initialSource?: SoundLink["from"]; sources: SoundPort[];
+    sourceLabel: (source: SoundLink["from"]) => string;
     destinations: (wire: SoundLink) => string[]; signal: "audio" | "control" | "event"; max?: number;
     attach: (source: SoundPort) => void; detach: (wire: SoundLink) => void;
     move: (wire: SoundLink, inlet: string) => void; change: (wire: SoundLink, patch: Partial<SoundLink>) => void;
   } = $props();
-  const label = (wire: SoundLink) => "event" in wire.from
-    ? [wire.from.at, wire.from.event].filter(Boolean).join(" · ") : wire.from.at + " · " + wire.from.item;
   let selectedIndex = $state<number>();
   let source = $state("");
   let destination = $state("");
@@ -93,13 +92,13 @@
   <div class="body">
     {#each links as wire}
       <div class="row">
-        <button class="plug" type="button" aria-pressed={wire === active} aria-label={'Edit ' + label(wire) + ' cable'}
+        <button class="plug" type="button" aria-pressed={wire === active} aria-label={'Edit ' + sourceLabel(wire.from) + ' cable'}
           title="Drag to another socket or drop in empty space to disconnect"
           onpointerdown={e=>down(e,wire)} onlostpointercapture={cancel}
           onclick={e=>{ if (e.detail === 0) select(wire); }}>
-          <svg aria-hidden="true" width="30" height="12" viewBox="0 0 30 12"><circle cx="5" cy="6" r="4"/><path d="M9 6 C14 0 18 1 23 5 Q26 8 30 6"/></svg>{label(wire)}
+          <svg aria-hidden="true" width="30" height="12" viewBox="0 0 30 12"><circle cx="5" cy="6" r="4"/><path d="M9 6 C14 0 18 1 23 5 Q26 8 30 6"/></svg>{sourceLabel(wire.from)}
         </button>
-        <button type="button" class="pill" aria-label={'Disconnect ' + label(wire)} onclick={()=>disconnect(wire)}>Disconnect</button>
+        <button type="button" class="pill" aria-label={'Disconnect ' + sourceLabel(wire.from)} onclick={()=>disconnect(wire)}>Disconnect</button>
       </div>
     {:else}<span class="empty">No cable connected</span>{/each}
     {#if active && signal === "control"}
@@ -117,7 +116,7 @@
     {#if sources.length}
       <div class="row"><select class="field" aria-label={'Feed ' + name} value={source} onchange={e=>source=e.currentTarget.value}>
         <option value="">Choose source…</option>
-        {#each sources as outlet}<option value={JSON.stringify(outlet)}>{outlet.at} · {outlet.item}</option>{/each}
+        {#each sources as outlet}<option value={JSON.stringify(outlet)}>{sourceLabel(outlet)}</option>{/each}
       </select><button type="button" class="pill" disabled={!selectedSource} onclick={connect}>Connect</button></div>
     {/if}
   </div>

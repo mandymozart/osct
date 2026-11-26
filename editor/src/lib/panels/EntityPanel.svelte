@@ -298,7 +298,7 @@
   const sceneSound = $derived(logicEdit.sound(sceneId));
   const nodeSources = $derived.by(() => Object.fromEntries(targets.flatMap(target => {
     const tree = stage?.treeOf(target.id) ?? target.entity;
-    return tree ? soundNodes(target.id, tree).map(node => [node.address, node.module] as const) : [];
+    return tree ? soundNodes(target.id, tree).map(node => [node.address, { ...node.module, entityName: node.data.name }] as const) : [];
   })));
   const compound = $derived(selectedSound && graph?.compounds?.[selectedSound.at]);
   const bindings = $derived.by(() => Object.entries(compound?.interface ?? {}).flatMap(([alias, port]) => {

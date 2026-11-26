@@ -31,7 +31,7 @@ it("opens one inlet at a time, selects a mapping and connects, moves and disconn
     expect(t.target.querySelector("section.drawer")).toBeNull();
     t.click(t.named("Cables for pitch"));
     expect(t.named("Cables for pitch").getAttribute("aria-expanded")).toBe("true");
-    t.click(t.named("Edit osc · out cable"));
+    t.click(t.named("Edit osc cable"));
     t.click(t.action("ease-in"));
     expect(t.links).toEqual([first,{...second,curve:"ease-in"}]);
     t.choose("Move cable to","start"); t.click(t.action("Move"));
@@ -40,7 +40,7 @@ it("opens one inlet at a time, selects a mapping and connects, moves and disconn
     expect(t.named("Cables for pitch").getAttribute("aria-expanded")).toBe("false");
     t.choose("Feed start",JSON.stringify({at:"other",item:"out"})); t.click(t.action("Connect"));
     expect(t.links.at(-1)).toMatchObject({from:{at:"other",item:"out"},to:{at:"voice",item:"start"}});
-    t.click(t.named("Disconnect osc · out"));
+    t.click(t.named("Disconnect osc"));
     expect(t.links.some(link=>"item" in link.from && link.from.at==="osc")).toBe(false);
     expect(t.values).not.toHaveBeenCalled();
   } finally {await t.close();}
@@ -51,7 +51,7 @@ it("drags a source onto a socket or into free space, preserving its map and igno
   let hit:Element|null=null;
   const hitTest=vi.spyOn(document,"elementFromPoint").mockImplementation(()=>hit);
   function drag(source:string,to:Element|null,end:"pointerup"|"pointercancel"="pointerup"){
-    const button=t.named("Edit "+source+" · out cable"); hit=to;
+    const button=t.named("Edit "+source+" cable"); hit=to;
     for(const [type,x] of [["pointerdown",2],["pointermove",30],[end,30]] as const){
       button.dispatchEvent(new PointerEvent(type,{bubbles:true,button:0,pointerId:1,clientX:x,clientY:12}));
       flushSync();
@@ -78,11 +78,11 @@ it("opens the moved cable in a populated inlet and rejects a duplicate source th
     t.click(t.named("Cables for pitch"));
     const choices = () => Array.from(t.target.querySelector<HTMLSelectElement>('[aria-label="Move cable to"]')!.options, option=>option.value);
     expect(choices()).not.toContain("start");
-    t.click(t.named("Edit osc · out cable"));
+    t.click(t.named("Edit osc cable"));
     expect(choices()).toContain("start");
     t.choose("Move cable to","start");
     t.click(t.action("Move"));
-    expect(t.named("Edit osc · out cable").getAttribute("aria-pressed")).toBe("true");
+    expect(t.named("Edit osc cable").getAttribute("aria-pressed")).toBe("true");
     expect(document.activeElement).toBe(t.named("Cables for start"));
     expect(t.links).toEqual([existing,first,{...second,to:existing.to}]);
   } finally { await t.close(); }
