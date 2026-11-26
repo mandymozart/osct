@@ -28,6 +28,26 @@ export function samplePeaks(buffer: DecodedSample, columns = 2048): SamplePeaks 
   return { duration: buffer.duration, sampleRate: buffer.sampleRate, low, high };
 }
 
+/** Drawing gutters costs no audio detail: each bar includes the whole interval up to the next. */
+export function waveformBars(peaks: Pick<SamplePeaks, "low" | "high">, pixels: number, compact: boolean) {
+  const bars: { x: number; width: number; low: number; high: number }[] = [];
+  const bins = peaks.low.length;
+  if (pixels < 1 || !bins) return bars;
+  const count = Math.max(1, Math.floor(pixels / (compact ? 3 : 4)));
+  const width = Math.min(pixels, compact ? 1 : 2);
+  for (let i = 0; i < count; i++) {
+    const from = Math.floor(i * bins / count), to = Math.max(from + 1, Math.floor((i + 1) * bins / count));
+    let low = peaks.low[from], high = peaks.high[from];
+    for (let j = from + 1; j < to; j++) {
+      low = Math.min(low, peaks.low[j]);
+      high = Math.max(high, peaks.high[j]);
+    }
+    const x = Math.floor((i + .5) * pixels / count - width / 2);
+    bars.push({ x, width, low, high });
+  }
+  return bars;
+}
+
 type Load = (url: string, signal: AbortSignal) => Promise<SamplePeaks>;
 
 /** One decode for all visible faces. Only the small peak arrays survive a completed request. */

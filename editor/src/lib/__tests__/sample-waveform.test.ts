@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { peakCache, sampleEnvelope, samplePeaks, sampleWindow } from "../components/faces/sample-waveform";
+import { peakCache, sampleEnvelope, samplePeaks, sampleWindow, waveformBars } from "../components/faces/sample-waveform";
 
 const stereo = {
   duration: 2,
@@ -17,6 +17,18 @@ describe("sample waveform", () => {
     expect([...peaks.high]).toEqual([.5, 1]);
     expect(peaks.duration).toBe(2);
     expect(samplePeaks(stereo, 2048).low.length).toBe(4);
+  });
+
+  it("leaves paper between bars and includes peaks from the gutters and final source bin", () => {
+    const peaks = { low: Float32Array.of(0, -.25, -.75, 0, 0, -.5, 0, -1), high: Float32Array.of(.25, 0, 1, 0, 0, .5, 0, .75) };
+    const bars = waveformBars(peaks, 10, false);
+    expect(bars).toHaveLength(2);
+    expect(bars.map(({low, high}) => [low, high])).toEqual([[-.75, 1], [-1, .75]]);
+    expect(bars[0].x + bars[0].width).toBeLessThan(bars[1].x);
+    expect(bars[1].x + bars[1].width).toBeLessThanOrEqual(10);
+    expect(waveformBars(peaks, 10, true)).toHaveLength(3);
+    expect(waveformBars(peaks, 1, true)).toEqual([{ x: 0, width: 1, low: -1, high: 1 }]);
+    expect(waveformBars(peaks, 0, false)).toEqual([]);
   });
 
   it("maps the live window and pitch-scaled fades to the original file axis", () => {

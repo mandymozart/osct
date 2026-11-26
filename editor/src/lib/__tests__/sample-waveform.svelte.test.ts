@@ -52,7 +52,7 @@ it("updates the live window and playhead on their own layer and releases a repla
     live.start = .25; live.length = 4; live.position = .5;
     vi.advanceTimersByTime(100);
     expect(overlay.clearRect).toHaveBeenCalledTimes(overlayPaints + 1);
-    expect(overlay.fillRect).toHaveBeenCalledWith(50, 0, 1.5, 40);
+    expect(overlay.fillRect).toHaveBeenCalledWith(50, 0, 1.5, 26);
     expect(trace.fillRect).toHaveBeenCalledTimes(tracePaints);
     show(false); flushSync();
     live.position = .8;

@@ -2,7 +2,7 @@
   import { onMount, untrack } from "svelte";
   import { contentUrl } from "@engine/content/game-config";
   import type { SampleWaveformDisplay } from "@shared/types/sound";
-  import { loadSamplePeaks, sampleEnvelope, sampleWindow, type SamplePeaks, type SampleWindow } from "./sample-waveform.js";
+  import { loadSamplePeaks, sampleEnvelope, sampleWindow, waveformBars, type SamplePeaks, type SampleWindow } from "./sample-waveform.js";
 
   let { src, display, base, read, compact = false }: {
     src?: string;
@@ -45,7 +45,9 @@
     const background = trace.getContext("2d"), foreground = overlay.getContext("2d");
     if (!background || !foreground) return;
     let width = 0, height = 0, previous = "";
-    let ink = "", muted = "", signal = "";
+    let ink = "", paper = "", muted = "", signal = "";
+    // The full face reserves a baseline for its two time labels.
+    const plotBottom = () => height - (compact ? 3 : 14);
     const field = (name: string | undefined, live: boolean) => {
       if (!name) return;
       const value = (live ? read(name) : undefined) ?? base(name);
@@ -63,11 +65,13 @@
       const ctx = foreground;
       const { start, attackEnd, releaseStart, end } = range;
       ctx.fillStyle = ctx.strokeStyle = color;
-      ctx.globalAlpha = live ? .12 : .08;
-      ctx.fillRect(start, 0, end - start, height);
-      ctx.globalAlpha = live ? .95 : .65;
+      if (live) {
+        ctx.globalAlpha = .09;
+        ctx.fillRect(start, 0, end - start, plotBottom());
+      }
+      ctx.globalAlpha = live ? 1 : .7;
       // Keep the authored handles visible at the bottom when the modulation crosses them.
-      const top = live ? 2 : 5, bottom = height - top;
+      const top = live ? 2.5 : 4.5, bottom = plotBottom() - (live ? 2 : 0);
       ctx.beginPath(); ctx.moveTo(start, bottom);
       let cursor = start;
       const lineTo = (x: number) => ctx.lineTo(x, bottom - (bottom - top) * sampleEnvelope(range, x));
@@ -82,7 +86,10 @@
       lineTo(releaseStart); cursor = releaseStart;
       curveTo(end);
       ctx.lineTo(end, bottom); ctx.stroke();
-      ctx.fillRect(start - .5, bottom - 3, 1, 5); ctx.fillRect(end - .5, bottom - 3, 1, 5);
+      // Endpoint brackets distinguish the authored and live windows from the playback cursor.
+      const inward = Math.sign(end - start);
+      ctx.fillRect(start, bottom - .5, inward * 3, 1);
+      ctx.fillRect(end, bottom - .5, -inward * 3, 1);
       ctx.globalAlpha = 1;
     };
     const paintLive = () => {
@@ -100,8 +107,10 @@
         if (a !== b) paintRegion(live, signal, true);
       }
       if (head >= 0) {
+        foreground.fillStyle = paper;
+        foreground.fillRect(head - 1, 0, 3, plotBottom());
         foreground.fillStyle = ink;
-        foreground.fillRect(head, 0, 1.5, height);
+        foreground.fillRect(head, 0, 1.5, plotBottom());
         foreground.beginPath(); foreground.moveTo(head - 3, 0);
         foreground.lineTo(head + 4, 0); foreground.lineTo(head + .5, 5); foreground.fill();
       }
@@ -118,16 +127,21 @@
       foreground.setTransform(dpr, 0, 0, dpr, 0, 0);
       const style = getComputedStyle(host);
       ink = style.getPropertyValue("--text").trim(); muted = style.getPropertyValue("--muted").trim();
-      signal = style.getPropertyValue("--signal-control").trim();
+      signal = style.getPropertyValue("--signal-control").trim(); paper = style.getPropertyValue("--surface").trim();
+      const bottom = plotBottom(), middle = Math.round((bottom + 4) / 2);
+      const amplitude = Math.max(1, (bottom - 8) / 2);
       background.fillStyle = style.getPropertyValue("--line").trim();
-      background.fillRect(0, height / 2, width, 1);
+      background.fillRect(0, middle, width, 1);
+      if (!compact) {
+        for (let i = 0; i <= 4; i++) {
+          background.fillRect(Math.round(i * (width - 1) / 4), bottom + 1, 1, i % 2 === 0 ? 3 : 2);
+        }
+      }
       background.fillStyle = muted;
-      const n = data.low.length, amplitude = Math.max(1, height / 2 - 5);
-      for (let x = 0; x < width; x++) {
-        const from = Math.floor(x * n / width), to = Math.max(from + 1, Math.floor((x + 1) * n / width));
-        let low = data.low[from], high = data.high[from];
-        for (let i = from + 1; i < to; i++) { low = Math.min(low, data.low[i]); high = Math.max(high, data.high[i]); }
-        background.fillRect(x, height / 2 - high * amplitude, 1, Math.max(1, (high - low) * amplitude));
+      for (const bar of waveformBars(data, width, compact)) {
+        const top = Math.round(middle - bar.high * amplitude);
+        const foot = Math.round(middle - bar.low * amplitude);
+        background.fillRect(bar.x, top, bar.width, Math.max(1, foot - top));
       }
       previous = "";
       paintLive();
@@ -156,10 +170,10 @@
 </div>
 
 <style>
-  .sample-waveform { width: 100%; min-width: 0; color: var(--text); }
-  .plot { position: relative; height: 4.5rem; background: var(--surface-head); box-shadow: inset 0 0 0 1px var(--line); overflow: hidden; }
+  .sample-waveform { position: relative; width: 100%; min-width: 0; color: var(--text); }
+  .plot { position: relative; height: 3.5rem; background: var(--surface); border-block: 1px solid var(--line); box-sizing: border-box; overflow: hidden; }
   canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
-  .times { display: flex; justify-content: space-between; color: var(--muted); font-size: var(--text-small); font-variant-numeric: tabular-nums; }
+  .times { position: absolute; inset: auto .2rem .1rem; display: flex; justify-content: space-between; color: var(--muted); font: .625rem/1 ui-monospace, monospace; font-variant-numeric: tabular-nums; pointer-events: none; }
   .status { position: absolute; inset: 0; display: grid; place-content: center; color: var(--muted); font-size: var(--text-small); }
   .compact, .compact .plot { height: 100%; }
   .compact .status { white-space: nowrap; overflow: hidden; }
