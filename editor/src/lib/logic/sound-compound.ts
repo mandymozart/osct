@@ -1,5 +1,5 @@
 import { soundModuleSpec, resolveSoundPort, type SoundCompound, type SoundData, type SoundPort } from "@shared/types/sound";
-import { soundSetting } from "./sound-face";
+import { soundKnobSetting } from "./sound-face";
 import type { GraphEdge, GraphNode, PortSpec, View } from "./types";
 
 /** Keep the model-node addresses intact. Crossing links use the compound's public interface. */
@@ -74,7 +74,7 @@ export function compoundView(view: View, sound: SoundData, inside?: string): Vie
       const end = resolveSoundPort(port,groups);
       const leaf = end && original.get(end.at);
       const spec = leaf?.soundModule && end && soundModuleSpec(leaf.soundModule.module)?.interface[end.item];
-      if (end && spec && leaf) exposedItems[item] = { spec,port:end,...soundSetting(leaf.soundModule, end.item, spec),pick:leaf.pick };
+      if (end && spec && leaf) exposedItems[item] = { spec,port:end,...soundKnobSetting(leaf.soundModule, end.item, spec),pick:leaf.pick };
       if (member) ports.push({ ...member,id:"sound:"+item,label:item,sound:{at:id,item} });
     }
     ports.push(...pluginPins.get(id) ?? []);

@@ -36,7 +36,7 @@
 
 <script lang="ts">
   import { defaultFace, soundModuleSpec } from "@shared/types/sound";
-  import { soundSetting, waveformSource, displayBase } from "#lib/logic/sound-face.js";
+  import { soundKnobSetting, waveformSource, displayBase } from "#lib/logic/sound-face.js";
   import SampleWaveform from "#lib/components/faces/SampleWaveform.svelte";
   import FaceControl from "#lib/components/faces/FaceControl.svelte";
   import { untrack } from "svelte";
@@ -200,10 +200,10 @@
       {#if data.assign && p.dir === "in" && p.signal === "control"}
         <button type="button" class="nodrag sound-control" aria-label={"Assign to "+p.label} onclick={e=>{e.stopPropagation();data.assign?.(box,p.id);}}>◎</button>
       {:else if f && f.control !== "none" && (node?.soundModule || node?.exposedItems)}
-        {@const setting = node.exposedItems?.[p.label] ?? soundSetting(node.soundModule, p.label, f.item)}
+        {@const setting = node.exposedItems?.[p.label] ?? soundKnobSetting(node.soundModule, p.label, f.item)}
         {@const base = setting.value ?? f.item.default ?? 0}
         <span class="nodrag nowheel sound-control"><FaceControl compact range={node.soundAddress && f.control === "knob" ? data.rangeFor?.(node.soundAddress, p.label, base) : undefined} kind={f.control} label={p.label} spec={f.item}
-          value={base} reset={setting.reset}
+          value={base} reset={setting.reset} asset={setting.asset}
           read={samples => data.readsound?.(box,p.label,samples)} inherit={() => data.onsound?.(box,p.label,null)} change={v => data.onsound?.(box,p.label,v)} fire={() => data.onsound?.(box,p.label)}/></span>
       {/if}
     </span>
@@ -213,10 +213,10 @@
     {@const f = face(p)}
     <span class="pin-label out" style:top="{rowTop(i) - PORT_ROW / 2}px" style:height="{PORT_ROW}px" title={portTitle(p)}>{#if f?.control !== "knob"}{p.label}{/if}
       {#if f && f.control !== "none" && (node?.soundModule || node?.exposedItems)}
-        {@const setting = node.exposedItems?.[p.label] ?? soundSetting(node.soundModule, p.label, f.item)}
+        {@const setting = node.exposedItems?.[p.label] ?? soundKnobSetting(node.soundModule, p.label, f.item)}
         {@const base = setting.value ?? f.item.default ?? 0}
         <span class="nodrag nowheel sound-control"><FaceControl compact range={node.soundAddress && f.control === "knob" ? data.rangeFor?.(node.soundAddress, p.label, base) : undefined} kind={f.control} label={p.label} spec={f.item}
-          value={base} reset={setting.reset}
+          value={base} reset={setting.reset} asset={setting.asset}
           read={samples => data.readsound?.(box,p.label,samples)} inherit={() => data.onsound?.(box,p.label,null)} change={v => data.onsound?.(box,p.label,v)} fire={() => data.onsound?.(box,p.label)}/></span>
       {/if}
     </span>

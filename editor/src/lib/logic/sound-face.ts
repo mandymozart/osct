@@ -24,6 +24,22 @@ export function waveformSource(module: SoundModuleData): string | undefined {
   return module.src ?? (typeof module.values?.sample === "string" ? module.values.sample : undefined);
 }
 
+export interface AssetKnobBinding { src: string; role: "start" | "length" }
+
+/** The waveform declares which inlets use source-file time, even when its face item is hidden. */
+export function soundKnobSetting(module: SoundModuleData | undefined, name: string, item: InterfaceItem) {
+  const setting = soundSetting(module, name, item);
+  const src = module && waveformSource(module);
+  let asset: AssetKnobBinding | undefined;
+  if (module && src) {
+    for (const display of Object.values(soundModuleSpec(module.module)?.displays ?? {})) {
+      const role = display.start === name ? "start" : display.length === name ? "length" : undefined;
+      if (role) { asset = { src, role }; break; }
+    }
+  }
+  return { ...setting, asset };
+}
+
 export function displayBase(module: SoundModuleData, name: string): number | undefined {
   const item = soundModuleSpec(module.module)?.interface[name];
   return item && soundSetting(module, name, item).value;

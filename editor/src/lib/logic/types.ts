@@ -1,4 +1,5 @@
 import type { InterfaceItem, SoundPort as ResolvedPort, FacePatch, SoundModuleData, SoundEvent, SoundLink, SoundPort } from "@shared/types/sound";
+import type { AssetKnobBinding } from "./sound-face";
 import type { BehaviourAction } from "@engine/types";
 
 /**
@@ -113,7 +114,7 @@ export interface GraphNode {
   soundAddress?: string;
   soundModule?: SoundModuleData;
   face?: FacePatch;
-  exposedItems?: Record<string, { spec: InterfaceItem; port: ResolvedPort; value?: number; reset?: number; pick: LogicPick | null }>;
+  exposedItems?: Record<string, { spec: InterfaceItem; port: ResolvedPort; asset?: AssetKnobBinding; value?: number; reset?: number; pick: LogicPick | null }>;
   pick: LogicPick | null;
   /** The level a double-click opens (a group, a scene, an entity) */
   enter?: Context;

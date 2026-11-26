@@ -1,10 +1,11 @@
 <script lang="ts">
   import type { FaceControl, InterfaceItem } from "@shared/types/sound";
+  import type { AssetKnobBinding } from "#lib/logic/sound-face.js";
   import Knob from "./Knob.svelte";
   import ScrubNumber from "../ScrubNumber.svelte";
-  let { kind, label, spec, value, reset = spec.default ?? 0, compact = false, range, read, inherit, change, fire }: {
+  let { kind, label, spec, value, reset = spec.default ?? 0, compact = false, asset, range, read, inherit, change, fire }: {
     kind: FaceControl; label: string; spec: InterfaceItem; value: number;
-    inherit?: () => void; reset?: number; compact?: boolean; range?: [number, number];
+    asset?: AssetKnobBinding; inherit?: () => void; reset?: number; compact?: boolean; range?: [number, number];
     read?: (samples?: Float32Array<ArrayBuffer>) => number | undefined; change: (value: number) => void; fire: () => void;
   } = $props();
   let canvas = $state<HTMLCanvasElement>();
@@ -42,7 +43,7 @@
   });
 </script>
 {#if kind === "knob"}
-  <Knob showLabel {label} {value} {min} {max} {compact} {range} {read} {reset} onreset={spec.defaultFrom ? inherit : undefined} unit={spec.unit} integer={spec.integer}
+  <Knob showLabel {asset} {label} {value} {min} {max} {compact} {range} {read} {reset} onreset={spec.defaultFrom ? inherit : undefined} unit={spec.unit} integer={spec.integer}
     {step} onchange={change}/>
 {:else if kind === "button"}
   <button type="button" aria-label={"Fire "+label} onclick={fire}>▶</button>

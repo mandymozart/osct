@@ -1,10 +1,42 @@
 <script lang="ts">
-  let { label, value, min, max, step = .01, integer = false, unit = "", reset, compact = false, showLabel = !compact, range, read, onreset, onchange }: {
-    label: string; value: number; min: number; max: number; step?: number; integer?: boolean; unit?: string;
+  import { contentUrl } from "@engine/content/game-config";
+  import type { AssetKnobBinding } from "#lib/logic/sound-face.js";
+  import { loadSamplePeaks } from "./sample-waveform.js";
+
+  let { label, value, min: declaredMin, max: declaredMax, step = .01, integer = false, unit: declaredUnit = "", asset, reset, compact = false, showLabel = !compact, range, read, onreset, onchange }: {
+    asset?: AssetKnobBinding; label: string; value: number; min: number; max: number; step?: number; integer?: boolean; unit?: string;
     reset?: number; compact?: boolean; showLabel?: boolean; range?: [number, number]; read?: () => number | undefined;
     onreset?: () => void; onchange: (value: number) => void;
   } = $props();
 
+  let element: HTMLElement;
+  let duration = $state<number>();
+  const source = $derived(asset?.src);
+  $effect(() => {
+    duration = undefined;
+    if (!source || !element) return;
+    const url = contentUrl(source);
+    let entry: ReturnType<typeof loadSamplePeaks> | undefined;
+    let current = true;
+    const observer = new IntersectionObserver(([visibility]) => {
+      if (!current || !visibility.isIntersecting || entry) return;
+      entry = loadSamplePeaks(url);
+      entry.ready.then(sample => {
+        if (current && Number.isFinite(sample.duration) && sample.duration > 0) duration = sample.duration;
+      }, () => {}); // Without duration the knob retains its declared units and bounds.
+      observer.disconnect();
+    });
+    observer.observe(element);
+    return () => { current = false; observer.disconnect(); entry?.release(); };
+  });
+  // Keep parameter values, wire ranges and live readings in native units until drawing the dial.
+  const secondsPerUnit = $derived(asset?.role === "start" && duration ? duration : 1);
+  const max = $derived(asset?.role === "length" && duration ? Math.min(declaredMax, duration) : declaredMax);
+  const min = $derived(Math.min(declaredMin, max));
+  const shown = $derived(duration && asset ? Math.max(min, Math.min(max, value)) : value);
+  const unit = $derived(duration && asset ? "s" : declaredUnit);
+  const fineStep = $derived(duration && asset
+    ? Math.min(.01, 10 ** Math.floor(Math.log10((max - min) * secondsPerUnit / 50 || .01))) / secondsPerUnit : step);
   const fraction = (v: number) => Math.max(0, Math.min(1, (v - min) / (max - min || 1)));
   function point(radius: number, progress: number) {
     const angle = (135 + 270 * progress) * Math.PI / 180;
@@ -15,7 +47,7 @@
     return `M ${a.x} ${a.y} A ${radius} ${radius} 0 ${end - start > 2 / 3 ? 1 : 0} 1 ${b.x} ${b.y}`;
   }
 
-  const display = $derived(String(Number(value.toPrecision(6))) + (unit ? " " + unit : ""));
+  const display = $derived(String(Number((shown * secondsPerUnit).toPrecision(6))) + (unit ? " " + unit : ""));
   let live = $state<number>();
   $effect(() => {
     const sample = read;
@@ -28,18 +60,18 @@
   });
   const dot = $derived(live !== undefined && Number.isFinite(live) ? point(20, fraction(live)) : undefined);
 
-  const limit = (v: number) => Math.max(min, Math.min(max, Number((integer ? Math.round(v) : v).toPrecision(12))));
-  const increment = (fine: boolean) => integer ? Math.max(1, step) : step / (fine ? 10 : 1);
-  function restore() { if (onreset) onreset(); else onchange(limit(reset ?? (min + max) / 2)); }
+  const limit = (v: number, ceiling = max) => Math.max(declaredMin, Math.min(ceiling, Number((integer ? Math.round(v) : v).toPrecision(12))));
+  const increment = (fine: boolean) => integer ? Math.max(1, fineStep) : fineStep / (fine ? 10 : 1);
+  function restore() { if (onreset) onreset(); else onchange(limit(reset ?? (min + max) / 2, declaredMax)); }
   function keydown(event: KeyboardEvent) {
     const amount = increment(event.shiftKey);
     switch (event.key) {
-      case "ArrowRight": case "ArrowUp": onchange(limit(value + amount)); break;
-      case "ArrowLeft": case "ArrowDown": onchange(limit(value - amount)); break;
-      case "PageUp": onchange(limit(value + 10 * amount)); break;
-      case "PageDown": onchange(limit(value - 10 * amount)); break;
-      case "Home": onchange(min); break;
-      case "End": onchange(max); break;
+      case "ArrowRight": case "ArrowUp": onchange(limit(shown + amount)); break;
+      case "ArrowLeft": case "ArrowDown": onchange(limit(shown - amount)); break;
+      case "PageUp": onchange(limit(shown + 10 * amount)); break;
+      case "PageDown": onchange(limit(shown - 10 * amount)); break;
+      case "Home": onchange(limit(min)); break;
+      case "End": onchange(limit(max)); break;
       case "Delete": case "Backspace": restore(); break;
       default: return;
     }
@@ -53,7 +85,7 @@
     const control = event.currentTarget as HTMLElement;
     control.focus();
     control.setPointerCapture(event.pointerId);
-    hand = { id: event.pointerId, y: event.clientY, start: value };
+    hand = { id: event.pointerId, y: event.clientY, start: shown };
     event.stopPropagation();
     event.preventDefault();
   }
@@ -69,9 +101,9 @@
   }
 </script>
 
-<span class="knob nodrag nowheel" class:compact tabindex="0" role="slider" aria-label={label}
-  aria-valuemin={min} aria-valuemax={max} aria-valuenow={value} aria-valuetext={display}
-  title={label + " · " + display + " · Drag up or down. Shift for fine steps. Double-click or Delete to reset."}
+<span bind:this={element} class="knob nodrag nowheel" class:compact tabindex="0" role="slider" aria-label={label}
+  aria-valuemin={min * secondsPerUnit} aria-valuemax={max * secondsPerUnit} aria-valuenow={shown * secondsPerUnit} aria-valuetext={display}
+  title={label + " · " + display + (shown !== value ? " · Authored: " + value + " " + declaredUnit : "") + " · Drag up or down. Shift for fine steps. Double-click or Delete to reset."}
   onkeydown={keydown} onpointerdown={down} onpointermove={move} onpointerup={release}
   onpointercancel={release} onlostpointercapture={release}
   onclickcapture={e => e.stopPropagation()} ondblclickcapture={e => { e.stopPropagation(); restore(); }}>

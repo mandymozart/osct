@@ -7,7 +7,7 @@
   import FaceCableDrawer from "#lib/components/faces/FaceCableDrawer.svelte";
   import SampleWaveform from "#lib/components/faces/SampleWaveform.svelte";
   import FaceControl from "#lib/components/faces/FaceControl.svelte";
-  import { soundSetting, withSoundSetting, soundFaceItems, displayBase, waveformSource, type SoundFaceEntry } from "#lib/logic/sound-face.js";
+  import { soundKnobSetting, withSoundSetting, soundFaceItems, displayBase, waveformSource, type SoundFaceEntry } from "#lib/logic/sound-face.js";
   import { soundRanges } from "#lib/logic/sound-ranges.js";
   import Segmented from "#lib/components/Segmented.svelte";
   import Toggle from "#lib/components/Toggle.svelte";
@@ -46,7 +46,7 @@
   const setting = (name: string, spec: InterfaceItem) => {
     const end = at && resolveSoundPort({ at, item: name }, sound?.compounds);
     const member = end && (sound?.modules[end.at] ?? nodeSources[end.at]);
-    return end && member && exposed ? soundSetting(member, end.item, spec) : soundSetting(module, name, spec);
+    return end && member && exposed ? soundKnobSetting(member, end.item, spec) : soundKnobSetting(module, name, spec);
   };
   const rangeFor = $derived.by(() => { void plugins.version; return soundRanges(sound, nodeSources); });
   const set = (key: string, value: string | number | boolean | null) => onchange(withSoundSetting(module.values, key, value));
@@ -141,8 +141,8 @@
     <div class="knobs">
       {#each group.ports as port (port.name)}
         {@const {name,spec} = port}
-        {@const {value, reset} = setting(name, spec)}
-        <div class="dial"><FaceControl kind="knob" label={name} {spec} {value} {reset} range={at ? rangeFor(at, name, value) : undefined}
+        {@const {value, reset, asset} = setting(name, spec)}
+        <div class="dial"><FaceControl kind="knob" label={name} {spec} {value} {reset} {asset} range={at ? rangeFor(at, name, value) : undefined}
           read={() => read?.(name)} inherit={() => set(name, null)} change={v => set(name, v)} fire={() => ontrigger?.(name)} />
           {@render socket(port)}
         </div>
