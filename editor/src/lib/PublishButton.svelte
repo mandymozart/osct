@@ -216,7 +216,10 @@
   const check = async () => {
     if (plugins.experienceId !== experienceId) await plugins.load(experienceId);
     sourceCount = plugins.stored.length;
-    const sources = await Promise.all(plugins.stored.map(async p => ({ id: p.id, files: await plugins.files(experienceId, p.id) })));
+    const saved = await Promise.all(plugins.stored.map(async p => ({ id: p.id, ...await plugins.readStored(experienceId, p.id) })));
+    const sources = saved.map(({ id, files, updatedAt }) => ({
+      id, files, registrationRevision: plugins.ranFrom(id, files) ? updatedAt : undefined,
+    }));
     const typeCheck = async (saved: readonly PluginSources[]) => (await import("#lib/plugins/monaco.js")).typeCheckPlugins(saved);
     const result = await carriedPlugins(sources, buildPlugin, pluginRegistrySnapshot(), typeCheck);
     // The refused plugins' verdicts, with the known repairs they call for (the Code tab marks them too)

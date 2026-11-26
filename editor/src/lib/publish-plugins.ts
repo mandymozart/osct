@@ -24,6 +24,8 @@ export interface PublishedPlugin {
   api: string;
   /** The specs a stage run registered, as the content declares them; absent when the source has not run here */
   registered?: PluginRegistrations;
+  /** Saved source updatedAt, only when the stage recorded the sound Interface from these files. */
+  registrationRevision?: string;
 }
 
 export type CarriedPlugins = { plugins: PublishedPlugin[]; warnings: string[] } | { error: string; problems?: PluginTypeProblem[] };
@@ -58,7 +60,7 @@ export const typeProblemText = (problems: readonly PluginTypeProblem[]): string 
  * what to fix in the Code tab.
  */
 export const carriedPlugins = async (
-  sources: readonly PluginSources[],
+  sources: readonly (PluginSources & { registrationRevision?: string })[],
   build: (files: readonly PluginFile[], name: string) => Promise<CompileResult>,
   registry: PluginRegistrySnapshot | null,
   typeCheck?: (sources: readonly PluginSources[]) => Promise<PluginTypeProblem[]>,
@@ -69,7 +71,7 @@ export const carriedPlugins = async (
   }
   const plugins: PublishedPlugin[] = [];
   const warnings: string[] = [];
-  for (const { id, files } of sources) {
+  for (const { id, files, registrationRevision } of sources) {
     const result = await build(files, id);
     if ("error" in result) {
       const { file, line, message } = result.error;
@@ -79,7 +81,9 @@ export const carriedPlugins = async (
     const bytes = new TextEncoder().encode(result.code).length;
     if (bytes > PLUGIN_BUNDLE_WARN_BYTES) warnings.push(`${id} is ${Math.round(bytes / 1024)} KB bundled – readers download it with the AR scene`);
     const ran = registry?.plugins[id];
-    plugins.push({ id, code: result.code, api: PLUGIN_API_VERSION, ...(ran ? { registered: declaredRegistrations(ran) } : {}) });
+    const hasSound = !!ran?.soundModules && Object.keys(ran.soundModules).length > 0;
+    if (hasSound && !registrationRevision) return { error: `Run the saved version of ${id} before publishing its sound Interface.` };
+    plugins.push({ id, ...(hasSound && { registrationRevision }), code: result.code, api: PLUGIN_API_VERSION, ...(ran ? { registered: declaredRegistrations(ran) } : {}) });
   }
   return { plugins, warnings };
 };

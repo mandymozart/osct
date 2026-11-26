@@ -1250,9 +1250,9 @@ final class Experiences
      * `env` must be this instance's own environment (ENV): another one answers 403 other-environment with `env`, the
      * own one. `store` = where it went: `cdn` or `server` (the directory store).
      *
-     * `plugins` (#78) = the experience's Code tab sources as the editor transpiled them, `[{ id, code, api, registered? }]`: every
+     * `plugins` (#78) = the experience's Code tab sources as the editor transpiled them, `[{ id, code, api, registered?, registrationRevision? }]`: every
      * id a saved source of the experience, `code` the module (JavaScript, `export const register`), `api` the plugin API it was
-     * written against, `registered` the specs a stage run recorded (optional – without them the reader learns the types when
+     * written against, `registrationRevision` the saved source updatedAt of a recorded sound Interface, `registered` the specs a stage run recorded (optional – without them the reader learns the types when
      * the plugin loads). Each goes into the version as `assets/content/plugins/<id>/plugin-<hash of the code>.js` and is
      * declared in its configuration (a compiled plugin of the same id gives way); the types the publish checks are read from
      * the saved source. The server compiles nothing: the code is the browser's transpile, not type-checked (#266).
@@ -1326,6 +1326,15 @@ final class Experiences
         if ($unknownCardLooks) {
             throw new ApiError(409, 'unknown-card-looks', 'The experience\'s appearance names a card look no compiled plugin provides: ' . implode(', ', $unknownCardLooks) . '. A plugin of the Code tab reaches readers only when the publish carries it (the editor\'s Publish sends the saved sources, #78).', ['cardLooks' => $unknownCardLooks]);
         }
+        // Sound Interfaces are required before the reader runs any plugin. An unrelated legacy
+        // declaration without registrations cannot supply a sound type by implication.
+        $providers = [];
+        foreach ($version['configuration']->plugins ?? [] as $plugin) {
+            $specs = $plugin->registered->soundModules ?? null;
+            if ($specs instanceof stdClass) $providers = [...$providers, ...array_keys(get_object_vars($specs))];
+        }
+        $missing = array_values(array_diff(self::soundModuleTypes($version['configuration']), Editor::SOUND_MODULE_TYPES, $providers));
+        if ($missing) throw new ApiError(409, 'unknown-sound-modules', 'No compiled plugin records the sound Interface for: ' . implode(', ', $missing) . '. Run the provider in the editor and include it in the publish.', ['soundModules' => $missing]);
         // The writing is a job (#345, PublishJob): done within PUBLISH_STEP_SECONDS → 200 with the outcome, else 202 { job }
         PublishJob::answer(PublishJob::start($experienceId, $env, (string) $user['id'], $note, $version, $injected));
     }
@@ -1358,6 +1367,23 @@ final class Experiences
             if (property_exists($plugin, 'registered') && $plugin->registered !== null) {
                 $problem = self::registeredProblem($plugin->registered);
                 if ($problem !== null) throw new ApiError(400, 'invalid-plugins', "$at.registered $problem");
+                $soundTypes = array_keys(get_object_vars($plugin->registered->soundModules ?? new stdClass()));
+                $revision = $plugin->registrationRevision ?? null;
+                if ($soundTypes || $revision !== null) {
+                    $updated = Db::value('SELECT updated_at FROM plugins WHERE experience_id = :experience AND id = :id', ['experience' => $experienceId, 'id' => $id]);
+                    if ($updated === null || $revision !== Editor::iso((int) $updated)) {
+                        throw new ApiError(409, 'stale-sound-registration', "$at: the sound provider changed since its Interface was recorded. Run the saved source again.");
+                    }
+                }
+                foreach ([$sources[$id], $code] as $text) {
+                    $literalTypes = Plugins::registers($text)['soundModules'];
+                    // A current stage run can also resolve computed registration names.
+                    $dynamic = $revision !== null && preg_match('/registerSoundModule\s*\(\s*(?![\s"\x27`])/', $text);
+                    if (array_diff($literalTypes, $soundTypes) || (!$dynamic && array_diff($soundTypes, $literalTypes))) {
+                        throw new ApiError(409, 'stale-sound-registration', "$at.registered.soundModules differs from the saved or compiled plugin. Run the current source and publish again.");
+                    }
+                }
+                $registers['soundModules'] = $soundTypes;
                 // Specs of an older run name other types than the saved source: the reader would refuse a node of a newer
                 // type, so the plugin is declared without them (its types are known when it loads)
                 if (self::sameTypes($plugin->registered, $registers)) $declaration->registered = $plugin->registered;
@@ -1378,6 +1404,7 @@ final class Experiences
             'nodeTypes' => $registers['nodeTypes'] ?? [], 'passes' => $registers['passes'] ?? [],
             'materials' => $registers['materials'] ?? [], 'textures' => $registers['textures'] ?? [],
             'appearances' => $registers['appearances'] ?? [], 'cardLooks' => $registers['cardLooks'] ?? [],
+            'soundModules' => $registers['soundModules'] ?? [],
         ];
         foreach ($expected as $kind => $types) {
             $named = ($registered->{$kind} ?? null) instanceof stdClass ? array_map('strval', array_keys(get_object_vars($registered->{$kind}))) : [];
@@ -1389,14 +1416,34 @@ final class Experiences
         return true;
     }
 
-    /** Why a plugin's `registered` is not { components?, nodeTypes?, passes?, materials?, textures?, appearances?, cardLooks? } of type → spec, or null */
+    /** Why a plugin's `registered` is not { components?, nodeTypes?, passes?, materials?, textures?, appearances?, cardLooks?, soundModules? } of type → spec, or null */
     private static function registeredProblem(mixed $registered): ?string
     {
-        if (!$registered instanceof stdClass) return 'must be an object { components?, nodeTypes?, passes?, materials?, textures?, appearances?, cardLooks? }.';
-        foreach (['components', 'nodeTypes', 'passes', 'materials', 'textures', 'appearances', 'cardLooks'] as $kind) {
+        if (!$registered instanceof stdClass) return 'must be an object { components?, nodeTypes?, passes?, materials?, textures?, appearances?, cardLooks?, soundModules? }.';
+        foreach (['components', 'nodeTypes', 'passes', 'materials', 'textures', 'appearances', 'cardLooks', 'soundModules'] as $kind) {
             if (property_exists($registered, $kind) && !$registered->{$kind} instanceof stdClass) return ".$kind must be an object of type → spec.";
         }
         return null;
+    }
+
+    /** Sound components on entity trees and standalone modules in either Logic scope. */
+    private static function soundModuleTypes(stdClass $configuration): array
+    {
+        $types = self::typesOfNodes($configuration, static function (stdClass $node): array {
+            $found = [];
+            foreach ($node->components ?? [] as $component) {
+                if (($component->type ?? null) === 'sound' && is_string($component->module ?? null)) $found[] = $component->module;
+            }
+            return $found;
+        });
+        foreach ([$configuration->experience, ...$configuration->scenes] as $scope) {
+            foreach ($scope->logic->sound->modules ?? [] as $module) {
+                if (is_string($module->module ?? null)) $types[] = $module->module;
+            }
+        }
+        $types = array_unique($types);
+        sort($types);
+        return $types;
     }
 
     /**

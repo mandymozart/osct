@@ -8,6 +8,12 @@ Sections per version: *Added*, *Changed*, *Fixed*, *Removed* (only those that ap
 1.1.2 are in the git history.
 
 
+## 6.28.1 – 2026-11-26
+
+### Fixed
+
+- Publishing checks sound modules on nodes, scenes and the experience against the compiled plugins and their recorded Interfaces. Run the saved provider after editing it to refresh its Interface (#402).
+
 ## 6.28.0 – 2026-11-26
 
 ### Added

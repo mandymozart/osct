@@ -1214,6 +1214,56 @@ try {
     check($status === 409 && $data['error']['code'] === 'duplicate-id', '… a second create of the same slug → 409 duplicate-id');
 
     // The export file: an import body as it is – exported, then imported back (round trip)
+    // #402: isolated book, so rejected requests must leave its version history empty.
+    $soundBook = [
+        'version' => [...$configuration['version'], 'schema' => current_schema()],
+        'experience' => ['id' => 'sound-proof', 'title' => 'Sound proof'],
+        'initialScene' => 's1', 'scenes' => [$configuration['scenes'][0]],
+        'entries' => [['id' => 'screen', 'category' => 'text', 'title' => 'Screen', 'scene' => 's1', 'body' => '', 'tags' => [],
+            'target' => ['id' => 'screen', 'imageSrc' => '/screen.png', 'entity' => ['ref' => 'claw']]]],
+        'entities' => ['claw' => ['type' => 'group', 'assets' => [],
+            'components' => [['type' => 'sound', 'module' => 'nodeSample']]]],
+    ];
+    $graph = static fn(string $type): array => ['rules' => [], 'sound' => ['modules' => ['sample' => ['module' => $type]], 'links' => []]];
+    $soundBook['experience']['logic'] = $graph('bookSample');
+    $soundBook['scenes'][0]['logic'] = $graph('sceneSample');
+    $soundPath = '/editor/experiences/sound-proof';
+    [$status] = importing($api, 'sound-proof', $editor, json_encode(['create' => true, 'configuration' => $soundBook], $flags));
+    check($status === 200 || $status === 201, 'import disposable sound book');
+    $soundSpec = (object) ['description' => 'Sample', 'src' => 'audio', 'interface' => (object) [
+        'trigger' => ['signal' => 'event'], 'out' => ['signal' => 'audio', 'direction' => 'out']]];
+    $factory = '({ context, sample, src }) => { const output = context.createGain(); return { output, async fire() { if (!src) return; const buffer = await sample(src); const player = context.createBufferSource(); player.buffer = buffer; player.connect(output); player.start(); }, dispose() { output.disconnect(); } }; }';
+    $soundNames = ['bookSample', 'nodeSample', 'sceneSample'];
+    $soundCode = 'export const register = api => {' . implode('', array_map(static fn($type) =>
+        'api.registerSoundModule("' . $type . '",' . json_encode($soundSpec) . ',' . $factory . ');', $soundNames)) . '};';
+    [$status] = call($api, 'PUT', "$soundPath/plugins/sample", ['source' => $soundCode], $editor);
+    check($status === 200 || $status === 201, 'save the sample provider');
+    $publishSound = static fn(array $plugins): array => call($api, 'POST', "$soundPath/publish", ['env' => 'local', 'plugins' => $plugins], $editor);
+    [, $soundSource] = call($api, 'GET', "$soundPath/plugins/sample", null, $editor);
+    $provider = ['id' => 'sample', 'api' => '4.4', 'code' => $soundCode, 'registrationRevision' => $soundSource['plugin']['updatedAt']];
+    [$status, $failure] = $publishSound([]);
+    check($status === 409 && ($failure['error']['soundModules'] ?? []) === $soundNames, 'missing compiled sound provider reports node, scene and experience types');
+    [$status] = $publishSound([$provider]);
+    check($status === 409, 'compiled code without its recorded sound Interface cannot provide a used type');
+    $registeredSound = ['soundModules' => array_fill_keys($soundNames, $soundSpec)];
+    [$status] = $publishSound([$provider + ['registered' => ['soundModules' => ['oldSample' => $soundSpec]]]]);
+    check($status === 409, 'renamed sound registration rejected before publish');
+    [$status] = $publishSound([array_replace($provider, ['code' => str_replace('nodeSample', 'previousSample', $soundCode), 'registered' => $registeredSound])]);
+    check($status === 409, 'outdated compiled sound provider rejected before publish');
+    [$status] = $publishSound([array_replace($provider, ['registrationRevision' => 'old revision', 'registered' => $registeredSound])]);
+    check($status === 409, 'an older Interface with unchanged type names cannot publish');
+    [, $history] = call($api, 'GET', "$soundPath/versions", null, $editor);
+    check($history['versions'] === [], 'failed sound publishes produce no version');
+    [$status, $soundPublished] = $publishSound([$provider + ['registered' => $registeredSound]]);
+    check($status === 200, 'a matching compiled sound provider publishes');
+    if ($status === 200) {
+        $dir = "$storeDir/local/sound-proof/{$soundPublished['build']}";
+        $saved = json_decode(file_get_contents("$dir/game.config.json"));
+        $plugin = $saved->plugins[0];
+        check(array_keys(get_object_vars($plugin->registered->soundModules)) === $soundNames
+            && file_get_contents($dir . $plugin->src) === $soundCode, 'the published version carries the sound Interfaces and matching module');
+    }
+
     $tintSource = 'export default function register(api) { api.registerLayer("tint", { params: {} }); }';
     call($api, 'PUT', '/editor/experiences/osct-copy/plugins/tint', ['source' => $tintSource], $editor);
     $context = stream_context_create(['http' => ['header' => "Authorization: Bearer $editor", 'ignore_errors' => true]]);

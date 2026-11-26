@@ -17,6 +17,8 @@ final class Editor
     public const ENTITY_TYPES = ['group', 'model', 'video', 'image', 'text', 'light'];
     /** The built-in component types (shared/types/components.ts `COMPONENTS`) – every other type is a plugin's */
     public const COMPONENT_TYPES = ['sound', 'animation', 'reveal', 'found', 'lost', 'behaviour'];
+    /** shared/types/sound.ts SOUND_MODULES; checked by the PHP contract test. */
+    public const SOUND_MODULE_TYPES = ['macro', 'stick', 'lfo', 'sampler', 'video', 'follower', 'vca', 'bus', 'master'];
     /** A plugin's node type (shared/types/node-types.ts `NODE_TYPE_PATTERN`): camelCase letters and digits, at most 32 (entities.type) */
     public const PLUGIN_NODE_TYPE = '[a-z][a-zA-Z0-9]{0,31}';
     /** A plugin's material type (shared/types/materials.ts `MATERIAL_TYPE_PATTERN`): camelCase letters and digits, at most 40 */
@@ -228,11 +230,11 @@ final class Editor
      * (shared/types/plugins.ts `recordedRegistrations`) – null when one of them recorded nothing (an older build: what it
      * registers is known only when it runs). No plugins: nothing registered.
      * @param array<mixed> $declared
-     * @return array{components: list<string>, nodeTypes: list<string>, passes: list<string>, materials: list<string>, textures: list<string>, appearances: list<string>, cardLooks: list<string>}|null
+     * @return array{components: list<string>, nodeTypes: list<string>, passes: list<string>, materials: list<string>, textures: list<string>, appearances: list<string>, cardLooks: list<string>, soundModules: list<string>}|null
      */
     public static function recorded(array $declared): ?array
     {
-        $recorded = ['components' => [], 'nodeTypes' => [], 'passes' => [], 'materials' => [], 'textures' => [], 'appearances' => [], 'cardLooks' => []];
+        $recorded = ['components' => [], 'nodeTypes' => [], 'passes' => [], 'materials' => [], 'textures' => [], 'appearances' => [], 'cardLooks' => [], 'soundModules' => []];
         foreach ($declared as $plugin) {
             $registered = $plugin instanceof stdClass ? ($plugin->registered ?? null) : null;
             if (!$registered instanceof stdClass) return null;

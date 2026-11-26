@@ -301,11 +301,16 @@ class Plugins {
     return (await this.readStored(experienceId, id)).files;
   }
 
+  ranFrom(id: string, files: readonly PluginFile[]): boolean {
+    const ran = this.ran.get(id);
+    return !!ran && filesKey(ran) === filesKey(files);
+  }
+
   /** A stored plugin as the API answers it: its files and its link */
-  async readStored(experienceId: string, id: string): Promise<{ files: PluginFile[]; origin: PluginOrigin | null }> {
+  async readStored(experienceId: string, id: string): Promise<{ files: PluginFile[]; origin: PluginOrigin | null; updatedAt: string }> {
     const { plugin } = await getPlugin(experienceId, id);
     this.storedText.set(id, filesKey(plugin.files));
-    return { files: plugin.files, origin: plugin.origin ?? null };
+    return { files: plugin.files, origin: plugin.origin ?? null, updatedAt: plugin.updatedAt };
   }
 
   /** A stored plugin's text, read now – its files one after the other */

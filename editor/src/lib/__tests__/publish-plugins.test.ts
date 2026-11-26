@@ -46,6 +46,16 @@ describe("the plugins a publish carries", () => {
     expect(result.plugins.map(p => p.id)).not.toContain("aquarium");
   });
 
+  it("publishes a sound Interface only for the saved revision run on the stage", async () => {
+    const registry = { ...snapshot, plugins: { tint: { ...snapshot.plugins.tint, soundModules: {
+      customSample: { description: "Sampler", interface: {} },
+    } } } };
+    const source = { id: "tint", files: [{ name: "index.ts", text: TINT }] };
+    expect(await carriedPlugins([source], build, registry)).toEqual({ error: expect.stringContaining("Run the saved version") });
+    const result = await carriedPlugins([{ ...source, registrationRevision: "current" }], build, registry);
+    expect(result).toMatchObject({ plugins: [{ registrationRevision: "current", registered: { soundModules: registry.plugins.tint.soundModules } }] });
+  });
+
   it("stops at the first source that does not compile, naming it and its line", async () => {
     const transpile = vi.fn(build);
     const result = await carriedPlugins([{ id: "broken", files: [{ name: "index.ts", text: "export const register = () => {};\nconst c = ;\n" }] },{ id: "spin", files: [{ name: "index.ts", text: SPIN }] }], transpile, null);

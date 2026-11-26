@@ -46,6 +46,7 @@ import {
   TEXT_MAX_LENGTH,
 } from "../../shared/api/rules";
 import { DEFAULT_TITLE } from "../../shared/api/content-store";
+import { SOUND_MODULES } from "../../shared/types/sound";
 import { EXPERIENCE_SLUG, isReservedPath, RESERVED_PATHS } from "../../shared/api/experience-paths";
 import { RESERVED_SCENE_IDS } from "../../shared/api/names";
 
@@ -96,6 +97,7 @@ function readPhp(): Record<string, unknown> {
         'isReserved' => array_map(static fn(string $id): bool => Experiences::isReserved($id), $input['slugs'])],
       'ENTITY_TYPES' => Editor::ENTITY_TYPES,
       'COMPONENT_TYPES' => Editor::COMPONENT_TYPES,
+      'SOUND_MODULE_TYPES' => Editor::SOUND_MODULE_TYPES,
       'PLUGIN_NODE_TYPE' => Editor::PLUGIN_NODE_TYPE,
       'MATERIAL_TYPE' => Editor::MATERIAL_TYPE,
       'ENTRY_CATEGORIES' => Editor::ENTRY_CATEGORIES,
@@ -146,6 +148,7 @@ describe.skipIf(!hasPhp)("the PHP API's copies of shared/ rules", () => {
   it("node types, components, entry categories, the node depth (Editor)", () => {
     expect(php.ENTITY_TYPES).toEqual([...ENTITY_TYPES]);
     expect(php.COMPONENT_TYPES).toEqual([...COMPONENT_TYPES]);
+    expect(php.SOUND_MODULE_TYPES).toEqual(Object.keys(SOUND_MODULES));
     expect(php.ENTRY_CATEGORIES).toEqual([...ENTRY_CATEGORIES]);
     expect(php.MAX_NODE_DEPTH).toBe(MAX_NODE_DEPTH);
   });
