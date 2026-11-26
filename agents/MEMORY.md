@@ -9,7 +9,7 @@ outcome in the line (or move it into a dated decision block).
 - Schema 6.5 adds the sound contract. The reader and editor stage use the Web Audio graph in
   `engine/src/audio/sound.ts` and the scene's existing found and lost events.
 - The sound-lab fixture reuses the demo screen and its subtitles, with local models and a generated sample.
-  Physical tracking and an ear check remain open. The 3D face stretch ticket is outside this local pass.
+  Physical tracking and an ear check remain open. The local Demo Book draft also has the weave on 5–6 The switch. Two green body cables join the crosses to the claw (#385).
 
 ## 2026-11-26 – Sound design: Interface, three faces, pores (#373, wording and model – concept not yet rewritten)
 - Tilman's wording, settled in the session: a module has one **Interface** (the contract: items with a signal, a range, and

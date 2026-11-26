@@ -19,19 +19,19 @@ target:
       - type: model
         name: Cross 1
         src: lfo.glb
-        params: { position: [-0.65, -0.1, 0.2], scale: 0.22 }
+        params: { position: [-1.7, -0.2817, 0.28], rotation: [0, 0, 0], scale: 0.55 }
         components:
-          - { type: sound, module: lfo, values: { freq: 0.6, amp: 0.6 } }
+          - { type: sound, module: lfo, values: { freq: 0.6, amp: 0.6 }, body: { pores: [{ item: out, point: [0.052, 0.099, -0.226], radius: 0.05 }] } }
       - type: model
         name: Cross 2
         src: lfo.glb
-        params: { position: [0.65, -0.1, 0.2], scale: 0.22 }
+        params: { position: [-1.65, -0.2817, 1.14], rotation: [0, 0, 0], scale: 0.55 }
         components:
-          - { type: sound, module: lfo, values: { freq: 2.1, amp: 0.6, phase: 0.25 } }
+          - { type: sound, module: lfo, values: { freq: 2.1, amp: 0.6, phase: 0.25 }, body: { pores: [{ item: out, point: [0.052, 0.099, -0.226], radius: 0.05 }] } }
       - type: model
         name: Claw
         src: claw.glb
-        params: { position: [0, -0.35, 0.45], scale: 0.28 }
+        params: { position: [-0.55, -0.2817, 0.90], rotation: [0, -20, 0], scale: 1.05 }
         components:
           - type: sound
             module: sampler
@@ -39,3 +39,5 @@ target:
             body:
               pores:
                 - { item: trigger, meshes: [tripo_part_2] }
+                - { item: pitch, point: [0.358, 0.296, 0.040], radius: 0.05 }
+                - { item: pan, point: [-0.052, 0.334, -0.005], radius: 0.05 }

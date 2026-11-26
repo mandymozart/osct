@@ -34,6 +34,11 @@ describe("sound content", () => {
     ]);
   });
 
+  it("accepts a physical socket for a control output", () => {
+    const body = { pores: [{ item: "out", point: [0, 0, 0], radius: .05 }] };
+    expect(soundModuleProblems({ type: "sound", module: "lfo", body }, "cross")).toEqual([]);
+  });
+
   it("checks event pores against known model meshes", () => {
     const component = { type: "sound", module: "sampler", body: { pores: [{ item: "trigger", meshes: ["jaw"] }] } };
     expect(soundModuleProblems(component, "claw", new Set(["jaw"]))).toEqual([]);

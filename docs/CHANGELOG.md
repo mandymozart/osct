@@ -14,7 +14,8 @@ Sections per version: *Added*, *Changed*, *Fixed*, *Removed* (only those that ap
 
 - Optional sound networks in scene and experience Logic (content schema 6.5). The Web Audio engine plays samplers,
   mixes video audio, and holds scene sound when tracking is lost. Model pores can trigger sound. The editor shows
-  modules and wires in Logic, and the local sound lab demonstrates modulation and voice ducking (#373).
+  modules and wires in Logic. On the stage, hoses connect the physical sockets on the two crosses to the claw.
+  The local sound lab demonstrates modulation and voice ducking (#373, #385).
 
 ## 6.25.0 – 2026-11-25
 

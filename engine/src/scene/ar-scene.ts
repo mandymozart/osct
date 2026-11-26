@@ -32,6 +32,7 @@ import { holdFeedbacks } from "./feedback";
 import { onAppUi } from "./ui";
 import { ArView } from "./view";
 import { applySound, type SoundInstance } from "../audio/sound";
+import { soundHoses } from "./sound-hoses";
 import { hitSoundPore, soundNodes, type SoundNode } from "./sound-nodes";
 import type { SoundData, SoundEvent } from "@shared/types/sound";
 
@@ -132,6 +133,16 @@ export class ArScene implements IArScene {
   private experienceSound: SoundInstance | undefined;
   private sceneSoundData: SoundData | undefined;
   private experienceSoundData: SoundData | undefined;
+  private hoses?: ReturnType<typeof soundHoses>;
+  private soundObject = (node: SoundNode) => {
+    const entity = this.content?.anchors.find(anchor => anchor.target.id === node.target)?.entity;
+    return entity?.nodes?.[node.path] ?? (!node.path ? entity?.object : undefined);
+  };
+  private resetHoses(): void {
+    this.hoses?.dispose();
+    this.hoses = this.view && this.sceneSoundData?.links.length && this.audioNodes.some(n => n.pores.length)
+      ? soundHoses(this.view.scene, this.audioNodes, this.sceneSoundData) : undefined;
+  }
   private audioNodes: SoundNode[] = [];
   private audioWarnings = new Set<string>();
   private readonly soundEvents = runtimeApi("sound graph").events;
@@ -309,6 +320,7 @@ export class ArScene implements IArScene {
         node.module.values?.sample === before[i].module.values?.sample);
       if (sameGraph) {
         this.audioNodes = [...this.audioNodes.filter(node => node.target !== targetId), ...after];
+        this.resetHoses();
         for (const node of after) this.sceneSound?.tune(node.address, node.module.values ?? {});
       } else {
         this.sceneSound?.dispose();
@@ -553,6 +565,7 @@ export class ArScene implements IArScene {
         this.lookAround?.update(delta, view.camera, anchors);
         if (!this.clockHeld) this.content?.anchors.forEach(a => a.entity?.update?.(delta));
         this.updateSound(delta);
+        this.hoses?.update(this.soundObject, this.sceneSound?.live, this.clockHeld ? 0 : delta, this.audio?.currentTime ?? 0);
         this.subtitles.update(this.assets.videos());
         this.updateCard(delta);
         let bloom = 0;
@@ -668,6 +681,7 @@ export class ArScene implements IArScene {
     });
     this.sceneSoundData = getScene(sceneId)?.logic?.sound ??
       (this.audioNodes.length ? { modules: {}, links: [] } : undefined);
+    this.resetHoses();
     const experienceSound = getExperience().logic?.sound;
     if (experienceSound !== this.experienceSoundData) {
       this.experienceSound?.dispose();
@@ -775,6 +789,7 @@ export class ArScene implements IArScene {
     this.sceneSound?.dispose();
     this.sceneSound = undefined;
     this.sceneSoundData = undefined;
+    this.resetHoses();
     this.audioNodes = [];
     this.sceneLogic?.dispose();
     this.sceneLogic = null;

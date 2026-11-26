@@ -12,6 +12,7 @@ Use a narrow desktop window to open the reader instead of its desktop landing pa
 The local API uses the SQLite and sign-in configuration in [Try it](../../docs/editor.md#try-it-the-demo-experience-or-the-fixtures-studio-scenes).
 In the editor, choose **New → From an export → URL** and import
 `http://localhost:5174/src/game.config.json` with assets at `http://localhost:5174` into `sound-lab`.
+On this machine the local Demo Book draft also has the [sound scene on pages 5–6](http://localhost:5175/editor/demo/the-switch/). The two green hoses run from the crosses to the pitch and pan sockets on the claw.
 Open **5–6 The switch**. Use the tree's eye on **The screen** to simulate lost and found.
 
 The target image, video and four subtitle tracks come from the checkout's demo. The asset script

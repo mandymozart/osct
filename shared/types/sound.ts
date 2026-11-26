@@ -105,8 +105,8 @@ export function soundModuleProblems(value: unknown, at: string, meshes?: Readonl
   }
   value.body.pores.forEach((pore: unknown, index: number) => {
     const path = `${at}.body.pores[${index}]`;
-    if (!isObject(pore) || !text(pore.item) || itemSpec(spec, pore.item)?.signal !== "event") {
-      problems.push(`${path}.item: expected an event item`);
+    if (!isObject(pore) || !text(pore.item) || !itemSpec(spec, pore.item)) {
+      problems.push(`${path}.item: expected a module interface item`);
       return;
     }
     if (pore.meshes !== undefined) {

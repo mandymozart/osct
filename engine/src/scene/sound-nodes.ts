@@ -1,5 +1,6 @@
 import { Raycaster, Vector2, Vector3, type Camera, type Object3D } from "three";
 import type { EntityData } from "@shared/types/game-config";
+import { soundModuleSpec } from "@shared/types/sound";
 import type { SoundComponentData, SoundModuleData, SoundPore } from "@shared/types/sound";
 
 export interface SoundNode {
@@ -35,9 +36,9 @@ export function hitSoundPore(
     for (const hit of hits) {
       if (!hit.object.visible || (best && best.distance <= hit.distance)) continue;
       const local = object.worldToLocal(hit.point.clone());
-      const pore = node.pores.find(pore =>
+      const pore = node.pores.find(pore => soundModuleSpec(node.module.module)?.interface[pore.item]?.signal === "event" && (
         pore.meshes?.includes(hit.object.name) ||
-        (pore.point && pore.radius && local.distanceTo(new Vector3(...pore.point)) <= pore.radius));
+        (pore.point && pore.radius && local.distanceTo(new Vector3(...pore.point)) <= pore.radius)));
       if (pore) best = { at: node.address, item: pore.item, distance: hit.distance };
     }
   }

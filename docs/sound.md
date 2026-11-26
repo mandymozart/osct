@@ -39,8 +39,8 @@ playhead and the LFOs continue from their held phase. Each page bus ends at the 
 The reader's Sounds switch mutes the graph.
 
 A module's **node face** is its card and ports on the Logic canvas. Its **Inspector face** lists its settings and feeds.
-Its **body face** can contain press zones called **pores**. Each pore names an event input and defines its hit zone with
-mesh names or a local point and radius. On a hit the pore fires its input and takes precedence over the node's tap.
+Its **body face** can expose an interface item through a **pore** on a named mesh or at a local point. When both ends
+of a link have pores, a hose joins them on stage. Pressing an event pore fires its input and takes precedence over the node's tap.
 Reader interactions do not save changes to the draft.
 
 Run the local [sound lab](../fixtures/sound-lab/README.md) to try the video, sampler, modulation, and ducking together.
