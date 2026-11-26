@@ -1,5 +1,6 @@
 import { installPlugin, uninstallPlugin } from "../../scene/plugins";
 import { describe, expect, it, vi } from "vitest";
+import { controlMapping } from "../control-mapping";
 import { applySound, inletValue, lfoWave } from "../sound";
 
 function mockAudio() {
@@ -106,6 +107,31 @@ describe("sound graph", () => {
     expect(sound.live.size).toBe(0);
   });
 
+  it.each([
+    ["linear", .2], ["ease-in", .04], ["ease-out", .36],
+  ] as const)("preserves zero and the positive LFO half-cycle at sampler Start with %s", (curve, expected) => {
+    const graph = applySound({
+      modules: { lfo: { module: "lfo", values: { amp: 0, offset: 0 } }, claw: { module: "sampler" } },
+      links: [{ from: { at: "lfo", item: "out" }, to: { at: "claw", item: "start" }, depth: 1, curve }],
+    }, mockAudio());
+    try {
+      for (const [source, start] of [[0, 0], [.2, expected], [-.2, 0]]) {
+        graph.tune("lfo", { offset: source });
+        graph.tick(.01);
+        graph.tick(.01);
+        expect(graph.read("claw", "start")).toBeCloseTo(start);
+      }
+    } finally { graph.dispose(); }
+  });
+  it("eases either polarity around rest and keeps an explicit range anchored at its endpoints", () => {
+    const source = { signal: "control", min: -2, max: 1 } as const;
+    const target = { signal: "control", min: 0, max: 1 } as const;
+    const wire = { from: { at: "cross", item: "out" }, to: { at: "claw", item: "start" }, curve: "ease-in" } as const;
+    const signed = controlMapping(wire, source, target, false);
+    expect([signed(-2), signed(-1), signed(0), signed(.5), signed(1)]).toEqual([-2, -.5, 0, .25, 1]);
+    const ranged = controlMapping({ ...wire, range: [1, 0], depth: .5 }, source, target, false);
+    expect([ranged(-2), ranged(-.5), ranged(1)]).toEqual([.5, .375, 0]);
+  });
   it("resumes following frequency when the editor removes the rate override", () => {
     const graph = applySound({ modules: { oscillator: { module: "lfo", values: { freq: 2, rate: 3 } } }, links: [] }, mockAudio());
     try {

@@ -18,12 +18,21 @@ export function controlMapping(link: SoundLink, source: InterfaceItem, target: I
   const depth = link.depth ?? 1;
   if (!link.range && !link.curve) return (value: number) => value * depth;
   const lo = source.min ?? (bipolar ? -1 : 0), hi = source.max ?? 1;
+  const ease = (t: number) =>
+    link.curve === "ease-in" ? t * t : link.curve === "ease-out" ? t * (2 - t) : t;
+  if (!link.range && lo < 0 && hi > 0) {
+    // Each half of a bipolar modulation signal has its own excursion from rest.
+    return (value: number) => {
+      const endpoint = value < 0 ? lo : hi;
+      return depth * endpoint * ease(clamp(value / endpoint, 0, 1));
+    };
+  }
   const scale = (target.min ?? 0) < 0 && (target.max ?? 1) > 0
     ? Math.max(-target.min!, target.max!) : (target.max ?? 1) - (target.min ?? 0);
   const [a, b] = link.range ?? [lo * scale, hi * scale];
   return (value: number) => {
     const t = clamp((value - lo) / (hi - lo || 1), 0, 1);
-    const progress = link.curve === "ease-in" ? t * t : link.curve === "ease-out" ? t * (2 - t) : t;
+    const progress = ease(t);
     return depth * (a + progress * (b - a)) / (scale || 1);
   };
 }
