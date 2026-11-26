@@ -67,7 +67,7 @@
    */
   let {
     flow, live = null, level, selected, flash, editable, onpick, onenter, canconnect, onconnect, onselect, onmenu, takesfrom, onrefused, onwiredrop, onexpose, onplace, onfold,
-    assign, onsound, readsound, fireable, onfire, ongroupfold, ongroupcolour, ongrouprename, onnoteedit,
+    assign, onsound, readsound, readLevel, fireable, onfire, ongroupfold, ongroupcolour, ongrouprename, onnoteedit,
   }: {
     flow: Flow;
     /** What the stage lit just now (the panel's live feedback); null: nothing */
@@ -99,6 +99,7 @@
     /** A box's ▶: fire its event on the stage */
     assign?: (box: FlowBox, item: string) => boolean;
     onsound?: (box: FlowBox, item: string, value?: number) => void;
+    readLevel?: (id: string) => string | undefined;
     readsound?: (box: FlowBox, item: string, samples?: Float32Array<ArrayBuffer>) => number | undefined;
     onfire?: (box: FlowBox) => void;
     /** Boxes dragged and let go: where they are now (box id → its place) */
@@ -158,16 +159,14 @@
 
   /** A frame's node id */
   const FRAME = "frame:";
-  /** Bumped when a drag ends without a new flow (nothing moved, or refused): the boxes go back to the flow's places */
-  let redraw = $state(0);
   /** While boxes are dragged: hovering lights nothing (a new drawing would drop the drag) */
-  let moving = false;
+  let moving = $state(false);
 
   let nodes = $state.raw<Node[]>([]);
   let edges = $state.raw<Edge[]>([]);
   // Before the DOM: a new level's canvas mounts with its own boxes, so it fits them
   $effect.pre(() => {
-    void redraw;
+    if (moving) return;
     const neverBox = new Set(flow.wires.filter(w => w.never).flatMap(w => [w.source, w.target].filter(id => id.startsWith("stub:"))));
     const frames: Node<LogicFrameData>[] = flow.groups.filter(g => !g.folded).map(group => ({
       id: `${FRAME}${group.id}`, type: "frame", position: { x: group.x, y: group.y }, zIndex: -1, draggable: editable, dragHandle: ".frame-head",
@@ -190,7 +189,7 @@
       data: {
         box, selected: selected(box), flash: flash === box.id, dim: !!lit && !lit.has(box.id), hover: hovered === box.id, never: neverBox.has(box.id), editable,
         takes: dragging ? dragging.get(box.id) ?? NONE : null, live: live?.boxes.get(box.id) ?? null, onpick, onenter, onexpose, onfold,
-        fire: fireable?.(box) ?? false, onfire, assign, onsound, readsound,
+        fire: fireable?.(box) ?? false, onfire, assign, onsound, readsound, readLevel,
       },
     }));
     nodes = [...frames, ...boxes, ...notes];
@@ -288,7 +287,7 @@
     starts = new Map();
     carried = new Set();
     if (Object.keys(positions).length) onplace(positions);
-    redraw++;
+
   };
 
   /** A handle's id back to the port it stands for (`out:do` → `do`) */
@@ -314,7 +313,7 @@
 <div class="flow" class:editable role="presentation" data-drop="logic" onpointerleave={() => (hovered = null)}>
   {#key level}
     <SvelteFlow bind:nodes bind:edges {nodeTypes} {edgeTypes} fitView fitViewOptions={{ padding: 0.12, maxZoom: 1.2 }} minZoom={0.1} maxZoom={2}
-      nodesDraggable={editable} snapGrid={[GRID, GRID]} selectNodesOnDrag={false}
+      autoPanOnNodeDrag={false} nodesDraggable={editable} snapGrid={[GRID, GRID]} selectNodesOnDrag={false}
       nodesConnectable={editable} elementsSelectable={editable} zoomOnDoubleClick={false} proOptions={{ hideAttribution: true }}
       deleteKey={null} selectionKey={null} multiSelectionKey={editable ? "Shift" : null}
       selectionOnDrag={editable} selectionMode={SelectionMode.Partial} panOnDrag={editable ? [1] : true} panActivationKey="Space"

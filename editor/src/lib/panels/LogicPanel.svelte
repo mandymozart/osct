@@ -142,7 +142,7 @@
       inside = undefined;
     }
   });
-  const projected = $derived.by(() => {
+  const view = $derived.by(() => {
     const view = project(logic,context), sound = soundData();
     if (!sound) return view;
     const nested = compoundView(view,sound,inside);
@@ -158,17 +158,14 @@
   $effect(() => {
     const source = stage;
     const doc = context.level === "experience";
-    if (!source || !projected.nodes.some(node => node.soundAddress)) return;
+    if (!source || !view.nodes.some(node => node.soundAddress)) return;
     const timer = window.setInterval(() => {
-      const next = soundReadings(projected, (at, item) => source.soundValue(at, item, doc));
+      const next = soundReadings(view, (at, item) => source.soundValue(at, item, doc));
       if (JSON.stringify(next) !== JSON.stringify(soundLevels)) soundLevels = next;
     }, 180);
     return () => window.clearInterval(timer);
   });
-  const view = $derived(Object.keys(soundLevels).length ? {
-    ...projected, nodes: projected.nodes.map(node => soundLevels[node.id]
-      ? { ...node, detail: `${node.detail} · ${soundLevels[node.id]}` } : node),
-  } : projected);
+  const readLevel = (id: string) => soundLevels[id];
   /** The level's canvas: its scene's (the scene and entity levels) or the experience's; the group level keeps none */
   const levelCanvas = $derived.by((): LogicCanvas | undefined => {
     const at = context;
@@ -1062,7 +1059,7 @@
   {:else if canvasError}
     <p class="danger small">The graph could not load: {canvasError}</p>
   {:else if Canvas}
-    <Canvas bind:this={canvasRef} {flow} {live} level={levelKey} selected={selectedBox} {flash} {editable} onpick={pickBox} onenter={enterBox} canconnect={canConnect}
+    <Canvas bind:this={canvasRef} {flow} {live} {readLevel} level={levelKey} selected={selectedBox} {flash} {editable} onpick={pickBox} onenter={enterBox} canconnect={canConnect}
       onconnect={connectWire}
       onselect={(ids: string[], wires: string[]) => { picked = ids; pickedWires = wires; }} onmenu={openMenu}
       takesfrom={takesFrom} onrefused={refused} onwiredrop={wireDrop} onexpose={exposeMenu}

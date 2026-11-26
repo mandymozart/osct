@@ -26,6 +26,7 @@
     /** An event box the stage can fire now (#334): a â–¶ on its head, on devices that hover */
     assign?: (box: FlowBox, item: string) => boolean;
     onsound?: (box: FlowBox, item: string, value?: number) => void;
+    readLevel?: (id: string) => string | undefined;
     readsound?: (box: FlowBox, item: string, samples?: Float32Array<ArrayBuffer>) => number | undefined;
     fire?: boolean;
     onfire?: (box: FlowBox) => void;
@@ -84,7 +85,8 @@
     event: "play", rule: "list", variable: "sliders", node: "node", plugin: "code", scene: "film", group: "folder", far: "link",
   };
   const label = $derived(pill ? pill.label : box.stub ? box.stub.label : node!.label);
-  const detail = $derived(pill ? `${pill.members.length} ${pill.members.length === 1 ? "box" : "boxes"} folded` : box.stub ? (data.never ? "never fires: another scene" : "elsewhere") : node!.detail);
+  const levelReading = $derived(data.readLevel?.(box.id));
+  const detail = $derived(pill ? `${pill.members.length} ${pill.members.length === 1 ? "box" : "boxes"} folded` : box.stub ? (data.never ? "never fires: another scene" : "elsewhere") : levelReading ? `${node!.detail} · ${levelReading}` : node!.detail);
   const word = $derived(pill ? "group" : box.stub ? "stub" : KIND_WORD[node!.kind] ?? node!.kind);
   const icon = $derived(pill ? "folder" : box.stub ? "link" : KIND_ICON[node!.kind] ?? "node");
   /** The kind's colour: a signal's token, a folded group's own colour, or muted */
