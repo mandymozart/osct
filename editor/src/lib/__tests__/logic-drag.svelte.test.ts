@@ -7,22 +7,27 @@ import { project } from "../logic/project";
 import { content } from "../logic/__tests__/fixture";
 
 type Drag = { nodes: Node[]; targetNode: Node };
-type Renderer = { nodes: Node[]; onnodedragstart(drag: Drag): void; onnodedragstop(drag: Drag): void };
+type Renderer = { onpaneclick(): void; onpanecontextmenu(e: { event: MouseEvent }): void; nodes: Node[]; onnodedragstart(drag: Drag): void; onnodedragstop(drag: Drag): void };
 const renderer = vi.hoisted(() => vi.fn((_anchor: unknown, _props: Renderer) => ({})));
 vi.mock("@xyflow/svelte", async original => ({ ...await original<typeof import("@xyflow/svelte")>(), SvelteFlow: renderer }));
 
 it("keeps the pointer's position across feedback and records placement only on drop", async () => {
   const onplace = vi.fn();
+  const onblank = vi.fn();
   const state = $state({ flash: null as string | null });
   const ui = mount(LogicCanvas, { target: document.body, props: {
     flow: flowOf(project(content, { level: "scene", scene: "door" })), level: "door", editable: true,
-    get flash() { return state.flash; }, selected: () => false, onplace,
+    get flash() { return state.flash; }, selected: () => false, onplace, onblank,
     onpick: vi.fn(), onenter: vi.fn(), canconnect: () => false, onconnect: vi.fn(), onselect: vi.fn(), onmenu: vi.fn(),
     takesfrom: () => new Map(), onrefused: vi.fn(), onexpose: vi.fn(), onfold: vi.fn(), ongroupfold: vi.fn(),
     ongroupcolour: vi.fn(), ongrouprename: vi.fn(), onnoteedit: vi.fn(),
   } });
   try {
     flushSync();
+    const pane = renderer.mock.calls.at(-1)![1];
+    pane.onpaneclick();
+    pane.onpanecontextmenu({ event: new MouseEvent("contextmenu") });
+    expect(onblank).toHaveBeenCalledTimes(2);
     const graph = renderer.mock.calls[0][1];
     const node = graph.nodes.find(n => n.type === "logic" && n.draggable)!;
     graph.onnodedragstart({ nodes: [node], targetNode: node });

@@ -66,7 +66,7 @@
    * number), a lit box its pulse and a variable's new value (`LogicBox`). Distinct from the pointer's `lit` / `dim`.
    */
   let {
-    flow, live = null, level, selected, flash, editable, onpick, onenter, canconnect, onconnect, onselect, onmenu, takesfrom, onrefused, onwiredrop, onexpose, onplace, onfold,
+    flow, live = null, level, selected, flash, editable, onpick, onenter, canconnect, onconnect, onselect, onblank, onmenu, takesfrom, onrefused, onwiredrop, onexpose, onplace, onfold,
     assign, onsound, readsound, readLevel, fireable, onfire, ongroupfold, ongroupcolour, ongrouprename, onnoteedit,
   }: {
     flow: Flow;
@@ -83,6 +83,7 @@
     canconnect: (from: [string, string], to: [string, string]) => boolean;
     onconnect: (from: [string, string], to: [string, string]) => void;
     /** The selection on the canvas changed: its box ids and its wires (the view's edge ids) – Delete is the panel's */
+    onblank?: () => void;
     onselect: (boxes: string[], edges: string[]) => void;
     /** A right click (or a long press): where, on what, and where on the flow (the empty canvas: a new box is pinned there) */
     onmenu: (at: { x: number; y: number }, target: CanvasTarget, flowAt?: { x: number; y: number }) => void;
@@ -308,6 +309,10 @@
     chosen = { nodes: new Set(nodeIds), edges: new Set(edgeIds) };
     onselect(nodeIds, edgeIds.map(id => wireOf(id)?.edge ?? id));
   };
+  const clearPane = () => {
+    choose([], []);
+    onblank?.();
+  };
 </script>
 
 <div class="flow" class:editable role="presentation" data-drop="logic" onpointerleave={() => (hovered = null)}>
@@ -368,7 +373,7 @@
         onpick(box);
       }}
       onedgeclick={({ edge, event }) => { if (editable && wireOf(edge.id)) choose(event.shiftKey ? [...chosen.nodes] : [], event.shiftKey ? [...chosen.edges, edge.id] : [edge.id]); }}
-      onpaneclick={() => choose([], [])}
+      onpaneclick={clearPane}
       onnodecontextmenu={({ node, event }) => {
         event.preventDefault();
         const box = boxOf(node);
@@ -380,7 +385,7 @@
         onmenu(at, box ? { kind: "box", box } : note ? { kind: "note", note } : { kind: "pane" }, toFlow?.(at));
       }}
       onedgecontextmenu={({ edge, event }) => { event.preventDefault(); const w = wireOf(edge.id); if (w) onmenu(point(event), { kind: "wire", edge: w.edge, label: w.label }); }}
-      onpanecontextmenu={({ event }) => { event.preventDefault(); const at = point(event); onmenu(at, { kind: "pane" }, toFlow?.(at)); }}
+      onpanecontextmenu={({ event }) => { event.preventDefault(); clearPane(); const at = point(event); onmenu(at, { kind: "pane" }, toFlow?.(at)); }}
       onnodepointerenter={({ node }) => { if (!moving && node.type === "logic") hovered = node.id; }} onnodepointerleave={({ node }) => { if (hovered === node.id) hovered = null; }}>
       <LogicViewControls onflow={f => (toFlow = f)} />
     </SvelteFlow>

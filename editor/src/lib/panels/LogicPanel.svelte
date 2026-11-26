@@ -644,7 +644,7 @@
     if (!add.from && !add.kind) {
       for (const [type, label] of soundTypes) {
         if (!`sound ${label}`.toLowerCase().includes(menuQuery.trim().toLowerCase())) continue;
-        rows.push({ key: `sound:${type}`, label, group: "Sound", select: () => addSound(type) });
+        rows.push({ key: `sound:${type}`, label, group: "Sound", select: () => addSound(type, add.pin) });
       }
     }
     // A right click on the empty canvas: a note there, too (schema 5.3)
@@ -662,14 +662,14 @@
       ...Array.from(pluginSoundSpecs, ([type, spec]) => [type, spec.label ?? type]),
     ];
   });
-  const addSound = (type: string) => {
+  const addSound = (type: string, pin?: Pin | null) => {
     const doc = soundScene();
     const sound = soundData() ?? { modules: {}, links: [] };
     const target = selection.target;
     const path = selection.node;
     const root = doc && target && stage ? stage.treeOf(target) : undefined;
     const node = root && nodeAt(root, path);
-    const onNode = !inside && !selection.onTarget && node && ((node.type === "model" && type !== "video") || (node.type === "video" && type === "video"));
+    const onNode = !pin && !inside && !selection.onTarget && node && ((node.type === "model" && type !== "video") || (node.type === "video" && type === "video"));
     if (onNode && root && target && stage) {
       if (node.components?.some(component => component.type === "sound")) return say("This node already runs a sound module.", true);
       void stage.override(target, withNode(root, path, { ...node, components: [...node.components ?? [], { type: "sound", module: type }] }));
@@ -683,6 +683,7 @@
     logicEdit.setSound(doc, { ...sound, modules: { ...sound.modules, [at]: { module: type } },
       ...(inside && group && { compounds: { ...sound.compounds, [inside]: { ...group, members: [...group.members, at] } } })
     });
+    if (pin) canvasOp({ edit: "place", positions: { ["sound:" + at]: pin } });
     selection.selectSound(at, doc);
   };
   const addHead = (kind: string | null) => `Add${kind ? ` ${kind}` : ""}`;
@@ -1066,6 +1067,7 @@
   {:else if Canvas}
     <Canvas bind:this={canvasRef} {flow} {live} {readLevel} level={levelKey} selected={selectedBox} {flash} {editable} onpick={pickBox} onenter={enterBox} canconnect={canConnect}
       onconnect={connectWire}
+      onblank={() => { if (context.level === "experience") selection.selectExperience(); else selection.clear(); }}
       onselect={(ids: string[], wires: string[]) => { picked = ids; pickedWires = wires; }} onmenu={openMenu}
       takesfrom={takesFrom} onrefused={refused} onwiredrop={wireDrop} onexpose={exposeMenu}
       assign={assigning ? assignFace : undefined} onsound={editFaceValue} readsound={(box: FlowBox,item: string,samples?: Float32Array<ArrayBuffer>) => {
