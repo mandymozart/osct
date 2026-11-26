@@ -18,3 +18,11 @@ Open **5–6 The switch**. Use the tree's eye on **The screen** to simulate lost
 The target image, video and four subtitle tracks come from the checkout's demo. The asset script
 copies the local sandbox models when they exist and generates simple shapes otherwise. It also
 generates the sample. All generated and copied assets are ignored.
+
+The sound lab replaces the reader’s generated content. Client tests that expect the standard fixture fail
+until you rebuild it. Run these commands in a fresh PowerShell window at the repository root.
+
+```powershell
+$env:OSCT_CONTENT_DIR = 'fixtures/content'
+npm --prefix client run content
+```
