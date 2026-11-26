@@ -17,6 +17,8 @@
  * `KnownFeatures` is what this app knows (`currentFeatures()`); a test hands an older list to read content as an older
  * app would.
  */
+import { SOUND_MODULES } from "@shared/types/sound";
+import { skipUnknownSound } from "./forward-sound";
 import { isObject } from "@shared/guards/game-config";
 import {
   APPEARANCE_TYPES,
@@ -60,6 +62,7 @@ export interface KnownFeatures {
   schema: string;
   /** Component types, built in and registered */
   components: readonly string[];
+  soundModules: readonly string[];
   /** Built-in node types */
   nodeTypes: readonly string[];
   /** Built-in pass types */
@@ -89,6 +92,7 @@ export type PluginKind = "components" | "nodeTypes" | "passes" | "materials" | "
 export const currentFeatures = (): KnownFeatures => ({
   schema: CONTENT_SCHEMA_VERSION,
   components: componentTypes(),
+  soundModules: Object.keys(SOUND_MODULES),
   nodeTypes: ENTITY_TYPES,
   passes: PASS_TYPES,
   passFields: PASS_FIELDS,
@@ -103,7 +107,7 @@ export const currentFeatures = (): KnownFeatures => ({
 
 /** What a skipped feature is */
 export type SkippedKind =
-  | "component" | "filter" | "pass" | "look" | "material" | "node type" | "behaviour action" | "parameter" | "parameter kind" | "field" | "plugin API";
+  | "sound module" | "gesture" | "curve" | "sound link" | "component" | "filter" | "pass" | "look" | "material" | "node type" | "behaviour action" | "parameter" | "parameter kind" | "field" | "plugin API";
 
 /** A feature of newer content this app skipped */
 export interface SkippedFeature {
@@ -144,6 +148,8 @@ export const skipUnknownFeatures = (
   const config = structuredClone(raw);
   const skipped: SkippedFeature[] = [];
   const skip = (path: string, kind: SkippedKind, name: string) => skipped.push({ path, kind, name });
+
+  if (known.components.includes("sound")) skipUnknownSound(config, known, skip);
 
   // The declared plugins: a newer plugin API, a recorded parameter of a kind this app does not know
   const plugins = Array.isArray(config.plugins) ? config.plugins : [];

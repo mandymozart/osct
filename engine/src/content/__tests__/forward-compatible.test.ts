@@ -265,3 +265,32 @@ describe("forward compatibility: a newer MINOR read by an older app", () => {
     expect(paramSpecProblems("t", { p: param("sound") })).toEqual(["t.p: kind must be color, number, choice, boolean, string, texture or model"]);
   });
 });
+
+describe("readers with earlier sound capabilities", () => {
+  const graph = { modules: { old: { module: "vca" }, newer: { module: "macro" } }, links: [
+    { from: { at: "newer", item: "out" }, to: { at: "old", item: "gain" } },
+    { from: { at: "old", item: "out" }, to: { at: "page", item: "in" } },
+  ] };
+  const entry = { id: "target", scene: "scene", target: { id: "target", entity: { type: "model", components: [
+    { type: "sound", module: "lfo", body: { pores: [{ item: "freq", gesture: "future", meshes: ["dial"] }] } }
+  ] } } };
+  it("keeps the playable subset of 6.6 content on a sound-aware 6.5 reader", () => {
+    const source = { version: { schema: "6.6" }, entries: [entry], scenes: [{ id: "scene", logic: { rules: [], sound: {
+      ...graph, links: [...graph.links, {from:{at:"target",item:"out"},to:{at:"old",item:"gain"},curve:"future"}]
+    } } }] };
+    const { config, skipped } = skipUnknownFeatures(source, { ...currentFeatures(), schema:"6.5", soundModules:["lfo","vca"] });
+    const result = config as typeof source;
+    expect(Object.keys(result.scenes[0].logic.sound.modules)).toEqual(["old"]);
+    expect(result.scenes[0].logic.sound.links).toHaveLength(2);
+    expect(result.scenes[0].logic.sound.links[1]).not.toHaveProperty("curve");
+    expect(result.entries[0].target.entity.components[0].body.pores[0]).not.toHaveProperty("gesture");
+    expect(skipped.map(s=>s.kind)).toEqual(expect.arrayContaining(["sound module","gesture","curve"]));
+    expect(source.scenes[0].logic.sound.links).toHaveLength(3);
+  });
+  it("skips both sound homes when a 6.4 reader loads 6.5", () => {
+    const { config, skipped } = skipUnknownFeatures({version:{schema:"6.5"},entries:[entry],scenes:[{logic:{rules:[],sound:graph}}]},
+      {...currentFeatures(),schema:"6.4",components:currentFeatures().components.filter(c=>c!=="sound")});
+    expect(config).toMatchObject({entries:[{target:{entity:{components:[]}}}],scenes:[{logic:{rules:[]}}]});
+    expect(skipped.map(s=>s.name)).toEqual(["sound","sound"]);
+  });
+});
