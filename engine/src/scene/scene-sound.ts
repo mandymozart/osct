@@ -319,7 +319,11 @@ export class SceneSound {
       if (sameGraph) {
         this.audioNodes = [...this.audioNodes.filter(node => node.target !== targetId), ...after];
         this.resetHoses();
-        for (const node of after) this.sceneSound?.tune(node.address, node.module.values ?? {});
+        after.forEach((node, i) => {
+          const values = node.module.values ?? {};
+          const removed = Object.keys(before[i].module.values ?? {}).filter(key => !Object.prototype.hasOwnProperty.call(values, key));
+          this.sceneSound?.tune(node.address, values, removed);
+        });
       } else {
         this.sceneSound?.dispose();
         this.sceneSound = undefined;

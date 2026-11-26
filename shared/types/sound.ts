@@ -18,9 +18,9 @@ export const FACE_CONTROLS = ["none", "knob", "scrub", "button", "pills", "toggl
 export type FaceControl = typeof FACE_CONTROLS[number];
 export interface FaceItem { control: FaceControl; port: boolean; order: number; section?: string }
 export type FacePatch = Record<string, Partial<FaceItem>>;
-export function defaultFace(item: InterfaceItem, order: number, kind: "node" | "inspector" = "node"): FaceItem {
+export function defaultFace(item: InterfaceItem, order: number, _kind: "node" | "inspector" = "node"): FaceItem {
   const control = item.direction === "out" ? (item.signal === "control" ? "scope" : "level") :
-    item.signal === "control" ? (kind === "inspector" ? "scrub" : "knob") : item.signal === "event" ? "button" : "none";
+    item.signal === "control" ? "knob" : item.signal === "event" ? "button" : "none";
   return { control, port: true, order };
 }
 

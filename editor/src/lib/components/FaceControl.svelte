@@ -1,8 +1,9 @@
 <script lang="ts">
   import type { FaceControl, InterfaceItem } from "@shared/types/sound";
   import Knob from "#lib/components/Knob.svelte";
-  let { kind, label, spec, value, read, change, fire }: {
+  let { kind, label, spec, value, reset = spec.default ?? 0, compact = false, range, read, inherit, change, fire }: {
     kind: FaceControl; label: string; spec: InterfaceItem; value: number;
+    inherit?: () => void; reset?: number; compact?: boolean; range?: [number, number];
     read?: (samples?: Float32Array<ArrayBuffer>) => number | undefined; change: (value: number) => void; fire: () => void;
   } = $props();
   let canvas = $state<HTMLCanvasElement>();
@@ -39,7 +40,8 @@
   });
 </script>
 {#if kind === "knob"}
-  <Knob {label} {value} {min} {max} onchange={change}/>
+  <Knob showLabel {label} {value} {min} {max} {compact} {range} {read} {reset} onreset={spec.defaultFrom ? inherit : undefined} unit={spec.unit} integer={spec.integer}
+    step={spec.integer ? 1 : Math.min(.01, 10 ** Math.floor(Math.log10((max - min) / 50 || .01)))} onchange={change}/>
 {:else if kind === "button"}
   <button type="button" aria-label={"Fire "+label} onclick={fire}>▶</button>
 {:else if kind === "pills"}

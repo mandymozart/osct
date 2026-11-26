@@ -1159,6 +1159,7 @@ current schema (a test checks that it matches `CONTENT_SCHEMA_VERSION`, so a new
 | 6.6 | 6.27.0 | local | Compound sound modules, face overrides, body gestures, control curves and numeric plugin inputs (#386) | 6.4 readers skip sound entirely. The original unshipped 6.5 reader can reject this book. Readers with the compatibility fix skip unsupported modules and their wires, gestures and curves. |
 | 6.7 | 6.28.0 | local | Sound plugins carry their module interfaces, Inspector fields and executable factories (#402). | A 6.6 reader skips unfamiliar sound modules and their wires. |
 | 6.8 | 6.28.0 | local | A plugin can declare an audio file with `src: "audio"`. A sound instance saves its selected file in `src` (#404). | Earlier readers use the plugin API and fields they know. |
+| 6.9 | 6.28.0 | local | Exposed numeric sound inlets default to knobs on both faces (#405). Saved face overrides still apply. | Earlier editors show their previous default Inspector control. |
 
 Several schema bumps may share one app version. Each bump gets its own row when it merges, and a rebase that meets
 another bump takes the next free number. *released* = on production (`main`), *in develop* = on staging only.

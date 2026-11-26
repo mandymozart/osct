@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { updateFace } from "#lib/logic/sound-face.js";
+  import { updateFace, withSoundSetting } from "#lib/logic/sound-face.js";
   import { compoundView, wrapSound } from "#lib/logic/sound-compound.js";
   import { connectSound, editSoundLink } from "#lib/logic/sound.js";
   import { plugins as soundPlugins } from "#lib/plugins.svelte.js";
@@ -37,6 +37,7 @@
   import type { CanvasTarget } from "./LogicCanvas.svelte";
   import LogicMenu, { type LogicMenuItem } from "./LogicMenu.svelte";
   import SignalPin from "./SignalPin.svelte";
+  import { soundRanges } from "#lib/logic/sound-ranges.js";
   import { soundReadings } from "#lib/logic/live.js";
 
   /**
@@ -143,8 +144,11 @@
       inside = undefined;
     }
   });
+  const projected = $derived(project(logic, context));
+  const rangeFor = $derived(soundRanges(soundData(), Object.fromEntries(projected.nodes.flatMap(node =>
+    node.soundAddress && node.soundModule ? [[node.soundAddress, node.soundModule] as const] : []))));
   const view = $derived.by(() => {
-    const view = project(logic,context), sound = soundData();
+    const view = projected, sound = soundData();
     if (!sound) return view;
     const nested = compoundView(view,sound,inside);
     const faces = (soundScene() ? logic.scenes.find(s=>s.id===soundScene())?.canvas : logic.canvas)?.faces;
@@ -292,7 +296,7 @@
   };
   const goUp = () => { if (inside) inside = Object.entries(soundData()?.compounds ?? {}).find(([,g]) => g.members.includes(inside!))?.[0]; else if (up) go(up); };
   const keydown = (e: KeyboardEvent) => {
-    const typing = (e.target as HTMLElement | null)?.closest("input, textarea, select");
+    const typing = (e.target as HTMLElement | null)?.closest('input, textarea, select, [role="slider"]');
     if (typing) return;
     // Delete and Backspace here are the panel's: the workspace's own (remove the selected tree node) never sees them
     if (e.key === "Delete" || e.key === "Backspace") e.stopPropagation();
@@ -403,7 +407,7 @@
     if (next) logicEdit.setSound(soundScene(),next);
     return !!next;
   };
-  const editFaceValue = (box: FlowBox, item: string, value?: number) => {
+  const editFaceValue = (box: FlowBox, item: string, value?: number | null) => {
     const node = box.node, exposed = node?.exposedItems?.[item];
     const graph = soundData(), at = exposed?.port.at ?? node?.soundAddress;
     if (!editable || !node || !at || !graph) return;
@@ -417,10 +421,10 @@
     if (pick?.kind === "node" && stage) {
       const tree = stage.treeOf(pick.target);
       const entity = tree && nodeAt(tree,pick.path);
-      if (tree && entity) void stage.override(pick.target,withNode(tree,pick.path,{ ...entity, components:entity.components?.map(c => c.type === "sound" ? { ...c, values:{ ...(c.values as Record<string,unknown> ?? {}), [item]:value } } : c) }));
+      if (tree && entity) void stage.override(pick.target,withNode(tree,pick.path,{ ...entity, components:entity.components?.map(c => c.type === "sound" ? { ...c, values:withSoundSetting(c.values as Record<string,unknown> | undefined, item, value) } : c) }));
     } else if (graph.modules[at]) {
       const mod = graph.modules[at];
-      logicEdit.setSound(soundScene(),{ ...graph, modules:{ ...graph.modules,[at]:{ ...mod, values:{ ...mod.values,[item]:value } } } });
+      logicEdit.setSound(soundScene(),{ ...graph, modules:{ ...graph.modules,[at]:{ ...mod, values:withSoundSetting(mod.values, item, value) } } });
     }
   };
   const setFace = (id: string, kind: "node" | "inspector", name: string, patch: Partial<FaceItem>) => {
@@ -1070,7 +1074,7 @@
       onblank={() => { if (context.level === "experience") selection.selectExperience(); else selection.clear(); }}
       onselect={(ids: string[], wires: string[]) => { picked = ids; pickedWires = wires; }} onmenu={openMenu}
       takesfrom={takesFrom} onrefused={refused} onwiredrop={wireDrop} onexpose={exposeMenu}
-      assign={assigning ? assignFace : undefined} onsound={editFaceValue} readsound={(box: FlowBox,item: string,samples?: Float32Array<ArrayBuffer>) => {
+      {rangeFor} assign={assigning ? assignFace : undefined} onsound={editFaceValue} readsound={(box: FlowBox,item: string,samples?: Float32Array<ArrayBuffer>) => {
         const p = box.node?.exposedItems?.[item]?.port;
         return box.node?.soundAddress ? stage?.soundValue(p?.at ?? box.node.soundAddress,p?.item ?? item,!soundScene(),samples) : undefined;
       }}

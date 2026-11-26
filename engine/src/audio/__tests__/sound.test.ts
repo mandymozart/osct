@@ -88,6 +88,20 @@ describe("sound graph", () => {
     expect(sound.live.size).toBe(0);
   });
 
+  it("resumes following frequency when the editor removes the rate override", () => {
+    const graph = applySound({ modules: { oscillator: { module: "lfo", values: { freq: 2, rate: 3 } } }, links: [] }, mockAudio());
+    try {
+      graph.tick(.01);
+      expect(graph.read("oscillator", "rate")).toBe(3);
+      graph.tune("oscillator", { freq: 2 }, ["rate"]);
+      graph.tick(.01);
+      expect(graph.read("oscillator", "rate")).toBe(2);
+      graph.tune("oscillator", { freq: 1 });
+      graph.tick(.01);
+      expect(graph.read("oscillator", "rate")).toBe(1);
+    } finally { graph.dispose(); }
+  });
+
   it("maps one macro through a compound to a gain and a numeric plugin hook", () => {
     const audio = mockAudio(), update = vi.fn();
     const graph = applySound({

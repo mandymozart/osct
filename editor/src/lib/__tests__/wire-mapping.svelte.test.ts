@@ -35,7 +35,7 @@ it("keeps the sampler volume within its schema bounds when the Inspector steps i
   const ui = mount(Fields, { target: document.body, props: { module: { module: "sampler", values: { volume: 1 } }, onchange } });
   try {
     flushSync();
-    const input = document.querySelector<HTMLInputElement>('input[aria-label="volume"]')!;
+    const input = document.querySelector<HTMLElement>('[role="slider"][aria-label="volume"]')!;
     input.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }));
     expect(onchange).toHaveBeenCalledWith({ volume: 1 });
   } finally { await unmount(ui); }

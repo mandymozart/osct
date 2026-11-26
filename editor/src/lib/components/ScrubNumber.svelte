@@ -164,7 +164,7 @@
   };
 </script>
 {#if ui === "knob" && min !== undefined && max !== undefined && !disabled}
-  <Knob {value} {min} {max} {label} {step} onchange={v=>{oninput?.(v);onchange?.(v);}}/>
+  <Knob compact {value} {min} {max} {label} {step} {integer} {unit} reset={fallback} onchange={v=>{oninput?.(v);onchange?.(v);}}/>
 {:else if ui === "slider" && min !== undefined && max !== undefined}
   <input type="range" {min} {max} {step} {disabled} {value} aria-label={label} oninput={e=>oninput?.(e.currentTarget.valueAsNumber)} onchange={e=>onchange?.(e.currentTarget.valueAsNumber)} />
 {:else}

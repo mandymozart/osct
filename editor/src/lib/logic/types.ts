@@ -113,7 +113,7 @@ export interface GraphNode {
   soundAddress?: string;
   soundModule?: SoundModuleData;
   face?: FacePatch;
-  exposedItems?: Record<string, { spec: InterfaceItem; port: ResolvedPort; value?: number; pick: LogicPick | null }>;
+  exposedItems?: Record<string, { spec: InterfaceItem; port: ResolvedPort; value?: number; reset?: number; pick: LogicPick | null }>;
   pick: LogicPick | null;
   /** The level a double-click opens (a group, a scene, an entity) */
   enter?: Context;

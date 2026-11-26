@@ -1,10 +1,12 @@
 import {
-  SOUND_MODULES, resolveSoundPort, type InterfaceItem, type SoundData, type SoundLink, type SoundEvent, type SoundModuleData, type SoundModuleSpec,
+  SOUND_MODULES, resolveSoundPort, type InterfaceItem, type SoundData, type SoundEvent, type SoundModuleData, type SoundModuleSpec,
 } from "@shared/types/sound";
 
 import type { Runtime, Factory, Values, SoundLive } from "./runtime";
 import { builtins, masters } from "./modules";
-import { clamp, smooth } from "./parameters";
+import { controlMapping, modulatedValue } from "./control-mapping";
+export { inletValue } from "./control-mapping";
+import { smooth } from "./parameters";
 export type { SoundLive } from "./runtime";
 export { lfoWave } from "./modules";
 
@@ -15,33 +17,6 @@ export const registerSoundModule = (type: string, spec: SoundModuleSpec, factory
   if (registry.has(type)) throw new Error(`Duplicate sound module: ${type}`);
   registry.set(type, { spec, factory });
 };
-
-export function inletValue(item: InterfaceItem, base: number, signals: readonly number[]): number {
-  const inputs = item.accepts === "one" ? signals.slice(0, 1) : signals;
-  return modulatedValue(item, base, inputs.reduce((sum, value) => sum + value, 0));
-}
-
-function modulatedValue(item: InterfaceItem, base: number, sum: number): number {
-  const min = item.min ?? 0;
-  const max = item.max ?? 1;
-  const scale = min < 0 && max > 0 ? Math.max(-min, max) : max - min;
-  return clamp(base + sum * scale, min, max);
-}
-
-/** With a range, the endpoints are offsets in the destination's units. Without one, depth scales the original signal. */
-function controlMapping(link: SoundLink, source: InterfaceItem, target: InterfaceItem, bipolar: boolean) {
-  const depth = link.depth ?? 1;
-  if (!link.range && !link.curve) return (value: number) => value * depth;
-  const lo = source.min ?? (bipolar ? -1 : 0), hi = source.max ?? 1;
-  const scale = (target.min ?? 0) < 0 && (target.max ?? 1) > 0
-    ? Math.max(-target.min!, target.max!) : (target.max ?? 1) - (target.min ?? 0);
-  const [a, b] = link.range ?? [lo * scale, hi * scale];
-  return (value: number) => {
-    const t = clamp((value - lo) / (hi - lo || 1), 0, 1);
-    const progress = link.curve === "ease-in" ? t * t : link.curve === "ease-out" ? t * (2 - t) : t;
-    return depth * (a + progress * (b - a)) / (scale || 1);
-  };
-}
 
 for (const [type, factory] of Object.entries(builtins)) {
   registerSoundModule(type, SOUND_MODULES[type], factory);
@@ -67,7 +42,7 @@ export interface SoundInstance {
   tick(dt: number): void;
   read(at: string, item: string, samples?: Float32Array<ArrayBuffer>): number | undefined;
   base(at: string, item: string): number | undefined;
-  tune(at: string, values: Values): void;
+  tune(at: string, values: Values, removed?: string[]): void;
   fire(at: string, item: string): void;
   hold(): void;
   resume(): void;
@@ -225,9 +200,11 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
       const value = module?.settings[item] ?? module?.spec.interface[item]?.default;
       return typeof value === "number" ? value : undefined;
     },
-    tune(at, values) {
+    tune(at, values, removed) {
       const module = modules.get(at);
-      if (module) Object.assign(module.settings, values);
+      if (!module) return;
+      for (const key of removed ?? []) delete module.settings[key];
+      Object.assign(module.settings, values);
     },
     mute(next) {
       if (disposed || next === muted) return;

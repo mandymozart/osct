@@ -1,0 +1,29 @@
+import type { InterfaceItem, SoundLink } from "@shared/types/sound";
+import { clamp } from "./parameters";
+
+export function inletValue(item: InterfaceItem, base: number, signals: readonly number[]): number {
+  const inputs = item.accepts === "one" ? signals.slice(0, 1) : signals;
+  return modulatedValue(item, base, inputs.reduce((sum, value) => sum + value, 0));
+}
+
+export function modulatedValue(item: InterfaceItem, base: number, sum: number): number {
+  const min = item.min ?? 0;
+  const max = item.max ?? 1;
+  const scale = min < 0 && max > 0 ? Math.max(-min, max) : max - min;
+  return clamp(base + sum * scale, min, max);
+}
+
+/** With a range, the endpoints are offsets in the destination's units. Without one, depth scales the original signal. */
+export function controlMapping(link: SoundLink, source: InterfaceItem, target: InterfaceItem, bipolar: boolean) {
+  const depth = link.depth ?? 1;
+  if (!link.range && !link.curve) return (value: number) => value * depth;
+  const lo = source.min ?? (bipolar ? -1 : 0), hi = source.max ?? 1;
+  const scale = (target.min ?? 0) < 0 && (target.max ?? 1) > 0
+    ? Math.max(-target.min!, target.max!) : (target.max ?? 1) - (target.min ?? 0);
+  const [a, b] = link.range ?? [lo * scale, hi * scale];
+  return (value: number) => {
+    const t = clamp((value - lo) / (hi - lo || 1), 0, 1);
+    const progress = link.curve === "ease-in" ? t * t : link.curve === "ease-out" ? t * (2 - t) : t;
+    return depth * (a + progress * (b - a)) / (scale || 1);
+  };
+}

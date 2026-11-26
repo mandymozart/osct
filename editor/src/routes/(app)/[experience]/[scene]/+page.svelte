@@ -1106,7 +1106,7 @@
       return;
     }
     // A key sent to the window or the document (no element – a plugin may dispatch one) is the page's too
-    if (event.target instanceof Element && event.target.closest("input, textarea, select")) return;
+    if (event.target instanceof Element && event.target.closest('input, textarea, select, [role="slider"]')) return;
     if (event.key === "ArrowLeft") step(-1);
     if (event.key === "ArrowRight") step(1);
     const tool = TOOL_KEYS[event.key.toLowerCase()];

@@ -25,7 +25,8 @@
     onfold: (box: FlowBox, folded: boolean) => void;
     /** An event box the stage can fire now (#334): a ▶ on its head, on devices that hover */
     assign?: (box: FlowBox, item: string) => boolean;
-    onsound?: (box: FlowBox, item: string, value?: number) => void;
+    rangeFor?: (at: string, item: string, base: number) => [number, number] | undefined;
+    onsound?: (box: FlowBox, item: string, value?: number | null) => void;
     readLevel?: (id: string) => string | undefined;
     readsound?: (box: FlowBox, item: string, samples?: Float32Array<ArrayBuffer>) => number | undefined;
     fire?: boolean;
@@ -35,6 +36,7 @@
 
 <script lang="ts">
   import { defaultFace, soundModuleSpec } from "@shared/types/sound";
+  import { soundSetting } from "#lib/logic/sound-face.js";
   import FaceControl from "#lib/components/FaceControl.svelte";
   import { Handle, Position, useViewport } from "@xyflow/svelte";
   import { contentUrl } from "@engine/content/game-config";
@@ -86,7 +88,7 @@
   };
   const label = $derived(pill ? pill.label : box.stub ? box.stub.label : node!.label);
   const levelReading = $derived(data.readLevel?.(box.id));
-  const detail = $derived(pill ? `${pill.members.length} ${pill.members.length === 1 ? "box" : "boxes"} folded` : box.stub ? (data.never ? "never fires: another scene" : "elsewhere") : levelReading ? `${node!.detail} � ${levelReading}` : node!.detail);
+  const detail = $derived(pill ? `${pill.members.length} ${pill.members.length === 1 ? "box" : "boxes"} folded` : box.stub ? (data.never ? "never fires: another scene" : "elsewhere") : levelReading ? `${node!.detail} · ${levelReading}` : node!.detail);
   const word = $derived(pill ? "group" : box.stub ? "stub" : KIND_WORD[node!.kind] ?? node!.kind);
   const icon = $derived(pill ? "folder" : box.stub ? "link" : KIND_ICON[node!.kind] ?? "node");
   /** The kind's colour: a signal's token, a folded group's own colour, or muted */
@@ -181,24 +183,28 @@
   {/each}
   {#each rows.ins as p, i (`in:${p.id}`)}
     {@const f = face(p)}
-    <span class="pin-label in" style:top="{rowTop(i) - PORT_ROW / 2}px" style:height="{PORT_ROW}px" title={portTitle(p)}>{p.label}
+    <span class="pin-label in" style:top="{rowTop(i) - PORT_ROW / 2}px" style:height="{PORT_ROW}px" title={portTitle(p)}>{#if f?.control !== "knob" || data.assign}{p.label}{/if}
       {#if data.assign && p.dir === "in" && p.signal === "control"}
         <button type="button" class="nodrag sound-control" aria-label={"Assign to "+p.label} onclick={e=>{e.stopPropagation();data.assign?.(box,p.id);}}>◎</button>
       {:else if f && f.control !== "none" && (node?.soundModule || node?.exposedItems)}
-        <span class="nodrag nowheel sound-control"><FaceControl kind={f.control} label={p.label} spec={f.item}
-          value={Number(node.exposedItems?.[p.label]?.value ?? node.soundModule?.values?.[p.label] ?? f.item.default ?? 0)}
-          read={samples => data.readsound?.(box,p.label,samples)} change={v => data.onsound?.(box,p.label,v)} fire={() => data.onsound?.(box,p.label)}/></span>
+        {@const setting = node.exposedItems?.[p.label] ?? soundSetting(node.soundModule, p.label, f.item)}
+        {@const base = setting.value ?? f.item.default ?? 0}
+        <span class="nodrag nowheel sound-control"><FaceControl compact range={node.soundAddress && f.control === "knob" ? data.rangeFor?.(node.soundAddress, p.label, base) : undefined} kind={f.control} label={p.label} spec={f.item}
+          value={base} reset={setting.reset}
+          read={samples => data.readsound?.(box,p.label,samples)} inherit={() => data.onsound?.(box,p.label,null)} change={v => data.onsound?.(box,p.label,v)} fire={() => data.onsound?.(box,p.label)}/></span>
       {/if}
     </span>
     {#if f?.port !== false}<Handle type="target" position={Position.Left} id={handleId(p)} class={pinOf(p)} style={pinStyle(p, rowTop(i))} isConnectable={data.editable} title={portTitle(p)} />{/if}
   {/each}
   {#each rows.outs as p, i (`out:${p.id}`)}
     {@const f = face(p)}
-    <span class="pin-label out" style:top="{rowTop(i) - PORT_ROW / 2}px" style:height="{PORT_ROW}px" title={portTitle(p)}>{p.label}
+    <span class="pin-label out" style:top="{rowTop(i) - PORT_ROW / 2}px" style:height="{PORT_ROW}px" title={portTitle(p)}>{#if f?.control !== "knob"}{p.label}{/if}
       {#if f && f.control !== "none" && (node?.soundModule || node?.exposedItems)}
-        <span class="nodrag nowheel sound-control"><FaceControl kind={f.control} label={p.label} spec={f.item}
-          value={Number(node.exposedItems?.[p.label]?.value ?? node.soundModule?.values?.[p.label] ?? f.item.default ?? 0)}
-          read={samples => data.readsound?.(box,p.label,samples)} change={v => data.onsound?.(box,p.label,v)} fire={() => data.onsound?.(box,p.label)}/></span>
+        {@const setting = node.exposedItems?.[p.label] ?? soundSetting(node.soundModule, p.label, f.item)}
+        {@const base = setting.value ?? f.item.default ?? 0}
+        <span class="nodrag nowheel sound-control"><FaceControl compact range={node.soundAddress && f.control === "knob" ? data.rangeFor?.(node.soundAddress, p.label, base) : undefined} kind={f.control} label={p.label} spec={f.item}
+          value={base} reset={setting.reset}
+          read={samples => data.readsound?.(box,p.label,samples)} inherit={() => data.onsound?.(box,p.label,null)} change={v => data.onsound?.(box,p.label,v)} fire={() => data.onsound?.(box,p.label)}/></span>
       {/if}
     </span>
     {#if f?.port !== false}<Handle type="source" position={Position.Right} id={handleId(p)} class={pinOf(p)} style={pinStyle(p, rowTop(i))} isConnectable={data.editable} title={portTitle(p)} />{/if}
