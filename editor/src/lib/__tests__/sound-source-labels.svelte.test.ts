@@ -10,7 +10,7 @@ it("names attached sources in the cables and picker, resolves a nested alias, an
   }});
   pluginSoundSpecs.set("oneMeter", { label:"Meter", description:"Meter",interface:{peak:{signal:"control",direction:"out"}}});
   const nodeSources = {
-    "screen/0":{module:"bookLfo",entityName:"Cross 1"},
+    "screen/0":{module:"bookLfo",entityName:"Cross:1"},
     "screen/1":{module:"bookLfo",entityName:"Cross 2"},
     "screen/2":{module:"bookLfo",entityName:"Cross 2"},
     "screen/3":{module:"splitSignal",entityName:"Pad"},
@@ -25,13 +25,16 @@ it("names attached sources in the cables and picker, resolves a nested alias, an
     },
   };
   const change = vi.fn<(links:SoundLink[])=>void>();
-  const ui = mount(Fields, {target:document.body,props:{module:sound.modules.voice,at:"voice",sound,nodeSources,onlinks:change,onchange:vi.fn()}});
+  const ui = mount(Fields, {target:document.body,props:{module:sound.modules.voice,at:"voice",sound,nodeSources,cardColours:{"screen/0":"picture"},onlinks:change,onchange:vi.fn()}});
   try {
     flushSync();
     document.querySelector<HTMLButtonElement>('[aria-label="Cables for pitch"]')!.click();
     flushSync();
-    expect(document.querySelector('[aria-label="Edit Cross 1:LFO cable"]')).toBeTruthy();
-    expect(document.querySelector('[aria-label="Disconnect Cross 1:LFO"]')).toBeTruthy();
+    const plug = document.querySelector('[aria-label="Edit Cross:1:LFO cable"]')!;
+    expect(plug.querySelector("span")?.textContent).toBe("Cross:1");
+    expect(plug.querySelector(".type-badge")?.textContent).toBe("LFO");
+    expect(plug.querySelector<HTMLElement>(".type-badge")?.style.getPropertyValue("--type-color")).toBe("var(--signal-picture)");
+    expect(document.querySelector('[aria-label="Disconnect Cross:1:LFO"]')).toBeTruthy();
     const picker = document.querySelector<HTMLSelectElement>('[aria-label="Feed pitch"]')!;
     expect(Array.from(picker.options, o=>o.textContent)).toEqual([
       "Choose source…", "Cross 2:LFO (screen/1)", "Cross 2:LFO (screen/2)", "Pad:Splitter:out", "Pad:Splitter:inverse", "Meter:peak",
@@ -39,7 +42,7 @@ it("names attached sources in the cables and picker, resolves a nested alias, an
     picker.value = picker.options[2].value;
     picker.dispatchEvent(new Event("change", {bubbles:true}));
     flushSync();
-    Array.from(document.querySelectorAll("button")).find(b=>b.textContent.trim()==="Connect")!.click();
+    document.querySelector<HTMLButtonElement>('[aria-label="Connect cable"]')!.click();
     expect(change).toHaveBeenCalledWith([...sound.links,{from:{at:"screen/2",item:"out"},to:{at:"voice",item:"pitch"},depth:1}]);
   } finally { await unmount(ui); for (const type of ["bookLfo","splitSignal","oneMeter"]) pluginSoundSpecs.delete(type); }
 });

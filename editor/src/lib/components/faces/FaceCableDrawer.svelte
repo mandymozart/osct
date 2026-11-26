@@ -1,11 +1,13 @@
 <script lang="ts">
   import { onDestroy } from "svelte";
   import type { SoundLink, SoundPort } from "@shared/types/sound";
+  import Icon from "#lib/components/Icon.svelte";
+  import type { CableSourceLabel } from "#lib/logic/sound-source-labels.js";
   import WireMapping from "#lib/panels/WireMapping.svelte";
 
   let { id, owner, name, links, initialSource, sources, sourceLabel, destinations, signal, max, attach, detach, move, change }: {
     id: string; owner: string; name: string; links: SoundLink[]; initialSource?: SoundLink["from"]; sources: SoundPort[];
-    sourceLabel: (source: SoundLink["from"]) => string;
+    sourceLabel: (source: SoundLink["from"]) => CableSourceLabel;
     destinations: (wire: SoundLink) => string[]; signal: "audio" | "control" | "event"; max?: number;
     attach: (source: SoundPort) => void; detach: (wire: SoundLink) => void;
     move: (wire: SoundLink, inlet: string) => void; change: (wire: SoundLink, patch: Partial<SoundLink>) => void;
@@ -91,14 +93,15 @@
   <header><strong>{name} cables</strong><span>{links.length} connected</span></header>
   <div class="body">
     {#each links as wire}
+      {@const label = sourceLabel(wire.from)}
       <div class="row">
-        <button class="plug" type="button" aria-pressed={wire === active} aria-label={'Edit ' + sourceLabel(wire.from) + ' cable'}
+        <button class="plug" type="button" aria-pressed={wire === active} aria-label={'Edit ' + label.text + ' cable'}
           title="Drag to another socket or drop in empty space to disconnect"
           onpointerdown={e=>down(e,wire)} onlostpointercapture={cancel}
           onclick={e=>{ if (e.detail === 0) select(wire); }}>
-          <svg aria-hidden="true" width="30" height="12" viewBox="0 0 30 12"><circle cx="5" cy="6" r="4"/><path d="M9 6 C14 0 18 1 23 5 Q26 8 30 6"/></svg>{sourceLabel(wire.from)}
+          <svg aria-hidden="true" width="30" height="12" viewBox="0 0 30 12"><circle cx="5" cy="6" r="4"/><path d="M9 6 C14 0 18 1 23 5 Q26 8 30 6"/></svg><span>{label.name}</span>{#if label.type}<span class="type-badge" style:--type-color={label.color}>{label.type}</span>{/if}{#if label.suffix}<span>{label.suffix}</span>{/if}
         </button>
-        <button type="button" class="pill" aria-label={'Disconnect ' + sourceLabel(wire.from)} onclick={()=>disconnect(wire)}>Disconnect</button>
+        <button type="button" class="pill" title={'Disconnect ' + label.text} aria-label={'Disconnect ' + label.text} onclick={()=>disconnect(wire)}><Icon name="trash" size="1em" /></button>
       </div>
     {:else}<span class="empty">No cable connected</span>{/each}
     {#if active && signal === "control"}
@@ -116,8 +119,8 @@
     {#if sources.length}
       <div class="row"><select class="field" aria-label={'Feed ' + name} value={source} onchange={e=>source=e.currentTarget.value}>
         <option value="">Choose source…</option>
-        {#each sources as outlet}<option value={JSON.stringify(outlet)}>{sourceLabel(outlet)}</option>{/each}
-      </select><button type="button" class="pill" disabled={!selectedSource} onclick={connect}>Connect</button></div>
+        {#each sources as outlet}<option value={JSON.stringify(outlet)}>{sourceLabel(outlet).text}</option>{/each}
+      </select><button type="button" class="pill" title="Connect cable" aria-label="Connect cable" disabled={!selectedSource} onclick={connect}><Icon name="link" size="1em" /></button></div>
     {/if}
   </div>
 </section>
@@ -133,6 +136,7 @@
   .body { display:grid; gap:.3rem; }
   .plug { display:inline-flex; align-items:center; gap:.25rem; cursor:grab; touch-action:none; border:1px solid transparent; color:inherit; background:transparent; text-align:left; }
   .plug[aria-pressed=true] { border-color:var(--line); }
+  .type-badge { padding: .05em .4em; border-radius: .2rem; background: color-mix(in srgb, var(--type-color, var(--muted)) 17%, var(--control-background)); color: color-mix(in srgb, var(--type-color, var(--muted)) 65%, var(--text)); font-size: .68rem; font-weight: 600; }
   .plug svg { flex:none; fill:var(--cable,var(--signal-control)); }
   path { stroke:var(--cable,var(--signal-control)); fill:none; stroke-width:1.5; }
   .row select { min-width:0; flex:1; }

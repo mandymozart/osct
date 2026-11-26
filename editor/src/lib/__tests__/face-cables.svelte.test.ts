@@ -38,7 +38,7 @@ it("opens one inlet at a time, selects a mapping and connects, moves and disconn
     expect(t.links[1]).toEqual({...second,to:{at:"voice",item:"start"},curve:"ease-in"});
     expect(t.target.querySelectorAll("section.drawer").length).toBe(1);
     expect(t.named("Cables for pitch").getAttribute("aria-expanded")).toBe("false");
-    t.choose("Feed start",JSON.stringify({at:"other",item:"out"})); t.click(t.action("Connect"));
+    t.choose("Feed start",JSON.stringify({at:"other",item:"out"})); t.click(t.named("Connect cable"));
     expect(t.links.at(-1)).toMatchObject({from:{at:"other",item:"out"},to:{at:"voice",item:"start"}});
     t.click(t.named("Disconnect osc"));
     expect(t.links.some(link=>"item" in link.from && link.from.at==="osc")).toBe(false);

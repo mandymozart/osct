@@ -240,7 +240,7 @@ export const handleId = (port: Pick<FlowPort, "id" | "dir">): string => `${port.
  * The deck's colour of a box's kind: the signal of what it gives (its first outlet), else muted – a scene or a group is a
  * scene, a stub or a far box far, a variable its value
  */
-export const kindColour = (node: GraphNode | null, ports: readonly FlowPort[]): DeckSignal | null => {
+export const kindColour = (node: GraphNode | null, ports: readonly FlowPort[] = portsOf(node?.ports ?? [], [])): DeckSignal | null => {
   if (!node || node.far) return "far";
   if (node.kind === "scene" || node.kind === "group") return "scene";
   return ports.find(p => p.dir === "out" && p.id !== "do")?.deck ?? null;

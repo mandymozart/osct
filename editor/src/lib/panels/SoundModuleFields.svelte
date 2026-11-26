@@ -5,6 +5,7 @@
   import { fileNameOf } from "#lib/library-place.js";
   import { plugins } from "#lib/plugins.svelte.js";
   import { soundSourceLabels, type InspectorSoundNode } from "#lib/logic/sound-source-labels.js";
+  import type { DeckSignal } from "#lib/logic/signals.js";
   import FaceCableDrawer from "#lib/components/faces/FaceCableDrawer.svelte";
   import SampleWaveform from "#lib/components/faces/SampleWaveform.svelte";
   import FaceControl from "#lib/components/faces/FaceControl.svelte";
@@ -13,7 +14,7 @@
   import Segmented from "#lib/components/Segmented.svelte";
   import Toggle from "#lib/components/Toggle.svelte";
 
-  let { module, exposed, face, read, at, sound, nodeSources = {}, onchange, ontrigger, onlinks, onpickfile, onsrc }: {
+  let { module, exposed, face, read, at, sound, nodeSources = {}, cardColours = {}, onchange, ontrigger, onlinks, onpickfile, onsrc }: {
     module: SoundModuleData;
     onsrc?: (src: string) => void;
     onpickfile?: (pick: Omit<LibraryPick, "oncancel">) => void;
@@ -22,6 +23,7 @@
     read?: (item: string, samples?: Float32Array<ArrayBuffer>) => number | undefined;
     at?: string;
     sound?: SoundData;
+    cardColours?: Record<string, DeckSignal | null>;
     nodeSources?: Record<string, InspectorSoundNode>;
     onlinks?: (links: SoundLink[]) => void;
     ontrigger?: (item: string) => void;
@@ -63,7 +65,7 @@
     const end = "item" in link.from && resolveSoundPort(link.from, sound?.compounds);
     return end && end.at === source.at && end.item === source.item;
   });
-  const sourceLabel = $derived.by(() => { void plugins.version; return soundSourceLabels(sound, nodeSources); });
+  const sourceLabel = $derived.by(() => { void plugins.version; return soundSourceLabels(sound, nodeSources, cardColours); });
   const outletChoices = (signal: SoundSignal) => Object.entries({ ...sound?.modules, ...nodeSources }).flatMap(([address, module]) =>
     Object.entries(soundModuleSpec(module.module)?.interface ?? {})
       .filter(([, item]) => item.direction === "out" && item.signal === signal)
