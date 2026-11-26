@@ -114,7 +114,7 @@ export const register = (api: import("osct-plugin-api").PluginApi): void => { ap
     await build.plugins.buildPlugins();
     build.buildAll();
     vi.restoreAllMocks();
-    expect(build.errors).toEqual(['entries/first target: components[0].type: "tint" is not one of animation, reveal, found, lost, behaviour, glow']);
+    expect(build.errors).toEqual(['entries/first target: components[0].type: "tint" is not one of sound, animation, reveal, found, lost, behaviour, glow']);
   }, 30000);
 
   it('reports type errors with file and line, an import, a bad spec and a bad folder name', async () => {

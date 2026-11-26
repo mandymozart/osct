@@ -134,7 +134,7 @@ describe("logic: a scene's and the experience's rules (schema 5.0)", () => {
       { on: "found", do: "show" },
       { on: "tap", do: [{ hide: "hint" }, { play: "x" }, { show: "scene:a" }] },
     ], extra: 1, canvas: { notes: [{ id: "n" }], folds: [3], more: 1 } }, "l", "scene")).toEqual([
-      "l.extra: unknown field of logic (rules, canvas)",
+      "l.extra: unknown field of logic (rules, canvas, sound)",
       "l.rules[0].on: found is a node's own event – a scene's rule listens to an event of the bus – a scene event's name (camelCase) or a core event (targetFound, targetLost, targetUnlocked, targetTapped, sceneChanged, arState, varChanged)",
       "l.rules[0].do: show alone acts on the rule's own node – a scene's rule has none: { show: target:<targetId>/<node name> }",
       "l.rules[1].on: tap is a node's own event – a scene's rule listens to an event of the bus – a scene event's name (camelCase) or a core event (targetFound, targetLost, targetUnlocked, targetTapped, sceneChanged, arState, varChanged)",

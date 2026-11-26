@@ -262,6 +262,27 @@ interface MaterialData {
 	type: string;
 	params?: Record<string, unknown>;
 }
+interface SoundModuleData {
+	module: string;
+	values?: Record<string, number | string | boolean>;
+}
+interface SoundPort {
+	at: string;
+	item: string;
+}
+interface SoundEvent {
+	event: string;
+	at?: string;
+}
+interface SoundLink {
+	from: SoundPort | SoundEvent;
+	to: SoundPort;
+	depth?: number;
+}
+interface SoundData {
+	modules: Record<string, SoundModuleData>;
+	links: SoundLink[];
+}
 declare const BEHAVIOUR_SCOPES: readonly [
 	"scene",
 	"stage",
@@ -302,6 +323,8 @@ interface LogicData {
 	rules: Record<string, unknown>[];
 	/** Authoring data of the editor's Logic view – never in a reader's configuration */
 	canvas?: LogicCanvas;
+	/** The sound modules and links that play with this logic */
+	sound?: SoundData;
 }
 interface ParamTextOptions {
 	description: string;

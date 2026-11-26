@@ -21,6 +21,7 @@
  * configuration – the content build and a publish strip it (`withoutCanvas`), and the engine never reads it.
  */
 
+import { soundProblems, type SoundData, type SoundNodes } from "./sound";
 import { isObject } from "../guards/primitives";
 import { type BehaviourRule, readRules, type RuleHome, rulesData, rulesProblems } from "./behaviour";
 
@@ -84,6 +85,8 @@ export interface LogicData {
   rules: Record<string, unknown>[];
   /** Authoring data of the editor's Logic view – never in a reader's configuration */
   canvas?: LogicCanvas;
+  /** The sound modules and links that play with this logic */
+  sound?: SoundData;
 }
 
 /** The homes a `logic` field has */
@@ -149,12 +152,13 @@ export const canvasProblems = (canvas: unknown, at: string): string[] => {
 };
 
 /** Problems of a scene's or the experience's `logic` (`at` = its path) – the content build, the guard */
-export const logicProblems = (logic: unknown, at: string, home: LogicHome): string[] => {
+export const logicProblems = (logic: unknown, at: string, home: LogicHome, soundNodes?: SoundNodes): string[] => {
   if (!isObject(logic)) return [`${at}: expected { rules, canvas? }`];
   const problems: string[] = [];
-  Object.keys(logic).filter(key => !["rules", "canvas"].includes(key)).forEach(key => problems.push(`${at}.${key}: unknown field of logic (rules, canvas)`));
+  Object.keys(logic).filter(key => !["rules", "canvas", "sound"].includes(key)).forEach(key => problems.push(`${at}.${key}: unknown field of logic (rules, canvas, sound)`));
   if (logic.rules === undefined) problems.push(`${at}.rules: expected a list of rules { on, when?, do }`);
   else problems.push(...rulesProblems(logic.rules, `${at}.rules`, home));
+  if (logic.sound !== undefined) problems.push(...soundProblems(logic.sound, `${at}.sound`, soundNodes));
   if (logic.canvas !== undefined) problems.push(...canvasProblems(logic.canvas, `${at}.canvas`));
   return problems;
 };

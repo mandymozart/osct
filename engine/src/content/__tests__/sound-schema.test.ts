@@ -1,0 +1,44 @@
+import { describe, expect, it } from "vitest";
+import { soundModuleProblems, soundProblems } from "@shared/types/sound";
+
+const nodes = {
+  addresses: new Set(["screen", "screen/0", "screen/1"]),
+  modules: new Map([["screen", "video"], ["screen/0", "lfo"], ["screen/1", "sampler"]]),
+};
+const weave = {
+  modules: { voice: { module: "follower" }, duck: { module: "vca" } },
+  links: [
+    { from: { at: "screen/0", item: "out" }, to: { at: "screen/1", item: "pitch" }, depth: .4 },
+    { from: { event: "tap", at: "screen/1" }, to: { at: "screen/1", item: "trigger" } },
+    { from: { at: "screen", item: "out" }, to: { at: "voice", item: "in" } },
+    { from: { at: "voice", item: "out" }, to: { at: "duck", item: "gain" }, depth: -.8 },
+    { from: { at: "screen/1", item: "out" }, to: { at: "duck", item: "in" } },
+    { from: { at: "duck", item: "out" }, to: { at: "page", item: "in" } },
+    { from: { at: "screen", item: "out" }, to: { at: "page", item: "in" } },
+  ],
+};
+
+describe("sound content", () => {
+  it("checks the proof weave with addressed nodes, events, a page bus, and several inputs", () => {
+    expect(soundProblems(weave, "sound", nodes)).toEqual([]);
+  });
+
+  it("reports a mismatched wire and a missing address once each", () => {
+    const links = [
+      { from: { at: "screen", item: "out" }, to: { at: "duck", item: "gain" } },
+      { from: { at: "screen/2", item: "out" }, to: { at: "page", item: "in" } },
+    ];
+    expect(soundProblems({ ...weave, links }, "sound", nodes)).toEqual([
+      "sound.links[0]: signals must match",
+      'sound.links[1].from.at: unknown sound module "screen/2"',
+    ]);
+  });
+
+  it("checks event pores against known model meshes", () => {
+    const component = { type: "sound", module: "sampler", body: { pores: [{ item: "trigger", meshes: ["jaw"] }] } };
+    expect(soundModuleProblems(component, "claw", new Set(["jaw"]))).toEqual([]);
+    expect(soundModuleProblems(component, "claw", new Set(["body"]))).toEqual([
+      'claw.body.pores[0].meshes: unknown mesh "jaw"',
+    ]);
+  });
+});

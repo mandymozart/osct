@@ -21,12 +21,12 @@ export const ZERO_PLANE_TOLERANCE = 0.005;
 const GLB_MAGIC = 0x46546c67;
 const JSON_CHUNK = 0x4e4f534a;
 
-interface GltfNode { mesh?: number; children?: number[]; matrix?: number[]; translation?: number[]; rotation?: number[]; scale?: number[] }
+interface GltfNode { name?: string; mesh?: number; children?: number[]; matrix?: number[]; translation?: number[]; rotation?: number[]; scale?: number[] }
 interface Gltf {
   scene?: number;
   scenes?: Array<{ nodes?: number[] }>;
   nodes?: GltfNode[];
-  meshes?: Array<{ primitives: Array<{ attributes: Record<string, number> }> }>;
+  meshes?: Array<{ name?: string; primitives: Array<{ attributes: Record<string, number> }> }>;
   accessors?: Array<{ min?: number[]; max?: number[]; componentType?: number; normalized?: boolean }>;
 }
 

@@ -221,7 +221,7 @@ export const skipUnknownFeatures = (
       }
       if (item.type === BEHAVIOUR_TYPE && kind === "component") behaviour(item, `${path}[${i}]`);
       else if (kind === "component" && isMoment(item.type)) momentComponent(item, `${path}[${i}]`);
-      else dropUnknownParams(item, spec, `${path}[${i}]`, fields);
+      else if (kind !== "component" || item.type !== "sound") dropUnknownParams(item, spec, `${path}[${i}]`, fields);
       return true;
     });
     list.splice(0, list.length, ...kept);
@@ -354,7 +354,7 @@ export const skipUnknownFeatures = (
   /** A scene's or the experience's logic (schema 5.0): its rules as a behaviour's; a field beside rules and canvas dropped */
   const logic = (value: unknown, path: string) => {
     if (!isObject(value)) return;
-    Object.keys(value).filter(key => key !== "rules" && key !== "canvas").forEach(key => {
+    Object.keys(value).filter(key => key !== "rules" && key !== "canvas" && !(key === "sound" && known.components.includes("sound"))).forEach(key => {
       delete value[key];
       skip(`${path}.${key}`, "field", key);
     });

@@ -8,6 +8,8 @@ import { textureSetProblems, type TextureSetData, type TextureSize } from '../..
 import { mediaLevelProblems, type MediaLevelData } from '../../../shared/types/media-levels';
 import { placementProblems } from '../../../shared/types/placement';
 import { isObject, MAX_NODE_DEPTH } from '../../../shared/guards/game-config';
+import { soundModuleProblems, type SoundComponentData } from '../../../shared/types/sound';
+import { readGltfJson } from './zero-plane';
 import fs from 'fs';
 import path from 'path';
 import { CONTENT_DIR } from '../config';
@@ -168,6 +170,31 @@ export function buildNode(
     problems.forEach(problem => buildErrors.push(`${label}: ${problem}`));
     if (!problems.length) {
       components = (raw.components as ComponentData[]).map((component, i) => {
+        if (component.type === 'sound') {
+          const sound = component as unknown as SoundComponentData;
+          const at = `${label}: components[${i}]`;
+          if (sound.body?.pores.some(pore => pore.meshes?.length)) {
+            const models = assets.filter(asset => (asset.assetType === 'glb' || asset.assetType === 'gltf') && asset.src.startsWith('/assets/content/'))
+              .flatMap(asset => {
+                const model = path.join(CONTENT_DIR, asset.src.slice('/assets/content/'.length));
+                if (!fs.existsSync(model)) return [];
+                const gltf = readGltfJson(fs.readFileSync(model));
+                return gltf ? [gltf] : [];
+              });
+            if (models.length) {
+              const meshes = new Set(models.flatMap(model => [
+                ...(model.nodes ?? []).flatMap(node => node.mesh !== undefined && node.name ? [node.name] : []),
+                ...(model.meshes ?? []).flatMap(mesh => mesh.name ? [mesh.name] : []),
+              ]));
+              buildErrors.push(...soundModuleProblems(sound, at, meshes));
+            }
+          }
+          const sample = sound.values?.sample;
+          if (typeof sample === 'string' && !(/^(?:https?:\/\/|\/assets\/content\/)/.test(sample))) {
+            return { ...component, values: { ...sound.values, sample: file(sample) } };
+          }
+          return component;
+        }
         const spec = componentSpec(component.type);
         return spec ? { ...component, ...resolveFileParams(spec.params, component, `${label}: components[${i}]`, file) } as ComponentData : component;
       });

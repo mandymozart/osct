@@ -22,6 +22,7 @@
 
 import type { NodeType } from "./game-config";
 import { type AppearanceCheckOptions, isMoment, momentComponentProblems } from "./appearance";
+import { soundModuleProblems } from "./sound";
 import { BEHAVIOUR_TYPE, behaviourProblems } from "./behaviour";
 import { CAMEL_CASE_NAME, isObject } from "../guards/primitives";
 
@@ -208,6 +209,7 @@ const MOMENT_LOOK = {
 } as const;
 
 export const COMPONENTS = {
+  sound: { description: "Runs a sound module on the node.", params: {} },
   /** A model's glTF animation: which clip plays, when it starts and stops, how it loops – the editor's timeline */
   animation: {
     description: "Plays one of the model's animation clips (glTF). Without this component every clip plays in a loop.",
@@ -407,6 +409,10 @@ export const componentProblems = (raw: unknown, path: string, nodeType?: string,
       return;
     }
     const { type, ...params } = component;
+    if (type === "sound") {
+      problems.push(...soundModuleProblems(component, at));
+      return;
+    }
     const spec = typeof type === "string" ? componentSpec(type) ?? options.specs?.get(type) : undefined;
     if (!spec) {
       if (options.unknownTypes === "allow" && typeof type === "string" && COMPONENT_TYPE_PATTERN.test(type)) return;

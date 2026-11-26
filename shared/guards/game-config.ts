@@ -1,3 +1,4 @@
+import type { SoundNodes } from "../types/sound";
 /**
  * Runtime type guards for the game configuration contract (`shared/types/game-config.ts`).
  *
@@ -249,7 +250,6 @@ export function assertGameConfiguration(raw: unknown, options: GuardOptions = {}
     // Schema 6.4 (#365): its texts and shop, with or without a pick
     if (experience.landing !== undefined) experienceLandingProblems(experience.landing).forEach(problem => problems.push(problem));
     if (experience.logic !== undefined) {
-      logicProblems(experience.logic, "experience.logic", "experience").forEach(problem => problems.push(problem));
       collect(logicRules(experience.logic), "experience.logic.rules", null, true);
     }
   }
@@ -288,7 +288,6 @@ export function assertGameConfiguration(raw: unknown, options: GuardOptions = {}
     ["id", "label"].forEach(key => str(scene, key, path));
     if (scene.passes !== undefined) passProblems(scene.passes, `${path}.passes`, passOptions).forEach(problem => problems.push(problem));
     if (scene.logic !== undefined) {
-      logicProblems(scene.logic, `${path}.logic`, "scene").forEach(problem => problems.push(problem));
       collect(logicRules(scene.logic), `${path}.logic.rules`, typeof scene.id === "string" ? scene.id : null, true);
     }
     const surfaceIds = new Set<string>();
@@ -343,6 +342,28 @@ export function assertGameConfiguration(raw: unknown, options: GuardOptions = {}
   const targetIds = new Set<string>();
   /** Each target's scene (its entry's) – a scene's rules name their own scene's targets */
   const targetScenes = new Map<string, string>();
+  const sceneSoundNodes = new Map<string, { modules: Map<string, string>; addresses: Set<string> }>();
+  const experienceSoundNodes = { modules: new Map<string, string>(), addresses: new Set<string>() };
+  const emptySoundNodes: SoundNodes = { modules: new Map(), addresses: new Set() };
+  const collectSoundNodes = (
+    node: unknown, target: string, scene: string, indices: number[] = [], depth = 0,
+  ) => {
+    if (depth > MAX_NODE_DEPTH) return;
+    const address = indices.length ? `${target}/${indices.join(".")}` : target;
+    const scope = sceneSoundNodes.get(scene) ?? { modules: new Map<string, string>(), addresses: new Set<string>() };
+    sceneSoundNodes.set(scene, scope);
+    scope.addresses.add(address);
+    experienceSoundNodes.addresses.add(address);
+    if (!isObject(node)) return;
+    const component = Array.isArray(node.components)
+      ? node.components.find(item => isObject(item) && item.type === "sound") : undefined;
+    if (component && typeof component.module === "string") {
+      scope.modules.set(address, component.module);
+      experienceSoundNodes.modules.set(address, component.module);
+    }
+    if (Array.isArray(node.children)) node.children.forEach((child, i) =>
+      collectSoundNodes(child, target, scene, [...indices, i], depth + 1));
+  };
   arr(root, "entries", "config").forEach((e, i) => {
     const path = `entries[${i}]`;
     const entry = obj(e, path);
@@ -403,11 +424,24 @@ export function assertGameConfiguration(raw: unknown, options: GuardOptions = {}
       targetIds.add(target.id);
       if (typeof entry.scene === "string") targetScenes.set(target.id, entry.scene);
     }
+    if (typeof target.id === "string" && typeof entry.scene === "string") {
+      collectSoundNodes(isEntityRef(target.entity) ? entities[target.entity.ref] : target.entity, target.id, entry.scene);
+    }
     if (target.entity === undefined) return;
     if (isEntityRef(target.entity)) {
       if (!(target.entity.ref in entities)) fail(`${tPath}.entity.ref`, `unknown entity "${target.entity.ref}"`);
     } else {
       entity(target.entity, `${tPath}.entity`);
+    }
+  });
+
+  if (experience?.logic !== undefined) {
+    problems.push(...logicProblems(experience.logic, "experience.logic", "experience", experienceSoundNodes));
+  }
+  if (Array.isArray(root.scenes)) root.scenes.forEach((scene, i) => {
+    if (isObject(scene) && scene.logic !== undefined) {
+      const nodes = typeof scene.id === "string" ? sceneSoundNodes.get(scene.id) : undefined;
+      problems.push(...logicProblems(scene.logic, `scenes[${i}].logic`, "scene", nodes ?? emptySoundNodes));
     }
   });
 
