@@ -1,13 +1,13 @@
 <script lang="ts">
   import { compoundView, wrapSound } from "#lib/logic/sound-compound.js";
   import { connectSound } from "#lib/logic/sound.js";
-  import { defaultFace, soundModuleSpec, FACE_CONTROLS, type FaceItem, type SoundData } from "@shared/types/sound";
+  import { defaultFace, soundModuleSpec, FACE_CONTROLS, type FaceItem, type SoundLink, type SoundData } from "@shared/types/sound";
   import { nodeAt, withNode } from "#lib/values.js";
   import { onMount, tick, untrack, type Component } from "svelte";
   import { page } from "$app/state";
   import { replaceState } from "$app/navigation";
   import Icon from "#lib/components/Icon.svelte";
-  import ScrubNumber from "#lib/components/ScrubNumber.svelte";
+  import WireMapping from "./WireMapping.svelte";
   import Toggle from "#lib/components/Toggle.svelte";
   import { content } from "#lib/content.svelte.js";
   import { session } from "#lib/session.svelte.js";
@@ -473,12 +473,12 @@
   };
   const canConnect = (from: [string, string], to: [string, string]) =>
     editable && (!!soundConnection(from, to) || apply({ op: "connect", from, to }, logic, context).ok);
-  const editSoundEdge = (id: string, depth?: number): boolean => {
+  const editSoundEdge = (id: string, patch?: Partial<SoundLink>): boolean => {
     const sound = soundData();
     const link = view.edges.find(edge => edge.id === id)?.sound;
     if (!editable || !sound || !link) return false;
-    const links = depth === undefined ? sound.links.filter(item => item !== link)
-      : sound.links.map(item => item === link ? { ...item, depth } : item);
+    const links = patch === undefined ? sound.links.filter(item => item !== link)
+      : sound.links.map(item => item === link ? { ...item, ...patch } : item);
     logicEdit.setSound(soundScene(), { ...sound, links });
     return true;
   };
@@ -870,7 +870,7 @@
             const depth = Number(typed);
             const valid = !!typed.trim() && Number.isFinite(depth) && Math.abs(depth) <= 1;
             return [{ key: "depth", label: "Set depth", detail: typed, disabled: valid ? null : "Enter a number from -1 to 1.",
-              select: () => { if (valid) editSoundEdge(target.edge, depth); } }];
+              select: () => { if (valid) editSoundEdge(target.edge, {depth}); } }];
           },
         } }),
       });
@@ -1107,11 +1107,9 @@
       {/if}
     </section>
   {/if}
-  {#if selectedControl && editable}
+  {#if selectedControl?.sound && editable}
     <div class="sound-depth">
-      <span>Wire depth</span>
-      <ScrubNumber value={selectedControl.sound?.depth ?? 1} min={-1} max={1} step={.01} fallback={1} label="Wire depth"
-        oninput={depth => { if (selectedControl) editSoundEdge(selectedControl.id, depth); }} />
+      <WireMapping wire={selectedControl.sound} onchange={patch => { if (selectedControl) editSoundEdge(selectedControl.id, patch); }}/>
     </div>
   {/if}
 
