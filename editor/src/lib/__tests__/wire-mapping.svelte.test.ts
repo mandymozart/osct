@@ -28,3 +28,15 @@ it("uses the same accessible mapping controls in the sound Inspector", async () 
     expect(onlinks).toHaveBeenCalledWith([{...link,range:[0,1]}]);
   } finally { await unmount(ui); }
 });
+
+it("keeps the sampler volume within its schema bounds when the Inspector steps it up", async () => {
+  const { default: Fields } = await import("../panels/SoundModuleFields.svelte");
+  const onchange = vi.fn();
+  const ui = mount(Fields, { target: document.body, props: { module: { module: "sampler", values: { volume: 1 } }, onchange } });
+  try {
+    flushSync();
+    const input = document.querySelector<HTMLInputElement>('input[aria-label="volume"]')!;
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }));
+    expect(onchange).toHaveBeenCalledWith({ volume: 1 });
+  } finally { await unmount(ui); }
+});

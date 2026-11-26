@@ -71,7 +71,7 @@
       <span>{name}</span>
       <ScrubNumber value={Number(module.values?.[name] ?? item.default ?? 0)}
         min={item.min} max={item.max} fallback={item.default ?? 0} unit={item.unit}
-        step={.01} label={name} oninput={value => set(name, value)} />
+        strict integer={item.integer} step={item.integer ? 1 : .01} label={name} oninput={value => set(name, value)} />
     </div>
   {/if}
   {#if entry.port && at && sound && onlinks && item.direction !== "out"}

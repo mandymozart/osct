@@ -10,7 +10,7 @@
 </script>
 
 <div class="mapping">
-  <span>Depth</span><ScrubNumber label="Wire depth" min={-1} max={1} fallback={1} step={.01}
+  <span>Depth</span><ScrubNumber label="Wire depth" strict min={-1} max={1} fallback={1} step={.01}
     value={wire.depth ?? 1} oninput={depth => onchange({depth})}/>
   <Toggle label="Range" on={!!wire.range} onchange={on => onchange({range: on ? [0,max] : undefined})}/>
   {#if wire.range}
