@@ -699,7 +699,6 @@ export class ArScene implements IArScene {
   private onTap = (event: MouseEvent): void => {
     if (!this.running || !this.view) return;
     restoreSound();
-    void this.sound.unlockSound();
     try {
       if (onAppUi(event)) return;
       if (this.sound.consumeClick()) return;

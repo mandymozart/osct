@@ -349,7 +349,11 @@ export class SceneSound {
     this.hoses?.update(this.soundObject, this.sceneSound?.live, this.host.clockHeld ? 0 : delta, this.audio?.time ?? 0);
   }
 
+  // Logic buttons consume their click; wake the audio graph before the event reaches the button.
+  private unlockOnClick = () => { void this.unlockSound(); };
+
   listen(target: EventTarget): void {
+    target.addEventListener("click", this.unlockOnClick, true);
     target.addEventListener("pointerdown", this.startSoundDrag as EventListener, true);
     target.addEventListener("pointermove", this.moveSoundDrag as EventListener, true);
     target.addEventListener("pointerup", this.finishSoundDrag as EventListener, true);
@@ -357,6 +361,7 @@ export class SceneSound {
   }
 
   unlisten(target: EventTarget): void {
+    target.removeEventListener("click", this.unlockOnClick, true);
     target.removeEventListener("pointerdown", this.startSoundDrag as EventListener, true);
     target.removeEventListener("pointermove", this.moveSoundDrag as EventListener, true);
     target.removeEventListener("pointerup", this.finishSoundDrag as EventListener, true);
