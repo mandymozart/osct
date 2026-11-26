@@ -4,6 +4,23 @@ Decisions and context that are not obvious from the code. Newest first.
 Add new entries at the top with a date. Tick `[x]` open items when resolved and note the
 outcome in the line (or move it into a dated decision block).
 
+## 2026-11-26 – Sound design: Interface, three faces, pores (#373, wording and model – concept not yet rewritten)
+- Tilman's wording, settled in the session: a module has one **Interface** (the contract: items with a signal, a range, and
+  how many connections they accept). Three **faces** each show their own selection of it: the **node face** (the Logic
+  card: ports and controls), the **Inspector face**, the **body face** (on the 3D model on the stage). A port on the body
+  is a **pore** (SCUTOONS' word). "Scene face" meant the body face, not a face of the scene level.
+- A port and a control are two switches per item and face (a pin a wire plugs into · a knob or button you set by hand).
+- **Everything the reader shows is playable** (Tilman: *"in osct everything is playable we define in the reader there is no
+  show"*) → the body face is the reader's control surface; what is not on it is reached only in the editor.
+- Pores are placed freely by clicking on a model (Tilman: *"beautiful … create without blender"*) or read from a Blender
+  model by name; a mapping tool suggests, accepts and corrects, and mappings stay editable after the Interface exists.
+  Motion from Blender: a clip per control, scrubbed by the value (proposal, untested).
+- A module with a model lives on that node as a component (the model is the node, the logic a component); modules
+  without a model live on the scene; the Master on the experience. Found / lost hold and resume a page's sound.
+- Drafts: `agents/design/sound-words.html`, `sound-port-knob.html`, `sound-create-face.html`, `sound-levels.html`,
+  `sound-lap1-editor.html`. **Open**: the concept (§14) and the tickets #379–#385 still describe flat modules on the scene
+  – to be rewritten before Codex starts; nothing is built.
+
 ## 2026-11-26 – Sound design: three laps, lap 1 local only, built by Codex (#373)
 - Tilman accepted the sandbox demo (*"the sandbox work was perfect"*, *"keep the demo as source of reference"*) and handed the
   build to Codex: `agents/design/claw-faces/HANDOFF.md`. The demo's models, three copy and server are beside the page,
