@@ -55,6 +55,20 @@ export const decodeContext = (value: string | null | undefined): Context | null 
   return null;
 };
 
+/** Compound IDs are unique within their sound graph, including nested compounds. */
+export const encodeLogicLocation = (context: Context, inside?: string): string =>
+  encodeContext(context) + (inside ? `/module/${part(inside)}` : "");
+
+export const decodeLogicLocation = (value: string | null): { context: Context; inside?: string } | null => {
+  const [base, module, ...extra] = (value ?? "").split("/module/");
+  const context = decodeContext(base);
+  if (!context || extra.length) return null;
+  if (module === undefined) return { context };
+  if (!module || context.level === "group") return null;
+  try { return { context, inside: decodeURIComponent(module) }; }
+  catch { return null; }
+};
+
 export const sameContext = (a: Context, b: Context): boolean => encodeContext(a) === encodeContext(b);
 
 /** The scene a level belongs to (none: the experience and a group) */

@@ -24,7 +24,7 @@
   import { issueRows, issueSummary, issuesOpen, type IssueRow } from "#lib/logic/issues.js";
   import type { LogicCanvas } from "@engine/types";
   import {
-    decodeContext, encodeContext, followSelection, levelName, parentLevel, pickSelected, sameContext, sceneOfContext, searchIndex, searchLogic,
+    decodeLogicLocation, encodeLogicLocation, encodeContext, followSelection, levelName, parentLevel, pickSelected, sameContext, sceneOfContext, searchIndex, searchLogic,
     stageMove, type SearchHit, type StageMove,
   } from "#lib/logic/navigation.js";
   import type { Context, LogicPick, Op, RulePlace, RuleRef } from "#lib/logic/types.js";
@@ -116,11 +116,11 @@
   // ── The level: one place, one setter ──
   /** The level the URL names – a scene's level only on its own scene's route */
   const fromUrl = untrack(() => {
-    const asked = decodeContext(page.url.searchParams.get("logic"));
-    const scene = asked && sceneOfContext(asked);
+    const asked = decodeLogicLocation(page.url.searchParams.get("logic"));
+    const scene = asked && sceneOfContext(asked.context);
     return asked && (scene === null || scene === sceneId) ? asked : null;
   });
-  let context = $state<Context>(untrack(() => fromUrl ?? { level: "scene", scene: sceneId }));
+  let context = $state<Context>(untrack(() => fromUrl?.context ?? { level: "scene", scene: sceneId }));
   /** The search's pick: drawn marked until the level changes */
   let flash = $state<string | null>(null);
   /** The view moves with the selection elsewhere (§6.3, the reverse) */
@@ -136,7 +136,12 @@
     if (stage) onmove(stageMove(next));
   };
 
-  let inside = $state<string>();
+  let inside = $state<string | undefined>(untrack(() => fromUrl?.inside));
+  $effect(() => {
+    if (inside && content.experienceId === experienceId && !content.loading && !soundData()?.compounds?.[inside]) {
+      inside = undefined;
+    }
+  });
   const projected = $derived.by(() => {
     const view = project(logic,context), sound = soundData();
     if (!sound) return view;
@@ -172,7 +177,7 @@
     return logic.scenes.find(s => s.id === at.scene)?.canvas;
   });
   const flow = $derived(flowOf(view, levelCanvas));
-  const levelKey = $derived(encodeContext(context));
+  const levelKey = $derived(encodeLogicLocation(context, inside));
 
   // ── Live feedback (#334, Tilman 2026-11-21): the stage's new lines light their wires and boxes for a moment ──
   const LIVE_KEY = "osct-editor-logic-trace";
@@ -231,7 +236,7 @@
 
   // A level from the URL: the workspace shows it too (a node selected, a group, the experience)
   onMount(() => {
-    if (fromUrl && fromUrl.level !== "scene") onmove(stageMove(fromUrl));
+    if (fromUrl && fromUrl.context.level !== "scene") onmove(stageMove(fromUrl.context));
   });
 
   // The URL carries the level (`?logic=`, decision L8) – again after a route change, which drops the query

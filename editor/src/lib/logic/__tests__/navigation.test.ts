@@ -1,3 +1,4 @@
+import { encodeLogicLocation, decodeLogicLocation } from "../navigation";
 import { describe, expect, it } from "vitest";
 import type { SelectionState } from "#lib/selection.js";
 import { flowOf } from "../flow";
@@ -160,5 +161,16 @@ describe("searching the experience's logic (#334)", () => {
     expect(searchLogic(index, "  ")).toEqual([]);
     expect(searchLogic(index, "nothing like it")).toEqual([]);
     expect(searchLogic(index, "door", 2)).toHaveLength(2);
+  });
+});
+
+describe("module location on reload", () => {
+  it("restores the entered compound on its scene and keeps legacy URLs", () => {
+    const scene = { level: "scene", scene: "a/b:c" } as const;
+    const url = new URL("http://localhost/editor/");
+    url.searchParams.set("logic", encodeLogicLocation(scene, "nested:2/3"));
+    expect(decodeLogicLocation(new URL(url.href).searchParams.get("logic"))).toEqual({ context: scene, inside: "nested:2/3" });
+    expect(decodeLogicLocation(encodeLogicLocation(scene))).toEqual({ context: scene });
+    expect(decodeLogicLocation("scene:a/module/%ZZ")).toBeNull();
   });
 });
