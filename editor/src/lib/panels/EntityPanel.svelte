@@ -329,9 +329,9 @@
     logicEdit.setSound(selectedSound.scene, { ...graph, modules: { ...graph.modules, [selectedSound.at]: { ...module, values } } });
   };
 
-  const setSound = (index: number, values: SoundComponentData["values"]) => {
+  const patchSound = (index: number, patch: Partial<SoundComponentData>) => {
     if (!current) return;
-    const components = (current.components ?? []).map((component, i) => i === index ? { ...component, values } : component);
+    const components = (current.components ?? []).map((component, i) => i === index ? { ...component, ...patch } : component);
     applyNode({ ...current, components });
   };
 
@@ -354,7 +354,7 @@
     picking = { ...pick, onpick: asset => { picking = null; return pick.onpick(asset); }, oncancel: () => (picking = null) };
   };
   // Another target or node selected (the tree, the stage) while picking: the field it was opened for is gone
-  const pickContext = $derived(`${target?.id}|${node.join(".")}|${selection.entry}`);
+  const pickContext = $derived(`${target?.id}|${node.join(".")}|${selection.entry}|${selection.sound?.scene}|${selection.sound?.at}`);
   $effect(() => {
     void pickContext;
     untrack(() => { picking = null; textureError = null; levelError = null; });
@@ -835,9 +835,13 @@
   {/if}
 {/snippet}
 
-{#if selectedSound && module}
+{#if selectedSound && picking}
+  <LibraryPanel {experienceId} pick={picking} />
+{:else if selectedSound && module}
   <div class="section"><span class="section-label">{selectedSound.at} · {module.module}</span></div>
-  <SoundModuleFields {module} read={(item,samples)=>stage?.soundValue(selectedSound!.at,item,!selectedSound!.scene,samples)}
+  <SoundModuleFields onpickfile={pickFor} onsrc={src => {
+    if (selectedSound && graph && module) logicEdit.setSound(selectedSound.scene, { ...graph, modules: { ...graph.modules, [selectedSound.at]: { ...module, src } } });
+  }} {module} read={(item,samples)=>stage?.soundValue(selectedSound!.at,item,!selectedSound!.scene,samples)}
     face={(selectedSound.scene ? logicEdit.sceneCanvas(selectedSound.scene) : logicEdit.experienceCanvasNow())?.faces?.["sound:"+selectedSound.at]?.inspector} at={selectedSound.at} sound={graph} nodeSources={selectedSound.scene ? nodeSources : {}} onlinks={links => setLinks(links, selectedSound?.scene)} onchange={setGraphValues} ontrigger={item => void stage?.fireSound(selectedSound!.at, item, !selectedSound!.scene)} />
 {:else if selectedSound && compound}
   <div class="section"><span class="section-label">{selectedSound.at} · module</span></div>
@@ -1102,7 +1106,7 @@
       <div class="section"><span class="section-label">component · {component.type}{component.type === "sound" ? ` · ${component.module}` : ""}</span>
         <button type="button" class="text-link" onclick={() => current && applyNode(removeComponent(current, i))}>remove</button></div>
       {#if component.type === "sound" && typeof component.module === "string" && soundModuleSpec(component.module)}
-        <SoundModuleFields read={(item,samples)=>stage?.soundValue(nodeSoundAddress,item,false,samples)} face={logicEdit.sceneCanvas(sceneId)?.faces?.["node:"+target?.id+"/"+node.join(".")]?.inspector} module={component as unknown as SoundComponentData} onchange={values => setSound(i, values)}
+        <SoundModuleFields onpickfile={pickFor} read={(item,samples)=>stage?.soundValue(nodeSoundAddress,item,false,samples)} face={logicEdit.sceneCanvas(sceneId)?.faces?.["node:"+target?.id+"/"+node.join(".")]?.inspector} module={component as unknown as SoundComponentData} onchange={values => patchSound(i, { values })} onsrc={src => patchSound(i, { src })}
           at={nodeSoundAddress} sound={sceneSound} {nodeSources} onlinks={links => setLinks(links, sceneId)}
           ontrigger={item => void stage?.fireSound(nodeSoundAddress, item)} />
         {#if stage && target && current.type === "model"}

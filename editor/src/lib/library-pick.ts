@@ -1,3 +1,4 @@
+import { NODE_SRC_ASSET_TYPES, type NodeSrcKind } from "@shared/types/node-types";
 import { nodeAssetTypes } from "@engine/types";
 import { ASSET_KIND_EXTENSIONS, type AssetKind } from "@shared/api/rules";
 import type { ImageFit } from "@shared/api/images";
@@ -61,6 +62,7 @@ export const matchesFilter = (asset: AssetRef, filter: LibraryFilter, targetImag
 
 /** What the Library picks a file for: a target's printed image, an entry's picture, a node's file, the environment's sky, a shop item's picture */
 export type PickSubject =
+  | { for: "src"; kind: NodeSrcKind }
   | { for: "target-image" }
   | { for: "entry-image" }
   /** A map of a model's texture set (#260): a square picture of 512 to 4096 px */
@@ -87,12 +89,14 @@ export interface LibraryPick {
 
 /** The kinds that fit the subject */
 export const pickKinds = (subject: PickSubject): readonly AssetKind[] =>
+  subject.for === "src" ? NODE_SRC_ASSET_TYPES[subject.kind] :
   subject.for === "target-image" || subject.for === "entry-image" || subject.for === "model-texture" || subject.for === "surface-reference" || subject.for === "shop-image" ? ["image"]
     : subject.for === "node" ? nodeAssetKinds(subject.nodeType) ?? []
       : ["image"];
 
 /** The filter the picker starts with (a surface's reference image: every picture – the picker shows only what fits) */
 export const pickFilter = (subject: PickSubject): LibraryFilter => {
+  if (subject.for === "src") return subject.kind === "glb" ? "model" : subject.kind === "none" ? "all" : subject.kind;
   if (subject.for === "target-image") return "target";
   if (subject.for === "surface-reference") return "all";
   if (subject.for === "entry-image" || subject.for === "model-texture" || subject.for === "shop-image") return "image";

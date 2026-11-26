@@ -7,104 +7,6 @@ import { AnimationClip, Group, Material, Object3D, PerspectiveCamera, Texture, V
 import { Pass } from 'three/examples/jsm/postprocessing/Pass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 
-type SoundSignal = "control" | "audio" | "event";
-interface InterfaceItem {
-	signal: SoundSignal;
-	direction?: "in" | "out";
-	min?: number;
-	max?: number;
-	default?: number;
-	unit?: string;
-	integer?: boolean;
-	/** Another inlet supplies the default until this inlet is set or wired. */
-	defaultFrom?: string;
-	accepts?: "one" | "many";
-}
-declare const FACE_CONTROLS: readonly [
-	"none",
-	"knob",
-	"scrub",
-	"button",
-	"pills",
-	"toggle",
-	"wave",
-	"scope",
-	"level",
-	"steps"
-];
-type FaceControl = typeof FACE_CONTROLS[number];
-interface FaceItem {
-	control: FaceControl;
-	port: boolean;
-	order: number;
-	section?: string;
-}
-type FacePatch = Record<string, Partial<FaceItem>>;
-export interface SoundModuleSpec {
-	description: string;
-	label?: string;
-	fields?: Record<string, {
-		kind: "audio" | "toggle" | "choice";
-		label: string;
-		options?: string[];
-	}>;
-	interface: Record<string, InterfaceItem>;
-}
-interface SoundModuleData {
-	module: string;
-	values?: Record<string, number | string | boolean>;
-}
-interface SoundPort {
-	at: string;
-	item: string;
-}
-interface SoundEvent {
-	event: string;
-	at?: string;
-}
-interface SoundLink {
-	from: SoundPort | SoundEvent;
-	to: SoundPort;
-	depth?: number;
-	/** Destination units at the low and high ends of the source control. */
-	range?: [
-		number,
-		number
-	];
-	curve?: "linear" | "ease-in" | "ease-out";
-}
-interface SoundCompound {
-	members: string[];
-	interface: Record<string, SoundPort>;
-}
-interface SoundData {
-	compounds?: Record<string, SoundCompound>;
-	modules: Record<string, SoundModuleData>;
-	links: SoundLink[];
-}
-type Values = NonNullable<SoundModuleData["values"]>;
-interface SoundLive {
-	values: Record<string, number>;
-	fired: Record<string, number>;
-}
-interface Runtime {
-	input?: AudioNode;
-	output?: AudioNode;
-	tick?(dt: number): void;
-	fire?(item: string): void;
-	hold?(): void;
-	resume?(): void;
-	dispose(): void;
-}
-interface ModuleOptions {
-	context: AudioContext;
-	id: string;
-	settings: Values;
-	live: SoundLive;
-	video?: () => HTMLVideoElement | undefined;
-	sample: (url: string) => Promise<AudioBuffer>;
-}
-export type SoundFactory = (options: ModuleOptions) => Runtime;
 declare enum EntryCategory {
 	Glossary = "glossary",
 	Video = "video",
@@ -328,21 +230,6 @@ interface PassData {
 	/** Optional (schema 2.22, #233): `false` switches the pass off – it keeps its place and values, the chain skips it */
 	enabled?: boolean;
 	[param: string]: unknown;
-}
-declare const NODE_SRC_KINDS: readonly [
-	"none",
-	"glb",
-	"video",
-	"image"
-];
-export type NodeSrcKind = (typeof NODE_SRC_KINDS)[number];
-/** A node type's spec; schema 5.1 adds `actions`, `events` and `uses` (`SpecLogic`, the Logic view's ports) */
-export interface NodeTypeSpec extends SpecLogic {
-	description: string;
-	/** The file its `src` takes (default `none`: the node has no file) */
-	src?: NodeSrcKind;
-	/** Its parameters, set in the node's `params` (never `position`, `rotation` or `scale` – the placement's) */
-	params: Record<string, ComponentParamSpec>;
 }
 /** Schema 5.1: `actions`, `events`, `uses` (`SpecLogic`) as a component's */
 export interface MaterialSpec extends SpecLogic {
@@ -676,6 +563,122 @@ interface EntryData {
 	tags: string[];
 	target?: TargetData;
 }
+declare const NODE_SRC_KINDS: readonly [
+	"none",
+	"glb",
+	"video",
+	"image",
+	"audio"
+];
+export type NodeSrcKind = (typeof NODE_SRC_KINDS)[number];
+/** A node type's spec; schema 5.1 adds `actions`, `events` and `uses` (`SpecLogic`, the Logic view's ports) */
+export interface NodeTypeSpec extends SpecLogic {
+	description: string;
+	/** The file its `src` takes (default `none`: the node has no file) */
+	src?: NodeSrcKind;
+	/** Its parameters, set in the node's `params` (never `position`, `rotation` or `scale` – the placement's) */
+	params: Record<string, ComponentParamSpec>;
+}
+type SoundSignal = "control" | "audio" | "event";
+interface InterfaceItem {
+	signal: SoundSignal;
+	direction?: "in" | "out";
+	min?: number;
+	max?: number;
+	default?: number;
+	unit?: string;
+	integer?: boolean;
+	/** Another inlet supplies the default until this inlet is set or wired. */
+	defaultFrom?: string;
+	accepts?: "one" | "many";
+}
+declare const FACE_CONTROLS: readonly [
+	"none",
+	"knob",
+	"scrub",
+	"button",
+	"pills",
+	"toggle",
+	"wave",
+	"scope",
+	"level",
+	"steps"
+];
+type FaceControl = typeof FACE_CONTROLS[number];
+interface FaceItem {
+	control: FaceControl;
+	port: boolean;
+	order: number;
+	section?: string;
+}
+type FacePatch = Record<string, Partial<FaceItem>>;
+export interface SoundModuleSpec extends Pick<NodeTypeSpec, "src"> {
+	description: string;
+	label?: string;
+	fields?: Record<string, {
+		kind: "audio" | "toggle" | "choice";
+		label: string;
+		options?: string[];
+	}>;
+	interface: Record<string, InterfaceItem>;
+}
+interface SoundModuleData {
+	src?: string;
+	module: string;
+	values?: Record<string, number | string | boolean>;
+}
+interface SoundPort {
+	at: string;
+	item: string;
+}
+interface SoundEvent {
+	event: string;
+	at?: string;
+}
+interface SoundLink {
+	from: SoundPort | SoundEvent;
+	to: SoundPort;
+	depth?: number;
+	/** Destination units at the low and high ends of the source control. */
+	range?: [
+		number,
+		number
+	];
+	curve?: "linear" | "ease-in" | "ease-out";
+}
+interface SoundCompound {
+	members: string[];
+	interface: Record<string, SoundPort>;
+}
+interface SoundData {
+	compounds?: Record<string, SoundCompound>;
+	modules: Record<string, SoundModuleData>;
+	links: SoundLink[];
+}
+type Values = NonNullable<SoundModuleData["values"]>;
+interface SoundLive {
+	values: Record<string, number>;
+	fired: Record<string, number>;
+}
+interface Runtime {
+	input?: AudioNode;
+	output?: AudioNode;
+	tick?(dt: number): void;
+	fire?(item: string): void;
+	hold?(): void;
+	resume?(): void;
+	dispose(): void;
+}
+interface ModuleOptions {
+	src?: string;
+	context: AudioContext;
+	id: string;
+	settings: Values;
+	live: SoundLive;
+	video?: () => HTMLVideoElement | undefined;
+	sample: (url: string) => Promise<AudioBuffer>;
+}
+export type SoundFactory = (options: ModuleOptions) => Runtime;
 interface Target extends Omit<TargetData, "entity"> {
 	entryId: string;
 	sceneId: string;

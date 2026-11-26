@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { defaultFace, type FacePatch, type InterfaceItem, soundModuleSpec, type SoundData, type SoundLink, type SoundModuleData, type SoundSignal } from "@shared/types/sound";
+  import { defaultFace, type FacePatch, type InterfaceItem, soundModuleSpec, type SoundData, type SoundLink, type SoundModuleData, type SoundModuleSpec, type SoundSignal } from "@shared/types/sound";
+  import type { LibraryPick } from "#lib/library-pick.js";
   import { library } from "#lib/library.svelte.js";
   import { fileNameOf } from "#lib/library-place.js";
   import WireMapping from "./WireMapping.svelte";
@@ -8,8 +9,10 @@
   import Segmented from "#lib/components/Segmented.svelte";
   import Toggle from "#lib/components/Toggle.svelte";
 
-  let { module, exposed, face, read, at, sound, nodeSources = {}, onchange, ontrigger, onlinks }: {
+  let { module, exposed, face, read, at, sound, nodeSources = {}, onchange, ontrigger, onlinks, onpickfile, onsrc }: {
     module: SoundModuleData;
+    onsrc?: (src: string) => void;
+    onpickfile?: (pick: Omit<LibraryPick, "oncancel">) => void;
     exposed?: Record<string, InterfaceItem>;
     face?: FacePatch;
     read?: (item: string, samples?: Float32Array<ArrayBuffer>) => number | undefined;
@@ -38,21 +41,32 @@
   const mapFeed = (wire: SoundLink, patch: Partial<SoundLink>) => {
     if (sound) onlinks?.(sound.links.map(link => link === wire ? { ...link, ...patch } : link));
   };
-  const fields = $derived(Object.entries(soundModuleSpec(module.module)?.fields ?? {}));
+  const registered = $derived(soundModuleSpec(module.module));
+  const fields = $derived(Object.entries<NonNullable<SoundModuleSpec["fields"]>[string]>({
+    ...(registered?.src === "audio" && { src: { kind: "audio" as const, label: "Sample" } }),
+    ...registered?.fields,
+  }));
+  const chooseFile = (key: string, url: string) => key === "src" && registered?.src ? onsrc?.(url) : set(key, url);
 </script>
 
 {#each fields as [key, field] (key)}
-  {@const value = module.values?.[key]}
+  {@const value = key === "src" && registered?.src ? module.src ?? module.values?.sample : module.values?.[key]}
   <div class="sound-row">
     <span>{field.label}</span>
     {#if field.kind === "audio"}
       {@const current = typeof value === "string" ? value : ""}
-      <select aria-label={field.label} value={current} onchange={event => set(key, event.currentTarget.value)}>
+      <div class="sample-file"><select class="field" aria-label={field.label} value={current} onchange={event => chooseFile(key, event.currentTarget.value)}>
         {#if current}<option value={current}>{library.bySrc(current)?.name ?? fileNameOf(current)}</option>{:else}<option value="" disabled>Choose an audio asset</option>{/if}
         {#each library.assets.filter(asset => asset.kind === "audio" && asset.url !== current) as asset (asset.url)}
           <option value={asset.url}>{asset.name}</option>
         {/each}
       </select>
+        {#if onpickfile}
+          <button type="button" class="pill framed" aria-label={`Choose ${field.label} from Library`}
+            onclick={() => onpickfile?.({ subject: { for: "src", kind: "audio" }, label: field.label, current,
+              onpick: asset => chooseFile(key, asset.url) })}>Library…</button>
+        {/if}
+      </div>
     {:else if field.kind === "choice" && field.options}
       <Segmented options={field.options} value={String(value ?? field.options[0])} onchange={v => set(key, v)} />
     {:else if field.kind === "toggle"}
@@ -113,6 +127,8 @@
 
 <style>
   .sound-row { display: grid; grid-template-columns: 5rem minmax(0, 1fr); align-items: center; gap: .5rem; min-height: 1.75rem; }
+  .sample-file { display: flex; align-items: center; gap: .25rem; }
+  .sample-file select { min-width: 0; }
   .feed { color: var(--muted); }
   .feed > div { display: flex; align-items: center; gap: .25rem; }
   select { width: 100%; }

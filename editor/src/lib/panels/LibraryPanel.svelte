@@ -196,7 +196,7 @@
   const groups = $derived(libraryGroups(shown, {
     scope, grouping: expanded ? grouping : "scene", sort, sceneId, sceneLabel, scenes: content.scenes, index, targetImages, surfaceImages,
   }));
-  const isFolded = (group: ShownGroup): boolean => (search.trim() ? false : folds[group.key] ?? (!expanded && startsFolded(group, scope)));
+  const isFolded = (group: ShownGroup): boolean => (search.trim() ? false : folds[group.key] ?? (!expanded && pick?.subject.for !== "src" && startsFolded(group, scope)));
   const toggleFold = (group: ShownGroup) => (folds = { ...folds, [group.key]: !isFolded(group) });
   /** The files in the order shown (the browser's Shift runs) */
   const order = $derived(groups.filter(group => !isFolded(group)).flatMap(group => group.assets.map(asset => asset.id)));

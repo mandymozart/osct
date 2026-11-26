@@ -315,7 +315,7 @@ export class SceneSound {
       const after = data ? soundNodes(targetId, data) : [];
       const sameGraph = before.length === after.length && after.every((node, i) =>
         node.address === before[i].address && node.module.module === before[i].module.module &&
-        node.module.values?.sample === before[i].module.values?.sample);
+        node.module.src === before[i].module.src && node.module.values?.sample === before[i].module.values?.sample);
       if (sameGraph) {
         this.audioNodes = [...this.audioNodes.filter(node => node.target !== targetId), ...after];
         this.resetHoses();

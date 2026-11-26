@@ -12,7 +12,7 @@ interface Voice {
   gain?: GainNode;
 }
 
-const sampler: SoundFactory = ({ context, settings, live, sample }) => {
+const sampler: SoundFactory = ({ context, src, settings, live, sample }) => {
   const output = context.createStereoPanner();
   const voices = new Set<Voice>();
   let buffer: AudioBuffer | undefined;
@@ -22,8 +22,9 @@ const sampler: SoundFactory = ({ context, settings, live, sample }) => {
   let disposed = false;
   let triggerPending = false;
   const tails = new Map<AudioBufferSourceNode, GainNode>();
-  if (typeof settings.sample === "string") {
-    void sample(settings.sample).then(decoded => {
+  const file = src ?? settings.sample;
+  if (typeof file === "string") {
+    void sample(file).then(decoded => {
       if (disposed) return;
       buffer = decoded;
       if (triggerPending && !held) {
@@ -141,7 +142,7 @@ const sampler: SoundFactory = ({ context, settings, live, sample }) => {
 export function register(api: PluginApi) {
   api.registerSoundModule("librarySampler", {
     label: "Sampler",
-    fields: { sample: { kind: "audio", label: "Sample" } },
+    src: "audio",
     description: "Plays a sample on each trigger",
     interface: {
       pitch: { signal: "control", min: -24, max: 24, default: 0, unit: "st" },

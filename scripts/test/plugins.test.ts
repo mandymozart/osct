@@ -313,7 +313,7 @@ describe('a plugin\'s node types', () => {
       ...nodeContent('    type: group\n'),
       // The poster renamed to a built-in type, a src kind that does not exist, a parameter named like the placement
       'plugins/nodes/index.ts': NODES
-        .replace('src: "image", params: {}', 'src: "audio" as never, params: { position: { kind: "number", default: 0, min: 0, max: 1, description: "x" } }')
+        .replace('src: "image", params: {}', 'src: "document" as never, params: { position: { kind: "number", default: 0, min: 0, max: 1, description: "x" } }')
         .replace('"poster"', '"model"'),
       // The sparkle again (the nodes plugin registered it first)
       'plugins/other/index.ts': NODES.replace('"poster"', '"stand"'),
@@ -323,7 +323,7 @@ describe('a plugin\'s node types', () => {
     vi.restoreAllMocks();
     expect(bad.errors).toEqual([
       'plugins/nodes: "model" is a built-in node type',
-      'plugins/nodes: model: src must be one of none, glb, video, image',
+      'plugins/nodes: model: src must be one of none, glb, video, image, audio',
       'plugins/nodes: model.position: the placement\'s name – a node type\'s parameter needs another',
       'plugins/other: the node type "sparkle" is registered by the plugin nodes too',
     ]);

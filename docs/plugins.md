@@ -14,7 +14,7 @@ again; stored sources are rewritten with `osct plugins listen` (`--dir` a conten
 instance's database – [content](content.md) "Schema and app versions").
 
 **Plugin API 4.4** (content schema 6.7, #402) adds `registerSoundModule(type, spec, factory)`.
-The spec declares the ports and Inspector fields saved with the book. An `audio` field selects an audio file
+The spec declares the ports and Inspector fields saved with the book. A sound plugin declares `src: "audio"` to select an audio file
 from the current Library and stores its URL on that instance. Each factory owns its Web Audio nodes and releases
 them in `dispose()`. Download the plugin from Code and import its ZIP into another book to carry its source and interface.
 The complete LFO and Sampler examples live in `fixtures/sound-lab/plugins/`.

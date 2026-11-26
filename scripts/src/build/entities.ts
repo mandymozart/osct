@@ -189,6 +189,7 @@ export function buildNode(
               buildErrors.push(...soundModuleProblems(sound, at, meshes));
             }
           }
+          if (sound.src && !/^(?:https?:\/\/|\/assets\/content\/)/.test(sound.src)) return { ...component, src: file(sound.src) };
           const sample = sound.values?.sample;
           if (typeof sample === 'string' && !(/^(?:https?:\/\/|\/assets\/content\/)/.test(sample))) {
             return { ...component, values: { ...sound.values, sample: file(sample) } };

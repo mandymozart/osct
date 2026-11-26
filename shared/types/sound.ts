@@ -1,3 +1,4 @@
+import type { NodeTypeSpec } from "./node-types";
 import { isObject } from "../guards/primitives";
 
 export type SoundSignal = "control" | "audio" | "event";
@@ -23,7 +24,7 @@ export function defaultFace(item: InterfaceItem, order: number, kind: "node" | "
   return { control, port: true, order };
 }
 
-export interface SoundModuleSpec {
+export interface SoundModuleSpec extends Pick<NodeTypeSpec, "src"> {
   description: string;
   label?: string;
   fields?: Record<string, { kind: "audio" | "toggle" | "choice"; label: string; options?: string[] }>;
@@ -42,6 +43,7 @@ export interface SoundPore {
   range?: [number,number];
 }
 export interface SoundModuleData {
+  src?: string;
   module: string;
   values?: Record<string, number | string | boolean>;
 }
@@ -136,6 +138,7 @@ export function soundSpecProblems(type: string, spec: unknown): string[] {
       if (!isObject(base) || base.signal !== "control" || base.direction === "out" || port.defaultFrom === name) return [`Invalid default inlet for "${name}"`];
     }
   }
+  if (spec.src !== undefined && spec.src !== "audio") return ["A sound module source must take audio"];
   if (spec.fields !== undefined && (!isObject(spec.fields) || Object.values(spec.fields).some(field =>
     !isObject(field) || typeof field.label !== "string" || !["audio","toggle","choice"].includes(String(field.kind)) ||
     (field.kind === "choice" && (!Array.isArray(field.options) || !field.options.length || !field.options.every(v => typeof v === "string")))))) return ["Invalid sound fields"];
@@ -164,10 +167,13 @@ export function soundModuleProblems(value: unknown, at: string, meshes?: Readonl
   const spec = soundModuleSpec(value.module);
   if (!spec) return pendingSoundTypes.includes(value.module) ? [] : [`${at}.module: unknown sound module "${value.module}"`];
   const problems: string[] = [];
+  if (value.src !== undefined && (spec.src !== "audio" || !text(value.src))) problems.push(`${at}.src: expected an audio file URL`);
   if (value.values !== undefined) {
     if (!isObject(value.values)) problems.push(`${at}.values: expected an object`);
     else for (const [name, setting] of Object.entries(value.values)) {
       const item = itemSpec(spec, name);
+      // Saved samplers from before src was declared kept the file in values.sample.
+      if (spec.src === "audio" && name === "sample" && text(setting)) continue;
       const field = spec.fields?.[name];
       if (field?.kind === "audio" && text(setting)) continue;
       if (field?.kind === "choice" && typeof setting === "string" && field.options?.includes(setting)) continue;

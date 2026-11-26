@@ -35,7 +35,8 @@ target:
         components:
           - type: sound
             module: librarySampler
-            values: { sample: tide.wav, length: 3.5, volume: 0.7 }
+            src: tide.wav
+            values: { length: 3.5, volume: 0.7 }
             body:
               pores:
                 - { item: trigger, meshes: [tripo_part_2] }

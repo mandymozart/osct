@@ -44,7 +44,7 @@ it("keeps the sampler volume within its schema bounds when the Inspector steps i
 it.each(["sampler", "bookInstrument"])("selects a Library audio asset on the existing %s instance", async type => {
   const { pluginSoundSpecs } = await import("@shared/types/sound");
   pluginSoundSpecs.set("bookInstrument", {
-    description: "Book instrument", interface: {}, fields: { clip: { kind: "audio", label: "Sample" } },
+    description: "Book instrument", interface: {}, src: "audio",
   });
   const key = type === "sampler" ? "sample" : "clip";
   const { default: Fields } = await import("../panels/SoundModuleFields.svelte");
@@ -54,13 +54,24 @@ it.each(["sampler", "bookInstrument"])("selects a Library audio asset on the exi
     size: 123, width: null, height: null, durationMs: 500, version: 1, imported: false, usages: 0, credits: null, createdAt: "", updatedAt: "" };
   library.assets = [asset, { ...asset, id: "b", name: "Bell.wav", url: "/b/v1.wav" }];
   const onchange = vi.fn();
-  const ui = mount(Fields, { target: document.body, props: { module: { module: type, values: { [key]: asset.url, volume: .5 } }, onchange } });
+  const onsrc = vi.fn();
+  const onpickfile = vi.fn();
+  const ui = mount(Fields, { target: document.body, props: { module: { module: type, src: asset.url, values: { [key]: asset.url, volume: .5 } }, onchange, onpickfile, onsrc } });
   try {
     flushSync();
     const picker = document.querySelector<HTMLSelectElement>('select[aria-label="Sample"]')!;
     expect(Array.from(picker.options, o => o.textContent)).toEqual(["Tide.wav", "Bell.wav"]);
+    const browse = document.querySelector<HTMLButtonElement>('[aria-label="Choose Sample from Library"]');
+    expect(browse).toBeTruthy();
+    browse!.click();
+    const request = onpickfile.mock.calls[0][0];
+    expect(request).toMatchObject({ subject: { for: "src", kind: "audio" }, current: asset.url });
+    request.onpick({ ...asset, url: "/uploaded.wav" });
+    if (type === "bookInstrument") expect(onsrc).toHaveBeenCalledWith("/uploaded.wav");
+    else expect(onchange).toHaveBeenCalledWith({ [key]: "/uploaded.wav", volume: .5 });
     picker.value = "/b/v1.wav";
     picker.dispatchEvent(new Event("change", { bubbles: true }));
-    expect(onchange).toHaveBeenCalledWith({ [key]: "/b/v1.wav", volume: .5 });
+    if (type === "bookInstrument") expect(onsrc).toHaveBeenCalledWith("/b/v1.wav");
+    else expect(onchange).toHaveBeenCalledWith({ [key]: "/b/v1.wav", volume: .5 });
   } finally { await unmount(ui); library.assets = old; pluginSoundSpecs.delete("bookInstrument"); }
 });

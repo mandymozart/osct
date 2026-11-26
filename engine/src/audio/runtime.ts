@@ -17,6 +17,7 @@ export interface Runtime {
 }
 
 interface ModuleOptions {
+  src?: string;
   context: AudioContext;
   id: string;
   settings: Values;

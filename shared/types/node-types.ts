@@ -26,11 +26,12 @@ import { camelCaseName, isObject } from "../guards/primitives";
 export const NODE_TYPE_PATTERN = camelCaseName(32);
 
 /** Which file a node type's `src` takes: a model (glb / gltf), a video, an image, or none */
-export const NODE_SRC_KINDS = ["none", "glb", "video", "image"] as const;
+export const NODE_SRC_KINDS = ["none", "glb", "video", "image", "audio"] as const;
 export type NodeSrcKind = (typeof NODE_SRC_KINDS)[number];
 
 /** The asset types of each src kind */
 export const NODE_SRC_ASSET_TYPES: Record<NodeSrcKind, readonly AssetType[]> = {
+  audio: ["audio"],
   none: [],
   glb: ["glb", "gltf"],
   video: ["video"],
