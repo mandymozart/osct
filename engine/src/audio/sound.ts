@@ -156,9 +156,17 @@ const sampler: Factory = ({ context, settings, live, sample }) => {
   let reverse = false;
   let held = false;
   let disposed = false;
+  let triggerPending = false;
   const tails = new Map<AudioBufferSourceNode, GainNode>();
   if (typeof settings.sample === "string") {
-    void sample(settings.sample).then(decoded => { if (!disposed) buffer = decoded; }).catch(error => console.warn("[sound] sample", error));
+    void sample(settings.sample).then(decoded => {
+      if (disposed) return;
+      buffer = decoded;
+      if (triggerPending && !held) {
+        triggerPending = false;
+        trigger();
+      }
+    }).catch(error => console.warn("[sound] sample", error));
   }
   const stop = (voice: Voice) => {
     if (!voice.node) return;
@@ -189,23 +197,30 @@ const sampler: Factory = ({ context, settings, live, sample }) => {
     gain.gain.setTargetAtTime(live.values.volume, now, live.values.attack / 3);
     node.start(now, voice.start + voice.position, voice.duration - voice.position);
   };
+  const trigger = () => {
+    if (held || context.state !== "running") return;
+    if (!buffer) {
+      triggerPending = true;
+      return;
+    }
+    if (reverse && !reversed) {
+      reversed = context.createBuffer(buffer.numberOfChannels, buffer.length, buffer.sampleRate);
+      for (let channel = 0; channel < buffer.numberOfChannels; channel++) {
+        reversed.getChannelData(channel).set(buffer.getChannelData(channel).slice().reverse());
+      }
+    }
+    const source = reverse ? reversed! : buffer;
+    const start = Math.min(source.duration - 1 / source.sampleRate, source.duration * live.values.start);
+    const duration = Math.min(source.duration - start, live.values.length + live.values.release * playbackRate());
+    const voice = { buffer: source, start, duration, position: 0 };
+    voices.add(voice);
+    play(voice);
+  };
   return {
     output,
     fire(item) {
-      if (item === "reverse") { reverse = !reverse; return; }
-      if (item !== "trigger" || held || !buffer || context.state !== "running") return;
-      if (reverse && !reversed) {
-        reversed = context.createBuffer(buffer.numberOfChannels, buffer.length, buffer.sampleRate);
-        for (let channel = 0; channel < buffer.numberOfChannels; channel++) {
-          reversed.getChannelData(channel).set(buffer.getChannelData(channel).slice().reverse());
-        }
-      }
-      const source = reverse ? reversed! : buffer;
-      const start = Math.min(source.duration - 1 / source.sampleRate, source.duration * live.values.start);
-      const duration = Math.min(source.duration - start, live.values.length + live.values.release * playbackRate());
-      const voice = { buffer: source, start, duration, position: 0 };
-      voices.add(voice);
-      play(voice);
+      if (item === "reverse") reverse = !reverse;
+      if (item === "trigger") trigger();
     },
     tick(dt) {
       smooth(output.pan, live.values.pan, context);
@@ -221,6 +236,7 @@ const sampler: Factory = ({ context, settings, live, sample }) => {
     },
     hold() {
       held = true;
+      triggerPending = false;
       for (const voice of voices) {
         const node = voice.node;
         const gain = voice.gain;

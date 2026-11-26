@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { Box3, Group, type Matrix4, type Object3D, SRGBColorSpace, type Texture, TextureLoader, Vector3 } from "three";
+import { Box3, Group, type Matrix4, type Object3D, SRGBColorSpace, type Texture, TextureLoader, Vector2, Vector3 } from "three";
 import {
   type ArError, ArSceneError, type ArSceneEvents, type ArStatus, type EntityData, ErrorCode, type GraphicsSource, type IArScene, type TextureQuality, type MediaQuality, type PassData, type SceneInspection, ArState, type Target,
 } from "../types/index";
@@ -20,7 +20,7 @@ import { experienceCardLook } from "@shared/types/card-look";
 import { buildEntity, type EntityInstance, placeEntity } from "./entities";
 import { loadPlugins } from "./plugins";
 import { cameraGrades, cameraGradeShader } from "./post/grade";
-import { emitCoreEvent, type ProgressReader, setNavigator, setProgressReader, setSceneSource, setVariableTypes, sceneChanged, stageEnded } from "./plugin-runtime";
+import { emitCoreEvent, type ProgressReader, setNavigator, setProgressReader, setSceneSource, setVariableTypes, sceneChanged, stageEnded, runtimeApi } from "./plugin-runtime";
 import { applyLogic, type LogicInstance, namedPaths, type NodeLookup } from "./behaviour";
 import { logicRules } from "@shared/types/logic";
 import type { IImageTracker, ImageTrackerOptions, TrackerContext } from "./tracker-types";
@@ -31,6 +31,9 @@ import { textureMedia } from "./textures";
 import { holdFeedbacks } from "./feedback";
 import { onAppUi } from "./ui";
 import { ArView } from "./view";
+import { applySound, type SoundInstance } from "../audio/sound";
+import { hitSoundPore, soundNodes, type SoundNode } from "./sound-nodes";
+import type { SoundData, SoundEvent } from "@shared/types/sound";
 
 interface Anchor {
   target: Target;
@@ -124,6 +127,15 @@ export class ArScene implements IArScene {
   private subtitles = new Subtitles(() => this.options.subtitleLanguage?.() ?? "en", text => this.emitter.emit("subtitle", text));
   private graphicsCleanup: (() => void) | null = null;
   private content: SceneContent | null = null;
+  private audio: AudioContext | undefined;
+  private sceneSound: SoundInstance | undefined;
+  private experienceSound: SoundInstance | undefined;
+  private sceneSoundData: SoundData | undefined;
+  private experienceSoundData: SoundData | undefined;
+  private audioNodes: SoundNode[] = [];
+  private audioWarnings = new Set<string>();
+  private readonly soundEvents = runtimeApi("sound graph").events;
+  private readonly soundBuffers = new Map<string, Promise<AudioBuffer>>();
   private found = new Set<string>();
   /** Tracking runs for `content` (camera on, its targets loaded) */
   private started = false;
@@ -317,6 +329,13 @@ export class ArScene implements IArScene {
    */
   holdClock(held: boolean): void {
     this.clockHeld = held;
+    if (held) {
+      this.sceneSound?.hold();
+      this.experienceSound?.hold();
+    } else {
+      if (this.found.size) this.sceneSound?.resume();
+      this.experienceSound?.resume();
+    }
     holdMedia(held, [...this.assets.media(), ...textureMedia()]);
     holdFeedbacks(held);
   }
@@ -517,6 +536,7 @@ export class ArScene implements IArScene {
         const anchors = this.content?.anchors.filter(a => this.found.has(a.target.id)).map(a => a.group.matrix) ?? [];
         this.lookAround?.update(delta, view.camera, anchors);
         if (!this.clockHeld) this.content?.anchors.forEach(a => a.entity?.update?.(delta));
+        this.updateSound(delta);
         this.subtitles.update(this.assets.videos());
         this.updateCard(delta);
         let bloom = 0;
@@ -572,6 +592,7 @@ export class ArScene implements IArScene {
     const anchors = targets.map(target => this.buildAnchor(target));
     anchors.forEach(anchor => view.scene.add(anchor.group));
     this.content = { sceneId, targets, anchors };
+    this.openSceneSound(sceneId);
     this.openLogic(sceneId);
     // The scene's passes (the previous scene's are disposed; none = the scene renders straight to the canvas)
     this.applyPasses(sceneId);
@@ -616,7 +637,129 @@ export class ArScene implements IArScene {
     return { object: anchor.entity.nodes?.[path] ?? (path === "" ? anchor.entity.object : undefined), timeline: anchor.entity.timelines?.[path], act: anchor.entity.actors?.[path] };
   }
 
+  private reportSound(error: unknown): void {
+    const message = String(error);
+    if (this.audioWarnings.has(message)) return;
+    this.audioWarnings.add(message);
+    console.warn("[sound]", error);
+  }
+
+  private openSceneSound(sceneId: string): void {
+    const anchors = this.content?.anchors ?? [];
+    this.audioNodes = anchors.flatMap(anchor => {
+      const entity = this.entityOf(anchor.target);
+      return entity ? soundNodes(anchor.target.id, entity) : [];
+    });
+    this.sceneSoundData = getScene(sceneId)?.logic?.sound ??
+      (this.audioNodes.length ? { modules: {}, links: [] } : undefined);
+    const experienceSound = getExperience().logic?.sound;
+    if (experienceSound !== this.experienceSoundData) {
+      this.experienceSound?.dispose();
+      this.experienceSound = undefined;
+      this.experienceSoundData = experienceSound;
+    }
+    this.buildSound();
+  }
+
+  private async unlockSound(): Promise<void> {
+    if (!(this.sceneSoundData || this.experienceSoundData)) return;
+    try {
+      this.audio ??= new AudioContext();
+      if (this.audio.state !== "running") await this.audio.resume();
+      this.buildSound();
+    } catch (error) { this.reportSound(error); }
+  }
+
+  private buildSound(): void {
+    const context = this.audio;
+    if (context?.state !== "running") return;
+    const sample = (src: string) => {
+      const url = contentUrl(src);
+      let promise = this.soundBuffers.get(url);
+      if (!promise) {
+        promise = fetch(url).then(response => {
+          if (!response.ok) throw new Error(`Sample request failed (${response.status}): ${url}`);
+          return response.arrayBuffer();
+        }).then(bytes => context.decodeAudioData(bytes));
+        this.soundBuffers.set(url, promise);
+      }
+      return promise;
+    };
+    const listen = (source: SoundEvent, fire: () => void) => {
+      const core: Record<string, string> = { tap: "targetTapped", found: "targetFound", lost: "targetLost" };
+      const event = source.at ? core[source.event] ?? source.event : source.event;
+      return this.soundEvents.on(event, payload => {
+        const targetId = payload && typeof payload === "object" && "targetId" in payload ? payload.targetId : undefined;
+        if (!source.at || source.at.split("/")[0] === targetId) fire();
+      });
+    };
+    try {
+      if (!this.experienceSound && this.experienceSoundData) {
+        this.experienceSound = applySound(this.experienceSoundData, { context, sample, listen });
+      }
+      if (!this.sceneSound && this.sceneSoundData) {
+        const nodes = new Map(this.audioNodes.map(node => [node.address, node.module]));
+        this.sceneSound = applySound(this.sceneSoundData, {
+          context, sample, listen, nodes, page: true,
+          video: id => {
+            const node = this.audioNodes.find(node => node.address === id);
+            for (const asset of node?.data.assets ?? []) {
+              const loaded = this.assets.get(asset.id);
+              if (loaded?.assetType === "video") return loaded.element;
+            }
+          },
+        });
+        this.sceneSound.mute(this.options.sound?.() === false);
+        if (!this.found.size || this.clockHeld) this.sceneSound.hold();
+      }
+    } catch (error) {
+      this.reportSound(error);
+      this.sceneSoundData = undefined;
+      if (!this.experienceSound) this.experienceSoundData = undefined;
+    }
+  }
+
+  private updateSound(delta: number): void {
+    const muted = this.options.sound?.() === false;
+    for (const sound of [this.experienceSound, this.sceneSound]) {
+      if (!sound) continue;
+      try {
+        sound.mute(muted);
+        if (!this.clockHeld) sound.tick(delta);
+      } catch (error) {
+        this.reportSound(error);
+        sound.dispose();
+      }
+    }
+  }
+
+  private pageSound(found: boolean): void {
+    const item = found ? "resume" : "hold";
+    if (this.sceneSoundData?.links.some(link => link.to.at === "page" && link.to.item === item)) return;
+    if (found && !this.clockHeld) this.sceneSound?.resume();
+    else if (!this.found.size) this.sceneSound?.hold();
+  }
+
+  private fireSoundPore(clientX: number, clientY: number): boolean {
+    if (!this.sceneSoundData || !this.view) return false;
+    const rect = this.container.getBoundingClientRect();
+    if (clientX < rect.left || clientX > rect.right || clientY < rect.top || clientY > rect.bottom || !rect.width || !rect.height) return false;
+    const point = new Vector2((clientX - rect.left) / rect.width * 2 - 1, 1 - (clientY - rect.top) / rect.height * 2);
+    const hit = hitSoundPore(this.audioNodes.filter(node => this.found.has(node.target)), node => {
+      const entity = this.content?.anchors.find(anchor => anchor.target.id === node.target)?.entity;
+      return entity?.nodes?.[node.path] ?? (!node.path ? entity?.object : undefined);
+    }, this.view.camera, point);
+    if (!hit) return false;
+    if (this.sceneSound) this.sceneSound.fire(hit.at, hit.item);
+    else void this.unlockSound().then(() => this.sceneSound?.fire(hit.at, hit.item));
+    return true;
+  }
+
   private removeContent(): void {
+    this.sceneSound?.dispose();
+    this.sceneSound = undefined;
+    this.sceneSoundData = undefined;
+    this.audioNodes = [];
     this.sceneLogic?.dispose();
     this.sceneLogic = null;
     this.finishAnimations();
@@ -649,6 +792,7 @@ export class ArScene implements IArScene {
     if (matrix && !this.found.has(id)) {
       // Found: the entity appears; the first find becomes the reveal (the bridge calls celebrate)
       this.found.add(id);
+      this.pageSound(true);
       this.animate(anchor, "found");
       anchor.entity?.onFound?.();
       this.emitter.emit("targetFound", id);
@@ -656,6 +800,7 @@ export class ArScene implements IArScene {
     } else if (!matrix && this.found.has(id)) {
       // Lost: the entity goes at its last position, then the anchor hides
       this.found.delete(id);
+      this.pageSound(false);
       if (anchor.entity) this.animate(anchor, "lost");
       else anchor.group.visible = false;
       anchor.entity?.onLost?.();
@@ -674,12 +819,14 @@ export class ArScene implements IArScene {
   private onTap = (event: MouseEvent): void => {
     if (!this.running || !this.view) return;
     restoreSound();
+    void this.unlockSound();
     try {
       if (onAppUi(event)) return;
       if (!this.content) {
         void focusAtTap(event.clientX, event.clientY);
         return;
       }
+      if (this.fireSoundPore(event.clientX, event.clientY)) return;
       const hit = this.hitTest(event.clientX, event.clientY);
       if (!hit || !this.tapTarget(hit)) void focusAtTap(event.clientX, event.clientY);
     } finally {
@@ -769,6 +916,12 @@ export class ArScene implements IArScene {
     // The experience's rules end with the stage (the next one starts them anew)
     this.experienceLogic?.dispose();
     this.experienceLogic = null;
+    this.experienceSound?.dispose();
+    this.experienceSound = undefined;
+    this.experienceSoundData = undefined;
+    if (this.audio) void this.audio.close().catch(error => this.reportSound(error));
+    this.audio = undefined;
+    this.soundBuffers.clear();
     stageEnded();
     // The editor's hold ends with the scene: the next one starts with its media and buffers free
     releaseMedia();
@@ -875,5 +1028,6 @@ export class ArScene implements IArScene {
       emitCoreEvent("targetLost", { targetId: id });
     });
     this.found.clear();
+    this.pageSound(false);
   }
 }
