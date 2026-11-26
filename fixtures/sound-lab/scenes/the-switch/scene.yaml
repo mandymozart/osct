@@ -8,6 +8,7 @@ logic:
   rules: []
   sound:
     modules:
+      sample: { module: sampler, values: { sample: /assets/content/entries/screen/tide.wav } }
       voice: { module: follower, values: { attack: 0.02, release: 0.12 } }
       duck: { module: vca }
     links:
@@ -27,4 +28,6 @@ logic:
       - from: { at: duck, item: out }
         to: { at: page, item: in }
       - from: { at: screen, item: out }
+        to: { at: page, item: in }
+      - from: { at: sample, item: out }
         to: { at: page, item: in }

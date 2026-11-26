@@ -40,3 +40,22 @@ it("keeps the sampler volume within its schema bounds when the Inspector steps i
     expect(onchange).toHaveBeenCalledWith({ volume: 1 });
   } finally { await unmount(ui); }
 });
+
+it("lists library audio by name and saves the selected asset URL on the sampler", async () => {
+  const { default: Fields } = await import("../panels/SoundModuleFields.svelte");
+  const { library } = await import("../library.svelte");
+  const old = library.assets;
+  const asset = { id: "a", kind: "audio" as const, name: "Tide.wav", url: "/a/v1.wav", mime: "audio/wav",
+    size: 123, width: null, height: null, durationMs: 500, version: 1, imported: false, usages: 0, credits: null, createdAt: "", updatedAt: "" };
+  library.assets = [asset, { ...asset, id: "b", name: "Bell.wav", url: "/b/v1.wav" }];
+  const onchange = vi.fn();
+  const ui = mount(Fields, { target: document.body, props: { module: { module: "sampler", values: { sample: asset.url, volume: .5 } }, onchange } });
+  try {
+    flushSync();
+    const picker = document.querySelector<HTMLSelectElement>('select[aria-label="Sample"]')!;
+    expect(Array.from(picker.options, o => o.textContent)).toEqual(["Tide.wav", "Bell.wav"]);
+    picker.value = "/b/v1.wav";
+    picker.dispatchEvent(new Event("change", { bubbles: true }));
+    expect(onchange).toHaveBeenCalledWith({ sample: "/b/v1.wav", volume: .5 });
+  } finally { await unmount(ui); library.assets = old; }
+});

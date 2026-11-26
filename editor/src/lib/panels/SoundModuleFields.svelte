@@ -46,9 +46,9 @@
   <div class="sound-row">
     <span>Sample</span>
     <select aria-label="Sample" value={current} onchange={event => set("sample", event.currentTarget.value)}>
-      {#if current}<option value={current}>{fileNameOf(current)}</option>{:else}<option value="" disabled>Choose an audio asset</option>{/if}
+      {#if current}<option value={current}>{library.bySrc(current)?.name ?? fileNameOf(current)}</option>{:else}<option value="" disabled>Choose an audio asset</option>{/if}
       {#each library.assets.filter(asset => asset.kind === "audio" && asset.url !== current) as asset (asset.url)}
-        <option value={asset.url}>{fileNameOf(asset.url)}</option>
+        <option value={asset.url}>{asset.name}</option>
       {/each}
     </select>
   </div>
