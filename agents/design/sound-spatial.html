@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Spatial audio · The switch · #373</title>
+<style>
+* {box-sizing:border-box}
+body {margin:0;background:#ececea;color:#22271e;font:14px/1.45 system-ui,sans-serif}
+main {max-width:1160px;margin:auto;padding:34px 24px}
+h1,h2,p {margin:0} h1 {font-size:30px;letter-spacing:-.04em} h2 {font-size:15px}
+header p,aside p,footer,.small {color:#596052;font-size:13px}
+.shell {margin:22px 0 18px;border:1px solid #b9bdaf;background:#fff}
+.bar {display:flex;align-items:center;gap:10px;border-bottom:1px solid #c6c9bf;background:#f6f7f3;padding:9px 12px;font-size:12px}
+.bar span:last-child {margin-left:auto} .cols {display:grid;grid-template-columns:195px 1fr 246px}
+aside,.desk {padding:14px} aside:first-child {border-right:1px solid #c6c9bf} aside:last-child {border-left:1px solid #c6c9bf}
+.eyebrow {font-size:11px;font-weight:650;letter-spacing:.07em;text-transform:uppercase;color:#596052}
+.tree {padding:5px 0 5px 12px}.chosen {background:#edf4f3;border-left:3px solid #0089a8;padding:4px 10px}
+.desk {min-width:0;background-color:#fafbf8;background-image:radial-gradient(#c9cdc2 .7px,transparent .8px);background-size:12px 12px}
+.cards {display:flex;align-items:center;margin:24px 0 17px}.card {background:white;border:1px solid #babeb3;border-top:3px solid #0089a8;padding:6px 8px;min-width:68px;font-size:12px;box-shadow:0 2px 4px #151a1010}
+.card.selected {outline:2px solid #0089a8;outline-offset:2px}.card small {display:block;color:#62675e}.wire {height:2px;background:#0089a8;flex:1;min-width:8px}
+.knobs {display:flex;justify-content:space-around;margin:18px 0}.knobs span {display:grid;justify-items:center;font-size:11px}.dial {width:26px;height:26px;border:2px solid #687461;border-radius:50%;background:linear-gradient(60deg,transparent 46%,#394037 47% 53%,transparent 54%) center top/14px 13px no-repeat}
+select,button {font:inherit;color:inherit;background:white;border:1px solid #aab0a3;border-radius:3px;padding:4px 8px}.row {display:flex;align-items:center;justify-content:space-between;margin:9px 0;gap:8px}
+.lower {display:grid;grid-template-columns:1.35fr 1fr;gap:16px}.panel {background:white;border:1px solid #c4c8be;padding:16px}.panel p {margin:6px 0 12px}
+.diagram {position:relative;margin:8px 0;height:122px;border:1px solid #d4d6ce;background:#f8f9f5}.paper {position:absolute;left:15%;right:15%;top:12px;text-align:center;padding:5px;background:#fff;border:1px solid #b9beb1;box-shadow:1px 2px 0 #dedfd9;color:#545b4d;font-size:12px}.source {position:absolute;top:13px;left:70%;transform:translateX(-50%);font-weight:bold;color:#00758d}.phone {position:absolute;bottom:13px;left:50%;transform:translateX(-50%);border:2px solid #475141;border-radius:5px;background:white;padding:2px 8px;font-size:12px}.phone:before {content:'▴';position:absolute;top:-17px;left:44%}
+input[type=range] {width:100%;accent-color:#007e96}.reader {background:#1b1c1a;color:#faf9f6;padding:16px 20px}.reader .row {border-bottom:1px solid #51524d;padding:8px 0}.reader input {accent-color:#d2ae5a;width:19px;height:19px}.reader output {display:block;color:#e8ca95}
+footer {margin-top:16px} @media(max-width:880px){.cols{grid-template-columns:155px 1fr}.cols aside:last-child{grid-column:1/-1;border-top:1px solid #c6c9bf}.knobs{justify-content:start;gap:22px}.cards{margin:14px 0}} @media(max-width:640px){main{padding:18px 12px}.cols,.lower{grid-template-columns:1fr}.cols aside:first-child{border-bottom:1px solid #c6c9bf}.bar{flex-wrap:wrap}.bar span:last-child{margin:0}.card{min-width:52px;padding:5px}.lower{gap:10px}}
+.paper {text-align:left;padding-left:9px}
+.reader input {appearance:none;width:34px;height:18px;border:1px solid #999;border-radius:12px;background:#353632;cursor:pointer}
+.reader input:before {content:'';display:block;width:12px;height:12px;margin:2px;background:#eee;border-radius:50%}
+.reader input:checked {background:#d2ae5a;border-color:#d2ae5a}
+.reader input:checked:before {transform:translateX(16px);background:#272821}
+</style>
+<main>
+<header><h1>Spatial audio</h1><p>Draft for #373 · Position the Claw on the page and follow it from the reader’s camera.</p></header>
+<section class="shell" aria-label="Proposed editor">
+<div class="bar"><strong>Demo Book</strong> › 5–6 The switch <span>Logic · spatial study</span></div>
+<div class="cols"><aside><div class="eyebrow">Library</div><strong>Factory bundle</strong><div class="tree">Audio <div class="tree">sampler</div></div><div class="tree">Spatial audio <div class="chosen">pan</div></div></aside>
+<div class="desk"><h2>Claw signal path</h2><div class="cards"><div class="card"><strong>Claw</strong><small>sampler</small></div><i class="wire"></i><div class="card selected"><strong>Pan</strong><small>in → out</small></div><i class="wire"></i><div class="card"><strong>Duck</strong><small>vca</small></div><i class="wire"></i><div class="card"><strong>Page</strong><small>bus</small></div></div><p class="small">The video still feeds Master and the voice sidechain. For this listening study the Claw’s sampler pan is centred.</p></div>
+<aside><div class="eyebrow">Inspector · Pan</div><div class="row"><label for="anchor">Emitter</label><select id="anchor"><option>Claw</option><option>Page target</option></select></div><div class="row"><label for="mode">Mode</label><select id="mode"><option value="hrtf">Headphone 3D</option><option value="stereo">Stereo</option></select></div>
+<div class="knobs" aria-label="Proposed knob defaults"><span><i class="dial"></i>Full level<b>25 cm</b></span><span><i class="dial"></i>Rolloff<b>1.0</b></span><span><i class="dial"></i>Muffle<b>0%</b></span></div><p>Starting values for the listening test.</p></aside></div></section>
+<div class="lower"><section class="panel"><h2>Camera preview</h2><p class="small">Move the phone across the page while it faces forward.</p><div class="diagram" aria-hidden="true"><div class="paper">Printed page</div><span id="source" class="source">◆ Claw</span><span id="phone" class="phone">Phone</span></div><label for="position">Phone position</label><input id="position" type="range" min="10" max="90" value="50"><output id="direction" aria-live="polite"></output></section>
+<section class="panel reader"><h2>Sound &amp; vibration</h2><label class="row">Sounds <input id="sounds" type="checkbox" checked></label><label class="row">Headphones (3D sound) <input id="headphones" type="checkbox"></label><output id="rendering" aria-live="polite"></output></section></div>
+<footer>This drawing illustrates placement and reader settings. Physical distance, tracking and sound are assessed in the proposed listening test.</footer>
+</main>
+<script>
+const field = id => document.getElementById(id);
+function update() {
+  const onClaw = field('anchor').selectedIndex === 0;
+  const emitter = onClaw ? 70 : 50;
+  const camera = Number(field('position').value);
+  const difference = emitter - camera;
+  field('source').textContent = onClaw ? '◆ Claw' : '◆ Target';
+  field('source').style.left = emitter + '%';
+  field('phone').style.left = camera + '%';
+  field('direction').textContent = 'Emitter is ' + (Math.abs(difference) < 3 ? 'straight ahead.' : difference > 0 ? 'to the reader’s right.' : 'to the reader’s left.');
+  const useHrtf = field('mode').value === 'hrtf' && field('headphones').checked;
+  field('rendering').textContent = !field('sounds').checked ? 'Output muted' : useHrtf ? 'Claw output · HRTF' : 'Claw output · equal-power stereo';
+}
+document.querySelectorAll('select,input').forEach(control => control.addEventListener('input', update));
+update();
+</script>
+</html>
