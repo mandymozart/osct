@@ -21,13 +21,13 @@ target:
         src: lfo.glb
         params: { position: [-1.7, -0.2817, 0.28], rotation: [0, 0, 0], scale: 0.55 }
         components:
-          - { type: sound, module: lfo, values: { freq: 0.6, amp: 0.6 }, body: { pores: [{ item: out, point: [0.052, 0.099, -0.226], radius: 0.05 }] } }
+          - { type: sound, module: lfo, values: { freq: 0.6, amp: 0.6 }, body: { pores: [{ item: out, point: [0.052, 0.099, -0.226], radius: 0.05 }, { item: freq, meshes: [tripo_part_30], gesture: turn, range: [0.1, 4], spring: true }] } }
       - type: model
         name: Cross 2
         src: lfo.glb
         params: { position: [-1.65, -0.2817, 1.14], rotation: [0, 0, 0], scale: 0.55 }
         components:
-          - { type: sound, module: lfo, values: { freq: 2.1, amp: 0.6, phase: 0.25 }, body: { pores: [{ item: out, point: [0.052, 0.099, -0.226], radius: 0.05 }] } }
+          - { type: sound, module: lfo, values: { freq: 2.1, amp: 0.6, phase: 0.25 }, body: { pores: [{ item: out, point: [0.052, 0.099, -0.226], radius: 0.05 }, { item: freq, meshes: [tripo_part_30], gesture: turn, range: [0.1, 4], spring: true }] } }
       - type: model
         name: Claw
         src: claw.glb

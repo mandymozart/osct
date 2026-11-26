@@ -67,7 +67,7 @@
    */
   let {
     flow, live = null, level, selected, flash, editable, onpick, onenter, canconnect, onconnect, onselect, onmenu, takesfrom, onrefused, onwiredrop, onexpose, onplace, onfold,
-    fireable, onfire, ongroupfold, ongroupcolour, ongrouprename, onnoteedit,
+    assign, onsound, readsound, fireable, onfire, ongroupfold, ongroupcolour, ongrouprename, onnoteedit,
   }: {
     flow: Flow;
     /** What the stage lit just now (the panel's live feedback); null: nothing */
@@ -97,6 +97,9 @@
     /** An event box whose ▶ fires it on the stage now (#334); none: no ▶ */
     fireable?: (box: FlowBox) => boolean;
     /** A box's ▶: fire its event on the stage */
+    assign?: (box: FlowBox, item: string) => boolean;
+    onsound?: (box: FlowBox, item: string, value?: number) => void;
+    readsound?: (box: FlowBox, item: string, samples?: Float32Array<ArrayBuffer>) => number | undefined;
     onfire?: (box: FlowBox) => void;
     /** Boxes dragged and let go: where they are now (box id → its place) */
     onplace: (positions: Record<string, { x: number; y: number }>) => void;
@@ -187,7 +190,7 @@
       data: {
         box, selected: selected(box), flash: flash === box.id, dim: !!lit && !lit.has(box.id), hover: hovered === box.id, never: neverBox.has(box.id), editable,
         takes: dragging ? dragging.get(box.id) ?? NONE : null, live: live?.boxes.get(box.id) ?? null, onpick, onenter, onexpose, onfold,
-        fire: fireable?.(box) ?? false, onfire,
+        fire: fireable?.(box) ?? false, onfire, assign, onsound, readsound,
       },
     }));
     nodes = [...frames, ...boxes, ...notes];

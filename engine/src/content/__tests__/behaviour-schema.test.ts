@@ -141,7 +141,7 @@ describe("logic: a scene's and the experience's rules (schema 5.0)", () => {
       'l.rules[1].do[0].hide: a scene\'s rule names a node by address – "hint" is not an address (target:<targetId>/<node name>)',
       "l.rules[1].do[1].node: a scene's rule names a node by address – expected an address (target:<targetId>/<node name>), got undefined",
       'l.rules[1].do[2].show: a scene\'s rule names a node by address – "scene:a": a scene address does not fit here (target:<targetId>/<node name>)',
-      "l.canvas.more: unknown field of a canvas (groups, notes, folds, exposed, positions)",
+      "l.canvas.more: unknown field of a canvas (faces, groups, notes, folds, exposed, positions)",
       "l.canvas.notes[0]: expected { id, text, x, y }",
       "l.canvas.folds[0]: expected a node id",
     ]);

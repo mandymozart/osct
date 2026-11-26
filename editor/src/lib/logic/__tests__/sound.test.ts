@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { SoundData } from "@shared/types/sound";
 import { connectSound } from "../sound";
+import { compoundView, wrapSound } from "../sound-compound";
 import { project } from "../project";
 import type { PortSpec } from "../types";
 
@@ -13,6 +14,24 @@ describe("sound in the Logic canvas", () => {
     const view = project({ scenes: [{ id: "lab", label: "Lab", targets: [], sound }] }, { level: "scene", scene: "lab" });
     expect(view.nodes.find(node => node.id === "sound:voice")?.ports).toContainEqual(expect.objectContaining({ signal: "audio", dir: "in" }));
     expect(view.edges.find(edge => edge.sound)).toMatchObject({ signal: "control", label: "-0.8" });
+  });
+
+  it("wraps two modules, preserves their internal link, and shows the two interface borders", () => {
+    const sound: SoundData = {
+      modules:{one:{module:"macro"},two:{module:"vca"},three:{module:"vca"}},
+      links:[{from:{at:"one",item:"out"},to:{at:"two",item:"gain"}},{from:{at:"two",item:"out"},to:{at:"three",item:"in"}}],
+    };
+    const context = {level:"scene",scene:"lab"} as const;
+    const projectGraph = (sound:SoundData) => project({scenes:[{id:"lab",label:"Lab",targets:[],sound}]},context);
+    const before = projectGraph(sound);
+    const wrapped = wrapSound(sound,before.nodes.filter(n=>n.soundAddress==="one" || n.soundAddress==="two"))!;
+    const view = projectGraph(wrapped.sound);
+    expect(wrapped.sound.links[0]).toEqual(sound.links[0]);
+    expect(wrapped.sound.links[1].from.at).toBe(wrapped.id);
+    expect(compoundView(view,wrapped.sound).nodes.map(n=>n.id)).toContain("compound:module");
+    const inner = compoundView(view,wrapped.sound,wrapped.id);
+    expect(inner.nodes.map(n=>n.id)).toEqual(expect.arrayContaining(["sound:one","sound:two","border:in","border:out"]));
+    expect(inner.edges.filter(e=>e.sound)).toHaveLength(1);
   });
 
   it("rejects mismatched signals and replaces a single inlet's wire", () => {

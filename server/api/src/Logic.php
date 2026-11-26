@@ -60,6 +60,33 @@ final class Logic
                 $fail("$path.modules.$id must be { module, values? }.");
             }
         }
+        if (property_exists($value, 'compounds')) {
+            if (!$value->compounds instanceof stdClass) $fail("$path.compounds must contain named modules.");
+            $owners = [];
+            foreach ($value->compounds as $id => $group) {
+                if (!is_object($group) || !is_array($group->members ?? null) || !$group->members ||
+                    !(($group->interface ?? null) instanceof stdClass)) $fail("$path.compounds.$id requires members and interface.");
+                foreach ($group->members as $member) {
+                    if (!$text($member) || isset($owners[$member]) || in_array($member, ['page', 'master'], true)) {
+                        $fail("$path.compounds.$id has an invalid or repeated member.");
+                    }
+                    $owners[$member] = $id;
+                }
+                foreach ($group->interface as $alias => $binding) {
+                    if ($alias === '' || !$port($binding) || !in_array($binding->at, $group->members, true)) {
+                        $fail("$path.compounds.$id.interface.$alias must name a member port.");
+                    }
+                }
+            }
+            foreach ($value->compounds as $id => $_) {
+                $seen = [];
+                while (isset($owners[$id])) {
+                    if (isset($seen[$id])) $fail("$path.compounds has cyclic membership.");
+                    $seen[$id] = true;
+                    $id = $owners[$id];
+                }
+            }
+        }
         foreach ($value->links as $i => $link) {
             $at = "{$path}.links[$i]";
             $from = $link->from ?? null;
@@ -67,6 +94,13 @@ final class Logic
                 (!property_exists($from, 'at') || $text($from->at));
             if (!$link instanceof stdClass || (!$port($from) && !$event) || !$port($link->to ?? null)) {
                 $fail("$at must have a source port or event and a destination port.");
+            }
+            if (property_exists($link, 'range') && (!is_array($link->range) || count($link->range) !== 2 ||
+                count(array_filter($link->range, static fn($v) => is_int($v) || is_float($v))) !== 2)) {
+                $fail("$at.range requires two numeric endpoints.");
+            }
+            if (property_exists($link, 'curve') && !in_array($link->curve, ['linear', 'ease-in', 'ease-out'], true)) {
+                $fail("$at.curve is unknown.");
             }
             if (property_exists($link, 'depth') && ((!is_float($link->depth) && !is_int($link->depth)) || abs($link->depth) > 1)) {
                 $fail("$at.depth must be a number from -1 to 1.");
@@ -177,7 +211,22 @@ final class Logic
         $fail = static fn(string $message) => throw new ApiError(400, $code, $message);
         if (!$canvas instanceof stdClass) $fail("$path must be { groups?, notes?, folds?, exposed?, positions? }.");
         foreach (get_object_vars($canvas) as $key => $list) {
-            if (!in_array($key, ['groups', 'notes', 'folds', 'exposed', 'positions'], true)) $fail("$path.$key: unknown field of a canvas (groups, notes, folds, exposed, positions).");
+            if (!in_array($key, ['groups', 'notes', 'folds', 'exposed', 'positions', 'faces'], true)) $fail("$path.$key: unknown field of a canvas (groups, notes, folds, exposed, positions).");
+            if ($key === 'faces') {
+                if (!$list instanceof stdClass) $fail("$path.faces must be an object.");
+                foreach (get_object_vars($list) as $faces) {
+                    if (!$faces instanceof stdClass) $fail("$path.faces: expected card faces.");
+                    foreach (get_object_vars($faces) as $kind => $entries) {
+                        if (!in_array($kind, ['node', 'inspector'], true) || !$entries instanceof stdClass) $fail("$path.faces: invalid face.");
+                        foreach (get_object_vars($entries) as $patch) {
+                            if (!$patch instanceof stdClass || (isset($patch->control) && !in_array($patch->control, ['none','knob','scrub','button','pills','toggle','wave','scope','level','steps'], true)) ||
+                                (isset($patch->port) && !is_bool($patch->port)) || (isset($patch->order) && !is_numeric($patch->order)) ||
+                                (isset($patch->section) && !is_string($patch->section))) $fail("$path.faces: invalid face item.");
+                        }
+                    }
+                }
+                continue;
+            }
             if ($key === 'positions') {
                 if (!$list instanceof stdClass) $fail("$path.positions must be { <box id>: { x, y } }.");
                 $number = static fn($v) => is_int($v) || (is_float($v) && is_finite($v));

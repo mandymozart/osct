@@ -355,6 +355,11 @@ export class Stage {
   }
 
   /** A model node's timeline (the animation component), null for other nodes or before the stage built it */
+  soundMeshes(target: string, path: number[]) { return this.core.soundMeshes(target, path); }
+  pickSoundMesh(target: string, path: number[], pick: (name: string, point: [number, number, number]) => void) {
+    return this.core.pickSoundMesh(target, path, pick);
+  }
+
   timeline(targetId: string, path: number[]): NodeTimeline | null {
     return this.core.timeline(targetId, path);
   }
@@ -486,8 +491,8 @@ export class Stage {
     return this.core.fireSound(at, item, experience);
   }
 
-  soundValue(at: string, item: string, experience?: boolean): number | undefined {
-    return this.core.soundValue(at, item, experience);
+  soundValue(at: string, item: string, experience?: boolean, samples?: Float32Array<ArrayBuffer>): number | undefined {
+    return this.core.soundValue(at, item, experience, samples);
   }
 
   /** Empty the timeline (variables and progress stay) */

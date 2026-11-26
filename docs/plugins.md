@@ -16,6 +16,8 @@ instance's database – [content](content.md) "Schema and app versions").
 **Plugin API 4.1** (content schema 6.3, #361): `api.registerCardLook` – how the marginalia card is picked up, in code ("A
 card look" below).
 
+**Plugin API 4.3** (#386) adds an optional `ui` to numeric parameters. Use `knob`, `slider` or `scrub` to choose the Inspector control. A control wire can feed a numeric parameter of a plugin node, component, material or post-processing pass through its existing value hook.
+
 **Plugin API 4.2** (#376): a look's context knows its target, who named it and its node, with `shown()` and
 `overlay()` ("Where it plays, and its own objects on the page" below). Additive – 4.1 plugins run unchanged.
 

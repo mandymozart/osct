@@ -57,6 +57,7 @@ export interface ValueRow {
   strict?: boolean;
   /** Whole numbers only (a spec's `integer`, schema 5.1) */
   integer?: boolean;
+  ui?: "scrub" | "knob" | "slider";
   options?: readonly string[];
   unit?: string;
   /** The row's words (#173): the spec's `label`, else the parameter's name split into words (`paramLabel`) */
@@ -163,7 +164,7 @@ const specRows = (prefix: string, params: Record<string, ComponentParamSpec>): V
       default: {
         // min … max are the hard limits (strict); the soft range (`slider`) only sets the step the control moves by
         const span = param.slider ? param.slider[1] - param.slider[0] : param.max - param.min;
-        return {
+        return { ...(param.ui && { ui:param.ui }),
           id, kind: "number", default: param.default, min: param.min, max: param.max, step: param.step ?? (param.integer ? 1 : span <= 1 ? 0.001 : 0.01),
           unit: param.unit, strict: true, ...(param.integer ? { integer: true } : {}), label, description: param.description,
         };

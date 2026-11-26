@@ -207,6 +207,10 @@ export class ArView {
    * The passes over the rendered scene (`passes` of the scene or the experience), in order; an empty list frees the chain
    * and the scene renders straight to the canvas again – as does a list whose passes are all off (#233)
    */
+  drivePass(pass: PassData, values: Record<string, number>): void {
+    this.post?.drive(pass, values);
+  }
+
   setPasses(passes: readonly PassData[]): void {
     if (!enabledPasses(passes).length) {
       this.post?.dispose();

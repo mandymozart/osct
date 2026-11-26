@@ -31,10 +31,14 @@ import { textureMedia } from "./textures";
 import { holdFeedbacks } from "./feedback";
 import { onAppUi } from "./ui";
 import { ArView } from "./view";
-import { applySound, type SoundInstance } from "../audio/sound";
+import { numericPassInputs, numericPluginInputs } from "@shared/types/plugin-inputs";
+import { resolveSoundPort } from "@shared/types/sound";
+import type { SoundParameterBinding } from "../audio/sound";
+import { acquireAudio, type AudioLease } from "../audio/context";
+import type { SoundInstance } from "../audio/sound";
 import { soundHoses } from "./sound-hoses";
 import { hitSoundPore, soundNodes, type SoundNode } from "./sound-nodes";
-import type { SoundData, SoundEvent } from "@shared/types/sound";
+import { soundModuleSpec, type SoundData, type SoundEvent } from "@shared/types/sound";
 
 interface Anchor {
   target: Target;
@@ -128,7 +132,7 @@ export class ArScene implements IArScene {
   private subtitles = new Subtitles(() => this.options.subtitleLanguage?.() ?? "en", text => this.emitter.emit("subtitle", text));
   private graphicsCleanup: (() => void) | null = null;
   private content: SceneContent | null = null;
-  private audio: AudioContext | undefined;
+  private audio: AudioLease | undefined;
   private sceneSound: SoundInstance | undefined;
   private experienceSound: SoundInstance | undefined;
   private sceneSoundData: SoundData | undefined;
@@ -146,7 +150,6 @@ export class ArScene implements IArScene {
   private audioNodes: SoundNode[] = [];
   private audioWarnings = new Set<string>();
   private readonly soundEvents = runtimeApi("sound graph").events;
-  private readonly soundBuffers = new Map<string, Promise<AudioBuffer>>();
   private found = new Set<string>();
   /** Tracking runs for `content` (camera on, its targets loaded) */
   private started = false;
@@ -565,7 +568,9 @@ export class ArScene implements IArScene {
         this.lookAround?.update(delta, view.camera, anchors);
         if (!this.clockHeld) this.content?.anchors.forEach(a => a.entity?.update?.(delta));
         this.updateSound(delta);
-        this.hoses?.update(this.soundObject, this.sceneSound?.live, this.clockHeld ? 0 : delta, this.audio?.currentTime ?? 0);
+        this.updateSoundDrives();
+        this.updateDial();
+        this.hoses?.update(this.soundObject, this.sceneSound?.live, this.clockHeld ? 0 : delta, this.audio?.time ?? 0);
         this.subtitles.update(this.assets.videos());
         this.updateCard(delta);
         let bloom = 0;
@@ -581,6 +586,10 @@ export class ArScene implements IArScene {
         });
         view.bloomStrength = bloom;
       });
+      document.addEventListener("pointerdown", this.startSoundDrag, true);
+      document.addEventListener("pointermove", this.moveSoundDrag, true);
+      document.addEventListener("pointerup", this.finishSoundDrag, true);
+      document.addEventListener("pointercancel", this.finishSoundDrag, true);
       document.addEventListener("click", this.onTap);
       // The window's size changed (load test budget): the tracker and the preload follow at once
       this.windowCleanup = subscribePreparedWindow(() => {
@@ -694,27 +703,53 @@ export class ArScene implements IArScene {
   private async unlockSound(): Promise<void> {
     if (!(this.sceneSoundData || this.experienceSoundData)) return;
     try {
-      this.audio ??= new AudioContext();
-      if (this.audio.state !== "running") await this.audio.resume();
+      this.audio ??= acquireAudio();
+      if (!this.audio) return;
+      await this.audio.unlock();
       this.buildSound();
     } catch (error) { this.reportSound(error); }
   }
 
-  private buildSound(): void {
-    const context = this.audio;
-    if (context?.state !== "running") return;
-    const sample = (src: string) => {
-      const url = contentUrl(src);
-      let promise = this.soundBuffers.get(url);
-      if (!promise) {
-        promise = fetch(url).then(response => {
-          if (!response.ok) throw new Error(`Sample request failed (${response.status}): ${url}`);
-          return response.arrayBuffer();
-        }).then(bytes => context.decodeAudioData(bytes));
-        this.soundBuffers.set(url, promise);
+  private pluginInputs(sound: SoundData, experience = false) {
+    const bindings = new Map<string, SoundParameterBinding>();
+    const passes = experience ? getExperience().passes : this.content && this.passesOf(this.content.sceneId);
+    const passInputs = numericPassInputs(passes, getPlugins());
+    for (const wire of sound.links) {
+      const to = resolveSoundPort(wire.to,sound.compounds);
+      if (!to?.at.endsWith("@params") || bindings.has(to.at)) continue;
+      const pass = passInputs.get(to.at);
+      if (pass) {
+        bindings.set(to.at, { items: pass.items, update: values => {
+          const data = this.content && this.passesOf(this.content.sceneId)[pass.index];
+          if (data?.type === pass.type && !(experience && this.content && getScene(this.content.sceneId)?.passes)) {
+            this.view?.drivePass(data, values);
+          }
+        } });
+        continue;
       }
-      return promise;
-    };
+      if (experience) continue;
+      const [target,path = ""] = to.at.slice(0,-7).split("/");
+      const anchor = this.content?.anchors.find(a=>a.target.id===target);
+      if (!anchor) continue;
+      let data = this.entityOf(anchor.target);
+      for (const index of path ? path.split(".") : []) data = data?.children?.[Number(index)];
+      const items = numericPluginInputs(data,getPlugins());
+      let last: Record<string,number> = {};
+      let recipient: EntityInstance | null = null;
+      bindings.set(to.at,{ items,update(values) {
+        if (recipient === anchor.entity && Object.keys(values).every(k=>last[k]===values[k])) return;
+        recipient = anchor.entity;
+        recipient?.parameters?.[path]?.(values);
+        last = {...values};
+      }});
+    }
+    return bindings;
+  }
+
+  private buildSound(): void {
+    const audio = this.audio;
+    if (!audio?.running) return;
+    const sample = (src: string) => audio.sample(contentUrl(src));
     const listen = (source: SoundEvent, fire: () => void) => {
       const core: Record<string, string> = { tap: "targetTapped", found: "targetFound", lost: "targetLost" };
       const event = source.at ? core[source.event] ?? source.event : source.event;
@@ -725,12 +760,12 @@ export class ArScene implements IArScene {
     };
     try {
       if (!this.experienceSound && this.experienceSoundData) {
-        this.experienceSound = applySound(this.experienceSoundData, { context, sample, listen });
+        this.experienceSound = audio.graph(this.experienceSoundData, { sample, listen, parameters: this.pluginInputs(this.experienceSoundData, true) });
       }
       if (!this.sceneSound && this.sceneSoundData) {
         const nodes = new Map(this.audioNodes.map(node => [node.address, node.module]));
-        this.sceneSound = applySound(this.sceneSoundData, {
-          context, sample, listen, nodes, page: true,
+        this.sceneSound = audio.graph(this.sceneSoundData, {
+          sample, listen, nodes, page: true, parameters: this.pluginInputs(this.sceneSoundData),
           video: id => {
             const node = this.audioNodes.find(node => node.address === id);
             for (const asset of node?.data.assets ?? []) {
@@ -763,6 +798,28 @@ export class ArScene implements IArScene {
     }
   }
 
+  private updateSoundDrives(): void {
+    if (!this.sceneSound || this.clockHeld) return;
+    for (const node of this.audioNodes) {
+      if (!this.found.has(node.target)) continue;
+      const state = this.sceneSound.live.get(node.address);
+      if (!state) continue;
+      for (const pore of node.pores) {
+        if (!pore.clip) continue;
+        const timeline = this.content?.anchors.find(a => a.target.id === node.target)?.entity?.timelines?.[node.path];
+        const spec = soundModuleSpec(node.module.module)?.interface[pore.item];
+        if (spec?.signal === "control") {
+          const low = spec.min ?? 0, high = spec.max ?? 1;
+          timeline?.drive?.(pore.clip, (state.values[pore.item] - low) / (high - low || 1));
+        } else if (state.fired[pore.item] !== undefined && this.lastDrive.get(pore) !== state.fired[pore.item]) {
+          this.lastDrive.set(pore, state.fired[pore.item]);
+          timeline?.triggerDrive?.(pore.clip);
+        }
+      }
+    }
+  }
+  private lastDrive = new WeakMap<object, number>();
+
   private pageSound(found: boolean): void {
     const item = found ? "resume" : "hold";
     if (this.sceneSoundData?.links.some(link => link.to.at === "page" && link.to.item === item)) return;
@@ -770,15 +827,105 @@ export class ArScene implements IArScene {
     else if (!this.found.size) this.sceneSound?.hold();
   }
 
-  private fireSoundPore(clientX: number, clientY: number): boolean {
-    if (!this.sceneSoundData || !this.view) return false;
+  private soundHit(x: number, y: number, mode: "press" | "drag") {
+    if (!this.sceneSoundData || !this.view) return;
     const rect = this.container.getBoundingClientRect();
-    if (clientX < rect.left || clientX > rect.right || clientY < rect.top || clientY > rect.bottom || !rect.width || !rect.height) return false;
-    const point = new Vector2((clientX - rect.left) / rect.width * 2 - 1, 1 - (clientY - rect.top) / rect.height * 2);
-    const hit = hitSoundPore(this.audioNodes.filter(node => this.found.has(node.target)), node => {
-      const entity = this.content?.anchors.find(anchor => anchor.target.id === node.target)?.entity;
-      return entity?.nodes?.[node.path] ?? (!node.path ? entity?.object : undefined);
-    }, this.view.camera, point);
+    if (!rect.width || !rect.height || x < rect.left || x > rect.right || y < rect.top || y > rect.bottom) return;
+    const point = new Vector2((x - rect.left) / rect.width * 2 - 1, 1 - (y - rect.top) / rect.height * 2);
+    return hitSoundPore(this.audioNodes.filter(node => this.found.has(node.target)), this.soundObject, this.view.camera, point, mode);
+  }
+
+  private dial?: { arc: THREE.Mesh<THREE.RingGeometry,THREE.MeshBasicMaterial>; node: SoundNode; item: string; local: Vector3 };
+  private clearDial(): void {
+    if (!this.dial) return;
+    const {arc} = this.dial;
+    arc.removeFromParent();
+    arc.geometry.dispose();
+    arc.material.dispose();
+    this.dial = undefined;
+  }
+  private showDial(hit: NonNullable<ReturnType<ArScene["soundHit"]>>): void {
+    if (!this.view || this.dial?.node === hit.node && this.dial.item === hit.item) return;
+    this.clearDial();
+    const object = this.soundObject(hit.node);
+    if (!object) return;
+    const local = hit.pore.point ? new Vector3(...hit.pore.point) : object.worldToLocal(hit.point.clone());
+    const arc = new THREE.Mesh(new THREE.RingGeometry(.078,.091,48,1,Math.PI*.75,Math.PI*1.5),
+      new THREE.MeshBasicMaterial({color:0x46d36a,depthTest:false,side:THREE.DoubleSide}));
+    arc.raycast = () => {};
+    arc.renderOrder = 10;
+    this.view.scene.add(arc);
+    this.dial = {arc,node:hit.node,item:hit.item,local};
+    this.updateDial();
+  }
+  private updateDial(): void {
+    if (!this.dial || !this.view) return;
+    const {arc,node,item,local} = this.dial;
+    const object = this.soundObject(node);
+    if (!object || !this.found.has(node.target)) { this.clearDial(); return; }
+    const spec = soundModuleSpec(node.module.module)?.interface[item];
+    if (!spec) return;
+    object.localToWorld(arc.position.copy(local));
+    object.getWorldScale(arc.scale);
+    arc.quaternion.copy(this.view.camera.quaternion);
+    const value = this.sceneSound?.live.get(node.address)?.values[item] ?? Number(node.module.values?.[item] ?? spec.default ?? 0);
+    const fraction = (value-(spec.min ?? 0))/((spec.max ?? 1)-(spec.min ?? 0) || 1);
+    arc.geometry.setDrawRange(0,6*Math.max(1,Math.min(48,Math.round(48*fraction))));
+  }
+
+  private dragSound?: { id: number; target: string; move(e: PointerEvent): void; end(): void };
+  private suppressSoundClick = false;
+  private startSoundDrag = (event: PointerEvent) => {
+    if (this.dragSound || !this.running || event.button !== 0 || onAppUi(event)) return;
+    this.suppressSoundClick = false;
+    const hit = this.soundHit(event.clientX, event.clientY, "drag");
+    if (!hit) return;
+    void this.unlockSound();
+    this.showDial(hit);
+    const { pore, node, at } = hit;
+    const items = soundModuleSpec(node.module.module)!.interface;
+    const ids = pore.gesture === "tilt" && pore.yItem ? [pore.item, pore.yItem] : [pore.item];
+    const origin = ids.map(id => this.sceneSound?.base(at, id) ?? Number(node.module.values?.[id] ?? items[id].default ?? 0));
+    const x = event.clientX, y = event.clientY;
+    const set = (values: number[]) => this.sceneSound?.tune(at, Object.fromEntries(ids.map((id, i) => [id, values[i]])));
+    this.dragSound = {
+      id: event.pointerId, target: node.target,
+      move: e => {
+        const dx = (e.clientX - x) / 140, dy = (y - e.clientY) / 140;
+        set(ids.map((id, i) => {
+          const min = Math.max(items[id].min ?? 0,pore.range?.[0] ?? -Infinity), max = Math.min(items[id].max ?? 1,pore.range?.[1] ?? Infinity);
+          const change = pore.gesture === "pull" || i === 1 ? dy : pore.gesture === "turn" ? dx + dy : dx;
+          return Math.min(max, Math.max(min, origin[i] + change * (max - min)));
+        }));
+      },
+      end: () => { if (pore.spring) set(origin); },
+    };
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  };
+  private moveSoundDrag = (event: PointerEvent) => {
+    if (!this.dragSound) {
+      if (event.pointerType !== "mouse" || !this.running || !this.audioNodes.some(n=>n.pores.some(p=>p.gesture && p.gesture !== "press"))) return;
+      const hit = !onAppUi(event) && this.soundHit(event.clientX,event.clientY,"drag");
+      if (hit) this.showDial(hit); else this.clearDial();
+      return;
+    }
+    if (this.dragSound.id !== event.pointerId) return;
+    this.dragSound.move(event);
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  };
+  private finishSoundDrag = (event?: PointerEvent) => {
+    if (!this.dragSound || (event && event.pointerId !== this.dragSound.id)) return;
+    this.dragSound.end();
+    this.dragSound = undefined;
+    this.suppressSoundClick = true;
+    this.clearDial();
+    event?.stopImmediatePropagation();
+  };
+
+  private fireSoundPore(clientX: number, clientY: number): boolean {
+    const hit = this.soundHit(clientX, clientY, "press");
     if (!hit) return false;
     if (this.sceneSound) this.sceneSound.fire(hit.at, hit.item);
     else void this.unlockSound().then(() => this.sceneSound?.fire(hit.at, hit.item));
@@ -789,6 +936,8 @@ export class ArScene implements IArScene {
     this.sceneSound?.dispose();
     this.sceneSound = undefined;
     this.sceneSoundData = undefined;
+    this.finishSoundDrag();
+    this.clearDial();
     this.resetHoses();
     this.audioNodes = [];
     this.sceneLogic?.dispose();
@@ -830,6 +979,7 @@ export class ArScene implements IArScene {
       emitCoreEvent("targetFound", { targetId: id });
     } else if (!matrix && this.found.has(id)) {
       // Lost: the entity goes at its last position, then the anchor hides
+      if (this.dragSound?.target === id) this.finishSoundDrag();
       this.found.delete(id);
       this.pageSound(false);
       if (anchor.entity) this.animate(anchor, "lost");
@@ -853,6 +1003,7 @@ export class ArScene implements IArScene {
     void this.unlockSound();
     try {
       if (onAppUi(event)) return;
+      if (this.suppressSoundClick) { this.suppressSoundClick = false; return; }
       if (!this.content) {
         void focusAtTap(event.clientX, event.clientY);
         return;
@@ -926,11 +1077,15 @@ export class ArScene implements IArScene {
         await this.unlockSound();
         (experience ? this.experienceSound : this.sceneSound)?.fire(at, item);
       },
-      soundValue: (at, item, experience) => (experience ? this.experienceSound : this.sceneSound)?.live.get(at)?.values[item],
+      soundValue: (at, item, experience, samples) => (experience ? this.experienceSound : this.sceneSound)?.read(at, item, samples),
     };
   }
 
   private teardown(): void {
+    document.removeEventListener("pointerdown", this.startSoundDrag, true);
+    document.removeEventListener("pointermove", this.moveSoundDrag, true);
+    document.removeEventListener("pointerup", this.finishSoundDrag, true);
+    document.removeEventListener("pointercancel", this.finishSoundDrag, true);
     document.removeEventListener("click", this.onTap);
     this.windowCleanup?.();
     this.windowCleanup = null;
@@ -955,9 +1110,8 @@ export class ArScene implements IArScene {
     this.experienceSound?.dispose();
     this.experienceSound = undefined;
     this.experienceSoundData = undefined;
-    if (this.audio) void this.audio.close().catch(error => this.reportSound(error));
+    this.audio?.release();
     this.audio = undefined;
-    this.soundBuffers.clear();
     stageEnded();
     // The editor's hold ends with the scene: the next one starts with its media and buffers free
     releaseMedia();

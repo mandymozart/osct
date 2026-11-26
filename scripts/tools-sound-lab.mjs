@@ -49,6 +49,7 @@ for (const file of ["lfo.glb", "claw.glb"]) {
   if (existsSync(join(models, file))) copyFileSync(join(models, file), join(screen, file));
   else {
     fallbackModel(join(screen, file));
+    if (file === "lfo.glb") entry = entry.replaceAll("meshes: [tripo_part_30]", "point: [0, 0, 0], radius: 1");
     if (file === "claw.glb") entry = entry.replace("meshes: [tripo_part_2]", "point: [0, 0, 0], radius: 1");
   }
 }

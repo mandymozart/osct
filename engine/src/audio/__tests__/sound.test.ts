@@ -35,6 +35,16 @@ describe("sound graph", () => {
     expect(lfoWave("random", 0, .12)).toBe(.12);
   });
 
+  it("reads a waveform and peak from an audio port on demand", () => {
+    const audio = mockAudio();
+    const graph = applySound({modules:{amp:{module:"vca"}},links:[]}, audio);
+    const frame = new Float32Array(256);
+    audio.signal(-0.75);
+    expect(graph.read("amp", "out", frame)).toBe(0.75);
+    expect(frame[32]).toBe(-0.75);
+    graph.dispose();
+  });
+
   it("ducks a sampler and releases it when the voice quiets", () => {
     const audio = mockAudio();
     const sound = applySound({
@@ -49,6 +59,30 @@ describe("sound graph", () => {
     expect(sound.live.get("duck")?.values.gain).toBeGreaterThan(.95);
     sound.dispose();
     expect(sound.live.size).toBe(0);
+  });
+
+  it("maps one macro through a compound to a gain and a numeric plugin hook", () => {
+    const audio = mockAudio(), update = vi.fn();
+    const graph = applySound({
+      modules:{dial:{module:"macro",values:{value:.5}},duck:{module:"vca",values:{gain:0}}},
+      compounds:{mix:{members:["dial"],interface:{level:{at:"dial",item:"out"}}}},
+      links:[
+        {from:{at:"mix",item:"level"},to:{at:"duck",item:"gain"},range:[0,1],curve:"ease-in"},
+        {from:{at:"mix",item:"level"},to:{at:"target@params",item:"spin.speed"},range:[0,100]},
+      ],
+    },{...audio,parameters:new Map([["target@params",{items:{"spin.speed":{signal:"control",min:0,max:100,default:0}},update}]])});
+    graph.tick(.01); graph.tick(.01);
+    expect(graph.live.get("duck")?.values.gain).toBe(.25);
+    expect(update).toHaveBeenLastCalledWith({"spin.speed":50});
+    graph.dispose();
+  });
+
+  it("uses frequency as the base of an unpatched rate inlet", () => {
+    const graph = applySound({modules:{osc:{module:"lfo",values:{freq:2}}},links:[]},mockAudio());
+    graph.tick(.125);
+    expect(graph.live.get("osc")?.values.out).toBeCloseTo(.6);
+    expect(graph.live.get("osc")?.values.rate).toBe(2);
+    graph.dispose();
   });
 
   it("holds phase and resumes the sample at its previous playhead", async () => {

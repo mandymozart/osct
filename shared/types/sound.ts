@@ -8,8 +8,19 @@ export interface InterfaceItem {
   max?: number;
   default?: number;
   unit?: string;
+  integer?: boolean;
   accepts?: "one" | "many";
 }
+export const FACE_CONTROLS = ["none", "knob", "scrub", "button", "pills", "toggle", "wave", "scope", "level", "steps"] as const;
+export type FaceControl = typeof FACE_CONTROLS[number];
+export interface FaceItem { control: FaceControl; port: boolean; order: number; section?: string }
+export type FacePatch = Record<string, Partial<FaceItem>>;
+export function defaultFace(item: InterfaceItem, order: number, kind: "node" | "inspector" = "node"): FaceItem {
+  const control = item.direction === "out" ? (item.signal === "control" ? "scope" : "level") :
+    item.signal === "control" ? (kind === "inspector" ? "scrub" : "knob") : item.signal === "event" ? "button" : "none";
+  return { control, port: true, order };
+}
+
 export interface SoundModuleSpec {
   description: string;
   interface: Record<string, InterfaceItem>;
@@ -20,6 +31,11 @@ export interface SoundPore {
   point?: [number, number, number];
   normal?: [number, number, number];
   radius?: number;
+  gesture?: "press" | "turn" | "slide" | "pull" | "tilt";
+  yItem?: string;
+  spring?: boolean;
+  clip?: string;
+  range?: [number,number];
 }
 export interface SoundModuleData {
   module: string;
@@ -35,8 +51,31 @@ export interface SoundLink {
   from: SoundPort | SoundEvent;
   to: SoundPort;
   depth?: number;
+  /** Destination units at the low and high ends of the source control. */
+  range?: [number, number];
+  curve?: "linear" | "ease-in" | "ease-out";
 }
+/** A compound owns existing modules (including model components) and exposes their ports by name. */
+export interface SoundCompound {
+  members: string[];
+  interface: Record<string, SoundPort>;
+}
+
+export function resolveSoundPort(port: SoundPort, compounds?: Record<string, SoundCompound>): SoundPort | undefined {
+  const visited = new Set<string>();
+  while (compounds && Object.prototype.hasOwnProperty.call(compounds, port.at)) {
+    if (visited.has(port.at)) return;
+    visited.add(port.at);
+    const group = compounds[port.at];
+    const next = group.interface[port.item];
+    if (!next || !group.members.includes(next.at)) return;
+    port = next;
+  }
+  return port;
+}
+
 export interface SoundData {
+  compounds?: Record<string, SoundCompound>;
   modules: Record<string, SoundModuleData>;
   links: SoundLink[];
 }
@@ -49,6 +88,8 @@ const output: InterfaceItem = { signal: "audio", direction: "out" };
 const numberOutput: InterfaceItem = { signal: "control", direction: "out" };
 
 export const SOUND_MODULES: Readonly<Record<string, SoundModuleSpec>> = {
+  macro: { description: "One control for several destinations", interface: { value: control(0, 1, 0), out: numberOutput } },
+  stick: { description: "Two-axis control", interface: { x: control(-1, 1, 0), y: control(-1, 1, 0), outX: numberOutput, outY: numberOutput } },
   lfo: { description: "Low-frequency oscillator", interface: {
     freq: control(.05, 4, .6, "Hz"), amp: control(0, 1, .6), phase: control(0, 1, 0),
     offset: control(-1, 1, 0), rate: control(.05, 4, .6, "Hz"), out: numberOutput,
@@ -109,6 +150,17 @@ export function soundModuleProblems(value: unknown, at: string, meshes?: Readonl
       problems.push(`${path}.item: expected a module interface item`);
       return;
     }
+    const controlItem = itemSpec(spec, pore.item);
+    if (pore.gesture !== undefined) {
+      if (!["press", "turn", "slide", "pull", "tilt"].includes(String(pore.gesture))) problems.push(`${path}.gesture: unknown gesture`);
+      else if (pore.gesture === "press" ? controlItem?.signal !== "event" : controlItem?.signal !== "control" || controlItem.direction === "out") {
+        problems.push(`${path}.gesture: gesture does not match the interface item`);
+      }
+      if (pore.gesture === "tilt" && (!text(pore.yItem) || pore.yItem === pore.item || itemSpec(spec, pore.yItem)?.signal !== "control" || itemSpec(spec, pore.yItem)?.direction === "out")) problems.push(`${path}.yItem: tilt needs a second control input`);
+    }
+    if (pore.range !== undefined && (!Array.isArray(pore.range) || pore.range.length !== 2 || !pore.range.every(finite) || pore.range[0] >= pore.range[1])) problems.push(`${path}.range: expected increasing limits`);
+    if (pore.spring !== undefined && typeof pore.spring !== "boolean") problems.push(`${path}.spring: expected a boolean`);
+    if (pore.clip !== undefined && !text(pore.clip)) problems.push(`${path}.clip: expected a clip name`);
     if (pore.meshes !== undefined) {
       if (!Array.isArray(pore.meshes) || !pore.meshes.length || !pore.meshes.every(text)) {
         problems.push(`${path}.meshes: expected a list of mesh names`);
@@ -128,6 +180,7 @@ export function soundModuleProblems(value: unknown, at: string, meshes?: Readonl
 }
 
 export interface SoundNodes {
+  parameters?: ReadonlyMap<string,Record<string,InterfaceItem>>;
   modules: ReadonlyMap<string, string>;
   addresses: ReadonlySet<string>;
 }
@@ -147,19 +200,62 @@ export function soundProblems(value: unknown, at: string, nodes?: SoundNodes): s
   }
   if (!Array.isArray(value.links)) return [...problems, `${at}.links: expected a list`];
   const incoming = new Set<string>();
+  let compounds: SoundData["compounds"];
+  if (value.compounds !== undefined) {
+    compounds = {};
+    const owned = new Set<string>();
+    if (!isObject(value.compounds)) problems.push(`${at}.compounds: expected named modules`);
+    else for (const [id, group] of Object.entries(value.compounds)) {
+      if (!id || modules.has(id) || !isObject(group) || !Array.isArray(group.members) || !group.members.length ||
+        !group.members.every(text) || !isObject(group.interface)) { problems.push(`${at}.compounds.${id}: invalid compound`); continue; }
+      for (const child of group.members) {
+        if (owned.has(child) || child === id || ["master","page"].includes(child) || (nodes && !modules.has(child) && !Object.prototype.hasOwnProperty.call(value.compounds, child))) problems.push(`${at}.compounds.${id}: invalid or repeated member "${child}"`);
+        owned.add(child);
+      }
+      const bindings: Record<string,SoundPort> = Object.create(null);
+      for (const [item, port] of Object.entries(group.interface)) {
+        if (!item || !isObject(port) || !text(port.item) || !text(port.at) || !group.members.includes(port.at)) problems.push(`${at}.compounds.${id}.${item}: expected member port`);
+        else bindings[item] = { at:port.at, item:port.item };
+      }
+      Object.defineProperty(compounds,id,{value:{members:group.members,interface:bindings},enumerable:true});
+    }
+    for (const [id, group] of Object.entries(compounds)) {
+      const ancestors = new Set([id]);
+      const visit = (child: string): boolean => {
+        if (!Object.prototype.hasOwnProperty.call(compounds!,child)) return true;
+        if (ancestors.has(child)) return false;
+        ancestors.add(child);
+        const ok = compounds![child].members.every(visit);
+        ancestors.delete(child);
+        return ok;
+      };
+      if (!group.members.every(visit)) problems.push(`${at}.compounds.${id}: cyclic ownership`);
+      for (const [name, port] of Object.entries(group.interface)) {
+        const dest = resolveSoundPort(port,compounds);
+        if (!dest || (modules.has(dest.at) && !soundModuleSpec(modules.get(dest.at)!)?.interface[dest.item])) problems.push(`${at}.compounds.${id}.interface.${name}: invalid interface item`);
+      }
+    }
+  }
   const resolve = (end: unknown, path: string, direction: "in" | "out"): InterfaceItem | undefined => {
     if (!isObject(end) || !text(end.at) || !text(end.item)) {
       problems.push(`${path}: expected { at, item }`);
       return;
     }
-    const type = modules.get(end.at);
+    const flat = resolveSoundPort({at:end.at,item:end.item},compounds);
+    if (!flat) { problems.push(`${path}: invalid compound port`); return; }
+    const params = nodes?.parameters?.get(flat.at);
+    if (params) {
+      if (direction === "in" && params[flat.item]) return params[flat.item];
+      problems.push(`${path}.item: unknown plugin parameter "${flat.item}"`); return;
+    }
+    const type = modules.get(flat.at);
     if (!type) {
       if (nodes) problems.push(`${path}.at: unknown sound module "${end.at}"`);
       return;
     }
     const spec = soundModuleSpec(type);
     if (!spec) return;
-    const item = itemSpec(spec, end.item);
+    const item = itemSpec(spec, flat.item);
     if (!item || (item.direction ?? "in") !== direction) problems.push(`${path}.item: unknown ${direction} item "${end.item}"`);
     else return item;
   };
@@ -182,6 +278,8 @@ export function soundProblems(value: unknown, at: string, nodes?: SoundNodes): s
     if (link.depth !== undefined && (!finite(link.depth) || Math.abs(link.depth) > 1 || (target && target.signal !== "control"))) {
       problems.push(`${path}.depth: expected control depth from -1 to 1`);
     }
+    if (link.range !== undefined && (!Array.isArray(link.range) || link.range.length !== 2 || !link.range.every(finite) || (target && target.signal !== "control"))) problems.push(`${path}.range: expected two finite control values`);
+    if (link.curve !== undefined && (!["linear", "ease-in", "ease-out"].includes(String(link.curve)) || (target && target.signal !== "control"))) problems.push(`${path}.curve: unknown control curve`);
     if (target?.accepts === "one" && isObject(link.to)) {
       const key = JSON.stringify([link.to.at, link.to.item]);
       if (incoming.has(key)) problems.push(`${path}.to: item accepts one link`);

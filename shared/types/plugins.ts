@@ -29,6 +29,7 @@
  * listens to `uses.listens` (was `uses.hears`) – a plugin built against 3.x is not loaded until it is built again.
  * **4.1** (content schema 6.3, #361): `api.registerCardLook` – how the marginalia card is picked up, in code
  * (`./card-look.ts`); recorded as `registered.cardLooks`.
+ * **4.3** (#386): a numeric parameter may request a scrub field, knob or slider.
  * **4.2** (#376): a look's context knows where it plays – `target` (its printed image as a URL, size, proportions),
  * `source` (the experience's look or the entity's own `reveal` / `found` / `lost` component) and `node` – and gains
  * `shown(value)` (what the code on the entity sees, in place of `visible`) and `overlay(object)` (the look's own objects
@@ -52,7 +53,7 @@ import { isBuiltInPassType, type PassSpec } from "./passes";
 import { materialSpecProblems, textureSpecProblems, type MaterialSpec, type TextureSpec } from "./materials";
 import { isObject } from "../guards/primitives";
 
-export const PLUGIN_API_VERSION = "4.2";
+export const PLUGIN_API_VERSION = "4.3";
 
 /**
  * What a plugin registered, as the content build recorded it (schema 2.14); a missing kind = none of it. Since schema 5.1

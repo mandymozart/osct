@@ -1,4 +1,4 @@
-import type { SoundEvent, SoundLink, SoundPort } from "@shared/types/sound";
+import type { InterfaceItem, SoundPort as ResolvedPort, FacePatch, SoundModuleData, SoundEvent, SoundLink, SoundPort } from "@shared/types/sound";
 import type { BehaviourAction } from "@engine/types";
 
 /**
@@ -111,6 +111,9 @@ export interface GraphNode {
   detail: string;
   ports: PortSpec[];
   soundAddress?: string;
+  soundModule?: SoundModuleData;
+  face?: FacePatch;
+  exposedItems?: Record<string, { spec: InterfaceItem; port: ResolvedPort; value?: number; pick: LogicPick | null }>;
   pick: LogicPick | null;
   /** The level a double-click opens (a group, a scene, an entity) */
   enter?: Context;

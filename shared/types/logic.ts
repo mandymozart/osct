@@ -1,3 +1,4 @@
+import { FACE_CONTROLS, type FacePatch } from "./sound";
 /**
  * A scene's and the experience's logic (content schema 5.0, #334, agents/research/2026-11-20-logic-nodes-shared-concept.md
  * §5.4): rules beside the nodes' own behaviour, in the same grammar (`./behaviour.ts`):
@@ -37,6 +38,7 @@ import { type BehaviourRule, readRules, type RuleHome, rulesData, rulesProblems 
  *   view's px (on the 1rem = 16px grid). A box without one sits where the layout puts it; the editor's *Tidy* drops them.
  */
 export interface LogicCanvas {
+  faces?: Record<string, { node?: FacePatch; inspector?: FacePatch }>;
   groups?: LogicCanvasGroup[];
   notes?: LogicCanvasNote[];
   folds?: string[];
@@ -96,7 +98,7 @@ const isText = (value: unknown): value is string => typeof value === "string";
 const isNumber = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
 
 /** The fields a canvas has (`exposed` since schema 5.1, `positions` since 5.2) */
-const CANVAS_KEYS = ["groups", "notes", "folds", "exposed", "positions"];
+const CANVAS_KEYS = ["faces", "groups", "notes", "folds", "exposed", "positions"];
 /** The fields a note has (`author`, `box` and `view` since schema 5.3) */
 const NOTE_KEYS = ["id", "text", "x", "y", "author", "box", "view"];
 /** A group's colour: `#rrggbb` */
@@ -107,6 +109,20 @@ export const canvasProblems = (canvas: unknown, at: string): string[] => {
   if (!isObject(canvas)) return [`${at}: expected { groups?, notes?, folds?, exposed?, positions? }`];
   const problems: string[] = [];
   Object.keys(canvas).filter(key => !CANVAS_KEYS.includes(key)).forEach(key => problems.push(`${at}.${key}: unknown field of a canvas (${CANVAS_KEYS.join(", ")})`));
+  if (canvas.faces !== undefined) {
+    if (!isObject(canvas.faces)) problems.push(`${at}.faces: expected card faces`);
+    else for (const [id, faces] of Object.entries(canvas.faces)) {
+      if (!isObject(faces)) { problems.push(`${at}.faces.${id}: expected faces`); continue; }
+      for (const [kind, entries] of Object.entries(faces)) {
+        if (!["node", "inspector"].includes(kind) || !isObject(entries)) { problems.push(`${at}.faces.${id}.${kind}: unknown face`); continue; }
+        for (const [name, patch] of Object.entries(entries)) {
+          if (!isObject(patch) || (patch.control !== undefined && !FACE_CONTROLS.some(c => c === patch.control)) ||
+            (patch.port !== undefined && typeof patch.port !== "boolean") || (patch.order !== undefined && !Number.isFinite(patch.order)) ||
+            (patch.section !== undefined && typeof patch.section !== "string")) problems.push(`${at}.faces.${id}.${kind}.${name}: invalid face item`);
+        }
+      }
+    }
+  }
   const list = (key: string, check: (item: unknown, path: string) => string[]) => {
     const value = canvas[key];
     if (value === undefined) return;

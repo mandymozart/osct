@@ -1,5 +1,6 @@
+import type { SoundComponentData } from "@shared/types/sound";
 import {
-  type AnimationAction, AnimationMixer, CanvasTexture, DirectionalLight, DoubleSide, Group, type Light, LoopOnce, LoopRepeat, MathUtils, Mesh, MeshBasicMaterial,
+  type AnimationAction, AnimationMixer, AnimationUtils, CanvasTexture, DirectionalLight, DoubleSide, Group, type Light, LoopOnce, LoopRepeat, MathUtils, Mesh, MeshBasicMaterial,
   type Object3D, PlaneGeometry, PointLight, ShaderMaterial, SpotLight, SRGBColorSpace, Vector3,
 } from "three";
 import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
@@ -62,6 +63,7 @@ export interface EntityInstance {
    * A rule's verb (`play`, `pause`, `stop`, `show`, `hide`) for the plugin parts of every node of the tree by its path – the
    * node type's and the components' whose spec declares it (`actions`, schema 5.1); true when one took it
    */
+  parameters?: Record<string,(values: Record<string,number>) => void>;
   actors?: Record<string, (verb: string) => boolean>;
 }
 
@@ -116,9 +118,31 @@ const buildNode = (target: Target, node: EntityData, asset: EntityContext["asset
   // The node's own plugin parts answer a rule's verb their spec declares: the node type's, then the components'
   const ownAct = plugin && own && "act" in own ? (own.act as (verb: string) => boolean) : null;
   const actors: Record<string, (verb: string) => boolean> = { "": verb => [ownAct?.(verb) ?? false, components.act(verb)].includes(true) };
+  let authored = node;
+  const parameters: NonNullable<EntityInstance["parameters"]> = { "": values => {
+    const params = { ...authored.params };
+    const parts = (authored.components ?? []).map(c => ({ ...c }));
+    const mat = authored.material && { ...authored.material, params:{ ...authored.material.params } };
+    for (const [key,value] of Object.entries(values)) {
+      const dot = key.indexOf(".");
+      if (dot < 0) params[key] = value;
+      else {
+        const owner = key.slice(0,dot), item = key.slice(dot+1);
+        const part = parts.find(c=>c.type===owner);
+        if (part) part[item] = value;
+        else if (mat?.type === owner) mat.params[item] = value;
+      }
+    }
+    const next = {...authored,params,components:parts,...mat && {material:mat}};
+    own?.tune?.(next);
+    components.tune(next);
+    material?.tune(next);
+    if (layers) tuneLayers(layers, next);
+  }};
   children.forEach((child, i) => {
     Object.entries(child.nodes ?? {}).forEach(([key, object]) => (nodes[key === "" ? `${i}` : `${i}.${key}`] = object));
     Object.entries(child.timelines ?? {}).forEach(([key, timeline]) => (timelines[key === "" ? `${i}` : `${i}.${key}`] = timeline));
+    Object.entries(child.parameters ?? {}).forEach(([key,drive]) => (parameters[key === "" ? `${i}` : `${i}.${key}`] = drive));
     Object.entries(child.actors ?? {}).forEach(([key, act]) => (actors[key === "" ? `${i}` : `${i}.${key}`] = act));
   });
   // The node's behaviour (built-in): its rules act on the node's subtree – listened to after the node's other parts
@@ -129,6 +153,7 @@ const buildNode = (target: Target, node: EntityData, asset: EntityContext["asset
     nodes,
     timelines,
     actors,
+    parameters,
     // Every part listens to the tap; the node used it when one of them did
     onTap: () => all.map(part => part.onTap?.() === true).includes(true),
     onFound: () => all.forEach(part => part.onFound?.()),
@@ -162,6 +187,7 @@ const buildNode = (target: Target, node: EntityData, asset: EntityContext["asset
         if (!children[i].tune!(next[i])) return false;
         placeEntity(children[i].object, next[i]);
       }
+      authored = tuned;
       return true;
     },
   };
@@ -278,14 +304,37 @@ registerEntity("model", ({ entity, asset }) => {
   };
   const playing = () => !!action && action.isRunning();
 
+  const body = (entity.components?.find(c => c.type === "sound") as SoundComponentData | undefined)?.body;
+  const driveNames = new Set(body?.pores.map(p => p.clip).filter(Boolean));
+  const driven = new Map<string, AnimationAction>();
+  const driveAction = (name: string) => {
+    let result = driven.get(name);
+    if (!result && mixer) {
+      const clip = clips.find(c => c.name === name);
+      if (clip) {
+        // Each control contributes its offset from its first frame. Two drives can move one joint.
+        result = mixer.clipAction(AnimationUtils.makeClipAdditive(clip.clone()));
+        result.setLoop(LoopOnce, 1);
+        result.clampWhenFinished = true;
+        result.play();
+        driven.set(name, result);
+      }
+    }
+    return result;
+  };
   if (!animation) {
-    clips.forEach(clip => mixer!.clipAction(clip).play());
+    clips.filter(clip => !driveNames.has(clip.name)).forEach(clip => mixer!.clipAction(clip).play());
   } else {
     arm();
   }
 
   const timeline: NodeTimeline | undefined = mixer
     ? {
+        drive: (name, fraction) => {
+          const action = driveAction(name);
+          if (action) { action.paused = true; action.time = Math.min(1, Math.max(0, fraction)) * action.getClip().duration; }
+        },
+        triggerDrive: name => { driveAction(name)?.reset().play(); },
         clips: clips.map(clip => ({ name: clip.name, duration: clip.duration })),
         state: () => {
           const a = action ?? arm();
@@ -319,6 +368,8 @@ registerEntity("model", ({ entity, asset }) => {
     onTap: () => { if (animation && animation.playOn === "tap") timeline?.play(); },
     // Other component values apply in place: clip, loop, speed; a component added or removed rebuilds
     tune: tuned => {
+      const tunedBody = (tuned.components?.find(c => c.type === "sound") as SoundComponentData | undefined)?.body;
+      if (JSON.stringify(tunedBody?.pores.map(p => p.clip)) !== JSON.stringify(body?.pores.map(p => p.clip))) return false;
       const next = resolveComponent(tuned.components, "animation");
       if (!!next !== !!animation) return false;
       const wasPlaying = playing();

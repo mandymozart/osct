@@ -88,6 +88,10 @@ describe("a plugin's pass in the chain", () => {
     c.set([{ type: "scanLines", lines: 400 }]);
     expect(first).toHaveBeenCalledOnce();
     expect(update).toHaveBeenCalledWith({ lines: 400 });
+    const authored = c.passes[0];
+    c.drive(authored, { lines: 320 });
+    expect(update).toHaveBeenLastCalledWith({ lines: 320 });
+    expect(authored.lines).toBe(400);
     const second = vi.fn(() => fakePass());
     installPlugin("scan", { register: api => api.registerPass("scanLines", SPEC, second) });
     c.set([{ type: "scanLines", lines: 400 }]);

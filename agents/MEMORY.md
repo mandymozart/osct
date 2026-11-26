@@ -4,6 +4,11 @@ Decisions and context that are not obvious from the code. Newest first.
 Add new entries at the top with a date. Tick `[x]` open items when resolved and note the
 outcome in the line (or move it into a dated decision block).
 
+## 2026-11-26 · Sound module interiors (#386)
+
+- Compound membership leaves model addresses intact. External wires bind to named Interface ports. Body animation controls apply additive deltas from each clip’s first frame.
+- Built-in video found/lost behaviour remains a separate product decision.
+
 ## 2026-11-26 · Local sound lap (#373)
 
 - Schema 6.5 adds the sound contract. The reader and editor stage use the Web Audio graph in

@@ -24,12 +24,17 @@
     /** The head's chevron: fold the box to its head, or open it; on a folded group's pill, open the group */
     onfold: (box: FlowBox, folded: boolean) => void;
     /** An event box the stage can fire now (#334): a ▶ on its head, on devices that hover */
+    assign?: (box: FlowBox, item: string) => boolean;
+    onsound?: (box: FlowBox, item: string, value?: number) => void;
+    readsound?: (box: FlowBox, item: string, samples?: Float32Array<ArrayBuffer>) => number | undefined;
     fire?: boolean;
     onfire?: (box: FlowBox) => void;
   }
 </script>
 
 <script lang="ts">
+  import { defaultFace, soundModuleSpec } from "@shared/types/sound";
+  import FaceControl from "#lib/components/FaceControl.svelte";
   import { Handle, Position, useViewport } from "@xyflow/svelte";
   import { contentUrl } from "@engine/content/game-config";
   import Icon from "#lib/components/Icon.svelte";
@@ -65,7 +70,7 @@
   const box = $derived(data.box);
   const node = $derived(box.node);
   const pill = $derived(box.pill ?? null);
-  const enterable = $derived(!!node?.enter || !!box.stub);
+  const enterable = $derived(!!node?.enter || !!box.stub || box.id.startsWith("compound:"));
   const rows = $derived(box.folded ? { ins: [], outs: [], count: 0 } : rowsOf(box.ports));
   /** The ports on the head: unnamed ones and a rule's +; folded, every port */
   const headIns = $derived(box.ports.filter(p => p.dir === "in" && !rows.ins.includes(p)));
@@ -100,7 +105,13 @@
   const dividerTop = $derived(BOX_HEAD + rows.count * PORT_ROW + DIVIDER / 2);
   const displayTop = (i: number) => BOX_HEAD + rows.count * PORT_ROW + DIVIDER + i * DISPLAY_ROW;
 
+  const face = (p: FlowPort) => {
+    const exposed = node?.exposedItems?.[p.label];
+    const item = exposed?.spec || p.id.startsWith("sound:") && node?.soundModule && soundModuleSpec(node.soundModule.module)?.interface[p.label];
+    return item ? { item, ...defaultFace(item,0), ...node?.face?.[p.label] } : undefined;
+  };
   const keydown = (e: KeyboardEvent) => {
+    if (e.target !== e.currentTarget) return;
     if (e.key === "Enter" && enterable) {
       e.preventDefault();
       data.onenter(box);
@@ -167,12 +178,28 @@
       title={p.id === "do" ? "Drag to a node, a variable or an event: a new action" : portTitle(p)} />
   {/each}
   {#each rows.ins as p, i (`in:${p.id}`)}
-    <span class="pin-label in" style:top="{rowTop(i) - PORT_ROW / 2}px" style:height="{PORT_ROW}px" title={portTitle(p)}>{p.label}</span>
-    <Handle type="target" position={Position.Left} id={handleId(p)} class={pinOf(p)} style={pinStyle(p, rowTop(i))} isConnectable={data.editable} title={portTitle(p)} />
+    {@const f = face(p)}
+    <span class="pin-label in" style:top="{rowTop(i) - PORT_ROW / 2}px" style:height="{PORT_ROW}px" title={portTitle(p)}>{p.label}
+      {#if data.assign && p.dir === "in" && p.signal === "control"}
+        <button type="button" class="nodrag sound-control" aria-label={"Assign to "+p.label} onclick={e=>{e.stopPropagation();data.assign?.(box,p.id);}}>◎</button>
+      {:else if f && f.control !== "none" && (node?.soundModule || node?.exposedItems)}
+        <span class="nodrag nowheel sound-control"><FaceControl kind={f.control} label={p.label} spec={f.item}
+          value={Number(node.exposedItems?.[p.label]?.value ?? node.soundModule?.values?.[p.label] ?? f.item.default ?? 0)}
+          read={samples => data.readsound?.(box,p.label,samples)} change={v => data.onsound?.(box,p.label,v)} fire={() => data.onsound?.(box,p.label)}/></span>
+      {/if}
+    </span>
+    {#if f?.port !== false}<Handle type="target" position={Position.Left} id={handleId(p)} class={pinOf(p)} style={pinStyle(p, rowTop(i))} isConnectable={data.editable} title={portTitle(p)} />{/if}
   {/each}
   {#each rows.outs as p, i (`out:${p.id}`)}
-    <span class="pin-label out" style:top="{rowTop(i) - PORT_ROW / 2}px" style:height="{PORT_ROW}px" title={portTitle(p)}>{p.label}</span>
-    <Handle type="source" position={Position.Right} id={handleId(p)} class={pinOf(p)} style={pinStyle(p, rowTop(i))} isConnectable={data.editable} title={portTitle(p)} />
+    {@const f = face(p)}
+    <span class="pin-label out" style:top="{rowTop(i) - PORT_ROW / 2}px" style:height="{PORT_ROW}px" title={portTitle(p)}>{p.label}
+      {#if f && f.control !== "none" && (node?.soundModule || node?.exposedItems)}
+        <span class="nodrag nowheel sound-control"><FaceControl kind={f.control} label={p.label} spec={f.item}
+          value={Number(node.exposedItems?.[p.label]?.value ?? node.soundModule?.values?.[p.label] ?? f.item.default ?? 0)}
+          read={samples => data.readsound?.(box,p.label,samples)} change={v => data.onsound?.(box,p.label,v)} fire={() => data.onsound?.(box,p.label)}/></span>
+      {/if}
+    </span>
+    {#if f?.port !== false}<Handle type="source" position={Position.Right} id={handleId(p)} class={pinOf(p)} style={pinStyle(p, rowTop(i))} isConnectable={data.editable} title={portTitle(p)} />{/if}
   {/each}
   {#if displayRows.length}
     <span class="divider" style:top="{dividerTop}px" aria-hidden="true"></span>
@@ -190,6 +217,7 @@
 </div>
 
 <style>
+  .sound-control { pointer-events: auto; position: relative; z-index: 1; }
   /* The deck's node card (node_card.rs): radius 0.54rem, the control fill, one 1px border in the kind's colour at 55 %, no shadow */
   .box {
     position: relative; box-sizing: border-box; display: flex; flex-direction: column; border-radius: .54rem;

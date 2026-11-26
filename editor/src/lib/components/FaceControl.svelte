@@ -1,0 +1,61 @@
+<script lang="ts">
+  import type { FaceControl, InterfaceItem } from "@shared/types/sound";
+  import Knob from "#lib/components/Knob.svelte";
+  let { kind, label, spec, value, read, change, fire }: {
+    kind: FaceControl; label: string; spec: InterfaceItem; value: number;
+    read?: (samples?: Float32Array<ArrayBuffer>) => number | undefined; change: (value: number) => void; fire: () => void;
+  } = $props();
+  let canvas = $state<HTMLCanvasElement>();
+  const min = $derived(spec.min ?? (spec.direction === "out" ? -1 : 0)), max = $derived(spec.max ?? 1);
+  $effect(() => {
+    if (!["wave","scope","level","steps"].includes(kind)) return;
+    const samples = spec.signal === "audio" ? new Float32Array(256) : undefined;
+    const history = new Float32Array(36);
+    const timer = window.setInterval(() => {
+      if (!canvas) return;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
+      const v = read?.(samples) ?? value;
+      history.copyWithin(0, 1); history[history.length-1] = Math.max(0, Math.min(1, (v-min)/(max-min || 1)));
+      ctx.clearRect(0,0,72,16); ctx.fillStyle = ctx.strokeStyle = getComputedStyle(canvas).color;
+      if (kind === "level") ctx.fillRect(0,4,72*Math.min(1,Math.abs(v)),8);
+      else {
+        ctx.beginPath();
+        const trace = samples && (kind === "wave" || kind === "scope") ? samples : history;
+        trace.forEach((sample,i) => {
+          const y = trace === samples ? 0.5 + sample * 0.5 : sample;
+          const x = i * 72 / trace.length;
+          if (!i) ctx.moveTo(0,15-14*y);
+          else { if (kind === "steps") ctx.lineTo(x,15-14*history[i-1]); ctx.lineTo(x,15-14*y); }
+        });
+        ctx.stroke();
+        if (kind === "wave") {
+          ctx.lineTo(72,8); ctx.lineTo(0,8); ctx.closePath();
+          ctx.globalAlpha = .25; ctx.fill(); ctx.globalAlpha = 1;
+        }
+      }
+    }, 80);
+    return () => clearInterval(timer);
+  });
+</script>
+{#if kind === "knob"}
+  <Knob {label} {value} {min} {max} onchange={change}/>
+{:else if kind === "button"}
+  <button type="button" aria-label={"Fire "+label} onclick={fire}>▶</button>
+{:else if kind === "pills"}
+  <span class="pills">{#each [min,(min+max)/2,max] as choice}
+    <button type="button" aria-label={label+" "+choice} aria-pressed={value===choice} onclick={() => change(choice)}>{Number(choice.toFixed(2))}</button>
+  {/each}</span>
+{:else if kind === "toggle"}
+  <button type="button" aria-label={label} aria-pressed={value > (min+max)/2} onclick={() => change(value > (min+max)/2 ? min : max)}>{value > (min+max)/2 ? max : min}</button>
+{:else if kind === "scrub"}
+  <input type="number" aria-label={label} {min} {max} step="any" {value} onchange={e => Number.isFinite(e.currentTarget.valueAsNumber) && change(Math.max(min,Math.min(max,e.currentTarget.valueAsNumber)))}/>
+{:else if kind !== "none"}
+  <canvas bind:this={canvas} width="72" height="16" aria-label={label}></canvas>
+{/if}
+<style>
+  button, input, canvas { font: inherit; max-width: 3.5rem; height: 1rem; vertical-align: middle; }
+  .pills { display: inline-flex; }
+  .pills button { font-size: .65rem; padding: 0 .1rem; }
+  canvas { width: 2.5rem; }
+</style>

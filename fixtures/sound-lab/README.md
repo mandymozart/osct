@@ -26,3 +26,5 @@ until you rebuild it. Run these commands in a fresh PowerShell window at the rep
 $env:OSCT_CONTENT_DIR = 'fixtures/content'
 npm --prefix client run content
 ```
+
+Drag the round centre of either cross to turn its LFO frequency. Release it to spring back to the authored frequency. The two outputs still feed the claw’s pitch and pan.

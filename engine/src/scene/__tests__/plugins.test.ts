@@ -114,7 +114,9 @@ describe("a plugin's component on a node", () => {
     expect(instance.tune!({ ...entity, components: [{ type: "spin", degreesPerSecond: 0 }] })).toBe(false);
     expect(instance.tune!({ ...entity, components: [] })).toBe(false);
     expect(instance.tune!({ ...entity, components: [{ type: "spin" }, { type: "spin" }] })).toBe(false);
-    expect(tuned).toEqual([60, 0]);
+    instance.parameters![""]({ "spin.degreesPerSecond": 45 });
+    expect(tuned).toEqual([60, 0, 45]);
+    expect(entity.components![0].degreesPerSecond).toBe(30);
   });
 
   it("without a tune, equal parameters tune and changed ones rebuild; an unknown type is ignored with a warning", () => {
@@ -145,6 +147,8 @@ describe("a plugin's material layer on a node", () => {
     const mesh = instance.nodes![""].children[0] as Mesh;
     const material = mesh.material as ShaderMaterial;
     expect(material.uniforms.osctL0_opacity.value).toBe(0.5);
+    instance.parameters![""]({ "tint.opacity": 0.25 });
+    expect(material.uniforms.osctL0_opacity.value).toBe(0.25);
     expect(material.uniforms.osctL0_color.value.getHexString()).toBe("f3cc94");
     expect(material.fragmentShader).toContain("vec4 osctLayer0(vec4 rgba, vec2 uv, float time, vec3 color, float opacity) {\nreturn mix(rgba, vec4(color, rgba.a), opacity);\n}");
     expect(material.fragmentShader).toContain("gl_FragColor = osctLayer0(gl_FragColor, osctUv, osctTime, osctL0_color, osctL0_opacity);\n  #include <colorspace_fragment>");

@@ -1,5 +1,5 @@
 import { Box3, Group, Mesh, MeshBasicMaterial, Object3D, QuadraticBezierCurve3, SphereGeometry, TubeGeometry, Vector3 } from "three";
-import { soundModuleSpec, type SoundData, type SoundPort } from "@shared/types/sound";
+import { resolveSoundPort, soundModuleSpec, type SoundData, type SoundPort } from "@shared/types/sound";
 import type { SoundLive } from "../audio/sound";
 import type { SoundNode } from "./sound-nodes";
 
@@ -21,7 +21,7 @@ function endpoint(nodes: SoundNode[], port: SoundPort) {
       else {
         const bounds = new Box3();
         for (const name of pore.meshes ?? []) {
-          const mesh = object.getObjectByName(name);
+          const mesh = object.getObjectByName(name) ?? object.getObjectsByProperty("type","Mesh").find(m=>m.userData.name===name);
           if (mesh) bounds.expandByObject(mesh);
         }
         if (bounds.isEmpty()) return false;
@@ -42,8 +42,10 @@ export function soundHoses(scene: Object3D, nodes: SoundNode[], data: SoundData)
   const start = new Vector3(), end = new Vector3();
   const cables = data.links.flatMap(link => {
     if (!("item" in link.from)) return [];
-    const source = link.from;
-    const from = endpoint(nodes, source), to = endpoint(nodes, link.to);
+    const source = resolveSoundPort(link.from,data.compounds);
+    const dest = resolveSoundPort(link.to,data.compounds);
+    if (!source || !dest) return [];
+    const from = endpoint(nodes, source), to = endpoint(nodes, dest);
     if (!from || !to) return [];
     const module = nodes.find(node => node.address === source.at)!;
     const signal = soundModuleSpec(module.module.module)?.interface[source.item]?.signal;
@@ -57,7 +59,7 @@ export function soundHoses(scene: Object3D, nodes: SoundNode[], data: SoundData)
     for (const mesh of [hose, bubble, socket]) mesh.raycast = () => {};
     group.add(hose, bubble, socket);
     scene.add(group);
-    return [{ from, to, source, dest: link.to, group, bubble, socket, shell, light, phase: 0 }];
+    return [{ from, to, source, dest, group, bubble, socket, shell, light, phase: 0 }];
   });
   return {
     update(objectOf: (node: SoundNode) => Object3D | undefined, live: ReadonlyMap<string, SoundLive> | undefined, dt: number, now: number) {

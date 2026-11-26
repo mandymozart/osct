@@ -401,6 +401,32 @@ export class StageCore {
   }
 
   /** The object a pick stands for: the printed image, or the node's placement group */
+  soundMeshes(target: string, path: number[]) {
+    const result: { mesh: string; name: string; gesture?: string; spring?: boolean; range?: [number,number]; yItem?: string }[] = [];
+    this.arScene.inspect()?.nodeObject(target, path)?.traverse(o => {
+      if (o.type !== "Mesh" && o.type !== "SkinnedMesh") return;
+      result.push({ mesh: o.userData.name ?? o.name, name: o.userData.name ?? o.name, gesture: o.userData.gesture, spring: o.userData.spring, range:o.userData.range, yItem: o.userData.yItem });
+    });
+    return result;
+  }
+
+  pickSoundMesh(target: string, path: number[], pick: (name: string, point: [number, number, number]) => void) {
+    const clicked = (event: MouseEvent) => {
+      if (onAppUi(event)) return;
+      const view = this.arScene.inspect();
+      const object = view?.nodeObject(target, path);
+      if (!object || !view) return;
+      const rect = this.container.getBoundingClientRect();
+      this.raycaster.setFromCamera(new Vector2(2 * (event.clientX - rect.left) / rect.width - 1, 1 - 2 * (event.clientY - rect.top) / rect.height), view.camera);
+      const hit = this.raycaster.intersectObject(object, true).find(hit => hit.object.type === "Mesh" || hit.object.type === "SkinnedMesh");
+      if (!hit) return;
+      event.stopImmediatePropagation();
+      pick(hit.object.userData.name ?? hit.object.name, object.worldToLocal(hit.point.clone()).toArray());
+    };
+    this.container.addEventListener("click", clicked, true);
+    return () => this.container.removeEventListener("click", clicked, true);
+  }
+
   private pickedObject(pick: StagePick): Object3D | null {
     if (pick.printed) return this.tracker?.targetPlanes().find(plane => plane.userData.targetId === pick.targetId) ?? null;
     return this.arScene.inspect()?.nodeObject(pick.targetId, pick.path) ?? null;
@@ -1073,8 +1099,8 @@ export class StageCore {
     return this.arScene.inspect()?.fireSound?.(at, item, experience);
   }
 
-  soundValue(at: string, item: string, experience?: boolean): number | undefined {
-    return this.arScene.inspect()?.soundValue?.(at, item, experience);
+  soundValue(at: string, item: string, experience?: boolean, samples?: Float32Array<ArrayBuffer>): number | undefined {
+    return this.arScene.inspect()?.soundValue?.(at, item, experience, samples);
   }
 
   /** Milliseconds since the scene on the stage opened (or the game was reset) – the timeline's clock */

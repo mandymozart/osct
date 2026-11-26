@@ -1,4 +1,6 @@
-import { soundModuleSpec, type SoundData, type SoundEvent, type SoundLink, type SoundPort } from "@shared/types/sound";
+import { resolveSoundPort, soundModuleSpec, type SoundData, type SoundModuleData, type SoundEvent, type SoundLink, type SoundPort } from "@shared/types/sound";
+import { numericPassInputs, numericPluginInputs } from "@shared/types/plugin-inputs";
+import type { EntityData } from "@shared/types/game-config";
 import { soundNodes } from "@engine/scene/sound-nodes";
 import type { LogicContent } from "./project";
 import type { GraphEdge, GraphNode, PortSpec, View } from "./types";
@@ -12,16 +14,19 @@ export function projectSound(view: View, content: LogicContent): View {
   if (!sound) return view;
   const cards = new Map(view.nodes.map(node => [node.id, node]));
   const ports = new Map<string, [string, PortSpec]>();
-  const add = (id: string, at: string, type: string, label: string, far = false) => {
+  const add = (id: string, at: string, module: SoundModuleData, label: string, far = false) => {
+    const type = module.module;
     const spec = soundModuleSpec(type);
     if (!spec) return;
     const original = cards.get(id);
+    const face = (scene ? scene.canvas : content.canvas)?.faces?.[id]?.node;
     const items = Object.entries(spec.interface).map(([item, definition]): PortSpec => ({
       id: `sound:${item}`, label: item, signal: definition.signal, dir: definition.direction ?? "in",
       many: definition.accepts !== "one", sound: { at, item },
     }));
-    cards.set(id, original ? { ...original, ports: [...original.ports, ...items] }
-      : { id, kind: "node", label, detail: type, ports: items, pick: null, far, soundAddress: at });
+    items.sort((a,b) => (face?.[a.label]?.order ?? Object.keys(spec.interface).indexOf(a.label)) - (face?.[b.label]?.order ?? Object.keys(spec.interface).indexOf(b.label)));
+    cards.set(id, original ? { ...original, soundAddress: at, soundModule: module, face, ports: [...original.ports, ...items] }
+      : { id, kind: "node", label, detail: type, ports: items, pick: null, far, soundAddress: at, soundModule: module, face });
     for (const item of items) ports.set(portKey(item.sound!), [id, item]);
   };
   for (const target of scene?.targets ?? []) {
@@ -29,14 +34,42 @@ export function projectSound(view: View, content: LogicContent): View {
     for (const node of soundNodes(target.id, target.entity)) {
       const path = node.path ? node.path.split(".").map(Number) : [];
       const id = `node:${target.id}/${node.path}`;
-      add(id, node.address, node.module.module, node.data.name ?? node.module.module);
+      add(id, node.address, node.module, node.data.name ?? node.module.module);
       const card = cards.get(id);
       if (card && !card.pick) cards.set(id, { ...card, pick: { kind: "node", target: target.id, path } });
     }
   }
-  for (const [id, module] of Object.entries(sound.modules)) add(`sound:${id}`, id, module.module, id);
-  if (scene) add("sound:page", "page", "bus", scene.label || "Page", true);
-  add("sound:master", "master", "master", "Master", !!scene);
+  const addPluginInputs = (target: string, node: EntityData, path: number[]) => {
+    const params = numericPluginInputs(node,content.plugins);
+    const id = "node:" + target + "/" + path.join(".");
+    const address = target + (path.length ? "/" + path.join(".") : "");
+    if (Object.keys(params).length) {
+      const card: GraphNode = cards.get(id) ?? {id,kind:"node",label:node.name ?? node.type,detail:node.type,ports:[],pick:{kind:"node",target,path}};
+      const pins = [...card.ports];
+      for (const [name,item] of Object.entries(params)) {
+        const pinId = "p:" + name, index = pins.findIndex(p=>p.id===pinId);
+        const end = {at:address+"@params",item:name};
+        const port: PortSpec = { ...pins[index],id:pinId,label:pins[index]?.label ?? name,dir:"in",signal:"control",
+          kind:"param",type:{kind:item.integer?"integer":"number",min:item.min!,max:item.max!},sound:end,many:true };
+        if (index < 0) pins.push(port); else pins[index] = port;
+        ports.set(portKey(end),[id,port]);
+      }
+      cards.set(id,{...card,ports:pins});
+    }
+    node.children?.forEach((child,i)=>addPluginInputs(target,child,[...path,i]));
+  };
+  for (const target of scene?.targets ?? []) if (target.entity) addPluginInputs(target.id,target.entity,[]);
+  for (const [at, pass] of numericPassInputs(scene?.passes ?? content.passes, content.plugins)) {
+    const id = "sound:" + at;
+    const pins = Object.keys(pass.items).map((item): PortSpec => ({
+      id: "p:" + item, label: item, signal: "control", dir: "in", many: true, sound: { at, item }
+    }));
+    cards.set(id, { id, label: pass.type, kind: "node", detail: "Post-processing", pick: null, ports: pins });
+    for (const pin of pins) ports.set(portKey(pin.sound!), [id, pin]);
+  }
+  for (const [id, module] of Object.entries(sound.modules)) add(`sound:${id}`, id, module, id);
+  if (scene) add("sound:page", "page", { module: "bus" }, scene.label || "Page", true);
+  add("sound:master", "master", { module: "master" }, "Master", !!scene);
   const edges: GraphEdge[] = [];
   sound.links.forEach((link, index) => {
     const key = portKey(link.from);
@@ -56,6 +89,12 @@ export function projectSound(view: View, content: LogicContent): View {
       home: null, sound: link,
     });
   });
+  if (scene) for (const [event, item, label] of [["targetFound","resume","First found"],["targetLost","hold","Last lost"]]) {
+    if (sound.links.some(link => link.to.at === "page" && link.to.item === item)) continue;
+    const id = "sound:default:" + item;
+    cards.set(id,{id,kind:"event",label,detail:"Tracking",pick:null,ports:[{id:"out",dir:"out",label:event,signal:"event",sound:{event}}]});
+    edges.push({id,from:[id,"out"],to:["sound:page","sound:"+item],signal:"event",label:"default",home:null});
+  }
   return { ...view, nodes: [...cards.values()], edges: [...view.edges, ...edges] };
 }
 
@@ -65,6 +104,11 @@ export function connectSound(sound: SoundData, source: PortSpec, target: PortSpe
   const from = source.sound;
   const link: SoundLink = { from, to, ...(target.signal === "control" ? { depth: 1 } : {}) };
   if (sound.links.some(prior => portKey(prior.from) === portKey(from) && portKey(prior.to) === portKey(to))) return sound;
-  const links = target.many ? sound.links : sound.links.filter(prior => portKey(prior.to) !== portKey(to));
+  const destination = resolveSoundPort(to, sound.compounds);
+  if (!destination) return;
+  const links = target.many ? sound.links : sound.links.filter(prior => {
+    const end = resolveSoundPort(prior.to, sound.compounds);
+    return end?.at !== destination.at || end.item !== destination.item;
+  });
   return { ...sound, links: [...links, link] };
 }

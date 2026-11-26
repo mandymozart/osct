@@ -107,6 +107,7 @@ export type ComponentParamSpec = ParamText & ({
 	default: string;
 } | {
 	kind: "number";
+	ui?: "scrub" | "knob" | "slider";
 	default: number;
 	min: number;
 	max: number;
@@ -262,6 +263,26 @@ interface MaterialData {
 	type: string;
 	params?: Record<string, unknown>;
 }
+declare const FACE_CONTROLS: readonly [
+	"none",
+	"knob",
+	"scrub",
+	"button",
+	"pills",
+	"toggle",
+	"wave",
+	"scope",
+	"level",
+	"steps"
+];
+type FaceControl = typeof FACE_CONTROLS[number];
+interface FaceItem {
+	control: FaceControl;
+	port: boolean;
+	order: number;
+	section?: string;
+}
+type FacePatch = Record<string, Partial<FaceItem>>;
 interface SoundModuleData {
 	module: string;
 	values?: Record<string, number | string | boolean>;
@@ -278,8 +299,19 @@ interface SoundLink {
 	from: SoundPort | SoundEvent;
 	to: SoundPort;
 	depth?: number;
+	/** Destination units at the low and high ends of the source control. */
+	range?: [
+		number,
+		number
+	];
+	curve?: "linear" | "ease-in" | "ease-out";
+}
+interface SoundCompound {
+	members: string[];
+	interface: Record<string, SoundPort>;
 }
 interface SoundData {
+	compounds?: Record<string, SoundCompound>;
 	modules: Record<string, SoundModuleData>;
 	links: SoundLink[];
 }
@@ -292,6 +324,10 @@ declare const BEHAVIOUR_SCOPES: readonly [
 type BehaviourScope = (typeof BEHAVIOUR_SCOPES)[number];
 type BehaviourValue = string | number | boolean;
 interface LogicCanvas {
+	faces?: Record<string, {
+		node?: FacePatch;
+		inspector?: FacePatch;
+	}>;
 	groups?: LogicCanvasGroup[];
 	notes?: LogicCanvasNote[];
 	folds?: string[];

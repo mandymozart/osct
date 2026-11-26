@@ -1,4 +1,5 @@
-import type { SoundNodes } from "../types/sound";
+import { numericPassInputs, numericPluginInputs } from "../types/plugin-inputs";
+import type { SoundNodes, InterfaceItem } from "../types/sound";
 /**
  * Runtime type guards for the game configuration contract (`shared/types/game-config.ts`).
  *
@@ -342,19 +343,26 @@ export function assertGameConfiguration(raw: unknown, options: GuardOptions = {}
   const targetIds = new Set<string>();
   /** Each target's scene (its entry's) – a scene's rules name their own scene's targets */
   const targetScenes = new Map<string, string>();
-  const sceneSoundNodes = new Map<string, { modules: Map<string, string>; addresses: Set<string> }>();
-  const experienceSoundNodes = { modules: new Map<string, string>(), addresses: new Set<string>() };
+  const sceneSoundNodes = new Map<string, { modules: Map<string, string>; addresses: Set<string>; parameters: Map<string,Record<string,InterfaceItem>> }>();
+  const experienceSoundNodes = { parameters:new Map<string,Record<string,InterfaceItem>>(), modules: new Map<string, string>(), addresses: new Set<string>() };
+  const withPasses = (nodes: SoundNodes, passes: unknown): SoundNodes => {
+    const parameters = new Map(nodes.parameters);
+    for (const [address, pass] of numericPassInputs(passes, root.plugins)) parameters.set(address, pass.items);
+    return { ...nodes, parameters };
+  };
   const emptySoundNodes: SoundNodes = { modules: new Map(), addresses: new Set() };
   const collectSoundNodes = (
     node: unknown, target: string, scene: string, indices: number[] = [], depth = 0,
   ) => {
     if (depth > MAX_NODE_DEPTH) return;
     const address = indices.length ? `${target}/${indices.join(".")}` : target;
-    const scope = sceneSoundNodes.get(scene) ?? { modules: new Map<string, string>(), addresses: new Set<string>() };
+    const scope = sceneSoundNodes.get(scene) ?? { parameters:new Map<string,Record<string,InterfaceItem>>(), modules: new Map<string, string>(), addresses: new Set<string>() };
     sceneSoundNodes.set(scene, scope);
     scope.addresses.add(address);
     experienceSoundNodes.addresses.add(address);
     if (!isObject(node)) return;
+    const params = numericPluginInputs(node,root.plugins);
+    if (Object.keys(params).length) scope.parameters.set(address + "@params",params);
     const component = Array.isArray(node.components)
       ? node.components.find(item => isObject(item) && item.type === "sound") : undefined;
     if (component && typeof component.module === "string") {
@@ -436,12 +444,12 @@ export function assertGameConfiguration(raw: unknown, options: GuardOptions = {}
   });
 
   if (experience?.logic !== undefined) {
-    problems.push(...logicProblems(experience.logic, "experience.logic", "experience", experienceSoundNodes));
+    problems.push(...logicProblems(experience.logic, "experience.logic", "experience", withPasses(experienceSoundNodes, experience.passes)));
   }
   if (Array.isArray(root.scenes)) root.scenes.forEach((scene, i) => {
     if (isObject(scene) && scene.logic !== undefined) {
       const nodes = typeof scene.id === "string" ? sceneSoundNodes.get(scene.id) : undefined;
-      problems.push(...logicProblems(scene.logic, `scenes[${i}].logic`, "scene", nodes ?? emptySoundNodes));
+      problems.push(...logicProblems(scene.logic, `scenes[${i}].logic`, "scene", withPasses(nodes ?? emptySoundNodes, scene.passes ?? experience?.passes)));
     }
   });
 

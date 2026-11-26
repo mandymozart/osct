@@ -44,7 +44,7 @@ import { CAMEL_CASE_NAME, isObject } from "../guards/primitives";
  */
 export type ComponentParamSpec = ParamText & (
   | { kind: "color"; default: string }
-  | { kind: "number"; default: number; min: number; max: number; step?: number; unit?: string; slider?: readonly [number, number]; integer?: boolean }
+  | { kind: "number"; ui?: "scrub" | "knob" | "slider"; default: number; min: number; max: number; step?: number; unit?: string; slider?: readonly [number, number]; integer?: boolean }
   | { kind: "choice"; options: readonly string[]; default: string }
   | { kind: "boolean"; default: boolean }
   | { kind: "string"; default: string }
@@ -360,6 +360,7 @@ export const paramSpecProblems = (type: string, params: Record<string, unknown>)
           problems.push(`${at}: a number needs min ≤ default ≤ max`);
           break;
         }
+        if (p.ui !== undefined && !["scrub","knob","slider"].includes(String(p.ui))) problems.push(`${at}: unknown numeric control`);
         const [min, max, slider] = [p.min, p.max, p.slider];
         if (slider !== undefined && !(Array.isArray(slider) && slider.length === 2 && slider.every(n => typeof n === "number") && min <= slider[0] && slider[0] < slider[1] && slider[1] <= max)) {
           problems.push(`${at}: slider is the soft range [lo, hi] with min ≤ lo < hi ≤ max`);

@@ -666,6 +666,7 @@ const canvasHome = (context: Exclude<Context, { level: "group" }>): { doc: "scen
 /** A canvas without its empty fields; undefined when nothing is left */
 const leanCanvas = (canvas: LogicCanvas): LogicCanvas | undefined => {
   const next: LogicCanvas = {};
+  if (canvas.faces && Object.keys(canvas.faces).length) next.faces = canvas.faces;
   if (canvas.groups?.length) next.groups = canvas.groups;
   if (canvas.notes?.length) next.notes = canvas.notes;
   if (canvas.folds?.length) next.folds = canvas.folds;

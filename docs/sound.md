@@ -44,4 +44,8 @@ of a link have pores, a hose joins them on stage. Pressing an event pore fires i
 Reader interactions do not save changes to the draft.
 
 Run the local [sound lab](../fixtures/sound-lab/README.md) to try the video, sampler, modulation, and ducking together.
-Module interiors, face creation and mapping, and body gestures beyond press are subsequent work.
+Select sound cards and choose **Create node face from selection** to make a module. Enter its card to see the members and the two Interface borders. Drag a border wire to change which member supplies an exposed port. Node and Inspector face settings are stored as differences from the module defaults in the Logic canvas.
+
+Use **Assign to controls** on a control source to feed several inputs. Each control wire has its own depth, range and curve. Macro outputs, LFOs and the two axes of a stick can also feed numeric settings on plugin nodes, components, materials and post-processing passes. A pass takes its values through its live update hook. A numeric plugin spec can request a scrub field, slider or knob.
+
+In the body face, choose an Interface item and pick the meshes for its zone. Choose a gesture, bounds, and optionally a spring return or animation clip. Name Blender meshes `pore.<signal>.<name>` and actions `drive.<name>` to get mapping suggestions. Scrubbed clips contribute offsets from their first frame, so two controls can animate the same part.

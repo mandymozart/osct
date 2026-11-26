@@ -8,6 +8,16 @@ Sections per version: *Added*, *Changed*, *Fixed*, *Removed* (only those that ap
 1.1.2 are in the git history.
 
 
+## 6.27.0 – 2026-11-26
+
+### Added
+
+- Sound module interiors, editable card and Inspector faces, mesh-based body controls and animation drives. Macros and XY controls can feed multiple inputs through individual ranges and curves, including numeric plugin settings (#386).
+
+### Changed
+
+- Reader feedback and scene sound share a browser audio context.
+
 ## 6.26.0 – 2026-11-26
 
 ### Added

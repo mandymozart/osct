@@ -61,6 +61,8 @@ export interface NodeTimeline {
   play(clip?: string): void;
   pause(): void;
   seek(time: number): void;
+  drive?(name: string, fraction: number): void;
+  triggerDrive?(name: string): void;
 }
 
 /** The running scene opened for editor tools: three.js objects, the canvas, a frame hook, a hit test */
@@ -77,7 +79,7 @@ export interface SceneInspection {
   /** Tap a found target's entity without aiming at it – the same path as the reader's tap (`onTap`, `targetTapped`); false when nothing was tapped (not found, no entity, the scene not running) */
   tap(targetId: string): boolean;
   fireSound?(at: string, item: string, experience?: boolean): Promise<void>;
-  soundValue?(at: string, item: string, experience?: boolean): number | undefined;
+  soundValue?(at: string, item: string, experience?: boolean, samples?: Float32Array<ArrayBuffer>): number | undefined;
   /** The timeline of a model node (its clips), null for other nodes or before it is built */
   nodeTimeline(targetId: string, path: number[]): NodeTimeline | null;
 }

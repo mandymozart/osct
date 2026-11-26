@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Knob from "./Knob.svelte";
   import Icon from "./Icon.svelte";
   import { parseNumber } from "#lib/values.js";
 
@@ -11,6 +12,7 @@
    */
   interface Props {
     value: number;
+    ui?: "scrub" | "knob" | "slider";
     min?: number;
     max?: number;
     step?: number;
@@ -30,7 +32,7 @@
     oninput?: (value: number) => void;
     onchange?: (value: number) => void;
   }
-  let { value, min, max, step = 1, fallback, unit = "", prefix = "", label, strict = false, positive = false, integer = false, disabled = false, oninput, onchange }: Props = $props();
+  let { value, ui, min, max, step = 1, fallback, unit = "", prefix = "", label, strict = false, positive = false, integer = false, disabled = false, oninput, onchange }: Props = $props();
 
   const SCRUB_START_PX = 4;
   const PX_PER_STEP = 2;
@@ -161,6 +163,12 @@
     if (changed) oninput?.(value);
   };
 </script>
+{#if ui === "knob" && min !== undefined && max !== undefined && !disabled}
+  <Knob {value} {min} {max} {label} {step} onchange={v=>{oninput?.(v);onchange?.(v);}}/>
+{:else if ui === "slider" && min !== undefined && max !== undefined}
+  <input type="range" {min} {max} {step} {disabled} {value} aria-label={label} oninput={e=>oninput?.(e.currentTarget.valueAsNumber)} onchange={e=>onchange?.(e.currentTarget.valueAsNumber)} />
+{:else}
+
 
 <span class="scrub" class:disabled>
   <span class="frame" role="group" aria-label={label} class:scrubbing class:typing onpointerdown={onPointerDown} onpointermove={onPointerMove} onpointerup={onPointerUp} onpointercancel={onPointerUp}>
@@ -176,6 +184,8 @@
   </span>
   {#if problem}<span class="problem">{problem}</span>{/if}
 </span>
+
+{/if}
 
 <style>
   .scrub { display: inline-flex; flex-direction: column; min-width: 0; }

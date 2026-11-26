@@ -1,3 +1,4 @@
+import { acquireAudio, type AudioLease } from "@engine/audio/context";
 import { isObject } from "@shared/guards/game-config";
 
 /**
@@ -57,8 +58,7 @@ export class FeedbackService {
   }
 
   private settings: FeedbackSettings = this.loadSettings();
-  private context: AudioContext | null = null;
-  private buffers = new Map<FeedbackEvent, Promise<AudioBuffer | null>>();
+  private audio?: AudioLease;
   private lastPlayed = new Map<string, number>();
   private switchLabel: HTMLLabelElement | null = null;
   private listening = false;
@@ -147,54 +147,18 @@ export class FeedbackService {
     this.switchLabel.click();
   }
 
-  private audioContext(): AudioContext | null {
-    if (this.context) return this.context;
-    const Context = typeof window !== "undefined"
-      ? window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
-      : undefined;
-    if (!Context) return null;
-    this.context = new Context();
-    return this.context;
-  }
-
-  /** First pointer-down: creates and resumes the audio context (requires a user gesture) and preloads the sounds */
   private unlockAudio = (): void => {
-    const context = this.audioContext();
-    if (!context) return;
-    if (context.state === "suspended") void context.resume().catch(() => undefined);
-    FEEDBACK_EVENTS.forEach(event => void this.buffer(event));
-    if (context.state === "running") document.removeEventListener("pointerdown", this.unlockAudio, { capture: true });
+    this.audio ??= acquireAudio();
+    if (!this.audio) return;
+    const { sample } = this.audio;
+    void this.audio.unlock().catch(() => undefined);
+    for (const event of FEEDBACK_EVENTS) void sample(soundUrl(event)).catch(error => console.warn("[Feedback]", error));
+    if (this.audio.running) document.removeEventListener("pointerdown", this.unlockAudio, { capture: true });
   };
 
-  private buffer(event: FeedbackEvent): Promise<AudioBuffer | null> {
-    let buffer = this.buffers.get(event);
-    if (!buffer) {
-      const context = this.audioContext();
-      buffer = !context
-        ? Promise.resolve(null)
-        : fetch(soundUrl(event))
-            .then(response => (response.ok ? response.arrayBuffer() : Promise.reject(new Error(`${response.status}`))))
-            .then(data => context.decodeAudioData(data))
-            .catch(error => {
-              console.warn(`[Feedback] Sound "${event}" not loaded:`, error);
-              return null;
-            });
-      this.buffers.set(event, buffer);
-    }
-    return buffer;
-  }
-
   private async playSound(event: FeedbackEvent): Promise<void> {
-    const context = this.context; // null until the first gesture: stay silent
-    if (!context || context.state !== "running") return;
-    const buffer = await this.buffer(event);
-    if (!buffer) return;
-    const source = context.createBufferSource();
-    const gain = context.createGain();
-    gain.gain.value = VOLUME[event];
-    source.buffer = buffer;
-    source.connect(gain).connect(context.destination);
-    source.start();
+    try { await this.audio?.play(soundUrl(event), VOLUME[event]); }
+    catch (error) { console.warn("[Feedback]", error); }
   }
 
   private handleClick = (event: Event): void => {

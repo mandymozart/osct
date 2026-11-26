@@ -24,10 +24,11 @@ export function hitSoundPore(
   objectOf: (node: SoundNode) => Object3D | undefined,
   camera: Camera,
   point: Vector2,
-): { at: string; item: string } | undefined {
+  mode: "press" | "drag" = "press",
+): { at: string; item: string; point: Vector3; pore: SoundPore; node: SoundNode } | undefined {
   const ray = new Raycaster();
   ray.setFromCamera(point, camera);
-  let best: { at: string; item: string; distance: number } | undefined;
+  let best: { at: string; item: string; point: Vector3; pore: SoundPore; node: SoundNode; distance: number } | undefined;
   for (const node of nodes) {
     const object = node.pores.length ? objectOf(node) : undefined;
     if (!object) continue;
@@ -36,10 +37,14 @@ export function hitSoundPore(
     for (const hit of hits) {
       if (!hit.object.visible || (best && best.distance <= hit.distance)) continue;
       const local = object.worldToLocal(hit.point.clone());
-      const pore = node.pores.find(pore => soundModuleSpec(node.module.module)?.interface[pore.item]?.signal === "event" && (
-        pore.meshes?.includes(hit.object.name) ||
-        (pore.point && pore.radius && local.distanceTo(new Vector3(...pore.point)) <= pore.radius)));
-      if (pore) best = { at: node.address, item: pore.item, distance: hit.distance };
+      const pore = node.pores.find(pore => {
+        const event = soundModuleSpec(node.module.module)?.interface[pore.item]?.signal === "event";
+        const gesture = pore.gesture ?? (event ? "press" : undefined);
+        if (!gesture || (gesture === "press") !== (mode === "press")) return false;
+        return (pore.meshes?.includes(hit.object.name) || pore.meshes?.includes(hit.object.userData.name)) ||
+          (!!pore.point && !!pore.radius && local.distanceTo(new Vector3(...pore.point)) <= pore.radius);
+      });
+      if (pore) best = { at: node.address, item: pore.item, point:hit.point.clone(), pore, node, distance: hit.distance };
     }
   }
   return best;

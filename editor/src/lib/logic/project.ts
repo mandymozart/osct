@@ -66,6 +66,7 @@ export interface LogicEntry {
 
 /** A scene as the editor's draft holds it (`content.scenes`, the engine's `Scene`) */
 export interface LogicScene {
+  passes?: readonly import("@shared/types/passes").PassData[];
   id: string;
   label: string;
   group?: string;
@@ -79,6 +80,7 @@ export interface LogicScene {
 }
 
 export interface LogicContent {
+  passes?: readonly import("@shared/types/passes").PassData[];
   /** The scenes in order */
   scenes: readonly LogicScene[];
   groups?: readonly GroupData[];
