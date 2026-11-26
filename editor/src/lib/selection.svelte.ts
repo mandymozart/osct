@@ -11,6 +11,7 @@ import { added, allItems, extended, inverted, itemKey, itemOf, itemSelection, ty
  */
 class Selection implements SelectionState {
   target = $state<string | null>(null);
+  sound = $state<{ at: string; scene?: string } | null>(null);
   node = $state<number[]>([]);
   onTarget = $state(true);
   /** The scene is selected (the tree's top row, or nothing else): the Inspector shows it */
@@ -58,6 +59,13 @@ class Selection implements SelectionState {
     this.set({ target: null, node: [], onTarget: true, experience: true });
   }
 
+  selectSound(at: string, scene?: string): void {
+    if (scene) this.selectScene();
+    else this.selectExperience();
+    this.sound = { at, scene };
+    this.reveal += 1;
+  }
+
   /** A group of scenes: its label, its scenes and targets in the Inspector, nothing on the stage */
   selectGroup(group: string): void {
     this.set({ target: null, node: [], onTarget: true, group });
@@ -94,6 +102,7 @@ class Selection implements SelectionState {
   }
 
   private assign(next: SelectionState): void {
+    this.sound = null;
     const settled = settledSelection(next);
     this.target = settled.target;
     this.node = settled.node;

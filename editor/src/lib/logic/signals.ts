@@ -55,7 +55,9 @@ export const deckSignal = (signal: Signal, type?: PortType, kind?: PortKind): De
   if (kind === "action") return "event";
   switch (signal) {
     case "event":
-      return "event";
+    case "audio":
+    case "control":
+      return signal;
     case "value":
       return type?.kind === "boolean" ? "vote" : "control";
     case "node":

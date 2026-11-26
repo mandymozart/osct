@@ -1,3 +1,5 @@
+import type { SoundData } from "@shared/types/sound";
+import { projectSound } from "./sound";
 import {
   BEHAVIOUR_CORE_EVENTS, BEHAVIOUR_TYPE, behaviourRules, declaredUses, isBehaviourNodeEvent,
   type BehaviourAction, type BehaviourRule, type BehaviourScope, type EntityData, type GroupData, type LogicCanvas, type PluginData,
@@ -73,6 +75,7 @@ export interface LogicScene {
   rules?: readonly BehaviourRule[];
   /** The scene's canvas (`SceneData.logic.canvas`): the ports exposed on its boxes (schema 5.1) */
   canvas?: LogicCanvas;
+  sound?: SoundData;
 }
 
 export interface LogicContent {
@@ -89,6 +92,7 @@ export interface LogicContent {
   variables?: Readonly<Record<string, VariableDeclaration>>;
   /** The experience's canvas (`ExperienceData.logic.canvas`) */
   canvas?: LogicCanvas;
+  sound?: SoundData;
 }
 
 export interface ProjectOptions {
@@ -97,7 +101,7 @@ export interface ProjectOptions {
 }
 
 const CORE = BEHAVIOUR_CORE_EVENTS as readonly string[];
-const BUILT_IN_COMPONENTS = [BEHAVIOUR_TYPE, "animation"];
+const BUILT_IN_COMPONENTS = [BEHAVIOUR_TYPE, "animation", "sound"];
 const EMPTY_CANVAS = () => ({ nodes: [], wires: [] });
 
 const pathKey = (target: string, path: readonly number[]) => `${target}/${path.join(".")}`;
@@ -954,8 +958,8 @@ export const experienceProblems = (content: LogicContent, options: ProjectOption
 export const project = (content: LogicContent, context: Context, { registry = coreRegistry }: ProjectOptions = {}): View => {
   const uses = usesOf(content);
   switch (context.level) {
-    case "experience": return experienceView(content, context, uses, registry);
+    case "experience": return projectSound(experienceView(content, context, uses, registry), content);
     case "group": return groupView(content, context, uses, registry);
-    default: return sceneView(content, context, uses, registry);
+    default: return projectSound(sceneView(content, context, uses, registry), content);
   }
 };

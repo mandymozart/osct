@@ -2130,6 +2130,24 @@ try {
     unset($noBook['experience']['book']);
     [$status] = call($api, 'POST', '/editor/import/preview', ['configuration' => $noBook], $editor);
     check($status === 200, 'a configuration without a printed book passes the import check');
+
+    $withSound = $configuration;
+    $withSound['version']['schema'] = current_schema();
+    $withSound['experience']['logic'] = [
+        'rules' => [],
+        'sound' => [
+            'modules' => ['sample' => ['module' => 'sampler']],
+            'links' => [
+                ['from' => ['event' => 'targetFound'], 'to' => ['at' => 'sample', 'item' => 'trigger']],
+                ['from' => ['at' => 'sample', 'item' => 'out'], 'to' => ['at' => 'master', 'item' => 'in']],
+            ],
+        ],
+    ];
+    [$status] = call($api, 'POST', '/editor/import/preview', ['configuration' => $withSound], $editor);
+    check($status === 200, 'an import can carry a sound network');
+    $withSound['experience']['logic']['sound']['links'][0]['depth'] = 2;
+    [$status, $data] = call($api, 'POST', '/editor/import/preview', ['configuration' => $withSound], $editor);
+    check($status === 400 && $data['error']['code'] === 'invalid-configuration', 'an out-of-range sound link depth is refused');
     foreach ([['author', 'Someone'], ['publisher', 'Building Fictions'], ['sourceOfTruth', 'digital']] as [$key, $value]) {
         $badConfig = $configuration;
         $badConfig['experience'][$key] = $value;

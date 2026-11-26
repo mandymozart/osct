@@ -2,6 +2,7 @@
   /** A gesture's target on the canvas: a box, a wire (by the view's edge id) or the empty canvas */
   export type CanvasTarget =
     | { kind: "box"; box: import("#lib/logic/flow.js").FlowBox }
+    | { kind: "pin"; box: string; port: string; dir: "in" | "out" }
     | { kind: "wire"; edge: string; label: string }
     | { kind: "pane" }
     /** A group's frame head (#334) */
@@ -14,7 +15,7 @@
   import { SelectionMode, SvelteFlow, type Edge, type Node } from "@xyflow/svelte";
   import LogicViewControls from "./LogicViewControls.svelte";
   import "@xyflow/svelte/dist/base.css";
-  import { NOTE_NODE, frameOf, type Flow, type FlowBox, type FlowNote } from "#lib/logic/flow.js";
+  import { NOTE_NODE, frameOf, handleId, type Flow, type FlowBox, type FlowNote } from "#lib/logic/flow.js";
   import { GRID } from "#lib/logic/signals.js";
   import type { LiveState } from "#lib/logic/live.js";
   import LogicBox, { type LogicBoxData } from "./LogicBox.svelte";
@@ -371,6 +372,9 @@
         const box = boxOf(node);
         const note = noteOf(node);
         const at = point(event);
+        const handle = (event.target as Element | null)?.closest(".svelte-flow__handle")?.getAttribute("data-handleid");
+        const port = box?.ports.find(port => handleId(port) === handle && port.id.startsWith("sound:"));
+        if (box && port) return onmenu(at, { kind: "pin", box: box.id, port: port.id, dir: port.dir });
         onmenu(at, box ? { kind: "box", box } : note ? { kind: "note", note } : { kind: "pane" }, toFlow?.(at));
       }}
       onedgecontextmenu={({ edge, event }) => { event.preventDefault(); const w = wireOf(edge.id); if (w) onmenu(point(event), { kind: "wire", edge: w.edge, label: w.label }); }}

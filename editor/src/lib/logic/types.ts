@@ -1,3 +1,4 @@
+import type { SoundEvent, SoundLink, SoundPort } from "@shared/types/sound";
 import type { BehaviourAction } from "@engine/types";
 
 /**
@@ -13,7 +14,7 @@ import type { BehaviourAction } from "@engine/types";
  * What flows along an edge and through a port (a subset of SCUTOONS' deck-kit `Signal`, same names); `media` (#334 L-T6) is a
  * file – a picture, a sound, a video, a model (SCUTOONS' `Picture` / `Audio`)
  */
-export type Signal = "event" | "value" | "node" | "scene" | "address" | "far" | "media";
+export type Signal = "event" | "value" | "node" | "scene" | "address" | "far" | "media" | "audio" | "control";
 
 /**
  * The type of a port that comes from a spec (B8, research §5.9.3): a parameter's kind with its hard limits or options, a
@@ -49,6 +50,7 @@ export interface PortSpec {
   owner?: string;
   /** Hidden on the box until it is wired or exposed (the Blender way – unused ports hide) */
   hidden?: boolean;
+  sound?: SoundPort | SoundEvent;
 }
 
 /** The families of node types; `free` is room for canvas nodes that no document projects (§5.7, none yet) */
@@ -108,6 +110,7 @@ export interface GraphNode {
   /** The smaller second line: whose event, whose rule, the scopes a variable is set in, what a plugin is */
   detail: string;
   ports: PortSpec[];
+  soundAddress?: string;
   pick: LogicPick | null;
   /** The level a double-click opens (a group, a scene, an entity) */
   enter?: Context;
@@ -164,6 +167,7 @@ export interface GraphEdge {
    * a stub at the border) – the live feedback lights it when one of them fires or changes (`live.ts`, #334)
    */
   names?: readonly string[];
+  sound?: SoundLink;
 }
 
 /** An edge leaving the level: drawn at its border, named by its far end; following it opens `far` */

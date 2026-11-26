@@ -300,6 +300,22 @@ export class ArScene implements IArScene {
     const anchor = this.content?.anchors.find(a => a.target.id === targetId);
     if (!anchor) return;
     this.rebuildOverride(anchor, targetId);
+    if (this.content && (this.sceneSoundData || entity?.components?.some(component => component.type === "sound"))) {
+      const before = this.audioNodes.filter(node => node.target === targetId);
+      const data = this.entityOf(anchor.target);
+      const after = data ? soundNodes(targetId, data) : [];
+      const sameGraph = before.length === after.length && after.every((node, i) =>
+        node.address === before[i].address && node.module.module === before[i].module.module &&
+        node.module.values?.sample === before[i].module.values?.sample);
+      if (sameGraph) {
+        this.audioNodes = [...this.audioNodes.filter(node => node.target !== targetId), ...after];
+        for (const node of after) this.sceneSound?.tune(node.address, node.module.values ?? {});
+      } else {
+        this.sceneSound?.dispose();
+        this.sceneSound = undefined;
+        this.openSceneSound(this.content.sceneId);
+      }
+    }
     // A file the scene's content does not have (the editor's library, a new node): the entity shows at once as far
     // as it can (a placeholder for a model), the file loads, then the entity is built again with it
     const missing = entityAssets(entity ?? undefined).filter(asset => !this.assets.knows(asset.id));
@@ -891,6 +907,11 @@ export class ArScene implements IArScene {
       nodeTimeline: (targetId, path) => this.content?.anchors.find(a => a.target.id === targetId)?.entity?.timelines?.[path.join(".")] ?? null,
       hitTest: (clientX, clientY) => this.hitTest(clientX, clientY),
       tap: targetId => this.tapTarget(targetId),
+      fireSound: async (at, item, experience) => {
+        await this.unlockSound();
+        (experience ? this.experienceSound : this.sceneSound)?.fire(at, item);
+      },
+      soundValue: (at, item, experience) => (experience ? this.experienceSound : this.sceneSound)?.live.get(at)?.values[item],
     };
   }
 

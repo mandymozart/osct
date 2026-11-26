@@ -1069,6 +1069,14 @@ export class StageCore {
     return this.arScene.inspect()?.tap(targetId) ?? false;
   }
 
+  fireSound(at: string, item: string, experience?: boolean): Promise<void> | undefined {
+    return this.arScene.inspect()?.fireSound?.(at, item, experience);
+  }
+
+  soundValue(at: string, item: string, experience?: boolean): number | undefined {
+    return this.arScene.inspect()?.soundValue?.(at, item, experience);
+  }
+
   /** Milliseconds since the scene on the stage opened (or the game was reset) – the timeline's clock */
   elapsed(): number {
     return performance.now() - this.sceneOpenedAt;

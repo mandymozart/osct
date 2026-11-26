@@ -1,4 +1,7 @@
 <script lang="ts">
+  import { soundModuleSpec, type SoundComponentData, type SoundLink } from "@shared/types/sound";
+  import SoundModuleFields from "./SoundModuleFields.svelte";
+  import { soundNodes } from "@engine/scene/sound-nodes";
   import { untrack } from "svelte";
   import { autosave } from "#lib/autosave.svelte.js";
   import { baselineOf, differsFromBaseline } from "#lib/baselines.js";
@@ -168,7 +171,7 @@
 
   // The rows and the addable components follow the registry: a plugin's Run registers new types
   const rows = $derived.by(() => { void plugins.version; return current ? valueRows(current, uniformScale) : []; });
-  const addable = $derived.by(() => { void plugins.version; return current ? componentTypesFor(current.type) : []; });
+  const addable = $derived.by(() => { void plugins.version; return current ? componentTypesFor(current.type).filter(type => type !== "sound") : []; });
   /** The selected node's file kinds (a plugin's node type declares them – #77), undefined when it takes no file */
   const fileKinds = $derived.by(() => { void plugins.version; return current ? nodeAssetKinds(current.type) : undefined; });
   /** The selected node's plugin node type: its description heads its rows; null for a built-in type */
@@ -282,6 +285,30 @@
   };
   /** Replace the selected node in the tree */
   const applyNode = (next: EntityData) => entity && apply(withNode(entity, node, next));
+  const selectedSound = $derived(selection.sound);
+  const graph = $derived(selectedSound ? logicEdit.sound(selectedSound.scene) : undefined);
+  const module = $derived(selectedSound ? graph?.modules[selectedSound.at] : undefined);
+  const nodeSoundAddress = $derived(target ? (node.length ? `${target.id}/${node.join(".")}` : target.id) : "");
+  const sceneSound = $derived(logicEdit.sound(sceneId));
+  const nodeSources = $derived.by(() => Object.fromEntries(targets.flatMap(target => {
+    const tree = stage?.treeOf(target.id) ?? target.entity;
+    return tree ? soundNodes(target.id, tree).map(node => [node.address, node.module] as const) : [];
+  })));
+  const setLinks = (links: SoundLink[], doc?: string) => {
+    const sound = logicEdit.sound(doc);
+    if (sound) logicEdit.setSound(doc, { ...sound, links });
+  };
+  const setGraphValues = (values: SoundComponentData["values"]) => {
+    if (!selectedSound || !graph || !module) return;
+    logicEdit.setSound(selectedSound.scene, { ...graph, modules: { ...graph.modules, [selectedSound.at]: { ...module, values } } });
+  };
+
+  const setSound = (index: number, values: SoundComponentData["values"]) => {
+    if (!current) return;
+    const components = (current.components ?? []).map((component, i) => i === index ? { ...component, values } : component);
+    applyNode({ ...current, components });
+  };
+
   const set = (row: ValueRow, value: number | string) => current && applyNode(setValue(current, row, value));
 
   /** Undo edits: the tree as the draft had it before its first edit in this page – live at once, saved like any edit */
@@ -782,7 +809,10 @@
   {/if}
 {/snippet}
 
-{#if selection.experience}
+{#if selectedSound && module}
+  <div class="section"><span class="section-label">{selectedSound.at} · {module.module}</span></div>
+  <SoundModuleFields {module} at={selectedSound.at} sound={graph} nodeSources={selectedSound.scene ? nodeSources : {}} onlinks={links => setLinks(links, selectedSound?.scene)} onchange={setGraphValues} ontrigger={item => void stage?.fireSound(selectedSound!.at, item, !selectedSound!.scene)} />
+{:else if selection.experience}
   <ExperiencePanel {experienceId} {stage} {sceneId} />
 {:else if selection.group}
   <!-- A band of the Scenes panel (#307): the group -->
@@ -1034,8 +1064,13 @@
       {/each}
     {/each}
     {#each current.components ?? [] as component, i (i)}
-      <div class="section"><span class="section-label">component · {component.type}</span>
+      <div class="section"><span class="section-label">component · {component.type}{component.type === "sound" ? ` · ${component.module}` : ""}</span>
         <button type="button" class="text-link" onclick={() => current && applyNode(removeComponent(current, i))}>remove</button></div>
+      {#if component.type === "sound" && typeof component.module === "string" && soundModuleSpec(component.module)}
+        <SoundModuleFields module={component as unknown as SoundComponentData} onchange={values => setSound(i, values)}
+          at={nodeSoundAddress} sound={sceneSound} {nodeSources} onlinks={links => setLinks(links, sceneId)}
+          ontrigger={item => void stage?.fireSound(nodeSoundAddress, item)} />
+      {/if}
       {#if component.type === "animation" && timeline}
         <!-- The timeline: the model's clips, play / pause, the time – it drives the same clip the component plays -->
         <div class="row" title="The model's animation clips (glTF)">

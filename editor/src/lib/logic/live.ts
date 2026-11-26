@@ -248,3 +248,16 @@ export const prune = (state: LiveState, now: number): LiveState => ({
   wires: new Map([...state.wires].filter(([, p]) => p.until > now)),
   boxes: new Map([...state.boxes].filter(([, p]) => p.until > now)),
 });
+
+
+export function soundReadings(view: import("./types").View, value: (address: string, item: string) => number | undefined): Record<string, string> {
+  const levels: Record<string, string> = {};
+  for (const node of view.nodes) {
+    if (!node.soundAddress) continue;
+    const item = node.detail === "follower" ? "out" : node.detail === "vca" ? "gain" : undefined;
+    if (!item) continue;
+    const level = value(node.soundAddress, item);
+    if (level !== undefined) levels[node.id] = `${Math.round(level * 100)}%`;
+  }
+  return levels;
+}

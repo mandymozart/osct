@@ -482,6 +482,14 @@ export class Stage {
     return this.core.tap(targetId);
   }
 
+  fireSound(at: string, item: string, experience?: boolean): Promise<void> | undefined {
+    return this.core.fireSound(at, item, experience);
+  }
+
+  soundValue(at: string, item: string, experience?: boolean): number | undefined {
+    return this.core.soundValue(at, item, experience);
+  }
+
   /** Empty the timeline (variables and progress stay) */
   clearEvents(): void {
     this.core.clearEvents();

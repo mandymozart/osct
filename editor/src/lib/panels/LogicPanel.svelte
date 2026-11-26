@@ -1,8 +1,12 @@
 <script lang="ts">
+  import { connectSound } from "#lib/logic/sound.js";
+  import type { SoundData } from "@shared/types/sound";
+  import { nodeAt, withNode } from "#lib/values.js";
   import { onMount, tick, untrack, type Component } from "svelte";
   import { page } from "$app/state";
   import { replaceState } from "$app/navigation";
   import Icon from "#lib/components/Icon.svelte";
+  import ScrubNumber from "#lib/components/ScrubNumber.svelte";
   import Toggle from "#lib/components/Toggle.svelte";
   import { content } from "#lib/content.svelte.js";
   import { session } from "#lib/session.svelte.js";
@@ -30,6 +34,7 @@
   import type { CanvasTarget } from "./LogicCanvas.svelte";
   import LogicMenu, { type LogicMenuItem } from "./LogicMenu.svelte";
   import SignalPin from "./SignalPin.svelte";
+  import { soundReadings } from "#lib/logic/live.js";
 
   /**
    * The **Logic** panel (#239, #334 L-T3 – research §6): the experience's logic as a graph, **one level at a time** – the
@@ -127,7 +132,22 @@
     if (stage) onmove(stageMove(next));
   };
 
-  const view = $derived(project(logic, context));
+  const projected = $derived(project(logic, context));
+  let soundLevels = $state<Record<string, string>>({});
+  $effect(() => {
+    const source = stage;
+    const doc = context.level === "experience";
+    if (!source || !projected.nodes.some(node => node.soundAddress)) return;
+    const timer = window.setInterval(() => {
+      const next = soundReadings(projected, (at, item) => source.soundValue(at, item, doc));
+      if (JSON.stringify(next) !== JSON.stringify(soundLevels)) soundLevels = next;
+    }, 180);
+    return () => window.clearInterval(timer);
+  });
+  const view = $derived(Object.keys(soundLevels).length ? {
+    ...projected, nodes: projected.nodes.map(node => soundLevels[node.id]
+      ? { ...node, detail: `${node.detail} · ${soundLevels[node.id]}` } : node),
+  } : projected);
   /** The level's canvas: its scene's (the scene and entity levels) or the experience's; the group level keeps none */
   const levelCanvas = $derived.by((): LogicCanvas | undefined => {
     const at = context;
@@ -237,6 +257,11 @@
     if (box.pill) return;
     if (box.stub) return enterBox(box);
     if (box.node?.pick) onpick(box.node.pick);
+    else if (box.node?.soundAddress) {
+      const at = box.node.soundAddress;
+      const doc = soundScene();
+      if (soundData()?.modules[at]) selection.selectSound(at, doc);
+    }
   };
   const enterBox = (box: FlowBox) => {
     if (box.pill) return foldBox(box, false);
@@ -345,7 +370,38 @@
     for (const change of result.canvas) logicEdit.setCanvas(change);
     say(result.words);
   };
-  const canConnect = (from: [string, string], to: [string, string]) => editable && apply({ op: "connect", from, to }, logic, context).ok;
+  const soundScene = () => context.level === "scene" || context.level === "entity" ? context.scene : undefined;
+  const soundData = () => {
+    const scene = soundScene();
+    return scene ? logic.scenes.find(item => item.id === scene)?.sound : logic.sound;
+  };
+  const soundPort = ([id, port]: [string, string]) => {
+    const node = view.nodes.find(item => item.id === id);
+    const pin = node?.ports.find(item => item.id === port);
+    if (pin && !pin.sound && node?.kind === "event" && pin.dir === "out") {
+      const own = node.pick?.kind === "node" ? node.pick : undefined;
+      const at = own ? (own.path.length ? `${own.target}/${own.path.join(".")}` : own.target) : undefined;
+      return { ...pin, sound: { event: node.label, ...(at ? { at } : {}) } };
+    }
+    return pin;
+  };
+  const soundConnection = (from: [string, string], to: [string, string]): SoundData | undefined => {
+    const source = soundPort(from);
+    const target = soundPort(to);
+    const sound = soundData();
+    return sound && source && target ? connectSound(sound, source, target) : undefined;
+  };
+  const canConnect = (from: [string, string], to: [string, string]) =>
+    editable && (!!soundConnection(from, to) || apply({ op: "connect", from, to }, logic, context).ok);
+  const editSoundEdge = (id: string, depth?: number): boolean => {
+    const sound = soundData();
+    const link = view.edges.find(edge => edge.id === id)?.sound;
+    if (!editable || !sound || !link) return false;
+    const links = depth === undefined ? sound.links.filter(item => item !== link)
+      : sound.links.map(item => item === link ? { ...item, depth } : item);
+    logicEdit.setSound(soundScene(), { ...sound, links });
+    return true;
+  };
   /** The handles that take a wire dragged from a port (the canvas lights them): every port on the other side the op would take */
   const takesFrom = (from: [string, string], dir: "in" | "out"): Map<string, Set<string>> => {
     const takes = new Map<string, Set<string>>();
@@ -353,8 +409,12 @@
     const ports = takesWire(logic, context, from, dir);
     for (const box of flow.boxes) {
       const ids = ports.get(box.id);
-      if (!ids || box.stub) continue;
-      for (const port of box.ports) if (ids.has(port.id) && port.dir === (dir === "in" ? "out" : "in")) takes.set(box.id, (takes.get(box.id) ?? new Set()).add(handleId(port)));
+      if (box.stub) continue;
+      for (const port of box.ports) {
+        const end: [string, string] = [box.id, port.id];
+        if (port.dir === dir || !(ids?.has(port.id) || (dir === "in" ? soundConnection(end, from) : soundConnection(from, end)))) continue;
+        takes.set(box.id, (takes.get(box.id) ?? new Set()).add(handleId(port)));
+      }
     }
     return takes;
   };
@@ -370,6 +430,8 @@
    * the menu of its events first (the wire picks one)
    */
   const connectWire = (from: [string, string], to: [string, string]) => {
+    const sound = soundConnection(from, to);
+    if (sound) return logicEdit.setSound(soundScene(), sound);
     const ends = [from, to].map(([id, port]) => ({ node: view.nodes.find(n => n.id === id), port }));
     const end = ends.find(e => e.node?.kind === "plugin" && (e.port === "emits" || e.port === "listens"));
     const names = end ? (end.port === "emits" ? end.node!.bus?.emits : end.node!.bus?.listens) ?? [] : [];
@@ -449,6 +511,9 @@
   let picked = $state<string[]>([]);
   /** The wires selected on the canvas (the view's edge ids): Delete disconnects them */
   let pickedWires = $state<string[]>([]);
+  const selectedControl = $derived(pickedWires.length === 1
+    ? view.edges.find(edge => edge.id === pickedWires[0] && edge.sound && edge.signal === "control")
+    : undefined);
   $effect.pre(() => {
     void levelKey;
     picked = [];
@@ -503,6 +568,12 @@
     if (!add) return menu?.items ?? [];
     const choices = add.from ? wireChoices(addContext, add.from, { query: menuQuery }) : addChoices(addContext, { kind: add.kind, query: menuQuery });
     const rows = choices.map(c => rowOf(c, add.pin));
+    if (!add.from && !add.kind) {
+      for (const [type, label] of soundTypes) {
+        if (!`sound ${label}`.toLowerCase().includes(menuQuery.trim().toLowerCase())) continue;
+        rows.push({ key: `sound:${type}`, label, group: "Sound", select: () => addSound(type) });
+      }
+    }
     // A right click on the empty canvas: a note there, too (schema 5.3)
     const pin = add.pin;
     if (pin && !add.from && !add.kind && "add note".includes(menuQuery.trim().toLowerCase())) {
@@ -511,6 +582,29 @@
     return rows;
   });
   /** The menu's head: the verb and the kind – where it goes is the breadcrumb's (Tilman, 2026-11-21) */
+  const soundTypes = [
+    ["lfo", "LFO"], ["sampler", "Sampler"], ["video", "Video sound"], ["follower", "Follower"], ["vca", "VCA"],
+  ];
+  const addSound = (type: string) => {
+    const doc = soundScene();
+    const sound = soundData() ?? { modules: {}, links: [] };
+    const target = selection.target;
+    const path = selection.node;
+    const root = doc && target && stage ? stage.treeOf(target) : undefined;
+    const node = root && nodeAt(root, path);
+    const onNode = !selection.onTarget && node && ((node.type === "model" && type !== "video") || (node.type === "video" && type === "video"));
+    if (onNode && root && target && stage) {
+      if (node.components?.some(component => component.type === "sound")) return say("This node already runs a sound module.", true);
+      void stage.override(target, withNode(root, path, { ...node, components: [...node.components ?? [], { type: "sound", module: type }] }));
+      if (!soundData()) logicEdit.setSound(doc, sound);
+      return;
+    }
+    if (type === "video") return say("Select a video node to add its sound.", true);
+    let at = type;
+    for (let index = 2; sound.modules[at]; index++) at = `${type}-${index}`;
+    logicEdit.setSound(doc, { ...sound, modules: { ...sound.modules, [at]: { module: type } } });
+    selection.selectSound(at, doc);
+  };
   const addHead = (kind: string | null) => `Add${kind ? ` ${kind}` : ""}`;
   const openAdd = (at: Pin, kind: string | null = null, pin: Pin | null = null) => {
     if (!editable) return say(readOnlyHint ?? "Read-only here.", true);
@@ -527,6 +621,17 @@
     if (!node) return;
     const port = node.ports.find(p => p.id === from[1] && p.dir === dir);
     menuQuery = "";
+    if (port?.sound) {
+      const items = view.nodes.flatMap(box => box.ports.flatMap(other => {
+        const end: [string, string] = [box.id, other.id];
+        const [source, target] = dir === "in" ? [end, from] : [from, end];
+        return soundConnection(source, target)
+          ? [{ key: JSON.stringify(end), label: `${box.label} · ${other.label}`, select: () => connectWire(source, target) }]
+          : [];
+      }));
+      menu = { at, head: `${dir === "in" ? "Feed" : "Connect"} ${node.label} · ${port.label}`, add: null, items };
+      return;
+    }
     menu = { at, head: `Add – wired to ${node.label}${port?.label ? ` · ${port.label}` : ""}`, add: { kind: null, from: { node, port: from[1], dir }, pin: flowAt }, items: [] };
   };
   /** Delete on what is selected: one wire or one rule per op (the ids of the rest change with it) */
@@ -536,6 +641,13 @@
    * is refused is skipped and said. A node, an event or a variable is not deleted here.
    */
   const removeBoxes = (boxes: FlowBox[], edges: string[], notes: string[] = []) => {
+    const sound = soundData();
+    const cut = new Set(view.edges.filter(edge => edges.includes(edge.id) && edge.sound).map(edge => edge.sound!));
+    if (editable && sound && cut.size) {
+      logicEdit.setSound(soundScene(), { ...sound, links: sound.links.filter(link => !cut.has(link)) });
+      edges = edges.filter(id => !id.startsWith("sound:link:"));
+      if (!edges.length && !boxes.length && !notes.length) return;
+    }
     const refs = boxes.flatMap(b => (b.node?.kind === "rule" ? [ruleRefOf(b.id)] : [])).filter((r): r is RuleRef => r !== null).sort((x, y) => y.rule - x.rule);
     const others = boxes.filter(b => b.node && b.node.kind !== "rule");
     // Notes first (an empty text removes one), then the wires, then the rules from the last one up
@@ -638,6 +750,7 @@
 
   const openMenu = (at: Pin, target: CanvasTarget, flowAt?: Pin) => {
     if (target.kind === "pane") return openAdd(at, null, flowAt ?? null);
+    if (target.kind === "pin") return wireDrop([target.box, target.port], target.dir, at, null);
     if (target.kind === "group") return groupMenu(target.group, at);
     if (target.kind === "note") {
       const note = target.note;
@@ -650,9 +763,23 @@
       return;
     }
     if (target.kind === "wire") {
-      menu = { at, head: `Wire ${target.label}`, add: null, items: [
-        { key: "disconnect", label: "Disconnect", detail: "Delete", disabled: editable ? null : readOnlyHint, select: () => run({ op: "disconnect", edge: target.edge }) },
-      ] };
+      const edge = view.edges.find(edge => edge.id === target.edge);
+      const items: LogicMenuItem[] = [{
+        key: "disconnect", label: "Disconnect", detail: "Delete", disabled: editable ? null : readOnlyHint,
+        select: () => { if (!editSoundEdge(target.edge)) run({ op: "disconnect", edge: target.edge }); },
+      }];
+      if (edge?.sound && edge.signal === "control" && editable) items.push({
+        key: "depth", label: "Set depth…", detail: String(edge.sound.depth ?? 1),
+        select: () => askMenu({ at, head: "Control wire depth", add: null, items: [], input: {
+          placeholder: "-1 to 1", label: "Depth", items: typed => {
+            const depth = Number(typed);
+            const valid = !!typed.trim() && Number.isFinite(depth) && Math.abs(depth) <= 1;
+            return [{ key: "depth", label: "Set depth", detail: typed, disabled: valid ? null : "Enter a number from -1 to 1.",
+              select: () => { if (valid) editSoundEdge(target.edge, depth); } }];
+          },
+        } }),
+      });
+      menu = { at, head: `Wire ${target.label}`, add: null, items };
       return;
     }
     const box = target.box;
@@ -839,6 +966,14 @@
       {/if}
     </section>
   {/if}
+  {#if selectedControl && editable}
+    <div class="sound-depth">
+      <span>Wire depth</span>
+      <ScrubNumber value={selectedControl.sound?.depth ?? 1} min={-1} max={1} step={.01} fallback={1} label="Wire depth"
+        oninput={depth => { if (selectedControl) editSoundEdge(selectedControl.id, depth); }} />
+    </div>
+  {/if}
+
   {#if menu}
     <LogicMenu at={menu.at} head={menu.head} items={menuItems} filter={!!menu.add || !!menu.input} placeholder={menu.input?.placeholder} fieldLabel={menu.input?.label}
       bind:query={menuQuery} onclose={() => (menu = null)} />
@@ -846,6 +981,7 @@
 </div>
 
 <style>
+  .sound-depth { display: flex; align-items: center; gap: .5rem; padding: .25rem .5rem; }
   .logic { display: flex; flex-direction: column; gap: .375rem; min-height: 0; flex: 1; padding: .375rem .5rem .5rem; }
   .bar { display: flex; align-items: center; gap: .375rem; flex-wrap: wrap; }
   .crumbs { display: flex; align-items: center; gap: .125rem; min-width: 0; flex: 1; overflow: hidden; white-space: nowrap; }

@@ -382,7 +382,10 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
       live.set(id, state);
     }
     sessionOutput.connect(modules.get("master")!.runtime.input!);
-    modules.get("page")?.runtime.output?.connect(sessionOutput);
+    if (!sound.links.some(link => "item" in link.from && link.from.at === "page" &&
+      link.from.item === "out" && link.to.at === "master" && link.to.item === "in")) {
+      modules.get("page")?.runtime.output?.connect(sessionOutput);
+    }
     const occupied = new Set<string>();
     for (const { from, to, depth } of sound.links) {
       const target = modules.get(to.at);
@@ -437,8 +440,9 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
           const base = module.settings[name];
           const signals = previous.get(JSON.stringify([at, name])) ?? [];
           module.live.values[name] = inletValue(item, typeof base === "number" ? base : item.default ?? 0, signals);
-          if (at === "master" && name === "gain" && !held) {
-            smooth(sessionOutput.gain, muted ? 0 : module.live.values[name], context);
+          if (at === "master" && name === "gain") {
+            const gain = options.page ? sessionOutput.gain : masters.get(context)?.gain.gain;
+            if (gain) smooth(gain, options.page && muted ? 0 : module.live.values[name], context);
           }
         }
         module.runtime.tick?.(dt);

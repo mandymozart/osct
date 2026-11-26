@@ -1,3 +1,4 @@
+import type { SoundData } from "@shared/types/sound";
 import type { BehaviourRule, LogicCanvas, LogicData, VariableDeclaration } from "@engine/types";
 import { rulesData, rulesProblems } from "@shared/types/behaviour";
 import { logicData, logicRules, type LogicHome } from "@shared/types/logic";
@@ -34,6 +35,7 @@ class LogicEdit {
   /** A scene's canvas changed and not in the draft yet, by scene id (undefined inside: it holds nothing any more) */
   sceneCanvases = $state.raw<Record<string, LogicCanvas | undefined>>({});
   /** The experience's canvas changed and not in the draft yet (`null`: the draft's) */
+  sounds = $state.raw<Record<string, SoundData>>({});
   experienceCanvas = $state.raw<LogicCanvas | undefined | null>(null);
   /** The declarations edited and not in the draft yet (`null`: none – the field goes); undefined: the draft's */
   variables = $state.raw<Record<string, VariableDeclaration> | null | undefined>(undefined);
@@ -48,6 +50,7 @@ class LogicEdit {
     this.experience = null;
     this.sceneCanvases = {};
     this.experienceCanvas = null;
+    this.sounds = {};
     this.variables = undefined;
   }
 
@@ -76,13 +79,46 @@ class LogicEdit {
     return this.variables !== undefined ? this.variables : content.experienceVariables;
   }
 
+  sound(sceneId?: string): SoundData | undefined {
+    return this.sounds[sceneId ?? ""] ?? (sceneId ? content.scene(sceneId)?.logic?.sound : content.experienceLogic?.sound);
+  }
+
+  private logic(rules: readonly BehaviourRule[], canvas: LogicCanvas | undefined, sound: SoundData | undefined): LogicData | undefined {
+    const base = logicData(rules, canvas);
+    return sound ? { ...base, rules: base?.rules ?? [], sound } : base;
+  }
+
+  setSound(sceneId: string | undefined, sound: SoundData): void {
+    const experienceId = this.experienceId ?? content.experienceId;
+    if (!experienceId) return;
+    const id = sceneId ?? "";
+    const key = sceneId ? `logic:${experienceId}:${sceneId}` : `logic:${experienceId}`;
+    noteBaseline(key, sceneId ? content.scene(sceneId)?.logic ?? null : content.experienceLogic);
+    this.sounds = { ...this.sounds, [id]: sound };
+    const rules = sceneId ? this.sceneRules(sceneId) : this.experienceRules();
+    const canvas = sceneId ? this.sceneCanvas(sceneId) : this.experienceCanvasNow();
+    const issues = logicIssues(rules, sceneId ? "scene" : "experience");
+    if (issues.length) return autosave.hold(key, issues[0]);
+    autosave.queue(key, async () => {
+      const logic = this.logic(rules, canvas, sound)!;
+      if (sceneId) await putScene(experienceId, sceneId, { logic });
+      else await putExperienceLogic(experienceId, logic);
+      await this.onsaved?.(experienceId);
+      if (this.experienceId === experienceId && this.sounds[id] === sound) {
+        const { [id]: _saved, ...rest } = this.sounds;
+        this.sounds = rest;
+      }
+    });
+  }
+
   /** The logic content with the rules and variables as edited: the scenes' and the experience's rules, the declarations */
   withLogic<T extends LogicContent>(logic: T): T {
     return {
       ...logic,
-      scenes: logic.scenes.map(scene => ({ ...scene, rules: this.sceneRules(scene.id), canvas: this.sceneCanvas(scene.id) })),
+      scenes: logic.scenes.map(scene => ({ ...scene, rules: this.sceneRules(scene.id), canvas: this.sceneCanvas(scene.id), sound: this.sound(scene.id) })),
       rules: this.experienceRules(),
       canvas: this.experienceCanvasNow(),
+      sound: this.sound(),
       variables: this.declared() ?? undefined,
     };
   }
@@ -98,7 +134,7 @@ class LogicEdit {
     const issues = logicIssues(rules, "scene");
     if (issues.length) return autosave.hold(key, `A rule of the scene is not complete yet – ${issues[0]}`);
     autosave.queue(key, async () => {
-      await putScene(experienceId, sceneId, { logic: logicData(rules, canvas) ?? null });
+      await putScene(experienceId, sceneId, { logic: this.logic(rules, canvas, this.sound(sceneId)) ?? null });
       await this.onsaved?.(experienceId);
       // Rules edited again meanwhile stay: their own save follows
       if (this.experienceId === experienceId && this.scenes[sceneId] === rules) {
@@ -119,7 +155,7 @@ class LogicEdit {
     const issues = logicIssues(rules, "experience");
     if (issues.length) return autosave.hold(key, `A rule of the experience is not complete yet – ${issues[0]}`);
     autosave.queue(key, async () => {
-      const logic: LogicData | undefined = logicData(rules, canvas);
+      const logic: LogicData | undefined = this.logic(rules, canvas, this.sound());
       await putExperienceLogic(experienceId, logic ?? null);
       await this.onsaved?.(experienceId);
       if (this.experienceId === experienceId && this.experience === rules) this.experience = null;
@@ -139,7 +175,7 @@ class LogicEdit {
       const key = `logic:${experienceId}`;
       autosave.queue(key, async () => {
         const rules = this.experienceRules();
-        await putExperienceLogic(experienceId, logicData(rules, change.canvas) ?? null);
+        await putExperienceLogic(experienceId, this.logic(rules, change.canvas, this.sound()) ?? null);
         await this.onsaved?.(experienceId);
         if (this.experienceId === experienceId && this.experienceCanvas === change.canvas) this.experienceCanvas = null;
       });
@@ -153,7 +189,7 @@ class LogicEdit {
     const issues = logicIssues(rules, "scene");
     if (issues.length) return autosave.hold(key, `A rule of the scene is not complete yet – ${issues[0]}`);
     autosave.queue(key, async () => {
-      await putScene(experienceId, sceneId, { logic: logicData(this.sceneRules(sceneId), change.canvas) ?? null });
+      await putScene(experienceId, sceneId, { logic: this.logic(this.sceneRules(sceneId), change.canvas, this.sound(sceneId)) ?? null });
       await this.onsaved?.(experienceId);
       if (this.experienceId === experienceId && this.sceneCanvases[sceneId] === change.canvas) {
         const { [sceneId]: _saved, ...rest } = this.sceneCanvases;
