@@ -20,6 +20,8 @@ export interface Runtime {
 
 interface ModuleOptions {
   src?: string;
+  /** Current delivery URL for a levelled sample. Read at trigger time. */
+  sampleSource?: () => string;
   context: AudioContext;
   id: string;
   settings: Values;

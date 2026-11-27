@@ -176,6 +176,10 @@ final class Export
         foreach (Db::run('SELECT url, size, sha256 FROM assets WHERE experience_id = :experience', $params)->fetchAll() as $row) {
             $uploads[(string) $row['url']] = ['size' => (int) $row['size'], 'sha256' => (string) $row['sha256']];
         }
+        foreach (Db::run('SELECT r.url,r.size,r.sha256 FROM sample_renditions r JOIN asset_versions v ON v.id=r.revision_id
+            JOIN assets a ON a.id=v.asset_id WHERE a.experience_id=:experience', $params)->fetchAll() as $row) {
+            $uploads[$row['url']] = ['size' => (int)$row['size'], 'sha256' => $row['sha256']];
+        }
         // The import's files.json, keyed as the configuration names them (below the assets base, or content paths)
         $imported = [];
         foreach (get_object_vars($files) as $key => $info) {

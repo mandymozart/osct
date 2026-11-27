@@ -12,31 +12,27 @@ interface Voice {
   rate: number;
   targetRate: number;
   releasing: boolean;
+  reversed: boolean;
   node?: AudioBufferSourceNode;
   gain?: GainNode;
 }
 
-const sampler: SoundFactory = ({ context, src, settings, live, sample }) => {
+const sampler: SoundFactory = ({ context, src, sampleSource, settings, live, sample }) => {
   const output = context.createStereoPanner();
   const voices = new Set<Voice>();
-  let buffer: AudioBuffer | undefined;
-  let reversed: AudioBuffer | undefined;
+  const reversedBuffers = new WeakMap<AudioBuffer, AudioBuffer>();
   let reverse = false;
   let held = false;
   let disposed = false;
-  let triggerPending = false;
+  let generation = 0;
   const tails = new Map<AudioBufferSourceNode, GainNode>();
-  const file = src ?? settings.sample;
-  if (typeof file === "string") {
-    void sample(file).then(decoded => {
-      if (disposed) return;
-      buffer = decoded;
-      if (triggerPending && !held) {
-        triggerPending = false;
-        trigger();
-      }
-    }).catch(error => console.warn("[sound] sample", error));
-  }
+  const buffers = new Map<string, AudioBuffer>();
+  const load = (file: string) => sample(file).then(buffer => {
+    if (!disposed) buffers.set(file, buffer);
+    return buffer;
+  });
+  const direct = src ?? settings.sample;
+  if (!sampleSource && typeof direct === "string") void load(direct).catch(error => console.warn("[sound] sample", error));
   const stop = (voice: Voice) => {
     if (!voice.node) return;
     voice.node.onended = null;
@@ -82,22 +78,31 @@ const sampler: SoundFactory = ({ context, src, settings, live, sample }) => {
     gain.gain.setTargetAtTime(live.values.volume, now, live.values.attack / 3);
     node.start(now, voice.start + voice.position, voice.duration - voice.position);
   };
-  const trigger = () => {
-    if (held || context.state !== "running") return;
-    if (!buffer) {
-      triggerPending = true;
-      return;
-    }
-    if (reverse && !reversed) {
-      reversed = context.createBuffer(buffer.numberOfChannels, buffer.length, buffer.sampleRate);
-      for (let channel = 0; channel < buffer.numberOfChannels; channel++) {
-        reversed.getChannelData(channel).set(buffer.getChannelData(channel).slice().reverse());
+  const trigger = async () => {
+    if (disposed || held || context.state !== "running") return;
+    const file = sampleSource?.() ?? src ?? settings.sample;
+    if (typeof file !== "string") return;
+    const request = generation;
+    const backwards = reverse;
+    const startFraction = live.values.start;
+    const length = live.values.length + live.values.release * playbackRate();
+    const buffer = buffers.get(file) ?? await load(file);
+    if (disposed || held || request !== generation || context.state !== "running") return;
+    let source = buffer;
+    if (backwards) {
+      let reversed = reversedBuffers.get(buffer);
+      if (!reversed) {
+        reversed = context.createBuffer(buffer.numberOfChannels, buffer.length, buffer.sampleRate);
+        for (let channel = 0; channel < buffer.numberOfChannels; channel++) {
+          reversed.getChannelData(channel).set(buffer.getChannelData(channel).slice().reverse());
+        }
+        reversedBuffers.set(buffer, reversed);
       }
+      source = reversed;
     }
-    const source = reverse ? reversed! : buffer;
-    const start = Math.min(source.duration - 1 / source.sampleRate, source.duration * live.values.start);
-    const duration = Math.min(source.duration - start, live.values.length + live.values.release * playbackRate());
-    const voice = { buffer: source, start, duration, position: 0, readAt: context.currentTime, rate: playbackRate(), targetRate: playbackRate(), releasing: false };
+    const start = Math.min(source.duration - 1 / source.sampleRate, source.duration * startFraction);
+    const duration = Math.min(source.duration - start, length);
+    const voice = { buffer: source, reversed: backwards, start, duration, position: 0, readAt: context.currentTime, rate: playbackRate(), targetRate: playbackRate(), releasing: false };
     voices.add(voice);
     play(voice);
   };
@@ -111,11 +116,11 @@ const sampler: SoundFactory = ({ context, src, settings, live, sample }) => {
       for (const voice of voices) newest = voice;
       if (!newest) return;
       const fraction = (newest.start + positionAt(newest, context.currentTime)) / newest.buffer.duration;
-      return newest.buffer === reversed ? 1 - fraction : fraction;
+      return newest.reversed ? 1 - fraction : fraction;
     },
     fire(item) {
       if (item === "reverse") reverse = !reverse;
-      if (item === "trigger") trigger();
+      if (item === "trigger") void trigger().catch(error => console.warn("[sound] sample", error));
     },
     tick() {
       smooth(output.pan, live.values.pan, context);
@@ -136,7 +141,7 @@ const sampler: SoundFactory = ({ context, src, settings, live, sample }) => {
     },
     hold() {
       held = true;
-      triggerPending = false;
+      generation++;
       for (const voice of voices) {
         const node = voice.node;
         const gain = voice.gain;

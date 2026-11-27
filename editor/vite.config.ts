@@ -59,6 +59,7 @@ const readerPublicFiles = (): Plugin => ({
 
 // Dev server on 5175 (the reader runs on 5174); /api goes to the PHP dev API (`npm run dev:api` in client/).
 export default defineConfig({
+  worker: { format: "es" },
   plugins: [
     mcpDownload(),
     readerPublicFiles(),

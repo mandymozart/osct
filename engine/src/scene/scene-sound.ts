@@ -15,7 +15,7 @@ import { acquireAudio, type AudioLease } from "../audio/context";
 import type { SoundInstance } from "../audio/sound";
 import { soundHoses } from "./sound-hoses";
 import { hitSoundPore, soundNodes, type SoundNode } from "./sound-nodes";
-import { soundModuleSpec, type SoundData, type SoundEvent } from "@shared/types/sound";
+import { soundModuleSpec, type SoundData, type SoundModuleData, type SoundEvent } from "@shared/types/sound";
 import { createSoundGesture } from "./sound-gesture";
 
 interface SoundHost {
@@ -28,6 +28,7 @@ interface SoundHost {
   asset: AssetStore["get"];
   entityOf(target: Target): EntityData | undefined;
   passesOf(scene: string): readonly PassData[];
+  selectSample?: (src: string, levels: SoundModuleData["levels"]) => string;
   soundEnabled(): boolean;
 }
 
@@ -139,12 +140,12 @@ export class SceneSound {
     };
     try {
       if (!this.experienceSound && this.experienceSoundData) {
-        this.experienceSound = audio.graph(this.experienceSoundData, { sample, listen, parameters: this.pluginInputs(this.experienceSoundData, true) });
+        this.experienceSound = audio.graph(this.experienceSoundData, { sample, selectSample: this.host.selectSample, listen, parameters: this.pluginInputs(this.experienceSoundData, true) });
       }
       if (!this.sceneSound && this.sceneSoundData) {
         const nodes = new Map(this.audioNodes.map(node => [node.address, node.module]));
         this.sceneSound = audio.graph(this.sceneSoundData, {
-          sample, listen, nodes, page: true, parameters: this.pluginInputs(this.sceneSoundData),
+          sample, selectSample: this.host.selectSample, listen, nodes, page: true, parameters: this.pluginInputs(this.sceneSoundData),
           video: id => {
             const node = this.audioNodes.find(node => node.address === id);
             for (const asset of node?.data.assets ?? []) {

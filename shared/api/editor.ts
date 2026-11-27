@@ -702,6 +702,8 @@ export interface ExperienceDeletionImpact {
 
 /** A Library file (`GET /editor/experiences/{id}/assets`): an upload, or a file of the content import (`imported`) */
 export interface Asset {
+  levels?: import("../types/media-levels").MediaLevelData[];
+  canDownloadOriginal?: boolean;
   id: string;
   name: string;
   /** `shader`: a source file a plugin loads by its URL (`api.loadText`) */

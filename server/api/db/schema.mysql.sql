@@ -456,3 +456,53 @@ CREATE TABLE IF NOT EXISTS `publish_jobs` (
   KEY `publish_jobs_experience` (`experience_id`, `env`, `created_at`),
   CONSTRAINT `publish_jobs_experience_fk` FOREIGN KEY (`experience_id`) REFERENCES `experiences` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE IF NOT EXISTS sample_originals (
+  revision_id CHAR(36) NOT NULL PRIMARY KEY,
+  depositor_id CHAR(36) NOT NULL,
+  filename VARCHAR(255) NOT NULL,
+  extension VARCHAR(8) NOT NULL,
+  size BIGINT NOT NULL,
+  sha256 CHAR(64) NOT NULL,
+  FOREIGN KEY (revision_id) REFERENCES asset_versions(id) ON DELETE CASCADE,
+  FOREIGN KEY (depositor_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE IF NOT EXISTS sample_original_chunks (
+  revision_id CHAR(36) NOT NULL,
+  sequence_no INT NOT NULL,
+  payload MEDIUMBLOB NOT NULL,
+  PRIMARY KEY (revision_id, sequence_no),
+  FOREIGN KEY (revision_id) REFERENCES sample_originals(revision_id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE IF NOT EXISTS sample_imports (
+  id CHAR(36) NOT NULL PRIMARY KEY,
+  experience_id VARCHAR(64) NOT NULL,
+  depositor_id CHAR(36) NOT NULL,
+  asset_id CHAR(36) NOT NULL,
+  expected_version INTEGER NOT NULL,
+  filename VARCHAR(255) NOT NULL,
+  result_json TEXT NULL,
+  source_frames INTEGER NOT NULL,
+  source_rate INTEGER NOT NULL,
+  channels INTEGER NOT NULL,
+  expires_at BIGINT NOT NULL,
+  FOREIGN KEY (experience_id) REFERENCES experiences(id) ON DELETE CASCADE,
+  FOREIGN KEY (depositor_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE IF NOT EXISTS sample_import_chunks (
+  attempt_id CHAR(36) NOT NULL,
+  slot VARCHAR(8) NOT NULL,
+  sequence_no INTEGER NOT NULL,
+  payload MEDIUMBLOB NOT NULL,
+  PRIMARY KEY (attempt_id, slot, sequence_no),
+  FOREIGN KEY (attempt_id) REFERENCES sample_imports(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE IF NOT EXISTS sample_renditions (
+  revision_id CHAR(36) NOT NULL,
+  level INTEGER NOT NULL,
+  path VARCHAR(512) NOT NULL,
+  url TEXT NOT NULL,
+  size INTEGER NOT NULL,
+  sha256 CHAR(64) NOT NULL,
+  PRIMARY KEY (revision_id, level),
+  FOREIGN KEY (revision_id) REFERENCES asset_versions(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

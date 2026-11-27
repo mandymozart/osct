@@ -32,6 +32,7 @@ export interface SoundOptions {
   parameters?: ReadonlyMap<string, SoundParameterBinding>;
   nodes?: ReadonlyMap<string, SoundModuleData>;
   video?: (id: string) => HTMLVideoElement | undefined;
+  selectSample?: (src: string, levels: SoundModuleData["levels"]) => string;
   sample: (url: string) => Promise<AudioBuffer>;
   listen?: (event: SoundEvent, fire: () => void) => () => void;
   page?: boolean;
@@ -104,7 +105,12 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
         .filter(([, item]) => item.signal === "control")
         .map(([name, item]) => [name, settings[name] ?? item.default ?? 0])) as Record<string, number>;
       const state = { values, fired: {} };
-      const runtime = factory({ context, id, src: module.src, settings, live: state, sample: options.sample, video: () => options.video?.(id) });
+      const file = module.src ?? settings.sample;
+      const sampleSource = module.levels?.length && typeof file === "string"
+        ? () => options.selectSample?.(file, module.levels) ?? file : undefined;
+      // Older providers ask for their authored URL. Resolve their request with the same quality policy.
+      const sample = (url: string) => options.sample(url === file && sampleSource ? sampleSource() : url);
+      const runtime = factory({ context, id, src: module.src, sampleSource, settings, live: state, sample, video: () => options.video?.(id) });
       cleanup.push(() => runtime.dispose());
       modules.set(id, { spec, runtime, live: state, settings });
       live.set(id, state);

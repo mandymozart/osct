@@ -276,6 +276,7 @@ final class ContentStore
     {
         $isAssets = $env === Assets::STORE_ENV;
         $asset = $isAssets && preg_match(self::SERVED_ASSET, $path, $match) ? strtolower($match[1]) : null;
+        if ($asset === null && $isAssets && preg_match('#^' . Editor::ID . '/[0-9a-f-]{36}/[0-9a-f-]{36}/(?:64|128|192)\.mp3$#D', $path)) $asset = 'mp3';
         if ($asset === null && !$isAssets && preg_match(self::SERVED_PLUGIN, $path)) $asset = 'js';
         if ($asset === null && ($isAssets || !preg_match(self::SERVED, $path))) throw new ApiError(404, 'not-found', 'Unknown endpoint.');
         $file = self::dir() . "/$env/$path";

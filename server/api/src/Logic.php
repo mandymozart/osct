@@ -59,6 +59,7 @@ final class Logic
                 (property_exists($module, 'values') && !$module->values instanceof stdClass)) {
                 $fail("$path.modules.$id must be { module, values? }.");
             }
+            self::sampleLevels($module, "$path.modules.$id", $code);
         }
         if (property_exists($value, 'compounds')) {
             if (!$value->compounds instanceof stdClass) $fail("$path.compounds must contain named modules.");
@@ -263,10 +264,19 @@ final class Logic
     }
 
     /** The behaviour components of a node tree checked (`Editor::entity` calls it per node); 400 `$code` */
+    private static function sampleLevels(stdClass $module, string $at, string $code): void
+    {
+        if (!property_exists($module, 'levels')) return;
+        $fallback = $module->src ?? $module->values->sample ?? null;
+        if (!is_string($fallback) || $fallback === '') throw new ApiError(400, $code, "$at.levels needs a fallback audio source.");
+        $module->levels = Editor::mediaLevels($module->levels, 'audio', "$at.levels", $code);
+    }
+
     public static function components(mixed $components, string $path, string $code = 'invalid-entity'): void
     {
         if (!is_array($components)) return;
         foreach ($components as $i => $component) {
+            if ($component instanceof stdClass && ($component->type ?? null) === 'sound') self::sampleLevels($component, "{$path}[$i]", $code);
             if ($component instanceof stdClass && ($component->type ?? null) === 'behaviour' && property_exists($component, 'rules')) {
                 self::rules($component->rules, 'entity', "{$path}[$i].rules", $code);
             }

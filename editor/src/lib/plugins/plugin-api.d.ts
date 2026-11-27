@@ -7,6 +7,10 @@ import { AnimationClip, Group, Material, Object3D, PerspectiveCamera, Texture, V
 import { Pass } from 'three/examples/jsm/postprocessing/Pass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 
+interface MediaLevelData {
+	level: number;
+	src: string;
+}
 declare enum EntryCategory {
 	Glossary = "glossary",
 	Video = "video",
@@ -215,10 +219,6 @@ interface TextureSetData {
 	material?: string;
 	/** At least one, each size once, smallest first */
 	sizes: TextureSizeData[];
-}
-interface MediaLevelData {
-	level: number;
-	src: string;
 }
 /** Schema 5.1: `actions`, `events`, `uses` (`SpecLogic`) as a component's */
 export interface PassSpec extends SpecLogic {
@@ -638,6 +638,7 @@ export interface SoundModuleSpec extends Pick<NodeTypeSpec, "src"> {
 	interface: Record<string, InterfaceItem>;
 }
 interface SoundModuleData {
+	levels?: MediaLevelData[];
 	src?: string;
 	module: string;
 	values?: Record<string, number | string | boolean>;
@@ -688,6 +689,8 @@ interface Runtime {
 }
 interface ModuleOptions {
 	src?: string;
+	/** Current delivery URL for a levelled sample. Read at trigger time. */
+	sampleSource?: () => string;
 	context: AudioContext;
 	id: string;
 	settings: Values;

@@ -534,6 +534,17 @@ const sendFile = async <T>(method: string, path: string, file: File): Promise<T>
 export const fitQuery = (use: ImageFit | ImageUse | undefined): string => imageUseQuery(use);
 
 /** The uploaded asset, and whether the image rule converted it (a picture stored as WebP) */
+export const sendSamplePart = (path: string, bytes: Blob, signal?: AbortSignal) =>
+  request("PUT", path, { body: bytes, signal, headers: { "Content-Type": "application/octet-stream" } });
+
+export async function getSampleOriginal(experience: string, asset: Asset): Promise<File> {
+  const path = `/editor/experiences/${encodeURIComponent(experience)}/assets/${encodeURIComponent(asset.id)}/versions/${asset.version}/original`;
+  const response = await request("GET", path, { cache: "no-store" });
+  const encoded = response.headers.get("Content-Disposition")?.match(/filename\*=UTF-8''([^;]+)/i)?.[1];
+  if (!encoded) throw new Error("The original filename is missing. Retry the download.");
+  return new File([await response.blob()], decodeURIComponent(encoded));
+}
+
 export const uploadAsset = (experienceId: string, file: File, use?: ImageFit | ImageUse): Promise<AssetUploaded> =>
   sendFile<AssetUploaded>("POST", `/editor/experiences/${encodeURIComponent(experienceId)}/assets${fitQuery(use)}`, file);
 

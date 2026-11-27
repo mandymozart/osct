@@ -240,6 +240,10 @@ final class ExportArchive
         $experience->title = $config->experience->title;
         foreach (get_object_vars($config->experience) as $key => $value) {
             if ($key === 'id' || $key === 'title') continue;
+            if ($key === 'logic' && isset($value->sound)) {
+                $value = clone $value;
+                $value->sound = $addresses($value->sound, 'sound');
+            }
             if ($key === 'environment' && $value instanceof stdClass) {
                 $environment = new stdClass();
                 foreach (get_object_vars($value) as $field => $src) {
@@ -293,7 +297,10 @@ final class ExportArchive
             if (property_exists($scene, 'group')) $out->group = $scene->group;
             $out->surfaces = $surfaces;
             if (property_exists($scene, 'passes')) $out->passes = $scene->passes;
-            if (property_exists($scene, 'logic')) $out->logic = $scene->logic;
+            if (property_exists($scene, 'logic')) {
+                $out->logic = clone $scene->logic;
+                if (isset($out->logic->sound)) $out->logic->sound = $addresses($out->logic->sound, 'sound');
+            }
             $texts["scenes/{$scene->id}/scene.yaml"] = self::yaml($out);
         }
         if (!empty($config->groups)) {
