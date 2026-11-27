@@ -12,22 +12,44 @@ export function lfoWave(shape: unknown, phase: number, random: number): number {
   }
 }
 
-const lfo: Factory = ({ settings, live }) => {
+const lfo: Factory = ({ context, settings, live }) => {
   let phase = 0;
+  let elapsed = 0;
+  let anchor = context.currentTime;
+  let frequency = typeof settings.rate === "number" ? settings.rate : live.values.freq;
+  let held = false;
   let random = Math.random() * 2 - 1;
-  let cycle = 0;
+  let cycle = Math.floor(live.values.phase);
+  function advance() {
+    const now = context.currentTime;
+    if (!held) {
+      const seconds = Math.max(0, now - anchor);
+      phase += seconds * frequency;
+      elapsed += seconds;
+    }
+    anchor = now;
+    frequency = live.values.rate;
+    const position = phase + live.values.phase;
+    if (Math.floor(position) !== cycle) {
+      cycle = Math.floor(position);
+      random = Math.random() * 2 - 1;
+    }
+    const fade = live.values.fade > 0 ? Math.min(1, elapsed / live.values.fade) : 1;
+    const excursion = lfoWave(settings.wave, position, random) * live.values.amp * fade;
+    live.values.out = Math.max(-1, Math.min(1, live.values.offset + (settings.invert ? -excursion : excursion)));
+  }
   return {
-    tick(dt) {
-      const values = live.values;
-      phase += values.rate * dt;
-      const current = phase + values.phase;
-      if (Math.floor(current) !== cycle) {
-        cycle = Math.floor(current);
-        random = Math.random() * 2 - 1;
-      }
-      const polarity = settings.invert === true ? -1 : 1;
-      values.out = clamp(lfoWave(settings.wave, current, random) * values.amp * polarity + values.offset, -1, 1);
+    tick: advance,
+    fire(item) {
+      if (item !== "retrigger" || held) return;
+      anchor = context.currentTime;
+      phase = elapsed = 0;
+      cycle = Math.floor(live.values.phase);
+      random = Math.random() * 2 - 1;
+      advance();
     },
+    hold() { advance(); held = true; },
+    resume() { anchor = context.currentTime; held = false; },
     dispose() {},
   };
 };
@@ -39,6 +61,40 @@ const gain: Factory = ({ context, live }) => {
     input: node, output: node,
     tick: () => smooth(node.gain, live.values.gain, context),
     dispose: () => node.disconnect(),
+  };
+};
+
+const vca: Factory = ({ context, live }) => {
+  const input = context.createGain();
+  const output = context.createGain();
+  input.gain.value = live.values.gain;
+  input.connect(output);
+  let cv: WaveShaperNode | undefined;
+  let scale: GainNode | undefined;
+  return {
+    input, output,
+    audioInput(item, connect) {
+      if (item === "in") return input;
+      if (item !== "cv") return;
+      if (connect && !cv) {
+        cv = context.createWaveShaper();
+        cv.curve = new Float32Array([0, 0, 1]);
+        scale = context.createGain();
+        scale.gain.value = live.values.amount;
+        output.gain.value = 1 - live.values.amount;
+        cv.connect(scale);
+        scale.connect(output.gain);
+      }
+      return cv;
+    },
+    tick() {
+      smooth(input.gain, live.values.gain, context);
+      if (scale) {
+        smooth(scale.gain, live.values.amount, context);
+        smooth(output.gain, 1 - live.values.amount, context);
+      }
+    },
+    dispose() { input.disconnect(); output.disconnect(); cv?.disconnect(); scale?.disconnect(); },
   };
 };
 
@@ -129,4 +185,4 @@ const stick: Factory = ({ live }) => ({
   dispose() {},
 });
 
-export const builtins = { macro, stick, lfo, sampler, video, follower, vca: gain, bus: gain, master };
+export const builtins = { macro, stick, lfo, sampler, video, follower, vca, bus: gain, master };

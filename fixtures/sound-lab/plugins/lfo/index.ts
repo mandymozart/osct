@@ -10,22 +10,44 @@ function lfoWave(shape: unknown, phase: number, random: number): number {
   }
 }
 
-const lfo: SoundFactory = ({ settings, live }) => {
+const lfo: SoundFactory = ({ context, settings, live }) => {
   let phase = 0;
+  let elapsed = 0;
+  let anchor = context.currentTime;
+  let frequency = typeof settings.rate === "number" ? settings.rate : live.values.freq;
+  let held = false;
   let random = Math.random() * 2 - 1;
-  let cycle = 0;
+  let cycle = Math.floor(live.values.phase);
+  function advance() {
+    const now = context.currentTime;
+    if (!held) {
+      const seconds = Math.max(0, now - anchor);
+      phase += seconds * frequency;
+      elapsed += seconds;
+    }
+    anchor = now;
+    frequency = live.values.rate;
+    const position = phase + live.values.phase;
+    if (Math.floor(position) !== cycle) {
+      cycle = Math.floor(position);
+      random = Math.random() * 2 - 1;
+    }
+    const fade = live.values.fade > 0 ? Math.min(1, elapsed / live.values.fade) : 1;
+    const excursion = lfoWave(settings.wave, position, random) * live.values.amp * fade;
+    live.values.out = Math.max(-1, Math.min(1, live.values.offset + (settings.invert ? -excursion : excursion)));
+  }
   return {
-    tick(dt) {
-      const values = live.values;
-      phase += values.rate * dt;
-      const current = phase + values.phase;
-      if (Math.floor(current) !== cycle) {
-        cycle = Math.floor(current);
-        random = Math.random() * 2 - 1;
-      }
-      const polarity = settings.invert === true ? -1 : 1;
-      values.out = Math.max(-1, Math.min(1, lfoWave(settings.wave, current, random) * values.amp * polarity + values.offset));
+    tick: advance,
+    fire(item) {
+      if (item !== "retrigger" || held) return;
+      anchor = context.currentTime;
+      phase = elapsed = 0;
+      cycle = Math.floor(live.values.phase);
+      random = Math.random() * 2 - 1;
+      advance();
     },
+    hold() { advance(); held = true; },
+    resume() { anchor = context.currentTime; held = false; },
     dispose() {},
   };
 };
@@ -41,6 +63,8 @@ export function register(api: PluginApi) {
       phase: { signal: "control", min: 0, max: 1, default: 0 },
       offset: { signal: "control", min: -1, max: 1, default: 0 },
       rate: { signal: "control", min: .05, max: 4, default: .6, unit: "Hz", defaultFrom: "freq" },
+      fade: { signal: "control", min: 0, max: 60, default: 0, unit: "s" },
+      retrigger: { signal: "event" },
       out: { signal: "control", direction: "out", min: -1, max: 1 },
     },
   }, lfo);

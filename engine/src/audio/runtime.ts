@@ -7,6 +7,9 @@ export interface SoundLive {
 }
 
 export interface Runtime {
+  controlValue?(item: string, frame: number): number | undefined;
+  /** Resolve a named inlet. Only an actual wire can activate a control stage. */
+  audioInput?(item: string, connect: boolean): AudioNode | undefined;
   input?: AudioNode;
   output?: AudioNode;
   tick?(dt: number): void;

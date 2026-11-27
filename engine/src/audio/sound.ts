@@ -156,12 +156,13 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
         const outlet = source?.spec.interface[from.item];
         if (!source || outlet?.direction !== "out" || outlet.signal !== inlet.signal) continue;
         if (inlet.signal === "audio" && source.runtime.output && target.runtime.input) {
-          source.runtime.output.connect(to.at === "master" ? sessionOutput : target.runtime.input);
+          const input = target.runtime.audioInput ? target.runtime.audioInput(to.item, true) : target.runtime.input;
+          if (input) source.runtime.output.connect(to.at === "master" ? sessionOutput : input);
         }
         if (inlet.signal === "control") {
           const dest = inlets.get(to.at)!.get(to.item)!;
           const map = controlMapping(link, outlet, inlet, source.spec === SOUND_MODULES.lfo || source.spec === SOUND_MODULES.stick);
-          controls.push(() => { dest.sum += map(source.live.values[from.item]); });
+          controls.push(() => { dest.sum += map(source.runtime.controlValue?.(from.item, Math.round(context.currentTime * context.sampleRate)) ?? source.live.values[from.item]); });
         }
       }
       occupied.add(key);
@@ -179,8 +180,8 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
       if (!spec) return module.runtime.read?.(item);
       if (spec.signal === "event") return module.live.fired[item] === undefined ? 0 :
         Math.max(0, 1 - (context.currentTime - module.live.fired[item]) * 5);
-      if (!samples || spec.signal !== "audio") return module.live.values[item];
-      const node = spec.direction === "out" ? module.runtime.output : module.runtime.input;
+      if (!samples || spec.signal !== "audio") return module.runtime.controlValue?.(item, Math.round(context.currentTime * context.sampleRate)) ?? module.live.values[item];
+      const node = spec.direction === "out" ? module.runtime.output : module.runtime.audioInput ? module.runtime.audioInput(item, false) : module.runtime.input;
       if (!node) return;
       let meter = meters.get(node);
       if (!meter) {

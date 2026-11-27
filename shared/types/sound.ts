@@ -113,6 +113,7 @@ export const SOUND_MODULES: Readonly<Record<string, SoundModuleSpec>> = {
   macro: { description: "One control for several destinations", interface: { value: control(0, 1, 0), out: numberOutput } },
   stick: { description: "Two-axis control", interface: { x: control(-1, 1, 0), y: control(-1, 1, 0), outX: numberOutput, outY: numberOutput } },
   lfo: { fields: { wave: { kind: "choice", label: "Wave", options: ["sine", "square", "saw", "random"] }, invert: { kind: "toggle", label: "Invert" } }, description: "Low-frequency oscillator", interface: {
+    fade: control(0, 60, 0, "s"), retrigger: event,
     freq: control(.05, 4, .6, "Hz"), amp: control(0, 1, .6), phase: control(0, 1, 0),
     offset: control(-1, 1, 0), rate: { ...control(.05, 4, .6, "Hz"), defaultFrom: "freq" }, out: { ...numberOutput, min: -1, max: 1 },
   } },
@@ -126,7 +127,7 @@ export const SOUND_MODULES: Readonly<Record<string, SoundModuleSpec>> = {
     in: input, attack: control(.002, 1, .02, "s"), release: control(.01, 2, .15, "s"), out: numberOutput,
   } },
   vca: { description: "Controls the gain of incoming audio", interface: {
-    in: input, gain: control(0, 1, 1), out: output,
+    in: input, cv: { ...input, accepts: "one" }, amount: control(0, 1, 1), gain: control(0, 1, 1), out: output,
   } },
   bus: { description: "Mixes incoming audio and holds playback", interface: {
     in: input, gain: control(0, 1, 1), hold: event, resume: event, out: output,
