@@ -2,6 +2,7 @@
 declare(strict_types=1);
 // Test driver only: use a fresh harness database and a per-run nonce. Never load deployment connection settings.
 require __DIR__.'/../../../server/tools/sound-migration/CandidateApply.php';
+require_once __DIR__.'/../../../server/api/src/Http.php';
 spl_autoload_register(static function($class){require __DIR__."/../../../server/api/src/$class.php";});
 try {
     [$self,$driver,$scratch,$cmd]=$argv;
@@ -52,22 +53,37 @@ try {
         }
         exit;
     }
+    if ($cmd==='historical-logic') {
+        $id=$argv[4];
+        (new ReflectionProperty(Db::class,'pdo'))->setValue(null,$db);
+        $experience=json_decode($query('SELECT experience_json FROM experiences WHERE id=?',[$id])->fetchColumn());
+        $logic=$experience->logic;
+        $logic->sound->modules->voice->values->length=1.8;
+        (new ReflectionMethod(Experiences::class,'storeLogic'))->invoke(null,$id,$logic,['id'=>$actor]);
+        exit;
+    }
     if ($cmd==='restore-row') {
         $id=$argv[4];
         (new ReflectionProperty(Db::class,'pdo'))->setValue(null,$db);
         $db->beginTransaction();
-        $row=$query('SELECT * FROM changes WHERE experience_id=? AND id=?',[$id,'historical-entity-'.$id])->fetch();
+        $row=$query('SELECT * FROM changes WHERE experience_id=? AND id=?',[$id,$argv[5]])->fetch();
         $transient=$load('transient-row');
         $row['before_json']=$transient->before_json;
         $row['after_json']=$transient->after_json;
-        $result=(new ReflectionMethod(Reverts::class,'plan'))->invoke(null,$id,[$row],[$row],['id'=>$actor],true);
+        $state=[];
+        if ($row['kind']==='logic') {
+            $current=Experiences::experienceRow($id,true,true);
+            if ($current['content_schema']!=='candidate-387') throw new RuntimeException('Expected disposable candidate schema');
+            $state['experience']=Editor::decode($current['experience_json']);
+        }
+        $result=(new ReflectionMethod(Reverts::class,'plan'))->invoke(null,$id,[$row],[$row],['id'=>$actor],true,$state);
         $db->commit();
         echo json_encode($result,JSON_THROW_ON_ERROR);exit;
     }
     if ($cmd==='archive-fixture') {
         $book=candidateBook($db,$argv[4]); $sources=$book->sources; unset($book->sources);
         echo SoundMigrationPlan::stable((object)['format'=>'osct-export','formatVersion'=>2,'experience'=>$argv[4],
-            'configuration'=>$book,'sources'=>$sources,'files'=>new stdClass()]);
+            'configuration'=>$book,'sources'=>$sources,'files'=>new stdClass(),'assetsBase'=>getenv('OSCT_TEST_MEDIA_BASE')]);
         exit;
     }
     if ($cmd==='parent') {

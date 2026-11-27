@@ -210,10 +210,9 @@ final class Reverts
      * @param array<string, mixed> $user
      * @return array<string, mixed>
      */
-    private static function plan(string $experienceId, array $rows, array $chosen, array $user, bool $apply): array
+    private static function plan(string $experienceId, array $rows, array $chosen, array $user, bool $apply, array $state = []): array
     {
         $set = $apply ? Db::uuid() : null;
-        $state = [];
         $blocked = [];
         $items = [];
         $written = [];

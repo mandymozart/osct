@@ -40,7 +40,8 @@ export function normalizeHistorical(bytes, authority) {
   delete config.version.hash;
   const projectIds=new Set(authority.providers.filter(p=>p.owner.kind==="project").map(p=>p.id));
   const sources=book.sources.filter(source=>projectIds.has(source.id));
-  return {configuration:config, files:archive.files, sources, providers:authority.providers};
+  if (archive.assetsBase != null && typeof archive.assetsBase!=="string") throw Error("Invalid archive assetsBase");
+  return {configuration:config, assetsBase:(archive.assetsBase ?? "").replace(/\/+$/,""), files:archive.files, sources, providers:authority.providers};
 }
 
 // Candidate repository on a caller-supplied disposable SQLite connection. Each revision retains its
@@ -92,7 +93,7 @@ export function normalizeHistorySide(raw, pin, archiveBytes, authority) {
     const matches=config.entries.filter(entry=>entry.target?.id===ref);
     if (matches.length!==1 || row.id!==ref) throw Error("Unknown historical target");
     matches[0].target=row; prefix="/entries/"+segment(matches[0].id)+"/target/";
-  } else if (kind==="experience" && row.id===archive.experience && ref===row.id) {
+  } else if ((kind==="experience" || kind==="logic") && row.id===archive.experience && ref===row.id) {
     config.experience=row; prefix="/experience/";
   } else throw Error("Unsupported historical row");
   const book={...config,sources:archive.sources};

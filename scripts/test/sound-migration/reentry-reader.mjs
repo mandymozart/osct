@@ -22,11 +22,25 @@ async function openPublication() {
   const sound=content.configuration.experience.logic.sound;
   const max=lookup("voice",sound.modules.voice).spec.interface.length.max;
   const context=new OfflineAudioContext(2,512,8000);
-  const graph=applySound(sound,{context,registrationFor:lookup,sample:async()=>context.createBuffer(1,512,8000)});
+  let pending,mediaHash,mediaUrl;
+  const sample=src=>{
+    mediaUrl=src.startsWith("/assets/content/") ? content.assetsBase+src : src;
+    pending=(async()=>{
+      const response=await fetch(mediaUrl);
+      if (!response.ok) throw Error("Sample fetch failed "+response.status);
+      const bytes=await response.arrayBuffer();
+      mediaHash=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",bytes)),b=>b.toString(16).padStart(2,"0")).join("");
+      return context.decodeAudioData(bytes);
+    })();
+    return pending;
+  };
+  const graph=applySound(sound,{context,registrationFor:lookup,sample});
+  const decoded=await pending;
+  if (!decoded || decoded.length!==512 || Math.abs(decoded.getChannelData(0)[256]-0.25)>1/32768) throw Error("Pinned sample PCM mismatch "+[mediaUrl,decoded?.length,decoded?.getChannelData(0)[256]]);
   graph.tick(0);
   await context.startRendering();
   graph.dispose();
-  return {max,constructed};
+  return {max,constructed,mediaHash,mediaUrl};
 }
 openPublication().then(result=>fetch("/result",{method:"POST",body:JSON.stringify(result)}))
   .catch(error=>fetch("/result",{method:"POST",body:JSON.stringify({error:String(error)})}));

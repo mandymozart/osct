@@ -964,6 +964,12 @@ final class Experiences
         $body = Editor::body();
         if (!property_exists($body, 'logic')) throw new ApiError(400, 'invalid-logic', 'Send { logic: { rules: [{ on, when?, do }], canvas? } } or { logic: null }.');
         $logic = $body->logic === null ? null : Logic::check($body->logic, 'experience');
+        self::storeLogic($experienceId,$logic,$user);
+        Http::json(200, ['logic' => $logic]);
+    }
+
+    private static function storeLogic(string $experienceId, ?stdClass $logic, array $user): void
+    {
         // As putPasses: the experience's JSON read, changed and written back in one transaction, the row locked
         Db::transaction(static function () use ($experienceId, $logic, $user) {
             $row = self::experience($experienceId, true);
@@ -975,7 +981,6 @@ final class Experiences
             self::touch($experienceId);
             self::change($experienceId, $user, 'logic', $experienceId, $row['experience_json'], $json);
         });
-        Http::json(200, ['logic' => $logic]);
     }
 
     /**

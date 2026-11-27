@@ -1,6 +1,10 @@
 """Disposable-only #387 transaction tests. MariaDB runs in a fresh loopback container with a tmpfs data directory."""
 import base64
 import hashlib
+import io
+import wave
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 from pathlib import Path
@@ -20,7 +24,7 @@ load=lambda p:json.loads(p.read_bytes())
 def write(p,obj):p.write_bytes(json.dumps(obj,ensure_ascii=False).encode())
 def checked(args,**kw):
     p=subprocess.run(args,capture_output=True,cwd=ROOT,timeout=90,**kw)
-    if p.returncode:raise AssertionError(p.stderr.decode(errors='replace')[-1100:])
+    if p.returncode:raise AssertionError(p.stderr.decode(errors='replace')[-2200:])
     return p.stdout
 
 @contextmanager
@@ -60,7 +64,7 @@ def synthetic(prep,root="resolved",revision="1dcf903c"):
         'users':[dict(id=actor,email='installer@example.test',created_at=date,updated_at=date,confirmed_at=date)],
         'user_roles':[dict(user_id=actor,role_id=2,granted_at=date)],
         'experiences':[dict(id=root,title='Fixture',experience_json=json.dumps({'id':root,**graph()}),content_schema='6.7',
-            initial_scene='stage',assets_base='https://example.invalid/base',files_json='{}',created_at=date,updated_at=date)],
+            initial_scene='stage',assets_base='',files_json='{}',created_at=date,updated_at=date)],
         'scenes':[row(id='stage',label='Stage',position=0,data_json=json.dumps({'id':'stage',**graph()}))],
         'entries':[row(id='page',scene_id='stage',position=0,category='video',title='Page',data_json='{"id":"page"}')],
         'targets':[row(id='screen',entry_id='page',image_src='a.jpg',data_json=json.dumps({'id':'screen','entity':node()}))],
@@ -118,7 +122,14 @@ def scenario(driver,prep,pinned=None):
           before['components'][0]['values']['length']=0.75
           seed['changes'].append(dict(id='historical-entity-'+book,experience_id=book,kind='entity',ref='body',
              before_json=json.dumps(before),after_json=after,created_at=2))
+      if not pinned:
+        for exp in seed['experiences']:
+          historical=json.loads(exp['experience_json'])
+          historical['logic']['sound']['modules']['voice']['values']['length']=0.625
+          exp['experience_json']=json.dumps(historical)
       write(s/'seed.json',seed);call('load');write(s/'proofs.json',{})
+      if not pinned:
+        for exp in seed['experiences']:call('historical-logic',exp['id'])
       baseline=call('dump')
       if pinned:
         for book in ('demo','sound-lab'):
@@ -223,7 +234,7 @@ def scenario(driver,prep,pinned=None):
       assert applying.returncode==0 and out==b'applied',err
       assert writer.wait(timeout=8)==0;call('mutation','reset')
       saved=obj('dump')
-      assert len(saved['factory_originals'])==6 and len(saved['factory_installs'])==2 and len(saved['changes'])==6
+      assert len(saved['factory_originals'])==6 and len(saved['factory_installs'])==2 and len(saved['changes'])==8
       assert all(row['content_schema']=='candidate-387' for row in saved['experiences'])
       assert json.loads(next(row['plugins_json'] for row in saved['experiences'] if row['id']=='wide'))==[]
       detector=json.loads(next(row['data_json'] for row in saved['scenes'] if row['experience_id']=='wide'))['logic']['sound']['modules']['detector']
@@ -246,35 +257,61 @@ def scenario(driver,prep,pinned=None):
         assert json.loads(row['sound_record_json'])['soundModules']=={'samplerCopy1':{'description':'Project tone','interface':{}}}
       assert next(p for p in saved['plugins'] if p['id']==visual['id'])==next(p for p in json.loads(baseline)['plugins'] if p['id']==visual['id'])
       for book in proofs:
-        history=next(row for row in saved['changes'] if row['id']=='historical-entity-'+book)
-        write(s/'historical-row.json',history)
-        archive_hash=sha((s/(book+'.export')).read_bytes())
-        pins={side:dict(kind=history['kind'],ref=history['ref'],rowHash=sha(history[side].encode()),archiveHash=archive_hash)
-              for side in ('before_json','after_json')}
-        write(s/'reentry-authority.json',dict(id=book,history=pins,archiveHash=sha((s/(book+'.export')).read_bytes()),
-          proof=proofs[book],approved=plan['books'][book],providers=[
-            dict(id=item['id'],owner={'kind':'factory','bundle':'osct','item':item['id']},codeHash=item['code'],
-                 soundModules=item['receipt']['soundModules']) for item in package['items']]+[
-            dict(**load(s/'artifacts'/artifact),owner={'kind':'project','id':pid})
-            for slot,artifact in plan['books'][book]['attestations'].items()
-            for origin,pid in [slot.split('/',1)] if origin=='source']))
-        checked(['node',HERE/'reentry.mjs','resolved',s/(book+'.export'),s/'reentry-authority.json',s/'artifacts'],env=env)
-        result=obj('restore-row',book)
-        assert result['plan']['counts']['revert']==1,result
-        restored=obj('dump')
-        target=json.loads(next(r['data_json'] for r in restored['entities'] if r['experience_id']==book))['components'][0]
-        assert target['values']['length']==0.75 and target['providerRef']['item']=='sampler'
-        assert target.get('compatProfile')==('sampler-v1-4s' if book=='resolved' else None)
-        assert next(r for r in restored['changes'] if r['id']==history['id'])==history
-        assert next(r for r in restored['changes'] if r['id']==result['written'][0])['reverts']==history['id']
+        for kind in ('entity','logic'):
+          history=next(row for row in saved['changes'] if row['kind']==kind and row['experience_id']==book)
+          write(s/'historical-row.json',history)
+          archive_hash=sha((s/(book+'.export')).read_bytes())
+          pins={side:dict(kind=history['kind'],ref=history['ref'],rowHash=sha(history[side].encode()),archiveHash=archive_hash)
+                for side in ('before_json','after_json')}
+          write(s/'reentry-authority.json',dict(id=book,history=pins,archiveHash=sha((s/(book+'.export')).read_bytes()),
+            proof=proofs[book],approved=plan['books'][book],providers=[
+              dict(id=item['id'],owner={'kind':'factory','bundle':'osct','item':item['id']},codeHash=item['code'],
+                   soundModules=item['receipt']['soundModules']) for item in package['items']]+[
+              dict(**load(s/'artifacts'/artifact),owner={'kind':'project','id':pid})
+              for slot,artifact in plan['books'][book]['attestations'].items()
+              for origin,pid in [slot.split('/',1)] if origin=='source']))
+          checked(['node',HERE/'reentry.mjs','resolved' if kind=='logic' else 'history-only',s/(book+'.export'),s/'reentry-authority.json',s/'artifacts'],env=env)
+          result=obj('restore-row',book,history['id'])
+          assert result['plan']['counts']['revert']==1,result
+          restored=obj('dump')
+          target=json.loads(next(r['data_json'] for r in restored['entities'] if r['experience_id']==book))['components'][0]
+          if kind=='logic':
+            exp=next(r for r in restored['experiences'] if r['id']==book)
+            target=json.loads(exp['experience_json'])['logic']['sound']['modules']['voice']
+          assert target['values']['length']==(0.625 if kind=='logic' else 0.75)
+          assert target['providerRef']==dict(kind='factory',bundle='osct',item='sampler')
+          assert target.get('compatProfile')==('sampler-v1-4s' if book=='resolved' else None)
+          assert next(r for r in restored['changes'] if r['id']==history['id'])==history
+          assert next(r for r in restored['changes'] if r['id']==result['written'][0])['reverts']==history['id']
       print(driver,'historical import, repeat, restore, revert and fresh candidate provider dispatch passed',flush=True)
       print(driver,'stale membership, drift, two writer fences, three rollback points, retry and repeat passed',flush=True)
+
+@contextmanager
+def published_media():
+  wav=io.BytesIO()
+  with wave.open(wav,'wb') as sample:
+    sample.setparams((1,2,8000,0,'NONE','PCM'))
+    sample.writeframes(b'\x00\x20'*512)
+  data=wav.getvalue()
+  class Media(BaseHTTPRequestHandler):
+    def do_GET(self):
+      if self.path!='/published/build-17/assets/content/a.wav':
+        self.send_error(404);return
+      self.send_response(200);self.send_header('Content-Type','audio/wav')
+      self.send_header('Access-Control-Allow-Origin','*');self.end_headers();self.wfile.write(data)
+    def log_message(self,*args):pass
+  with ThreadingHTTPServer(('127.0.0.1',0),Media) as server:
+    thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
+    os.environ['OSCT_TEST_MEDIA_BASE']=f'http://127.0.0.1:{server.server_port}/published/build-17'
+    os.environ['OSCT_TEST_MEDIA_SHA256']=sha(data)
+    try:yield
+    finally:server.shutdown();thread.join()
 
 if __name__=='__main__':
   pins=load(ROOT/'fixtures/sound-migration/inputs.json')
   pinned=Path(sys.argv[1])/'drafts.sqlite' if len(sys.argv)>1 else None
   if pinned:assert sha(pinned.read_bytes())==pins['localDatabaseSha256']
-  with tempfile.TemporaryDirectory(prefix='osct387-package-') as name:
+  with published_media(), tempfile.TemporaryDirectory(prefix='osct387-package-') as name:
     prep=Path(name)
     (prep/'package').write_bytes(checked(['node',HERE/'prepare-artifacts.mjs',prep/'artifacts',prep/'visual.json']))
     print('Pinned candidate artifact receipt', (prep/'package').read_text().strip(),flush=True)

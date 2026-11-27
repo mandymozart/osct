@@ -44,6 +44,8 @@ if (mode==="reader") {
       timer=setTimeout(()=>reject(Error("Candidate reader timed out")),20000);browser.once("error",reject);
     })]);
     assert.deepEqual(result.constructed?.sort(),["project-tone","sampler"],JSON.stringify(result));
+    assert.equal(result.mediaHash,process.env.OSCT_TEST_MEDIA_SHA256);
+    assert.equal(result.mediaUrl,process.env.OSCT_TEST_MEDIA_BASE+"/assets/content/a.wav");
     assert.equal(result.max,content.configuration.experience.id==="wide"?60:4);
   } finally {
     clearTimeout(timer);server.close();
@@ -58,7 +60,7 @@ if (mode==="reader") {
 const {reenter,normalizeHistorySide}=await load("scripts/src/sound-migration-reentry.mjs");
 const scratch=mkdtempSync(path.join(tmpdir(),"osct387-reentry-"));
 const db=new DatabaseSync(path.join(scratch,"candidate.sqlite"));
-try {
+async function verifyReentry() {
   db.exec("CREATE TABLE revisions(seq INTEGER PRIMARY KEY,book TEXT,kind TEXT,origin INTEGER REFERENCES revisions(seq),input TEXT,archive BLOB,payload TEXT)");
   const archive=JSON.parse(bytes), id=archive.experience;
   const rows=()=>db.prepare("SELECT * FROM revisions ORDER BY seq").all();
@@ -78,6 +80,8 @@ try {
       transient[side]=JSON.stringify(normalize(row[side],pin));
     }
     writeFileSync(path.join(path.dirname(authorityFile),"transient-row.json"),JSON.stringify(transient));
+    if (mode==="history-only") return;
+    assert.equal(archive.configuration.experience.logic.sound.modules.voice.src,"/assets/content/a.wav");
     const original=submit("import",null,authority,{bytes});
     assert.deepEqual(original.sources,archive.sources.filter(source=>source.id.startsWith("project-")));
     const first=rows();
@@ -100,13 +104,20 @@ try {
     assert.deepEqual(rows().map(r=>r.origin),[null,null,1,2]);
     assert.deepEqual(rows()[0],first[0]);
     assert.deepEqual(Buffer.from(rows()[1].archive),second);
-    const content=JSON.parse(rows().at(-1).payload);
+    const reopened=new DatabaseSync(path.join(scratch,"candidate.sqlite"),{readOnly:true});
+    const content=JSON.parse(reopened.prepare("SELECT payload FROM revisions WHERE book=? AND seq=?").get(id,first[0].seq).payload);
+    assert.deepEqual(content,original);
+    reopened.close();
+    assert.equal(content.assetsBase,process.env.OSCT_TEST_MEDIA_BASE);
     delete content.sources; // The reader receives compiled providers. Editable sources stay in the revision.
     const executables=Object.fromEntries(content.providers.map(p=>[p.codeHash,readFileSync(path.join(artifacts,p.codeHash)).toString("base64")]));
     const publication=path.join(scratch,"published.json");
     writeFileSync(publication,JSON.stringify({content,executables}));
-    execFileSync(process.execPath,[import.meta.filename,"reader",publication],{stdio:"pipe"});
+    execFileSync(process.execPath,[import.meta.filename,"reader",publication],{stdio:"inherit"});
   }
+}
+try {
+  await verifyReentry();
   assert.deepEqual(readFileSync(input),bytes);
 } finally {
   db.close();
