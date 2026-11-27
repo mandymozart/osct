@@ -278,6 +278,20 @@ export const contentPathOf = (src: string): string | null => {
 /** Where the content files come from: the loaded version's folder on the CDN, '' when served with the app */
 export const getContentBaseUrl = (): string => contentBase;
 
+/** Edition-local impulse paths embed the digest and require a matching inventory receipt. */
+export function getImpulsePins() {
+  const pins = new Map<string, { url: string; sha256: string }>();
+  for (const [path, receipt] of Object.entries(contentFiles)) {
+    const digest = /^\/assets\/content\/impulses\/([a-f0-9]{64})\.[a-z0-9]+$/.exec(path)?.[1];
+    if (!digest || receipt.sha256 !== digest) continue;
+    const url = contentUrl(path);
+    const pin = { url, sha256: digest };
+    pins.set(path, pin);
+    pins.set(url, pin);
+  }
+  return pins;
+}
+
 /** Sizes in bytes by content URL from files.json (CDN content), null for content served with the app */
 export const getContentSizes = (): Record<string, number> | null =>
   contentBase ? Object.fromEntries(Object.entries(contentFiles).map(([path, file]) => [contentUrl(path), file.size])) : null;

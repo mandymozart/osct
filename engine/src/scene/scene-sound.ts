@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { Vector2, Vector3 } from "three";
 import type { EntityData, PassData, SceneInspection, Target } from "../types/index";
-import { contentUrl, getExperience, getPlugins, getScene } from "../content/game-config";
+import { contentUrl, getImpulsePins, getExperience, getPlugins, getScene } from "../content/game-config";
 import type { AssetStore } from "./assets";
 import type { EntityInstance } from "./entities";
 import type { SceneContent } from "./ar-scene";
@@ -128,6 +128,7 @@ export class SceneSound {
   private buildSound(): void {
     const audio = this.audio;
     if (!audio?.running) return;
+    const impulsePins = getImpulsePins();
     const sample = (src: string) => audio.sample(contentUrl(src));
     const listen = (source: SoundEvent, fire: () => void) => {
       const core: Record<string, string> = { tap: "targetTapped", found: "targetFound", lost: "targetLost" };
@@ -139,12 +140,12 @@ export class SceneSound {
     };
     try {
       if (!this.experienceSound && this.experienceSoundData) {
-        this.experienceSound = audio.graph(this.experienceSoundData, { sample, listen, parameters: this.pluginInputs(this.experienceSoundData, true) });
+        this.experienceSound = audio.graph(this.experienceSoundData, { sample, listen, impulsePins, parameters: this.pluginInputs(this.experienceSoundData, true) });
       }
       if (!this.sceneSound && this.sceneSoundData) {
         const nodes = new Map(this.audioNodes.map(node => [node.address, node.module]));
         this.sceneSound = audio.graph(this.sceneSoundData, {
-          sample, listen, nodes, page: true, parameters: this.pluginInputs(this.sceneSoundData),
+          sample, listen, impulsePins, nodes, page: true, parameters: this.pluginInputs(this.sceneSoundData),
           video: id => {
             const node = this.audioNodes.find(node => node.address === id);
             for (const asset of node?.data.assets ?? []) {

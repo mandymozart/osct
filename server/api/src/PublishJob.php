@@ -55,7 +55,7 @@ final class PublishJob
         }
 
         $publishedAt = Editor::iso($nowMs);
-        $folder = [];
+        $folder = $version['impulses'] ?? [];
         // The plugins' modules first, game.config.json last: a version whose configuration is there is complete
         foreach ($injected as $plugin) $folder[] = [ltrim((string) $plugin['declaration']->src, '/'), $plugin['code'], 'text/javascript'];
         // The desktop landing's data (#355): from the experience's landing as stored – its pick's hero, its texts and shop (#365);
@@ -349,7 +349,7 @@ final class PublishJob
             [$path, $data, $mime] = $files[$last];
             $store->put("$prefix/$path", $data, $mime);
         } else {
-            $store->putMany(array_map(static fn(int $i): array => ["$prefix/{$files[$i][0]}", $files[$i][1], $files[$i][2]], $take), self::CONCURRENCY);
+            $store->putMany(array_map(static fn(int $i): array => ["$prefix/{$files[$i][0]}", ($files[$i][3] ?? null) === 'base64' ? base64_decode($files[$i][1], true) : $files[$i][1], $files[$i][2]], $take), self::CONCURRENCY);
         }
         $state['pending'] = array_values(array_diff($pending, $take));
         self::save($row['id'], ['done' => (int) $row['done'] + count($take), 'state_json' => Editor::encode($state)]);
