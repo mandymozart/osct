@@ -33,10 +33,26 @@ final class FactoryPlugins
 
     private static function manifest(string $bundle, string $version, ?array $receipt): stdClass
     {
-        $raw = $receipt['manifest_json'] ?? file_get_contents(__DIR__ . '/factory/osct/manifest.json');
+        $raw = $receipt['manifest_json'] ?? self::packageManifest($receipt['digest'] ?? null);
         $manifest = json_decode($raw);
         if ($manifest->id === $bundle && $manifest->version === $version && (!$receipt || hash('sha256', $raw) === $receipt['digest'])) return $manifest;
         throw new ApiError(409, 'factory-ancestor', "Missing verified factory package $bundle $version.");
+    }
+
+    /** Resolve a pre-#421 receipt even when a later package ships in the active slot. */
+    public static function packageManifest(?string $digest): string
+    {
+        $root = __DIR__ . '/factory/osct';
+        $current = file_get_contents("$root/manifest.json");
+        if ($digest === null || hash('sha256', $current) === $digest) return $current;
+        if (preg_match('/^[a-f0-9]{64}$/D', $digest)) {
+            $file = __DIR__ . '/factory-history/' . $digest . '.json';
+            if (is_file($file)) {
+                $raw = file_get_contents($file);
+                if ($raw !== false && hash('sha256', $raw) === $digest) return $raw;
+            }
+        }
+        throw new ApiError(409, 'factory-ancestor', 'The pinned historical manifest is unavailable.');
     }
 
     public static function requireEditable(string $experience, string $id, ?string $path = null): void
@@ -122,7 +138,8 @@ final class FactoryPlugins
         $user = Editor::user();
         $result = Db::transaction(function () use ($experience, $original, $user) {
             self::lock($experience);
-            $owned = self::originals($experience)[$original] ?? null;
+            $originals = self::originals($experience);
+            $owned = $originals[$original] ?? null;
             if (!$owned) throw new ApiError(409, 'factory-original-required', 'Select an installed factory original.');
             [$item,$bundle,$version] = $owned;
             $rows = Db::run('SELECT * FROM plugins WHERE experience_id=:e', ['e'=>$experience])->fetchAll();
@@ -130,14 +147,19 @@ final class FactoryPlugins
             foreach ($rows as $row) {
                 $ids[$row['id']] = true;
                 if ($row['id'] === $original) $files = self::verified($row, $item);
-                $record = json_decode((string)$row['sound_record_json']);
+                $record = Plugins::currentRecord($row);
+                if (!isset($originals[$row['id']]) && !(($record->soundModules ?? null) instanceof stdClass)) {
+                    throw new ApiError(409, 'factory-project-conflict', 'Project registration is pending: ' . $row['id']);
+                }
                 foreach ((array)($record->soundModules ?? []) as $type => $_) $types[$type] = true;
             }
             foreach (self::lineages($experience) as $lineage) $types[$lineage->projectType] = true;
             $declared = Editor::decode(Db::value('SELECT plugins_json FROM experiences WHERE id=:e',['e'=>$experience]));
             foreach ($declared as $plugin) {
                 $ids[$plugin->id] = true;
-                foreach ((array)($plugin->registered->soundModules ?? []) as $type => $_) $types[$type] = true;
+                $registered = Editor::recorded([$plugin]);
+                if ($registered === null) throw new ApiError(409, 'factory-project-conflict', 'Imported registrations are unknown: ' . $plugin->id);
+                foreach ($registered['soundModules'] as $type) $types[$type] = true;
             }
             for ($n=1; ; $n++) {
                 $id = "$original-copy-$n";
@@ -238,7 +260,8 @@ final class FactoryPlugins
     {
         self::saveLineage($experience,$id,$lineage);
         // Restoration is in Reverts' transaction. A claimed type or missing ancestor aborts the entire set.
-        self::importPlan($experience,['plugins'=>[]],[],[$id=>$lineage]);
+        $declared = Editor::decode(Db::value('SELECT plugins_json FROM experiences WHERE id=:e',['e'=>$experience]));
+        self::importPlan($experience,['plugins'=>$declared],[],[$id=>$lineage]);
     }
 
     public static function saveLineage(string $experience, string $id, stdClass $lineage): void
