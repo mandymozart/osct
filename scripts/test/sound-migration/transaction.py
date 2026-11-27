@@ -111,9 +111,18 @@ def scenario(driver,prep,pinned=None):
         wide['scenes'][0]['data_json']=json.dumps(data)
         for table,rows in wide.items():
             if table not in ('users','user_roles'):seed[table].extend(rows)
+      if not pinned:
+        for entity in seed['entities']:
+          book=entity['experience_id']
+          after=entity['data_json'];before=json.loads(after)
+          before['components'][0]['values']['length']=0.75
+          seed['changes'].append(dict(id='historical-entity-'+book,experience_id=book,kind='entity',ref='body',
+             before_json=json.dumps(before),after_json=after,created_at=2))
       write(s/'seed.json',seed);call('load');write(s/'proofs.json',{})
       baseline=call('dump')
       if pinned:
+        for book in ('demo','sound-lab'):
+          checked(['node',HERE/'reentry.mjs','blocked',pinned.parent/(book+'.json')],env=env)
         plan=obj('plan');write(s/'plan.json',plan)
         assert set(plan['blocked'])=={'sound-lab','demo'}
         for book in plan['blocked'].values():assert len([c for c in book if 'path' in c])==4
@@ -144,6 +153,8 @@ def scenario(driver,prep,pinned=None):
         sort_keys=True,separators=(',',':'),ensure_ascii=False).encode()))},executables={origin:base64.b64encode((prep/'artifacts'/side['code']).read_bytes()).decode()},
         sourceArtifacts={side['source']:base64.b64encode((prep/'artifacts'/side['source']).read_bytes()).decode()})
       proofs['wide']=extra;write(s/'proofs.json',proofs)
+      for book in proofs:
+        (s/(book+'.export')).write_bytes(call('archive-fixture',book))
       plan=obj('plan');assert not plan['blocked'],plan['blocked']
       write(s/'plan.json',plan);assert call('dump')==baseline
       # A positive no-sound run cannot satisfy a forged project claim on an active sampler placement.
@@ -212,7 +223,7 @@ def scenario(driver,prep,pinned=None):
       assert applying.returncode==0 and out==b'applied',err
       assert writer.wait(timeout=8)==0;call('mutation','reset')
       saved=obj('dump')
-      assert len(saved['factory_originals'])==6 and len(saved['factory_installs'])==2 and len(saved['changes'])==4
+      assert len(saved['factory_originals'])==6 and len(saved['factory_installs'])==2 and len(saved['changes'])==6
       assert all(row['content_schema']=='candidate-387' for row in saved['experiences'])
       assert json.loads(next(row['plugins_json'] for row in saved['experiences'] if row['id']=='wide'))==[]
       detector=json.loads(next(row['data_json'] for row in saved['scenes'] if row['experience_id']=='wide'))['logic']['sound']['modules']['detector']
@@ -234,6 +245,29 @@ def scenario(driver,prep,pinned=None):
         assert {**row,'sound_record_json':None}==old
         assert json.loads(row['sound_record_json'])['soundModules']=={'samplerCopy1':{'description':'Project tone','interface':{}}}
       assert next(p for p in saved['plugins'] if p['id']==visual['id'])==next(p for p in json.loads(baseline)['plugins'] if p['id']==visual['id'])
+      for book in proofs:
+        history=next(row for row in saved['changes'] if row['id']=='historical-entity-'+book)
+        write(s/'historical-row.json',history)
+        archive_hash=sha((s/(book+'.export')).read_bytes())
+        pins={side:dict(kind=history['kind'],ref=history['ref'],rowHash=sha(history[side].encode()),archiveHash=archive_hash)
+              for side in ('before_json','after_json')}
+        write(s/'reentry-authority.json',dict(id=book,history=pins,archiveHash=sha((s/(book+'.export')).read_bytes()),
+          proof=proofs[book],approved=plan['books'][book],providers=[
+            dict(id=item['id'],owner={'kind':'factory','bundle':'osct','item':item['id']},codeHash=item['code'],
+                 soundModules=item['receipt']['soundModules']) for item in package['items']]+[
+            dict(**load(s/'artifacts'/artifact),owner={'kind':'project','id':pid})
+            for slot,artifact in plan['books'][book]['attestations'].items()
+            for origin,pid in [slot.split('/',1)] if origin=='source']))
+        checked(['node',HERE/'reentry.mjs','resolved',s/(book+'.export'),s/'reentry-authority.json',s/'artifacts'],env=env)
+        result=obj('restore-row',book)
+        assert result['plan']['counts']['revert']==1,result
+        restored=obj('dump')
+        target=json.loads(next(r['data_json'] for r in restored['entities'] if r['experience_id']==book))['components'][0]
+        assert target['values']['length']==0.75 and target['providerRef']['item']=='sampler'
+        assert target.get('compatProfile')==('sampler-v1-4s' if book=='resolved' else None)
+        assert next(r for r in restored['changes'] if r['id']==history['id'])==history
+        assert next(r for r in restored['changes'] if r['id']==result['written'][0])['reverts']==history['id']
+      print(driver,'historical import, repeat, restore, revert and fresh candidate provider dispatch passed',flush=True)
       print(driver,'stale membership, drift, two writer fences, three rollback points, retry and repeat passed',flush=True)
 
 if __name__=='__main__':

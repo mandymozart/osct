@@ -52,6 +52,24 @@ try {
         }
         exit;
     }
+    if ($cmd==='restore-row') {
+        $id=$argv[4];
+        (new ReflectionProperty(Db::class,'pdo'))->setValue(null,$db);
+        $db->beginTransaction();
+        $row=$query('SELECT * FROM changes WHERE experience_id=? AND id=?',[$id,'historical-entity-'.$id])->fetch();
+        $transient=$load('transient-row');
+        $row['before_json']=$transient->before_json;
+        $row['after_json']=$transient->after_json;
+        $result=(new ReflectionMethod(Reverts::class,'plan'))->invoke(null,$id,[$row],[$row],['id'=>$actor],true);
+        $db->commit();
+        echo json_encode($result,JSON_THROW_ON_ERROR);exit;
+    }
+    if ($cmd==='archive-fixture') {
+        $book=candidateBook($db,$argv[4]); $sources=$book->sources; unset($book->sources);
+        echo SoundMigrationPlan::stable((object)['format'=>'osct-export','formatVersion'=>2,'experience'=>$argv[4],
+            'configuration'=>$book,'sources'=>$sources,'files'=>new stdClass()]);
+        exit;
+    }
     if ($cmd==='parent') {
         $book=candidateBook($db,$argv[4]);
         $plan=SoundMigrationPlan::run($book);
