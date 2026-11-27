@@ -11,11 +11,14 @@
   import FaceControl from "#lib/components/faces/FaceControl.svelte";
   import { soundKnobSetting, withSoundSetting, soundFaceItems, displayBase, waveformSource, type SoundFaceEntry } from "#lib/logic/sound-face.js";
   import { soundRanges } from "#lib/logic/sound-ranges.js";
+  import { videoKey, type VideoChoice } from "#lib/logic/video-placements.js";
   import Segmented from "#lib/components/Segmented.svelte";
   import Toggle from "#lib/components/Toggle.svelte";
 
-  let { module, exposed, face, read, at, sound, nodeSources = {}, cardColours = {}, onchange, ontrigger, onlinks, onpickfile, onsrc }: {
+  let { module, exposed, face, read, at, sound, nodeSources = {}, cardColours = {}, videos = [], onvideo, onchange, ontrigger, onlinks, onpickfile, onsrc }: {
     module: SoundModuleData;
+    videos?: VideoChoice[];
+    onvideo?: (placement: NonNullable<SoundModuleData["videoPlacement"]>) => void;
     onsrc?: (src: string) => void;
     onpickfile?: (pick: Omit<LibraryPick, "oncancel">) => void;
     exposed?: Record<string, InterfaceItem>;
@@ -136,6 +139,21 @@
     {/if}
   </div>
 {/each}
+{#if module.module === "follower" && module.values?.mode === "play-state" && onvideo}
+  {@const current = videoKey(module.videoPlacement)}
+  {@const stale = current && !videos.some(v => videoKey(v.placement) === current)}
+  <label class="sound-row"><span>Video placement</span>
+    <select class="field" aria-label="Video placement" value={current} onchange={e => {
+      const choice = videos.find(v => videoKey(v.placement) === e.currentTarget.value);
+      if (choice) onvideo?.(choice.placement);
+    }}>
+      <option value="" disabled>Choose a video placement</option>
+      {#if stale}<option value={current} disabled>Unavailable · {module.videoPlacement?.nodeId}</option>{/if}
+      {#each videos as v (videoKey(v.placement))}<option value={videoKey(v.placement)}>{v.label}</option>{/each}
+    </select>
+  </label>
+  {#if !current || stale}<p role="status">Choose an available video placement before publishing.</p>{/if}
+{/if}
 {#each groups as group, index (group.name)}
   {@const first = group.ports[0]}
   {#if group.section && group.section !== groups[index-1]?.section}<h4>{group.section}</h4>{/if}
