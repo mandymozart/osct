@@ -57,6 +57,32 @@ class ProtectionTest(fixture.FactoryFixture):
     def record(self, id):
         return json.loads(self.db.execute("SELECT sound_record_json FROM plugins WHERE experience_id='one' AND id=?",(id,)).fetchone()[0])
 
+    def test_repeat_install_backfills_only_verified_manifest_bytes(self):
+        raw=self.manifest.read_bytes()
+        self.db.execute("UPDATE factory_versions SET manifest_json=NULL")
+        self.db.commit()
+        self.worker()
+        self.assertEqual(self.db.execute("SELECT manifest_json FROM factory_versions").fetchone()[0].encode(), raw)
+        self.db.execute("UPDATE factory_versions SET manifest_json=NULL")
+        self.db.commit()
+        archive=self.src/"factory-history"/(hashlib.sha256(raw).hexdigest()+".json")
+        archive.write_bytes(raw+b" ")
+        self.change_manifest(version="1.1.0")
+        before=self.snapshot()
+        self.worker(update=True,expected=9)
+        self.assertEqual(before,self.snapshot())
+
+    def test_pending_project_prevents_clone(self):
+        for types in (None,{"previous":{"description":"Previous","interface":{}}}):
+            self.project_source("project","// pending",types)
+            self.db.execute("UPDATE plugins SET source=? WHERE id='project'",("api.registerSoundModule('voiceSidechainCopy1',spec,factory);",))
+            self.db.commit()
+            before=self.snapshot()
+            self.call("POST","one/plugins/voice-sidechain/clone",status=409)
+            self.assertEqual(self.snapshot(),before)
+            self.db.execute("DELETE FROM plugins WHERE id='project'")
+            self.db.commit()
+
     def test_protected_writes_and_canonical_run(self):
         snapshot=self.snapshot()
         for method, path, body, filename in [
@@ -158,6 +184,13 @@ class ProtectionTest(fixture.FactoryFixture):
             self.db.execute("UPDATE experiences SET title=?,experience_json=?,initial_scene='stage',content_schema='6.10' WHERE id=?",(book,json.dumps({"id":book,"title":book}),book))
             self.db.execute("INSERT INTO scenes(experience_id,id,position,label,data_json) VALUES(?,'stage',0,'Stage',?)",(book,json.dumps(scene)))
         self.db.commit()
+        old=self.manifest.read_bytes()
+        self.db.execute("UPDATE factory_versions SET manifest_json=NULL")
+        self.db.commit()
+        self.change_manifest(version="1.1.0")
+        self.worker("two",update=True)
+        self.assertEqual(self.db.execute("SELECT manifest_json FROM factory_versions WHERE digest=?",(hashlib.sha256(old).hexdigest(),)).fetchone()[0].encode(),old)
+        self.assertEqual(len(self.call("GET","one/plugins")["plugins"]),4)
         body=self.call("GET","one/export/file")
         body["rename"]=True
         def confirmed(payload):
@@ -218,6 +251,7 @@ class ProtectionTest(fixture.FactoryFixture):
         subprocess.run(["node",str(script),"read",str(proof)],check=True,timeout=75)
 
     def test_clones_are_editable_and_receipts_are_independent(self):
+        registrations=[]
         for id in ("lfo","sampler","voice-sidechain","lfo"):
             clone=self.call("POST",f"one/plugins/{id}/clone",status=201,actor="bob")
             lineage=clone["lineage"]
@@ -252,6 +286,8 @@ class ProtectionTest(fixture.FactoryFixture):
             before=self.snapshot()
             self.call("PUT",f"one/plugins/{project}/registration",{**record,"soundModules":{**record["soundModules"],**root_record["soundModules"]}},409)
             self.assertEqual(before,self.snapshot())
+            registrations.append((id,project,record,root_record))
+        for id,project,record,root_record in registrations:
             changed=self.call("PUT",f"one/plugins/{project}",{"source":"// removed","origin":None})["plugin"]
             self.call("PUT",f"one/plugins/{project}/registration",{**record,"sourceRevision":changed["sourceRevision"],"soundModules":{}})
             self.assertIsNone(self.db.execute("SELECT sound_record_json FROM plugins WHERE id=?",(project,)).fetchone()[0])
@@ -259,6 +295,20 @@ class ProtectionTest(fixture.FactoryFixture):
         self.assertEqual(self.db.execute("SELECT count(*) FROM plugins WHERE factory_lineage_json IS NOT NULL").fetchone()[0],4)
         self.call("DELETE",f"one/plugins/{project}?force=1",status=204)
         removed=self.db.execute("SELECT id FROM changes WHERE experience_id='one' AND ref=? ORDER BY rowid DESC LIMIT 1",(project,)).fetchone()[0]
+        provider={"id":"imported","src":"/assets/content/plugins/imported/plugin.js","registered":{"soundModules":{lineage["projectType"]:{"description":"Imported","interface":{}}}}}
+        self.db.execute("UPDATE experiences SET plugins_json=? WHERE id='one'",(json.dumps([provider]),))
+        self.db.commit()
+        anchor=self.db.execute("SELECT id FROM changes WHERE ref='sampler' LIMIT 1").fetchone()[0]
+        self.db.execute("UPDATE changes SET created_at=1 WHERE experience_id='one'")
+        self.db.execute("UPDATE changes SET created_at=2 WHERE id=?",(removed,))
+        self.db.commit()
+        before=self.snapshot()
+        self.call("POST","one/changes/revert-to",{"after":anchor,"apply":True},409)
+        self.assertEqual(before,self.snapshot())
+        self.call("POST",f"one/changes/{removed}/revert",{"apply":True},409)
+        self.assertEqual(before,self.snapshot())
+        self.db.execute("UPDATE experiences SET plugins_json='[]' WHERE id='one'")
+        self.db.commit()
         self.call("POST",f"one/changes/{removed}/revert",{"apply":True})
         self.assertEqual(self.call("GET",f"one/plugins/{project}")["plugin"]["lineage"],lineage)
 

@@ -239,7 +239,7 @@ final class Plugins
         return self::currentRecord(self::row($experienceId, $pluginId));
     }
 
-    private static function currentRecord(array $row): ?stdClass
+    public static function currentRecord(array $row): ?stdClass
     {
         $record = json_decode((string) ($row['sound_record_json'] ?? ''));
         return $record && $record->sourceRevision === self::revision($row) ? $record : null;

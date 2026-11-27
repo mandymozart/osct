@@ -43,6 +43,11 @@ final class FactoryInstaller
             if (Db::value('SELECT digest FROM factory_versions WHERE bundle_id = :bundle AND version = :version' . $lock, $version) !== $digest) {
                 throw new ApiError(409, 'factory-version-conflict', 'The package changed under an existing bundle version.');
             }
+            foreach (Db::run('SELECT version,digest FROM factory_versions WHERE bundle_id=:bundle AND manifest_json IS NULL' . $lock, ['bundle'=>$manifest->id])->fetchAll() as $old) {
+                $bytes = FactoryPlugins::packageManifest($old['digest']);
+                Db::run('UPDATE factory_versions SET manifest_json=:raw WHERE bundle_id=:bundle AND version=:version AND manifest_json IS NULL',
+                    ['raw'=>$bytes,'bundle'=>$manifest->id,'version'=>$old['version']]);
+            }
             $installed = Db::one('SELECT version FROM factory_installs WHERE experience_id = :experience AND bundle_id = :bundle' . $lock, $scope);
             if ($installed && $installed['version'] !== $manifest->version && (!$update || version_compare($manifest->version, $installed['version'], '<='))) {
                 throw new ApiError(409, 'factory-update-required', 'Choose an explicit update to a newer bundle version.');
