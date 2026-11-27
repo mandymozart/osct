@@ -97,8 +97,17 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
     const data = new Map([...Object.entries(sound.modules), ...options.nodes ?? []]);
     if (!data.has("master")) data.set("master", { module: "master" });
     if (options.page) data.set("page", { module: "bus" });
+    const lookup = options.registrationFor;
+    const resolved = new Map<string, { spec: SoundModuleSpec; factory: Factory }>();
+    if (lookup || Array.from(data.values()).some(module => "providerRef" in module)) {
+      for (const [id, module] of data) {
+        const registration = lookup?.(id, module);
+        if (registration) resolved.set(id, registration);
+        else if ("providerRef" in module) throw new Error("Unresolved provider at " + id);
+      }
+    }
     for (const [id, module] of data) {
-      const registration = options.registrationFor?.(id, module) ?? pluginSoundFactories.get(module.module) ?? registry.get(module.module);
+      const registration = resolved.get(id) ?? pluginSoundFactories.get(module.module) ?? registry.get(module.module);
       if (!registration) continue;
       const { spec, factory } = registration;
       const settings = { ...module.values };

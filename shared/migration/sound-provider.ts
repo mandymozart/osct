@@ -33,6 +33,7 @@ export interface ProviderEvidence {
   claims?: readonly string[];
   type?: string;
   ownershipEvidence?: "project-owned" | "verified-original" | "unresolved";
+  projectId?: string;
   rawSha256?: string;
   provider?: "historical-engine" | RecoveryTuple;
   savedRevision?: string;
@@ -46,6 +47,13 @@ type Decision = { action: "map" } & FactoryIdentity
 export function resolveProvider(input: ProviderEvidence, approved: readonly RecoveryTuple[] = []): Decision {
   if (input.schema && !/^(?:[1-5]\.\d+|6\.(?:[0-9]|10))$/.test(input.schema)) return { action: "reject-before-writes" };
   if ((input.claims?.length ?? 0) > 1 || input.ownershipEvidence === "unresolved") return { action: "block" };
+  const claim = input.claims?.[0];
+  const historical = input.provider === "historical-engine";
+  const project = input.ownershipEvidence === "project-owned";
+  const compiled = typeof input.provider === "object" && input.provider !== null;
+  const owner = historical ? "historical-engine" : project ? "project" : input.ownershipEvidence === "verified-original" || compiled ? "factory" : undefined;
+  if ((claim !== undefined && claim !== owner) || (historical && input.ownershipEvidence !== undefined)
+      || (compiled && project) || (input.projectId !== undefined && !project)) return { action: "block" };
   if (input.ownershipEvidence === "project-owned") return { action: "preserve-project" };
   if (input.provider === "historical-engine") {
     if (input.ownershipEvidence || !["sampler", "lfo"].includes(input.type ?? "")) return { action: "block" };
@@ -70,16 +78,19 @@ export function resolveProvider(input: ProviderEvidence, approved: readonly Reco
   return { action: "block" };
 }
 
-export type CandidatePlacement = SoundModuleData & { compatProfile?: "sampler-v1-4s" };
+type ProviderRef = { kind: "factory"; bundle: "osct"; item: FactoryItem } | { kind: "project"; id: string };
+export type CandidatePlacement = SoundModuleData & { providerRef?: ProviderRef; compatProfile?: "sampler-v1-4s" };
 
 export function convertPlacement(module: SoundModuleData, evidence: ProviderEvidence): CandidatePlacement {
   if (evidence.type !== module.module) throw new Error("Provider inventory does not match placement");
   const decision = resolveProvider(evidence);
-  if (decision.action === "preserve-project") return { ...module };
+  if ("providerRef" in module || "compatProfile" in module) throw new Error("Unexpected candidate identity in historical placement");
+  if (decision.action === "preserve-project") {
+    if (!evidence.projectId) throw new Error("Missing verified project provider ID");
+    return { ...module, providerRef: { kind: "project", id: evidence.projectId } };
+  }
   if (decision.action !== "map") throw new Error("Unresolved provider: " + module.module);
-  const { compatProfile: previous, ...data } = module as CandidatePlacement;
-  if (previous !== undefined) throw new Error("Unexpected compatibility profile in historical placement");
-  return { ...data, module: decision.runtimeType, ...(decision.compatProfile && { compatProfile: decision.compatProfile }) };
+  return { ...module, module: decision.runtimeType, providerRef: { kind: "factory", bundle: decision.bundle, item: decision.item }, ...(decision.compatProfile && { compatProfile: decision.compatProfile }) };
 }
 
 /** Called with the installed identity from the candidate inventory, never a claim from content. */

@@ -20,6 +20,8 @@ for (const {input, expected} of identities.cases) {
 }
 for(const evidence of [
   {type:"sampler",claims:["historical-engine","project"],provider:"historical-engine"},
+  {type:"sampler",claims:["project"],provider:"historical-engine"},
+  {type:"sampler",ownershipEvidence:"project-owned",provider:"historical-engine"},
   {type:"librarySampler",ownershipEvidence:"verified-original",rawSha256:"0".repeat(64)},
   {type:"sampler",ownershipEvidence:"unresolved"}
 ]){
@@ -27,5 +29,35 @@ for(const evidence of [
   let refused=false;
   try{convertPlacement(source,evidence)}catch{refused=true}
   if(!refused)throw Error("Accepted unresolved historical placement");
+}
+// Construct the graphs from serialized placements, observing the factories actually instantiated.
+const bytes = value => JSON.parse(JSON.stringify(value));
+const project = (type,id) => convertPlacement({module:type},{type,projectId:id,ownershipEvidence:"project-owned"});
+const mapped = convertPlacement({module:"librarySampler"},identities.cases.find(c=>c.input.type==="librarySampler" && c.input.schema==="6.10").input);
+const used=[];
+const observed = owner => ({owner,spec:{description:owner,interface:{}},factory:()=>{
+  used.push(owner);
+  return {dispose(){}};
+}});
+const projects=new Map([["sampler",observed("local-sampler")],["samplerCopy1",observed("clone")]]);
+const context=new OfflineAudioContext(1,128,8000);
+const build=(modules,registrationFor)=>applySound(bytes({modules,links:[]}),{context,registrationFor,sample:async()=>{throw Error("Unexpected sample request")}});
+const installed=new Map(entries);
+const original=installed.get("sampler");
+installed.set("sampler",{...original,factory:args=>{used.push("factory");return original.factory(args)}});
+build({local:project("sampler","local-sampler"),copy:project("samplerCopy1","clone"),original:mapped},
+  candidateRegistrations(installed,projects)).dispose();
+if(used.join()!=="local-sampler,clone,factory")throw Error("Incorrect graph dispatch "+used);
+for(const [placement,lookup] of [
+  [mapped,candidateRegistrations(new Map(),projects)],
+  [mapped,candidateRegistrations(new Map([["sampler",{...entries.get("sampler"),identity:{bundle:"osct",item:"lfo",runtimeType:"sampler"}}]]),projects)],
+  [project("sampler","another-project"),candidateRegistrations(entries,projects)],
+  [mapped,undefined]
+]){
+  used.length=0;
+  let reason="";
+  try{build(lookup ? {first:project("samplerCopy1","clone"),invalid:placement} : {invalid:placement},lookup).dispose()}
+  catch(error){reason=error.message}
+  if(!reason.includes("provider") || used.length)throw Error("Expected atomic graph refusal: "+reason+" / "+used);
 }
 export {applySound, registrationFor, convertPlacement, identities, ranges};
