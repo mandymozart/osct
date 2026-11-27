@@ -1,3 +1,4 @@
+import type { ReaderVisits } from "../scene/reader-visits";
 import { resolveSoundPort, type SoundCompound, type SoundModuleSpec, type SoundPort } from "@shared/types/sound";
 
 export type Operation = "play" | "stop";
@@ -36,25 +37,46 @@ interface ActiveGraph {
 
 /** Each bound callback captures its registration generation and the visit that mounted it. */
 export class DirectSoundTransport {
-  private graphs = new Map<Scope, { graph: ActiveGraph }>();
+  private graphs = new Map<Scope, { graph: ActiveGraph; live: () => boolean }>();
 
-  mount(scope: Scope, graph: ActiveGraph) {
-    const owner = { graph };
+  mountScene(graph: ActiveGraph, visits: ReaderVisits) {
+    const visit = visits.current;
+    if (!visit) throw new Error("Cannot mount sound outside a scene visit");
+    return this.mount("scene", graph, () => visits.current === visit);
+  }
+
+  mountExperience(graph: ActiveGraph) {
+    return this.mount("experience", graph, () => true);
+  }
+
+  private mount(scope: Scope, graph: ActiveGraph, visitLive: () => boolean) {
+    const owner = { graph, live: visitLive };
     this.graphs.set(scope, owner);
     return {
       retire: () => {
         if (this.graphs.get(scope) === owner) this.graphs.delete(scope);
       },
       bind: (registered: () => boolean) => (op: Operation, address: string) => {
-        if (this.graphs.get(scope) !== owner || !registered()) throw new Error(`${op} ${address}: retired caller`);
+        if (this.graphs.get(scope) !== owner || !owner.live() || !registered()) throw new Error(`${op} ${address}: retired caller`);
         const separator = address.indexOf(":");
         const target = separator < 0 ? scope : address.slice(0, separator);
         const at = separator < 0 ? address : address.slice(separator + 1);
         if ((target !== "scene" && target !== "experience") || !at) throw new Error(`${op} ${address}: invalid sound address`);
         const active = this.graphs.get(target);
-        if (!active) throw new Error(`${op} ${address}: no active ${target} graph`);
+        if (!active?.live()) throw new Error(`${op} ${address}: no active ${target} graph`);
         active.graph.direct(at, op, address);
       },
     };
   }
+}
+
+type BoundOperation = (op: Operation, address: string) => void;
+
+/** Internal facade. Registration alone supplies no mounted caller. */
+export function scopedSound(call?: BoundOperation) {
+  const invoke = (op: Operation, address: string) => {
+    if (!call) throw new Error(`${op} ${address}: no bound owner`);
+    call(op, address);
+  };
+  return { play: (address: string) => invoke("play", address), stop: (address: string) => invoke("stop", address) };
 }

@@ -324,6 +324,15 @@ const components = new Map<string, ComponentRegistration>();
 const layers = new Map<string, LayerRegistration>();
 const nodeTypes = new Map<string, NodeTypeRegistration>();
 /** Plugins installed, by id → the component and layer types they registered */
+const registrationRuns = new WeakMap<PluginApi, number>();
+const currentRuns = new Map<string, number>();
+
+/** Capture the registration that supplied the mounted callback, including across failed replacements. */
+export function registrationLifetime(id: string, api: PluginApi): () => boolean {
+  const run = registrationRuns.get(api);
+  return () => run !== undefined && currentRuns.get(id) === run;
+}
+
 const installed = new Map<string, string[]>();
 /** Plugins installed, by id → the node types they registered (a namespace of its own) */
 const installedNodeTypes = new Map<string, string[]>();
@@ -387,6 +396,7 @@ export class PluginError extends Error {
 
 /** Every component, layer and pass type this plugin registered leaves the registries, its listeners with them */
 export const uninstallPlugin = (id: string): void => {
+  currentRuns.delete(id);
   dropPluginListeners(id);
   removeRegistrations(id);
   disposePluginFeedbacks(id);
@@ -546,6 +556,7 @@ export const installPlugin = (id: string, module: PluginModule): void => {
     shadertoy: source => shadertoyFragment(source),
     log: (...args) => console.info(`[plugin ${id}]`, ...args),
   };
+  registrationRuns.set(api, run);
   try {
     register(api);
   } catch (error) {
@@ -583,6 +594,7 @@ export const installPlugin = (id: string, module: PluginModule): void => {
     setTextureRegistration(type, { plugin: id, spec, draw });
     registerTextureSpec(type, spec);
   });
+  currentRuns.set(id, run);
   installed.set(id, [...staged.components.keys(), ...staged.layers.keys()]);
   installedNodeTypes.set(id, [...staged.nodeTypes.keys()]);
   installedMaterials.set(id, [...staged.materials.keys()]);

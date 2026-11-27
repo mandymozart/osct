@@ -1,6 +1,7 @@
 import { installPlugin, uninstallPlugin } from "../../scene/plugins";
 import { describe, expect, it, vi } from "vitest";
 import { controlMapping } from "../control-mapping";
+import { ReaderVisits } from "../../scene/reader-visits";
 import { DirectSoundTransport, transportInlet, type ProviderSpec } from "../direct-transport";
 import { applySound, inletValue, lfoWave } from "../sound";
 
@@ -217,8 +218,10 @@ it("dispatches direct transport through the mounted provider and visit, includin
   });
   const experience = applySound({ modules: { bed: placement }, links: [] }, mockAudio());
   const bus = new DirectSoundTransport();
-  const book = bus.mount("experience", experience);
-  const visit = bus.mount("scene", scene);
+  const visits = new ReaderVisits();
+  visits.enter("A");
+  const book = bus.mountExperience(experience);
+  const visit = bus.mountScene(scene, visits);
   let registered = true;
   const call = visit.bind(() => registered);
   try {
@@ -234,13 +237,14 @@ it("dispatches direct transport through the mounted provider and visit, includin
     registered = false;
     expect(() => call("play", "experience:bed")).toThrow(/retired caller/);
     registered = true;
-    const next = bus.mount("scene", scene);
+    const next = bus.mountScene(scene, visits);
     visit.retire();
     expect(() => call("play", "experience:bed")).toThrow(/retired caller/);
     next.bind(() => true)("play", "bed");
     expect(calls).toEqual(["posterA/0.2.start", "posterB/0.2.end", "bed.start", "bed.start"]);
     next.retire();
   } finally {
+    visits.dispose();
     book.retire();
     scene.dispose();
     experience.dispose();
