@@ -29,6 +29,8 @@ export interface SoundParameterBinding {
 
 export interface SoundOptions {
   context: AudioContext;
+  /** Isolated migration candidate can supply a verified registration per placement. */
+  registrationFor?: (at: string, module: SoundModuleData) => { spec: SoundModuleSpec; factory: Factory } | undefined;
   parameters?: ReadonlyMap<string, SoundParameterBinding>;
   nodes?: ReadonlyMap<string, SoundModuleData>;
   video?: (id: string) => HTMLVideoElement | undefined;
@@ -96,7 +98,7 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
     if (!data.has("master")) data.set("master", { module: "master" });
     if (options.page) data.set("page", { module: "bus" });
     for (const [id, module] of data) {
-      const registration = pluginSoundFactories.get(module.module) ?? registry.get(module.module);
+      const registration = options.registrationFor?.(id, module) ?? pluginSoundFactories.get(module.module) ?? registry.get(module.module);
       if (!registration) continue;
       const { spec, factory } = registration;
       const settings = { ...module.values };

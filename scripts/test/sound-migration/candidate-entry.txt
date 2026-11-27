@@ -1,0 +1,31 @@
+import { applySound } from "./engine/src/audio/sound";
+import { candidateRegistrations } from "./engine/src/audio/candidate-registrations";
+import { convertPlacement, resolveProvider } from "./shared/migration/sound-provider";
+import { register } from "./server/api/src/factory/osct/plugins/sampler/index";
+import identities from "./fixtures/sound-migration/provider-identity.json";
+import ranges from "./fixtures/sound-migration/sampler-range.json";
+
+const entries = new Map();
+register({ registerSoundModule(type, spec, factory) {
+  entries.set(type, { identity: {bundle:"osct", item:"sampler", runtimeType:type}, spec, factory });
+}});
+const registrationFor = candidateRegistrations(entries);
+for (const {input, expected} of identities.cases) {
+  // This specimen represents an independently established project row; ancestry alone confers no ownership.
+  const facts = input.evidence === "edited-project-source" ? {...input,ownershipEvidence:"project-owned"} : input;
+  const got = resolveProvider(facts, identities.syntheticRecoveryAllowlist);
+  for (const key of ["action","item","runtimeType","compatProfile"]) {
+    if(got[key] !== expected[key]) throw Error("Identity decision "+JSON.stringify({input,expected,got}));
+  }
+}
+for(const evidence of [
+  {type:"sampler",claims:["historical-engine","project"],provider:"historical-engine"},
+  {type:"librarySampler",ownershipEvidence:"verified-original",rawSha256:"0".repeat(64)},
+  {type:"sampler",ownershipEvidence:"unresolved"}
+]){
+  const source=Object.freeze({module:evidence.type});
+  let refused=false;
+  try{convertPlacement(source,evidence)}catch{refused=true}
+  if(!refused)throw Error("Accepted unresolved historical placement");
+}
+export {applySound, registrationFor, convertPlacement, identities, ranges};
