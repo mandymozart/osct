@@ -21,6 +21,7 @@
     "paths": {
       "@/*": ["./src/*"],
       "@shared/*": ["../shared/*"],
+      "osct-plugin-api": ["../editor/src/lib/plugins/plugin-api.d.ts"],
       "@engine/*": ["../engine/src/*"],
       "@ui/*": ["../ui/*"],
       "vitest": ["./node_modules/vitest"]

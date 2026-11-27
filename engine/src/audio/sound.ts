@@ -2,10 +2,11 @@ import {
   SOUND_MODULES, resolveSoundPort, type InterfaceItem, type SoundData, type SoundEvent, type SoundModuleData, type SoundModuleSpec,
 } from "@shared/types/sound";
 
-import type { Runtime, Factory, Values, SoundLive } from "./runtime";
+import type { Runtime, Factory, Values, SoundLive, ScheduledBeat } from "./runtime";
 import { builtins, masters } from "./modules";
 import { controlMapping, modulatedValue } from "./control-mapping";
 export { inletValue } from "./control-mapping";
+import { nativeInlet, nativeLfo, type NativeRoute } from "./modulation";
 import { smooth } from "./parameters";
 export type { SoundLive } from "./runtime";
 export { lfoWave } from "./modules";
@@ -27,13 +28,16 @@ export interface SoundParameterBinding {
   update(values: Record<string, number>): void;
 }
 
+export type WireListener = (() => void) & { refresh?: () => void };
+
 export interface SoundOptions {
   context: AudioContext;
+  scheduleEvent?: (event: string, frame: number, payload: unknown, delivered: () => void) => ScheduledBeat;
   parameters?: ReadonlyMap<string, SoundParameterBinding>;
   nodes?: ReadonlyMap<string, SoundModuleData>;
   video?: (id: string) => HTMLVideoElement | undefined;
   sample: (url: string) => Promise<AudioBuffer>;
-  listen?: (event: SoundEvent, fire: () => void) => () => void;
+  listen?: (event: SoundEvent, fire: () => void, prepare?: Runtime["prepareTrigger"]) => WireListener;
   page?: boolean;
 }
 
@@ -54,10 +58,30 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
   const { context } = options;
   const modules = new Map<string, { spec: SoundModuleSpec; runtime: Runtime; settings: Values; live: SoundLive }>();
   const live = new Map<string, SoundLive>();
+  const futureVoices = new Map<string, Set<() => void>>();
+  const refreshAll = () => futureVoices.forEach(callbacks => callbacks.forEach(refresh => refresh()));
   const cleanup: (() => void)[] = [];
   const inlets = new Map<string, Map<string, { item: InterfaceItem; sum: number }>>();
+  const oscillators = new Map<string, NonNullable<ReturnType<typeof nativeLfo>>>();
+  const routes = new Map<string, { at: string; item: string; routes: NativeRoute[] }>();
+  const updateNative: (() => void)[] = [];
   const controls: (() => void)[] = [];
   const meters = new Map<AudioNode, AnalyserNode>();
+  const ownedOccurrences = new Set<() => void>();
+  const cancelOwned = () => { for (const cancel of ownedOccurrences) cancel(); ownedOccurrences.clear(); };
+  cleanup.push(cancelOwned);
+  const scheduleEvent = options.scheduleEvent && ((event: string, frame: number, payload?: unknown) => {
+    if (held || disposed) return;
+    let delivered = false;
+    let cancel: ScheduledBeat | undefined;
+    cancel = options.scheduleEvent!(event, frame, payload, () => {
+      delivered = true;
+      if (cancel) ownedOccurrences.delete(cancel);
+    });
+    const beat = cancel;
+    if (!delivered) ownedOccurrences.add(beat);
+    return beat;
+  });
   let held = false;
   let muted = false;
   let disposed = false;
@@ -66,12 +90,17 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
   const hold = () => {
     if (held || disposed) return;
     held = true;
+    oscillators.forEach(osc => osc.hold(true));
+    cancelOwned();
+    refreshAll();
     smooth(sessionOutput.gain, 0, context);
     for (const module of modules.values()) module.runtime.hold?.();
   };
   const resume = () => {
     if (!held || disposed) return;
     held = false;
+    oscillators.forEach(osc => osc.hold(false));
+    refreshAll();
     smooth(sessionOutput.gain, muted ? 0 : 1, context);
     for (const module of modules.values()) module.runtime.resume?.();
   };
@@ -83,6 +112,7 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
     if (held || module?.spec.interface[item]?.signal !== "event") return;
     module.live.fired[item] = context.currentTime;
     module.runtime.fire?.(item);
+    if (item === "reverse") futureVoices.get(at)?.forEach(refresh => refresh());
   };
   const dispose = () => {
     if (disposed) return;
@@ -104,8 +134,12 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
         .filter(([, item]) => item.signal === "control")
         .map(([name, item]) => [name, settings[name] ?? item.default ?? 0])) as Record<string, number>;
       const state = { values, fired: {} };
-      const runtime = factory({ context, id, src: module.src, settings, live: state, sample: options.sample, video: () => options.video?.(id) });
+      const runtime = factory({ context, id, scheduleEvent, src: module.src, settings, live: state, sample: options.sample, video: () => options.video?.(id) });
       cleanup.push(() => runtime.dispose());
+      if (runtime.oscillatorOutlet) {
+        const osc = nativeLfo(context, settings, state);
+        if (osc) { oscillators.set(id, osc); cleanup.push(osc.dispose); }
+      }
       modules.set(id, { spec, runtime, live: state, settings });
       live.set(id, state);
       inlets.set(id, new Map(Object.entries(spec.interface)
@@ -149,8 +183,16 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
       if (inlet.accepts === "one" && occupied.has(key)) continue;
       if ("event" in from) {
         if (inlet.signal !== "event") continue;
-        const stop = options.listen?.(from, () => fire(to.at, to.item));
+        const prepare = to.item === "trigger" && target.runtime.prepareTrigger
+          ? (frame: number, payload?: unknown) => held || muted || disposed ? undefined : target.runtime.prepareTrigger!(frame, payload)
+          : undefined;
+        const stop = options.listen?.(from, () => fire(to.at, to.item), prepare);
         if (stop) cleanup.push(stop);
+        if (stop?.refresh) {
+          const callbacks = futureVoices.get(to.at) ?? new Set();
+          callbacks.add(stop.refresh);
+          futureVoices.set(to.at, callbacks);
+        }
       } else {
         const source = modules.get(from.at);
         const outlet = source?.spec.interface[from.item];
@@ -159,12 +201,26 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
           source.runtime.output.connect(to.at === "master" ? sessionOutput : target.runtime.input);
         }
         if (inlet.signal === "control") {
+          const group = routes.get(key) ?? { at: to.at, item: to.item, routes: [] };
+          group.routes.push({ link, source: outlet, bipolar: source.spec === SOUND_MODULES.lfo || source.spec === SOUND_MODULES.stick,
+            node: from.item === source.runtime.oscillatorOutlet ? oscillators.get(from.at)?.node : undefined });
+          routes.set(key, group);
           const dest = inlets.get(to.at)!.get(to.item)!;
           const map = controlMapping(link, outlet, inlet, source.spec === SOUND_MODULES.lfo || source.spec === SOUND_MODULES.stick);
           controls.push(() => { dest.sum += map(source.live.values[from.item]); });
         }
       }
       occupied.add(key);
+    }
+    for (const {at, item, routes: cables} of routes.values()) {
+      if (cables.some(route => !route.node)) continue;
+      const module = modules.get(at)!;
+      const param = module.runtime.modulationParam?.(item);
+      if (!param) continue;
+      const target = module.spec.interface[item];
+      const base = () => Number(module.settings[item] ?? target.default ?? 0);
+      const inlet = nativeInlet(context, target, param, cables, base());
+      if (inlet) { cleanup.push(inlet.dispose); updateNative.push(() => inlet.tune(base())); }
     }
   } catch (error) {
     dispose();
@@ -206,14 +262,23 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
       if (!module) return;
       for (const key of removed ?? []) delete module.settings[key];
       Object.assign(module.settings, values);
+      for (const [name, inlet] of inlets.get(at) ?? []) {
+        if (!(name in values) && !removed?.includes(name)) continue;
+        const value = module.settings[name] ?? inlet.item.default;
+        if (typeof value === "number") module.live.values[name] = modulatedValue(inlet.item, value, 0);
+      }
+      oscillators.get(at)?.tick();
+      futureVoices.get(at)?.forEach(refresh => refresh());
     },
     mute(next) {
       if (disposed || next === muted) return;
       muted = next;
+      refreshAll();
       if (!held) smooth(sessionOutput.gain, muted ? 0 : 1, context);
     },
     tick(dt) {
       if (held || disposed || context.state !== "running") return;
+      updateNative.forEach(update => update());
       // Snapshot every source before updating modules, including cyclic patches.
       for (const sampleWire of controls) sampleWire();
       for (const [at, module] of modules) {
@@ -230,6 +295,7 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
           }
         }
         module.runtime.tick?.(dt);
+        oscillators.get(at)?.tick();
       }
     },
   };

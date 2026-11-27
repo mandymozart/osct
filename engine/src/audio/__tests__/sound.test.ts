@@ -9,6 +9,9 @@ function mockAudio() {
     value: 0,
     setValueAtTime: vi.fn(),
     setTargetAtTime: vi.fn(),
+    linearRampToValueAtTime: vi.fn(),
+    cancelAndHoldAtTime: vi.fn(),
+    cancelScheduledValues: vi.fn(),
   });
   const node = () => ({ connect: vi.fn(), disconnect: vi.fn() });
   const gain = () => ({ ...node(), gain: param() });
@@ -16,15 +19,16 @@ function mockAudio() {
   function bufferSource() {
     return { ...node(), playbackRate: param(), start: vi.fn(), stop: vi.fn(), buffer: null, onended: null };
   }
+  let currentTime = 0;
   const context = {
-    state: "running", currentTime: 0, destination: node(), createGain: gain,
+    state: "running", sampleRate: 48000, get currentTime() { return currentTime; }, destination: node(), createGain: gain,
     createStereoPanner: () => ({ ...node(), pan: param() }),
     createAnalyser: () => ({ ...node(), getFloatTimeDomainData: (values: Float32Array) => values.fill(level) }),
     createDynamicsCompressor: () => ({ ...node(), threshold: param(), ratio: param(), knee: param() }),
     createBufferSource: () => { const voice = bufferSource(); voices.push(voice); return voice; },
   } as unknown as AudioContext;
   const sample = async () => ({ duration: 4, sampleRate: 24000 }) as AudioBuffer;
-  return { context, sample, voices, signal: (value: number) => { level = value; } };
+  return { context, sample, voices, advance: (seconds: number) => { currentTime += seconds; }, signal: (value: number) => { level = value; } };
 }
 
 describe("sound graph", () => {
@@ -178,15 +182,17 @@ describe("sound graph", () => {
     }, { ...audio, page: true });
     await Promise.resolve();
     sound.fire("claw", "trigger");
+    audio.advance(.25);
     sound.tick(.25);
     const before = sound.live.get("cross")?.values.out;
     sound.hold();
+    audio.advance(.25);
     sound.tick(.25);
     sound.fire("claw", "trigger");
     expect(sound.live.get("cross")?.values.out).toBe(before);
     expect(audio.voices).toHaveLength(1);
     sound.resume();
-    expect(audio.voices[1].start.mock.calls[0].slice(0, 2)).toEqual([0, .25]);
+    expect(audio.voices[1].start.mock.calls[0].slice(0, 2)).toEqual([.5, .25]);
     sound.tick(.25);
     expect(sound.live.get("cross")?.values.out).not.toBe(before);
     sound.dispose();

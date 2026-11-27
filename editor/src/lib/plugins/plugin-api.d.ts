@@ -670,23 +670,34 @@ interface SoundData {
 	modules: Record<string, SoundModuleData>;
 	links: SoundLink[];
 }
+interface PreparedSound {
+	cancel(effectiveFrame: number): void;
+}
 type Values = NonNullable<SoundModuleData["values"]>;
 interface SoundLive {
 	values: Record<string, number>;
 	fired: Record<string, number>;
 }
 interface Runtime {
+	/** Explicit provider opt-in to the standard deterministic LFO outlet. */
+	oscillatorOutlet?: "out";
+	modulationParam?(item: string): AudioParam | undefined;
 	input?: AudioNode;
 	output?: AudioNode;
 	tick?(dt: number): void;
 	/** Optional display telemetry, read on demand and separate from the module's wireable ports. */
 	read?(name: string): number | undefined;
 	fire?(item: string): void;
+	prepareTrigger?(frame: number, payload?: unknown): PreparedSound | undefined;
 	hold?(): void;
 	resume?(): void;
 	dispose(): void;
 }
+type ScheduledBeat = ((effectiveFrame?: number) => void) & {
+	rebase(frame: number, effectiveFrame?: number): boolean;
+};
 interface ModuleOptions {
+	scheduleEvent?: (event: string, frame: number, payload?: unknown) => ScheduledBeat | undefined;
 	src?: string;
 	context: AudioContext;
 	id: string;

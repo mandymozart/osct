@@ -26,12 +26,12 @@ it("registers a waveform with source and optional bindings, independently of the
 
 it("reports the most recent active voice in original-file coordinates across reverse, hold and end", async () => {
   const [, spec, factory] = await sampler();
-  const param = () => ({ value: 0, setValueAtTime: vi.fn(), setTargetAtTime: vi.fn() });
+  const param = () => ({ value: 0, setValueAtTime: vi.fn(), setTargetAtTime: vi.fn(), linearRampToValueAtTime: vi.fn(), cancelScheduledValues: vi.fn(), cancelAndHoldAtTime: vi.fn() });
   const node = () => ({ connect: vi.fn(), disconnect: vi.fn() });
   const buffer = () => ({ duration: 10, numberOfChannels: 1, sampleRate: 10, length: 100, getChannelData: () => new Float32Array(100) });
   const sources: { onended: null | (() => void) }[] = [];
   const context = {
-    state: "running", currentTime: 0, createStereoPanner: () => ({ ...node(), pan: param() }),
+    state: "running", currentTime: 0, sampleRate: 48000, createStereoPanner: () => ({ ...node(), pan: param() }),
     createGain: () => ({ ...node(), gain: param() }), createBuffer: buffer,
     createBufferSource() {
       const source = { ...node(), playbackRate: param(), onended: null, start: vi.fn(), stop: vi.fn() };

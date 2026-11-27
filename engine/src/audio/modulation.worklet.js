@@ -1,0 +1,62 @@
+import { controlMapping, modulatedValue } from "./control-mapping";
+
+/** Runs exclusively on the audio rendering thread. Phase is in cycles at the next sample. */
+class SoundLfo extends AudioWorkletProcessor {
+  constructor(options) {
+    super();
+    this.state = options.processorOptions;
+    this.phase = 0;
+    this.origin = this.state.origin;
+    this.held = false;
+    this.cycle = undefined;
+    this.random = 0;
+    this.port.onmessage = ({data}) => {
+      if (typeof data.held === "boolean") this.held = data.held;
+      else this.state = data;
+    };
+  }
+  process(_inputs, [output]) {
+    if (this.origin !== undefined) {
+      this.phase = (currentFrame - this.origin) * this.state.rate / sampleRate;
+      this.origin = undefined;
+    }
+    const samples = output[0];
+    const { wave, rate, phase, amp, invert, offset } = this.state;
+    for (let i = 0; i < samples.length; i++) {
+      const t = this.phase + phase;
+      const u = t - Math.floor(t);
+      const cycle = Math.floor(t);
+      if (cycle !== this.cycle) {
+        this.cycle = cycle;
+        this.random = Math.random() * 2 - 1;
+      }
+      const value = wave === "random" ? this.random : wave === "square" ? (u < .5 ? 1 : -1) :
+        wave === "saw" ? 2 * u - 1 : Math.sin(2 * Math.PI * u);
+      samples[i] = Math.max(-1, Math.min(1, value * amp * (invert ? -1 : 1) + offset));
+      if (!this.held) this.phase += rate / sampleRate;
+    }
+    return true;
+  }
+}
+
+class SoundInlet extends AudioWorkletProcessor {
+  constructor(options) {
+    super();
+    const { routes, target, base } = options.processorOptions;
+    this.maps = routes.map(({link, source, bipolar}) => controlMapping(link, source, target, bipolar));
+    this.target = target;
+    this.base = base;
+    this.port.onmessage = ({data}) => { this.base = data; };
+  }
+  process(inputs, [output]) {
+    const samples = output[0];
+    for (let i = 0; i < samples.length; i++) {
+      let sum = 0;
+      for (let j = 0; j < this.maps.length; j++) sum += this.maps[j](inputs[j][0]?.[i] ?? 0);
+      samples[i] = modulatedValue(this.target, this.base, sum);
+    }
+    return true;
+  }
+}
+registerProcessor("osct-sound-lfo", SoundLfo);
+registerProcessor("osct-sound-inlet", SoundInlet);

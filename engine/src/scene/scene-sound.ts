@@ -6,7 +6,8 @@ import type { AssetStore } from "./assets";
 import type { EntityInstance } from "./entities";
 import type { SceneContent } from "./ar-scene";
 import type { ArView } from "./view";
-import { runtimeApi } from "./plugin-runtime";
+import { SoundTransport, type ScheduledSubscription, type PreparedSound } from "../audio/transport";
+import { deliverSoundOccurrence, validatePredictableEvent, runtimeApi } from "./plugin-runtime";
 import { onAppUi } from "./ui";
 import { numericPassInputs, numericPluginInputs } from "@shared/types/plugin-inputs";
 import { resolveSoundPort } from "@shared/types/sound";
@@ -36,6 +37,9 @@ export class SceneSound {
   constructor(private readonly host: SoundHost) {}
 
   private audio: AudioLease | undefined;
+  private transport?: SoundTransport;
+  private ordinal = 0;
+  private readonly receiptListeners = new Map<ScheduledSubscription, (payload: unknown) => void>();
   private sceneSound: SoundInstance | undefined;
   private experienceSound: SoundInstance | undefined;
   private sceneSoundData: SoundData | undefined;
@@ -129,22 +133,46 @@ export class SceneSound {
     const audio = this.audio;
     if (!audio?.running) return;
     const sample = (src: string) => audio.sample(contentUrl(src));
-    const listen = (source: SoundEvent, fire: () => void) => {
+    const transport = this.transport ??= new SoundTransport(audio.context, (occurrence, covered) => {
+      const listeners = new Set<(payload: unknown) => void>();
+      for (const receipt of covered) {
+        const listener = this.receiptListeners.get(receipt);
+        if (listener) listeners.add(listener);
+      }
+      deliverSoundOccurrence(occurrence.event, occurrence.payload, listeners);
+    });
+    const scheduleEvent = (event: string, frame: number, payload: unknown, delivered: () => void) => {
+      validatePredictableEvent(event);
+      const ordinal = ++this.ordinal;
+      transport.enqueue({ event, frame, payload, ordinal }, delivered);
+      return Object.assign((frame?: number) => transport.cancel(ordinal, frame),
+        { rebase: (frame: number, effective?: number) => transport.rebase(ordinal, frame, effective) });
+    };
+    const listen = (source: SoundEvent, fire: () => void, prepare?: (frame: number, payload?: unknown) => PreparedSound | undefined) => {
       const core: Record<string, string> = { tap: "targetTapped", found: "targetFound", lost: "targetLost" };
       const event = source.at ? core[source.event] ?? source.event : source.event;
-      return this.soundEvents.on(event, payload => {
-        const targetId = payload && typeof payload === "object" && "targetId" in payload ? payload.targetId : undefined;
-        if (!source.at || source.at.split("/")[0] === targetId) fire();
-      });
+      const matches = (payload: unknown) => !source.at || (payload !== null && typeof payload === "object" &&
+        "targetId" in payload && source.at.split("/")[0] === payload.targetId);
+      const listener = (payload: unknown) => { if (matches(payload)) fire(); };
+      const unsubscribe = this.soundEvents.on(event, listener);
+      if (!prepare) return unsubscribe;
+      const receipt: ScheduledSubscription = {
+        matches: occurrence => occurrence.event === event && matches(occurrence.payload),
+        prepare: occurrence => prepare(occurrence.frame, occurrence.payload),
+      };
+      this.receiptListeners.set(receipt, listener);
+      const remove = transport.subscribe(receipt);
+      return Object.assign(() => { remove(); unsubscribe(); this.receiptListeners.delete(receipt); },
+        { refresh: () => transport.refresh(receipt) });
     };
     try {
       if (!this.experienceSound && this.experienceSoundData) {
-        this.experienceSound = audio.graph(this.experienceSoundData, { sample, listen, parameters: this.pluginInputs(this.experienceSoundData, true) });
+        this.experienceSound = audio.graph(this.experienceSoundData, { sample, listen, scheduleEvent, parameters: this.pluginInputs(this.experienceSoundData, true) });
       }
       if (!this.sceneSound && this.sceneSoundData) {
         const nodes = new Map(this.audioNodes.map(node => [node.address, node.module]));
         this.sceneSound = audio.graph(this.sceneSoundData, {
-          sample, listen, nodes, page: true, parameters: this.pluginInputs(this.sceneSoundData),
+          sample, listen, scheduleEvent, nodes, page: true, parameters: this.pluginInputs(this.sceneSoundData),
           video: id => {
             const node = this.audioNodes.find(node => node.address === id);
             for (const asset of node?.data.assets ?? []) {
@@ -382,6 +410,8 @@ export class SceneSound {
     this.experienceSound?.dispose();
     this.experienceSound = undefined;
     this.experienceSoundData = undefined;
+    this.transport?.dispose();
+    this.transport = undefined;
     this.audio?.release();
     this.audio = undefined;
   }

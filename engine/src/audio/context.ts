@@ -1,3 +1,4 @@
+import { enableModulation } from "./modulation";
 import { applySound, type SoundOptions } from "./sound";
 import type { SoundData } from "@shared/types/sound";
 
@@ -29,9 +30,10 @@ export function acquireAudio() {
   };
   return {
     sample,
+    get context() { return context; },
     get running() { return context.state === "running"; },
     get time() { return context.currentTime; },
-    async unlock() { if (context.state !== "running") await context.resume(); },
+    async unlock() { if (context.state !== "running") await context.resume(); await enableModulation(context); },
     graph(sound: SoundData, options: Omit<SoundOptions,"context">) { return applySound(sound,{...options,context}); },
     async play(url: string, volume: number) {
       if (context.state !== "running" || released) return;
