@@ -403,13 +403,22 @@ final class Reverts
             Db::run('UPDATE scenes SET label = :label, data_json = :data WHERE experience_id = :experience AND id = :id', $params + ['label' => (string) ($next->label ?? ''), 'data' => $json, 'id' => $ref]);
         } elseif ($kind === 'plugin') {
             // Its files again, or gone (a creation taken back) – the change is recorded below, as every revert's
+            FactoryPlugins::lock($experienceId);
+            $lineage = Db::value('SELECT factory_lineage_json FROM plugins WHERE experience_id=:e AND id=:p', ['e'=>$experienceId,'p'=>$ref])
+                ?? Db::value('SELECT plugin_lineage_json FROM changes WHERE id=:change',['change'=>$reverts]);
             Plugins::restore($experienceId, $ref, $next, $user);
+            if ($lineage !== null && $next !== null) {
+                $ancestor = Editor::decode($lineage);
+                FactoryPlugins::restoreLineage($experienceId,$ref,$ancestor);
+            }
         } elseif ($kind === SurfaceReferences::KIND) {
             [$scene, $surface] = SurfaceReferences::split($ref);
             $reference = $next instanceof stdClass ? ['url' => (string) $next->url, 'name' => (string) ($next->name ?? ''), 'fit' => (string) ($next->fit ?? SurfaceReferences::FIT_DEFAULT)] : null;
             SurfaceReferences::write($experienceId, $scene, $surface, $reference, $user['id']);
         }
-        return Experiences::recordChange($experienceId, $user, $kind, $ref, $before, $json, $set, $reverts);
+        $change = Experiences::recordChange($experienceId, $user, $kind, $ref, $before, $json, $set, $reverts);
+        FactoryPlugins::rememberLineage($change,$lineage ?? null);
+        return $change;
     }
 
     // ── the log's rows ──────────────────────────────────────────────────────────────────────────

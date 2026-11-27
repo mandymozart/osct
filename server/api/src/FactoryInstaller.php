@@ -4,6 +4,8 @@ declare(strict_types=1);
 /** Explicit installation boundary for a validated server package. Activation is part of the content migration. */
 final class FactoryInstaller
 {
+    private function __construct() {}
+
     public static function install(string $experience, bool $update = false): void
     {
         $user = Editor::user();
@@ -36,8 +38,8 @@ final class FactoryInstaller
             }
             $version = ['bundle' => $manifest->id, 'version' => $manifest->version];
             $digest = hash('sha256', $raw);
-            $insert = 'INSERT INTO factory_versions (bundle_id, version, digest) VALUES (:bundle, :version, :digest)';
-            Db::run($insert . (Db::isSqlite() ? ' ON CONFLICT (bundle_id, version) DO NOTHING' : ' ON DUPLICATE KEY UPDATE digest = factory_versions.digest'), $version + ['digest' => $digest]);
+            $insert = 'INSERT INTO factory_versions (bundle_id, version, digest, manifest_json) VALUES (:bundle, :version, :digest, :manifest)';
+            Db::run($insert . (Db::isSqlite() ? ' ON CONFLICT (bundle_id, version) DO NOTHING' : ' ON DUPLICATE KEY UPDATE digest = factory_versions.digest'), $version + ['digest' => $digest, 'manifest' => $raw]);
             if (Db::value('SELECT digest FROM factory_versions WHERE bundle_id = :bundle AND version = :version' . $lock, $version) !== $digest) {
                 throw new ApiError(409, 'factory-version-conflict', 'The package changed under an existing bundle version.');
             }
@@ -82,7 +84,7 @@ final class FactoryInstaller
             else Db::run('INSERT INTO factory_installs (experience_id, bundle_id, version, author) VALUES (:experience, :bundle, :version, :author)', $receipt);
             foreach ($items as $id => [$item, $files]) {
                 $plugin = $owned[$id] ?? $id;
-                Plugins::save($experience, $plugin, $files, $user);
+                Plugins::saveInstalled(new self(), $experience, $plugin, $files, $user);
                 Db::run('UPDATE plugins SET sound_record_json = :record WHERE experience_id = :experience AND id = :plugin',
                     ['record' => self::receipt($item, $files), 'experience' => $experience, 'plugin' => $plugin]);
                 if (!$installed) Db::run('INSERT INTO factory_originals (experience_id, bundle_id, item_id, plugin_id) VALUES (:experience, :bundle, :item, :plugin)', $scope + ['item' => $id, 'plugin' => $plugin]);
@@ -99,7 +101,7 @@ final class FactoryInstaller
         ]);
     }
 
-    private static function verifyOriginal(array $row, stdClass $item, array $files): void
+    public static function verifyOriginal(array $row, stdClass $item, array $files): void
     {
         // Each validated factory entry currently consists of precisely one index.ts file.
         if ($row['source'] !== $files[0]['text'] || ($row['files_json'] !== null && $row['files_json'] !== '[]')

@@ -1,0 +1,249 @@
+<?php
+declare(strict_types=1);
+
+/** Installed identities come from the installer transaction. Transfer metadata identifies ancestry only. */
+final class FactoryPlugins
+{
+    public static function lock(string $experience): void
+    {
+        Db::value('SELECT id FROM experiences WHERE id = :id' . Db::forUpdate(), ['id' => $experience]);
+    }
+
+    private static function originals(string $experience): array
+    {
+        $rows = Db::run('SELECT o.plugin_id, o.item_id, i.bundle_id, i.version, v.digest, v.manifest_json
+            FROM factory_originals o JOIN factory_installs i ON o.experience_id=i.experience_id AND o.bundle_id=i.bundle_id
+            JOIN factory_versions v ON i.bundle_id=v.bundle_id AND i.version=v.version WHERE o.experience_id=:e',
+            ['e' => $experience])->fetchAll();
+        $result = [];
+        foreach ($rows as $row) {
+            $item = self::ancestor($row['bundle_id'], $row['version'], $row['item_id'], $row);
+            $result[$row['plugin_id']] = [$item, $row['bundle_id'], $row['version']];
+        }
+        return $result;
+    }
+
+    private static function ancestor(string $bundle, string $version, string $id, ?array $receipt = null): stdClass
+    {
+        if ($bundle !== 'osct') throw new ApiError(409, 'factory-ancestor', 'Unknown factory bundle.');
+        $receipt ??= Db::one('SELECT manifest_json,digest FROM factory_versions WHERE bundle_id=:b AND version=:v', ['b'=>$bundle,'v'=>$version]);
+        foreach (self::manifest($bundle,$version,$receipt)->plugins as $item) if ($item->id === $id) return $item;
+        throw new ApiError(409, 'factory-ancestor', "Unknown factory item $bundle $version / $id.");
+    }
+
+    private static function manifest(string $bundle, string $version, ?array $receipt): stdClass
+    {
+        $raw = $receipt['manifest_json'] ?? file_get_contents(__DIR__ . '/factory/osct/manifest.json');
+        $manifest = json_decode($raw);
+        if ($manifest->id === $bundle && $manifest->version === $version && (!$receipt || hash('sha256', $raw) === $receipt['digest'])) return $manifest;
+        throw new ApiError(409, 'factory-ancestor', "Missing verified factory package $bundle $version.");
+    }
+
+    public static function requireEditable(string $experience, string $id, ?string $path = null): void
+    {
+        $reserved = Db::value('SELECT item_id FROM factory_originals WHERE experience_id=:e AND plugin_id=:p', ['e'=>$experience,'p'=>$id]) !== null;
+        if (!$reserved) {
+            // A damaged pre-protection install may already have lost its row. History cannot recreate that ID as a project.
+            $installs = Db::run('SELECT i.bundle_id,i.version,v.digest,v.manifest_json FROM factory_installs i JOIN factory_versions v
+                ON i.bundle_id=v.bundle_id AND i.version=v.version WHERE i.experience_id=:e',['e'=>$experience])->fetchAll();
+            foreach ($installs as $install) {
+                $manifest = self::manifest($install['bundle_id'],$install['version'],$install);
+                foreach ($manifest->plugins as $item) {
+                    if ($item->id === $id && Db::value('SELECT plugin_id FROM factory_originals WHERE experience_id=:e AND bundle_id=:b AND item_id=:id',
+                        ['e'=>$experience,'b'=>$install['bundle_id'],'id'=>$id]) === null) $reserved = true;
+                }
+            }
+        }
+        if ($reserved) throw new ApiError(409, 'factory-original', 'Clone the installed factory plugin to edit it.', ['plugin'=>$id,'path'=>$path]);
+    }
+
+    private static function verified(?array $row, stdClass $item): array
+    {
+        if (!$row || hash('sha256', $row['source']) !== $item->sourceSha256) throw new ApiError(409, 'factory-original-conflict', 'Installed factory source changed.');
+        $files = [['name'=>'index.ts','text'=>$row['source']]];
+        FactoryInstaller::verifyOriginal($row, $item, $files);
+        return $files;
+    }
+
+    /** Only an installed original with intact bytes and receipt is eligible for unattended auto-load. */
+    public static function verifiedExecutables(string $experience, array $rows): array
+    {
+        $owned = self::originals($experience);
+        $hashes = [];
+        foreach ($rows as $row) {
+            if (!isset($owned[$row['id']])) continue;
+            [$item] = $owned[$row['id']];
+            self::verified($row,$item);
+            $hashes[$row['id']] = $item->codeSha256;
+        }
+        return $hashes;
+    }
+
+    public static function checkReport(string $experience, array $row, stdClass $body): bool
+    {
+        $id = $row['id'];
+        $originals = self::originals($experience);
+        if (isset($originals[$id])) {
+            [$item] = $originals[$id];
+            self::verified($row, $item);
+            $expected = json_decode($row['sound_record_json']);
+            if ($body->sourceRevision !== $expected->sourceRevision || $body->codeHash !== $expected->codeHash ||
+                !Experiences::sameInterface($body->soundModules, $expected->soundModules)) {
+                throw new ApiError(409, 'factory-registration', 'Registration differs from the installed factory executable.');
+            }
+            return true;
+        }
+        foreach ($originals as [$item]) {
+            if (property_exists($body->soundModules, $item->type)) throw new ApiError(409, 'factory-registration', "The factory owns $item->type.");
+        }
+        foreach (self::lineages($experience) as $owner => $lineage) {
+            if ($owner !== $id && property_exists($body->soundModules, $lineage->projectType)) throw new ApiError(409, 'clone-registration', 'Another project clone owns this registration.');
+        }
+        return false;
+    }
+
+    public static function checkPublish(string $experience, string $id, string $code, stdClass $plugin): void
+    {
+        $row = Db::one('SELECT * FROM plugins WHERE experience_id=:e AND id=:p', ['e'=>$experience,'p'=>$id]);
+        self::checkReport($experience, $row, (object) [
+            'sourceRevision'=>$plugin->registrationRevision ?? null, 'codeHash'=>hash('sha256', $code),
+            'soundModules'=>$plugin->registered->soundModules ?? new stdClass(),
+        ]);
+    }
+
+    private static function lineages(string $experience): array
+    {
+        $rows = Db::run('SELECT id, factory_lineage_json FROM plugins WHERE experience_id=:e AND factory_lineage_json IS NOT NULL', ['e'=>$experience])->fetchAll(PDO::FETCH_KEY_PAIR);
+        return array_map(static fn(string $json) => json_decode($json), $rows);
+    }
+
+    public static function makeClone(string $experience, string $original): never
+    {
+        $user = Editor::user();
+        $result = Db::transaction(function () use ($experience, $original, $user) {
+            self::lock($experience);
+            $owned = self::originals($experience)[$original] ?? null;
+            if (!$owned) throw new ApiError(409, 'factory-original-required', 'Select an installed factory original.');
+            [$item,$bundle,$version] = $owned;
+            $rows = Db::run('SELECT * FROM plugins WHERE experience_id=:e', ['e'=>$experience])->fetchAll();
+            $ids = []; $types = [];
+            foreach ($rows as $row) {
+                $ids[$row['id']] = true;
+                if ($row['id'] === $original) $files = self::verified($row, $item);
+                $record = json_decode((string)$row['sound_record_json']);
+                foreach ((array)($record->soundModules ?? []) as $type => $_) $types[$type] = true;
+            }
+            foreach (self::lineages($experience) as $lineage) $types[$lineage->projectType] = true;
+            $declared = Editor::decode(Db::value('SELECT plugins_json FROM experiences WHERE id=:e',['e'=>$experience]));
+            foreach ($declared as $plugin) {
+                $ids[$plugin->id] = true;
+                foreach ((array)($plugin->registered->soundModules ?? []) as $type => $_) $types[$type] = true;
+            }
+            for ($n=1; ; $n++) {
+                $id = "$original-copy-$n";
+                $type = $item->type . 'Copy' . $n;
+                if (!isset($ids[$id]) && !isset($types[$type])) break;
+            }
+            if (!isset($files)) throw new ApiError(409, 'factory-original-conflict', 'Installed source is missing.');
+            $files[0]['text'] = self::rewrite($item, $files[0]['text'], $type);
+            Plugins::save($experience,$id,$files,$user);
+            $lineage = (object)['bundle'=>$bundle,'version'=>$version,'item'=>$item->id,'originalType'=>$item->type,'sourceSha256'=>$item->sourceSha256,'projectType'=>$type];
+            self::saveLineage($experience,$id,$lineage);
+            return ['id'=>$id,'lineage'=>$lineage];
+        });
+        Http::json(201,$result);
+    }
+
+    /** Offsets of the direct registration argument in each vetted TypeScript syntax tree, keyed by exact source bytes. */
+    public static function rewrite(stdClass $item, string $source, string $type): string
+    {
+        $positions = [
+            'd3309ea48f4f7059b63491b18d9106ca03ed2d651cd75156edd4b0ce18347855'=>1052,
+            'cb61641d380c6600a24edf91dff4b1146555b865ef126a52e9c6d8eea726b9ec'=>6280,
+            '5f3e7c060280bc2e6605230e68784eb023a60af04ef3f740200a47f8bb2aaaef'=>823,
+        ];
+        $at = $positions[$item->sourceSha256] ?? null;
+        if ($at === null || hash('sha256',$source) !== $item->sourceSha256 || substr($source,$at,strlen($item->type)) !== $item->type) {
+            throw new ApiError(409,'factory-clone-source','No verified registration rewrite for this source version.');
+        }
+        return substr_replace($source,$type,$at,strlen($item->type));
+    }
+
+    /** Preflight an editable transfer. Exact originals are supplied locally by the installer, including their code. */
+    public static function importPlan(string $experience, array $parts, array $sources, array $lineages): array
+    {
+        $owned = self::originals($experience);
+        $types = [];
+        foreach ($owned as $id => [$item]) $types[$item->type] = $id;
+        $claims = self::lineages($experience);
+        foreach ($lineages as $id => $lineage) {
+            if (!$lineage instanceof stdClass) throw new ApiError(409,'clone-ancestor','Invalid clone ancestry.');
+            $keys = ['bundle','version','item','originalType','sourceSha256','projectType'];
+            if (array_diff(array_keys((array)$lineage),$keys)) throw new ApiError(409,'clone-ancestor','Unexpected ancestry fields.');
+            foreach ($keys as $key) if (!is_string($lineage->$key ?? null)) throw new ApiError(409,'clone-ancestor','Incomplete clone ancestry.');
+            $ancestor = self::ancestor($lineage->bundle,$lineage->version,$lineage->item);
+            if ($ancestor->sourceSha256 !== $lineage->sourceSha256 || $ancestor->type !== $lineage->originalType ||
+                !preg_match('/-copy-([1-9][0-9]*)$/D',$id,$suffix) || $lineage->projectType !== $ancestor->type . 'Copy' . $suffix[1] ||
+                isset($owned[$id]) || $id === $ancestor->id) throw new ApiError(409,'clone-ancestor','Contradictory factory ancestry.');
+            $exists = Db::value('SELECT id FROM plugins WHERE experience_id=:e AND id=:id',['e'=>$experience,'id'=>$id]);
+            if ($exists !== null && !Experiences::sameInterface($claims[$id] ?? null,$lineage)) throw new ApiError(409,'clone-ancestor','An existing project item has different ancestry.');
+            $claims[$id] = $lineage;
+        }
+        foreach ($claims as $id => $claim) {
+            if (isset($types[$claim->projectType]) && $types[$claim->projectType] !== $id) throw new ApiError(409,'clone-registration','Project registration collision.');
+            $types[$claim->projectType] = $id;
+        }
+        if ($lineages) {
+            foreach (Db::run('SELECT id,sound_record_json FROM plugins WHERE experience_id=:e',['e'=>$experience])->fetchAll() as $row) {
+                $record = json_decode((string)$row['sound_record_json']);
+                foreach ((array)($record->soundModules ?? []) as $type => $_) {
+                    if (isset($types[$type]) && $types[$type] !== $row['id']) throw new ApiError(409,'clone-registration','A saved project provider already claims this type.');
+                }
+            }
+        }
+        foreach ($owned as $id => [$item]) {
+            if (!isset($sources[$id])) continue;
+            $row = Db::one('SELECT * FROM plugins WHERE experience_id=:e AND id=:id',['e'=>$experience,'id'=>$id]);
+            if ($sources[$id] !== self::verified($row,$item)) throw new ApiError(409,'factory-original','Imported source differs from installed original: ' . $id);
+            unset($sources[$id]);
+        }
+        $declared = [];
+        foreach ($parts['plugins'] as $plugin) {
+            if (isset($owned[$plugin->id])) {
+                // A compiled URL is not proof of its bytes. Discard it only with a verified local source counterpart.
+                $item = $owned[$plugin->id][0];
+                if (!Experiences::sameInterface($plugin->registered->soundModules ?? null,(object)[$item->type=>$item->spec]) ||
+                    basename(parse_url($plugin->src ?? '',PHP_URL_PATH) ?: '') !== 'plugin-' . substr($item->codeSha256,0,12) . '.js') {
+                    throw new ApiError(409,'factory-registration','Imported executable conflicts with an installed original.');
+                }
+                continue;
+            }
+            if ($types && !($plugin->registered ?? null) instanceof stdClass) throw new ApiError(409,'factory-registration','Unverified imported registration.');
+            foreach ((array)($plugin->registered->soundModules ?? []) as $type => $_) {
+                if (isset($types[$type]) && $types[$type] !== $plugin->id) throw new ApiError(409,'factory-registration','Imported declaration shadows a reserved type.');
+            }
+            if (isset($lineages[$plugin->id])) continue; // Destination compiles and approves its own editable source.
+            $declared[] = $plugin;
+        }
+        $parts['plugins'] = $declared;
+        return [$parts,$sources];
+    }
+
+    public static function rememberLineage(string $change, ?string $lineage): void
+    {
+        if ($lineage !== null) Db::run('UPDATE changes SET plugin_lineage_json=:lineage WHERE id=:change',['lineage'=>$lineage,'change'=>$change]);
+    }
+
+    public static function restoreLineage(string $experience, string $id, stdClass $lineage): void
+    {
+        self::saveLineage($experience,$id,$lineage);
+        // Restoration is in Reverts' transaction. A claimed type or missing ancestor aborts the entire set.
+        self::importPlan($experience,['plugins'=>[]],[],[$id=>$lineage]);
+    }
+
+    public static function saveLineage(string $experience, string $id, stdClass $lineage): void
+    {
+        Db::run('UPDATE plugins SET factory_lineage_json=:lineage WHERE experience_id=:e AND id=:p',
+            ['lineage'=>Editor::encode($lineage),'e'=>$experience,'p'=>$id]);
+    }
+}

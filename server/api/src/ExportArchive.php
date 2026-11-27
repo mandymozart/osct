@@ -377,6 +377,7 @@ final class ExportArchive
         $plugins = array_map(static fn($plugin) => (array) $plugin, $data['plugins'] ?? []);
         usort($plugins, static fn(array $a, array $b): int => strcmp((string) $a['id'], (string) $b['id']));
         foreach ($plugins as $plugin) {
+            if (isset($plugin['lineage'])) $texts["plugins/{$plugin['id']}/factory-lineage.json"] = Editor::encode($plugin['lineage'], true) . "\n";
             foreach ($plugin['files'] ?? [] as $file) {
                 $file = (array) $file;
                 $texts["plugins/{$plugin['id']}/{$file['name']}"] = str_replace("\r\n", "\n", (string) $file['text']);

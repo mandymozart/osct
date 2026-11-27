@@ -22,7 +22,7 @@ catch (ApiError $e) { fwrite(STDERR, $e->getMessage()); exit($e->status === 409 
 """
 
 
-class InstallerTest(unittest.TestCase):
+class FactoryFixture(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
@@ -71,6 +71,8 @@ class InstallerTest(unittest.TestCase):
     def change_manifest(self, **changes):
         self.manifest.write_text(json.dumps({**json.loads(self.manifest.read_bytes()), **changes}), encoding="utf8")
 
+
+class InstallerTest(FactoryFixture):
     def test_concurrent_install_and_repeat(self):
         with concurrent.futures.ThreadPoolExecutor(2) as pool:
             futures = [pool.submit(self.worker) for _ in range(2)]
