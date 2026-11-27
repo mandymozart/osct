@@ -1,6 +1,7 @@
 import { installPlugin, uninstallPlugin } from "../../scene/plugins";
 import { describe, expect, it, vi } from "vitest";
 import { controlMapping } from "../control-mapping";
+import { DirectSoundTransport, transportInlet, type ProviderSpec } from "../direct-transport";
 import { applySound, inletValue, lfoWave } from "../sound";
 
 function mockAudio() {
@@ -192,4 +193,77 @@ describe("sound graph", () => {
     sound.dispose();
     expect(audio.voices[1].stop).toHaveBeenCalled();
   });
+});
+
+it("dispatches direct transport through the mounted provider and visit, including nested placed aliases", () => {
+  const calls: string[] = [];
+  const spec: ProviderSpec = {
+    description: "Direct transport proof", interface: { start: { signal: "event" }, end: { signal: "event" } },
+    transport: { play: "start", stop: "end" },
+  };
+  installPlugin("transportProof", { register(api) {
+    api.registerSoundModule("transportProof", spec, ({ id }) => ({
+      fire(item) { calls.push(id + "." + item); }, dispose() {},
+    }));
+  } });
+  const placement = { module: "transportProof" };
+  const compounds = {
+    inner: { members: ["posterA/0.2"], interface: { onset: { at: "posterA/0.2", item: "start" } } },
+    outer: { members: ["inner"], interface: { go: { at: "inner", item: "onset" } } },
+  };
+  const compoundTransport = new Map([["outer", { play: "go", stop: "go" }]]);
+  const scene = applySound({ modules: { bed: placement }, compounds, links: [] }, {
+    ...mockAudio(), compoundTransport, nodes: new Map([["posterA/0.2", placement], ["posterB/0.2", placement]]),
+  });
+  const experience = applySound({ modules: { bed: placement }, links: [] }, mockAudio());
+  const bus = new DirectSoundTransport();
+  const book = bus.mount("experience", experience);
+  const visit = bus.mount("scene", scene);
+  let registered = true;
+  const call = visit.bind(() => registered);
+  try {
+    expect(transportInlet({ compounds, compoundTransport, provider: at => at === "posterA/0.2" ? spec : undefined },
+      "outer", "play", "scene:outer")).toEqual({ at: "posterA/0.2", item: "start" });
+    call("play", "scene:outer");
+    call("stop", "posterB/0.2");
+    call("play", "experience:bed");
+    expect(scene.live.get("bed")!.fired).toEqual({});
+    expect(() => call("stop", "scene:outer")).toThrow(/stop scene:outer.*posterA.*start/);
+    expect(() => call("play", "posterC")).toThrow(/posterC/);
+    expect(() => call("play", "wrong:bed")).toThrow(/invalid sound address/);
+    registered = false;
+    expect(() => call("play", "experience:bed")).toThrow(/retired caller/);
+    registered = true;
+    const next = bus.mount("scene", scene);
+    visit.retire();
+    expect(() => call("play", "experience:bed")).toThrow(/retired caller/);
+    next.bind(() => true)("play", "bed");
+    expect(calls).toEqual(["posterA/0.2.start", "posterB/0.2.end", "bed.start", "bed.start"]);
+    next.retire();
+  } finally {
+    book.retire();
+    scene.dispose();
+    experience.dispose();
+    uninstallPlugin("transportProof");
+  }
+});
+
+it("refuses invalid provider capabilities and broken aliases during author validation", () => {
+  const spec: ProviderSpec = {
+    description: "Test provider", interface: {
+      start: { signal: "event" }, output: { signal: "event", direction: "out" }, rate: { signal: "control" },
+    },
+  };
+  const ports = { provider: (at: string) => at === "leaf" ? spec : undefined };
+  for (const item of [undefined, "missing", "output", "rate"]) {
+    spec.transport = item ? { play: item } : {};
+    expect(() => transportInlet(ports, "leaf", "play", "scene:leaf")).toThrow(/play scene:leaf/);
+  }
+  spec.transport = { play: "start" };
+  const compoundTransport = new Map([["loop", { play: "go" }]]);
+  for (const [members, target] of [[["loop"], "loop"], [[], "leaf"]] as const) {
+    const compounds = { loop: { members: [...members], interface: { go: { at: target, item: "go" } } } };
+    expect(() => transportInlet({ ...ports, compoundTransport, compounds }, "loop", "play", "scene:loop"))
+      .toThrow(/invalid compound alias/);
+  }
 });

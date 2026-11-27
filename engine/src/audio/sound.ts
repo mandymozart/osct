@@ -2,6 +2,7 @@ import {
   SOUND_MODULES, resolveSoundPort, type InterfaceItem, type SoundData, type SoundEvent, type SoundModuleData, type SoundModuleSpec,
 } from "@shared/types/sound";
 
+import { transportInlet, type Operation, type TransportDeclaration } from "./direct-transport";
 import type { Runtime, Factory, Values, SoundLive } from "./runtime";
 import { builtins, masters } from "./modules";
 import { controlMapping, modulatedValue } from "./control-mapping";
@@ -35,6 +36,7 @@ export interface SoundOptions {
   sample: (url: string) => Promise<AudioBuffer>;
   listen?: (event: SoundEvent, fire: () => void) => () => void;
   page?: boolean;
+  compoundTransport?: ReadonlyMap<string, TransportDeclaration>;
 }
 
 export interface SoundInstance {
@@ -44,6 +46,7 @@ export interface SoundInstance {
   base(at: string, item: string): number | undefined;
   tune(at: string, values: Values, removed?: string[]): void;
   fire(at: string, item: string): void;
+  direct(at: string, op: Operation, address: string): void;
   hold(): void;
   resume(): void;
   mute(muted: boolean): void;
@@ -75,15 +78,16 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
     smooth(sessionOutput.gain, muted ? 0 : 1, context);
     for (const module of modules.values()) module.runtime.resume?.();
   };
-  const fire = (at: string, item: string) => {
+  const dispatchEvent = (at: string, item: string, whileHeld = false) => {
     if (disposed) return;
     if (at === "page" && item === "hold") { hold(); return; }
     if (at === "page" && item === "resume") { resume(); return; }
     const module = modules.get(at);
-    if (held || module?.spec.interface[item]?.signal !== "event") return;
+    if ((held && !whileHeld) || module?.spec.interface[item]?.signal !== "event") return;
     module.live.fired[item] = context.currentTime;
     module.runtime.fire?.(item);
   };
+  const fire = (at: string, item: string) => dispatchEvent(at, item);
   const dispose = () => {
     if (disposed) return;
     disposed = true;
@@ -172,6 +176,17 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
   }
   return {
     live, hold, resume, fire, dispose,
+    direct(at, op, address) {
+      if (disposed) throw new Error(`${op} ${address}: graph retired`);
+      const port = transportInlet({
+        provider: id => modules.get(id)?.spec, compounds: sound.compounds, compoundTransport: options.compoundTransport,
+      }, at, op, address);
+      if (!modules.get(port.at)?.runtime.fire) throw new Error(`${op} ${address}: ${port.at} has no runtime event handler`);
+      if (op === "play" && (held || muted || context.state !== "running")) throw new Error(`${op} ${address}: audio unavailable`);
+      if (options.nodes?.has(port.at) && Object.prototype.hasOwnProperty.call(sound.modules, port.at))
+        throw new Error(`${op} ${address}: ambiguous module and placement at ${port.at}`);
+      dispatchEvent(port.at, port.item, op === "stop");
+    },
     read(at, item, samples) {
       const module = modules.get(at);
       if (!module) return;
