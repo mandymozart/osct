@@ -1,5 +1,5 @@
 import type { Factory } from "./runtime";
-import type { SoundModuleData, SoundModuleSpec } from "@shared/types/sound";
+import { SOUND_MODULES, type SoundModuleData, type SoundModuleSpec } from "@shared/types/sound";
 import { effectiveInterface, type CandidatePlacement, type FactoryIdentity } from "@shared/migration/sound-provider";
 
 /** Candidate-only graph option. The caller supplies its verified installed package inventory. */
@@ -9,7 +9,11 @@ export function candidateRegistrations(installed: ReadonlyMap<string, {
   return (at: string, module: SoundModuleData) => {
     const ref = (module as CandidatePlacement).providerRef;
     if (ref === undefined) {
-      if ("compatProfile" in module || installed.has(module.module)) throw new Error("Missing resolved provider at " + at);
+      const type = module.module;
+      const ordinaryBuiltin = Object.prototype.hasOwnProperty.call(SOUND_MODULES, type) && type !== "sampler" && type !== "lfo";
+      if (!ordinaryBuiltin || installed.has(type) || projects.has(type) || "compatProfile" in module) {
+        throw new Error("Missing resolved provider at " + at);
+      }
       return undefined;
     }
     if (ref?.kind === "project") {

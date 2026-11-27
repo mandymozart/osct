@@ -1,4 +1,4 @@
-import { applySound } from "./engine/src/audio/sound";
+import { applySound, pluginSoundFactories } from "./engine/src/audio/sound";
 import { candidateRegistrations } from "./engine/src/audio/candidate-registrations";
 import { convertPlacement, resolveProvider } from "./shared/migration/sound-provider";
 import { register } from "./server/api/src/factory/osct/plugins/sampler/index";
@@ -60,4 +60,17 @@ for(const [placement,lookup] of [
   catch(error){reason=error.message}
   if(!reason.includes("provider") || used.length)throw Error("Expected atomic graph refusal: "+reason+" / "+used);
 }
+// A serialized candidate lost only the clone reference; the global registry has a rival owner.
+pluginSoundFactories.set("samplerCopy1",observed("other-owner"));
+try {
+  const mixed=bytes({first:mapped,copy:project("samplerCopy1","clone")});
+  delete mixed.copy.providerRef;
+  used.length=0;
+  let reason="";
+  try { build(mixed,candidateRegistrations(installed,projects)).dispose(); }
+  catch(error){reason=error.message;}
+  if(!reason.includes("provider at copy") || used.length)throw Error("Unbound clone escaped preflight: "+used+" / "+reason);
+  build({legacy:{module:"samplerCopy1"},plain:{module:"macro"}},undefined).dispose();
+  if(used.join()!=="other-owner")throw Error("Legacy graph dispatch changed");
+} finally {pluginSoundFactories.delete("samplerCopy1");}
 export {applySound, registrationFor, convertPlacement, identities, ranges};
