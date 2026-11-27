@@ -1,10 +1,11 @@
+import {stopBrowser} from "./stop-browser.mjs";
 import { readFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { createServer } from "node:http";
-import { spawn,execFileSync } from "node:child_process";
+import { spawn } from "node:child_process";
 const spec=JSON.parse(readFileSync(process.argv[2]));
 const root=path.resolve(import.meta.dirname,"../../..");
 const require=createRequire(path.join(process.env.OSCT_TEST_DEPENDENCIES || root,"scripts/package.json"));
@@ -73,6 +74,6 @@ try{
   if(spec.legacyWav){assert.ok(got.peak>0.001);assert.equal(got.length,3.5);console.log("Built-in playback",JSON.stringify(got));}else if(!spec.media){assert.equal(got.range,spec.book==="wide"?60:4);assert.equal(got.length,.625);}
 }finally{
   clearTimeout(timer);server.close();
-  if(browser.pid && browser.exitCode===null){if(process.platform==="win32")execFileSync("taskkill",["/PID",String(browser.pid),"/T","/F"],{stdio:"ignore"});else browser.kill();}
+  await stopBrowser(browser);
   rmSync(profile,{recursive:true,force:true,maxRetries:10,retryDelay:100});
 }

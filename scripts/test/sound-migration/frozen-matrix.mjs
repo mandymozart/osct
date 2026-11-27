@@ -1,3 +1,4 @@
+import {stopBrowser} from "./stop-browser.mjs";
 import assert from "node:assert/strict";
 import {execFileSync,spawn} from "node:child_process";
 import {createHash} from "node:crypto";
@@ -96,7 +97,7 @@ async function observe(){
     const dom=(await call("Runtime.evaluate",{expression:"document.body.innerText.slice(0,400)",returnByValue:true})).result?.value;
     return {hits,logs,dom};
   }finally{
-    sock?.close();if(app.pid && app.exitCode===null)execFileSync("taskkill",["/PID",String(app.pid),"/T","/F"],{stdio:"ignore"});
+    sock?.close();await stopBrowser(app);
     rmSync(profile,{recursive:true,force:true,maxRetries:10,retryDelay:100});
   }
 }

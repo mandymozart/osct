@@ -1,3 +1,4 @@
+import {stopBrowser} from "./stop-browser.mjs";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
@@ -49,10 +50,7 @@ if (mode==="reader") {
     assert.equal(result.max,content.configuration.experience.id==="wide"?60:4);
   } finally {
     clearTimeout(timer);server.close();
-    if(browser.pid && browser.exitCode===null){
-      if(process.platform==="win32")execFileSync("taskkill",["/PID",String(browser.pid),"/T","/F"],{stdio:"ignore"});
-      else browser.kill();
-    }
+    await stopBrowser(browser);
     rmSync(profile,{recursive:true,force:true,maxRetries:10,retryDelay:100});
   }
   process.exit(0);
