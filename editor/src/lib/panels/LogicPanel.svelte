@@ -9,6 +9,10 @@
   import { page } from "$app/state";
   import { replaceState } from "$app/navigation";
   import Icon from "#lib/components/Icon.svelte";
+  import AssignRoutePicker from "#lib/components/faces/AssignRoutePicker.svelte";
+  import { editAssignRoute, isAssignRoute, type RouteSelection } from "#lib/logic/assign-route";
+  import { projectAssignThreads } from "#lib/logic/assign-threads";
+  import { assignReceipt, assignedLeaf, draftLink, restoreAssignLinks } from "#lib/logic/assign-session";
   import WireMapping from "./WireMapping.svelte";
   import Toggle from "#lib/components/Toggle.svelte";
   import { content } from "#lib/content.svelte.js";
@@ -180,7 +184,37 @@
     if (at.level === "group") return undefined;
     return logic.scenes.find(s => s.id === at.scene)?.canvas;
   });
-  const flow = $derived(flowOf(view, levelCanvas));
+  const owner = $derived(JSON.stringify([experienceId,soundScene() ?? null]));
+  let receipts = $state.raw<Record<string,ReturnType<typeof assignReceipt>>>({});
+  const authorGraph = $derived.by(() => {
+    const sound = soundData();
+    return sound && restoreAssignLinks(sound,receipts[owner]);
+  });
+  const threads = $derived.by(() => {
+    const graph = authorGraph;
+    if (!graph) return {threads:[],cables:view.edges};
+    // The canvas projects the saved links. Attach session identities to the corresponding members only.
+    const authored = new Map(soundData()!.links.map((link,i)=>[link,graph.links[i]]));
+    const edges = view.edges.map(e => e.sound && isAssignRoute(authored.get(e.sound) ?? e.sound)
+      ? {...e,sound:authored.get(e.sound)} : e);
+    return projectAssignThreads({...view,edges},graph,new Set(graph.links.filter(isAssignRoute)));
+  });
+  const flow = $derived(flowOf(threads.threads.length ? {...view,edges:[...threads.cables,...threads.threads.map(t=>({
+    ...t.members[0].edge,id:"assign:"+t.id,label:t.label,sound:undefined
+  }))]} : view, levelCanvas));
+  const pickedThread = $derived(threads.threads.find(t=>pickedWires.length===1 && pickedWires[0]==="assign:"+t.id));
+  let focusedMember = $state<RouteSelection|null>(null);
+  const litAssign = $derived(pickedThread?.members.filter(m => !focusedMember ||
+    (focusedMember.owner===owner && isAssignRoute(m.link) && m.link.routeId===focusedMember.routeId)).map(m=>m.edge.to) ?? []);
+  function saveAssigned(graph:SoundData) {
+    receipts={...receipts,[owner]:assignReceipt(graph.links)};
+    logicEdit.setSound(soundScene(),{...graph,links:graph.links.map(draftLink)});
+  }
+  function editMember(selection:RouteSelection,depth:number|null) {
+    if (!editable || !authorGraph) return;
+    const links=editAssignRoute(owner,authorGraph.links,selection,depth);
+    if (links!==authorGraph.links) saveAssigned({...authorGraph,links});
+  }
   const levelKey = $derived(encodeLogicLocation(context, inside));
 
   // ── Live feedback (#334, Tilman 2026-11-21): the stage's new lines light their wires and boxes for a moment ──
@@ -406,8 +440,21 @@
   const assignFace = (box: FlowBox, item: string): boolean => {
     if (!assigning) return false;
     const next = soundConnection(assigning,[box.id,item]);
-    if (next) logicEdit.setSound(soundScene(),next);
-    return !!next;
+    if (!next || !authorGraph) return false;
+    const source=soundPort(assigning), dest=soundPort([box.id,item]);
+    if (!source?.sound || !("item" in source.sound) || !dest?.sound || !("item" in dest.sound)) return false;
+    const candidate={from:source.sound,to:dest.sound,depth:1,routeId:crypto.randomUUID()};
+    const existing=assignedLeaf(authorGraph,candidate);
+    if (existing) {
+      const thread=threads.threads.find(t=>t.members.some(m=>isAssignRoute(m.link) && m.link.routeId===existing.routeId));
+      if(thread) pickedWires=["assign:"+thread.id];
+      return true;
+    }
+    if (!dest.many && next===soundData()) return false;
+    const old=soundData()!.links;
+    const kept=authorGraph.links.filter((_,i)=>next.links.includes(old[i]));
+    saveAssigned({...authorGraph,links:[...kept,candidate]});
+    return true;
   };
   const editFaceValue = (box: FlowBox, item: string, value?: number | null) => {
     const node = box.node, exposed = node?.exposedItems?.[item];
@@ -477,7 +524,9 @@
     const sound = soundData();
     const link = view.edges.find(edge => edge.id === id)?.sound;
     if (!editable || !sound || !link) return false;
-    logicEdit.setSound(soundScene(), editSoundLink(sound, link, patch));
+    const index=sound.links.indexOf(link);
+    if (authorGraph && index >= 0) saveAssigned(editSoundLink(authorGraph,authorGraph.links[index],patch));
+    else logicEdit.setSound(soundScene(), editSoundLink(sound, link, patch));
     return true;
   };
   /** The handles that take a wire dragged from a port (the canvas lights them): every port on the other side the op would take */
@@ -740,6 +789,8 @@
    */
   const removeBoxes = (boxes: FlowBox[], edges: string[], notes: string[] = []) => {
     const sound = soundData();
+    edges=edges.filter(id=>!id.startsWith("assign:"));
+    if(!edges.length && !boxes.length && !notes.length) return;
     const cut = new Set(view.edges.filter(edge => edges.includes(edge.id) && edge.sound).map(edge => edge.sound!));
     if (editable && sound && cut.size) {
       logicEdit.setSound(soundScene(), { ...sound, links: sound.links.filter(link => !cut.has(link)) });
@@ -861,6 +912,7 @@
       return;
     }
     if (target.kind === "wire") {
+      if (target.edge.startsWith("assign:")) {pickedWires=[target.edge];return;}
       const edge = view.edges.find(edge => edge.id === target.edge);
       const items: LogicMenuItem[] = [{
         key: "disconnect", label: "Disconnect", detail: "Delete", disabled: editable ? null : readOnlyHint,
@@ -1086,7 +1138,7 @@
       onblank={() => { if (context.level === "experience") selection.selectExperience(); else selection.clear(pane); }}
       onselect={(ids: string[], wires: string[]) => { picked = ids; pickedWires = wires; }} onmenu={openMenu}
       takesfrom={takesFrom} onrefused={refused} onwiredrop={wireDrop} onexpose={exposeMenu}
-      {rangeFor} assign={assigning ? assignFace : undefined} onsound={editFaceValue} readsound={(box: FlowBox,item: string,samples?: Float32Array<ArrayBuffer>) => {
+      {rangeFor} {litAssign} assign={assigning ? assignFace : undefined} onsound={editFaceValue} readsound={(box: FlowBox,item: string,samples?: Float32Array<ArrayBuffer>) => {
         const p = box.node?.exposedItems?.[item]?.port;
         return box.node?.soundAddress ? stage?.soundValue(p?.at ?? box.node.soundAddress,p?.item ?? item,!soundScene(),samples) : undefined;
       }}
@@ -1121,6 +1173,20 @@
         </ul>
       {/if}
     </section>
+  {/if}
+  {#if editable && threads.threads.length && !pickedThread}
+    <div class="sound-depth" role="group" aria-label="Assign threads">
+      {#each threads.threads as t (t.id)}
+        <button type="button" class="crumb" onclick={()=>{picked=[];pickedWires=["assign:"+t.id];}}>
+          {t.members[0].source.at} → {t.members[0].link.to.at} · {t.label}
+        </button>
+      {/each}
+    </div>
+  {/if}
+  {#if pickedThread && editable}
+    {#key pickedThread.id}
+      <div class="sound-depth"><AssignRoutePicker {owner} label={pickedThread.label} members={pickedThread.members} onselect={route=>focusedMember=route} onedit={editMember} initiallyOpen /></div>
+    {/key}
   {/if}
   {#if selectedControl?.sound && editable}
     <div class="sound-depth">

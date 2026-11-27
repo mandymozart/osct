@@ -1,14 +1,14 @@
 <script lang="ts">
-  import { flushSync } from "svelte";
+  import { flushSync, onMount, untrack } from "svelte";
   import type { AssignMember } from "#lib/logic/assign-threads";
   import { isAssignRoute, type RouteSelection } from "#lib/logic/assign-route";
 
-  let {owner, label, members, onedit, onselect}: {
-    owner:string; label:string; members: readonly AssignMember[];
+  let {owner, label, members, initiallyOpen=false, onedit, onselect}: {
+    initiallyOpen?:boolean; owner:string; label:string; members: readonly AssignMember[];
     onedit:(route:RouteSelection, depth:number|null)=>void;
     onselect?:(route:RouteSelection|null)=>void;
   } = $props();
-  let open = $state(false);
+  let open = $state(untrack(()=>initiallyOpen));
   let selected = $state<RouteSelection|null>(null);
   let draft = $state<number|null>(null);
   let dragging = $state(false);
@@ -17,6 +17,7 @@
   const rows = $derived(members.flatMap(m => isAssignRoute(m.link) ? [{id:m.link.routeId, member:m}] : []));
   const active = $derived(selected?.owner === owner ? rows.find(r => r.id === selected?.routeId) : undefined);
   const depth = $derived(draft ?? active?.member.link.depth ?? 1);
+  onMount(()=>{if(initiallyOpen){onselect?.(null);list?.querySelector("button")?.focus();}});
   function select(route:RouteSelection|null) {
     selected=route; draft=null; dragging=false; onselect?.(route);
   }

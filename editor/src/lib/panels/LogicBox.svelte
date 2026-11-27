@@ -24,6 +24,7 @@
     /** The head's chevron: fold the box to its head, or open it; on a folded group's pill, open the group */
     onfold: (box: FlowBox, folded: boolean) => void;
     /** An event box the stage can fire now (#334): a ▶ on its head, on devices that hover */
+    litPorts?: string[];
     assign?: (box: FlowBox, item: string) => boolean;
     rangeFor?: (at: string, item: string, base: number) => [number, number] | undefined;
     onsound?: (box: FlowBox, item: string, value?: number | null) => void;
@@ -196,7 +197,7 @@
   {/each}
   {#each rows.ins as p, i (`in:${p.id}`)}
     {@const f = face(p)}
-    <span class="pin-label in" style:top="{rowTop(i) - PORT_ROW / 2}px" style:height="{PORT_ROW}px" title={portTitle(p)}>{#if f?.control !== "knob" || data.assign}{p.label}{/if}
+    <span class="pin-label in" class:assign-target={data.litPorts?.includes(p.id)} style:top="{rowTop(i) - PORT_ROW / 2}px" style:height="{PORT_ROW}px" title={portTitle(p)}>{#if f?.control !== "knob" || data.assign}{p.label}{/if}
       {#if data.assign && p.dir === "in" && p.signal === "control"}
         <button type="button" class="nodrag sound-control" aria-label={"Assign to "+p.label} onclick={e=>{e.stopPropagation();data.assign?.(box,p.id);}}>◎</button>
       {:else if f && f.control !== "none" && (node?.soundModule || node?.exposedItems)}
@@ -247,6 +248,7 @@
 </div>
 
 <style>
+  .pin-label.assign-target { outline: 1px solid var(--signal-control); }
   .face-wave { position: absolute; left: .375rem; right: .375rem; padding: 2px 0; box-sizing: border-box; }
   .sound-control { pointer-events: auto; position: relative; z-index: 1; }
   /* The deck's node card (node_card.rs): radius 0.54rem, the control fill, one 1px border in the kind's colour at 55 %, no shadow */
