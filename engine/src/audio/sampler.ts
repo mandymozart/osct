@@ -37,14 +37,14 @@ export const sampler: Factory = ({ context, src, sampleSource, settings, live, s
     voice.gain = undefined;
   };
   const playbackRate = () => Math.pow(2, live.values.pitch / 12);
-  const play = (voice: Voice) => {
+  const play = (voice: Voice, initialRate = playbackRate()) => {
     const node = context.createBufferSource();
     const gain = context.createGain();
     voice.releasing = false;
     voice.node = node;
     voice.gain = gain;
     node.buffer = voice.buffer;
-    node.playbackRate.value = playbackRate();
+    node.playbackRate.value = initialRate;
     node.connect(gain);
     gain.connect(output);
     node.onended = () => {
@@ -63,6 +63,8 @@ export const sampler: Factory = ({ context, src, sampleSource, settings, live, s
     if (typeof file !== "string") return;
     const visit = generation;
     const backwards = reverse;
+    const { start: fraction, length, release, pitch } = live.values;
+    const rate = Math.pow(2, pitch / 12);
     const buffer = buffers.get(file) ?? await load(file);
     if (visit !== generation || disposed || held || context.state !== "running") return;
     let source = buffer;
@@ -77,11 +79,11 @@ export const sampler: Factory = ({ context, src, sampleSource, settings, live, s
       }
       source = reversed;
     }
-    const start = Math.min(source.duration - 1 / source.sampleRate, source.duration * live.values.start);
-    const duration = Math.min(source.duration - start, live.values.length + live.values.release * playbackRate());
+    const start = Math.min(source.duration - 1 / source.sampleRate, source.duration * fraction);
+    const duration = Math.min(source.duration - start, length + release * rate);
     const voice = { buffer: source, start, duration, position: 0, releasing: false };
     voices.add(voice);
-    play(voice);
+    play(voice, rate);
   };
   return {
     output,

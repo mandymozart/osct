@@ -72,6 +72,39 @@ describe("sound graph", () => {
     }
   });
 
+  it("keeps each cold trigger's requested sample span through decode", async () => {
+    const audio = mockAudio();
+    let resolve!: (buffer: AudioBuffer) => void;
+    const decoding = new Promise<AudioBuffer>(done => { resolve = done; });
+    const graph = applySound({ modules: { clip: { module: "sampler", src: "/sample.mp3" } }, links: [] },
+      { ...audio, sample: () => decoding });
+    const values = graph.live.get("clip")!.values;
+    Object.assign(values, { start: .125, length: .25, release: .125, pitch: 0 });
+    graph.fire("clip", "trigger");
+    Object.assign(values, { start: .625, length: .5, release: .125, pitch: 12 });
+    graph.fire("clip", "trigger");
+    // Two distinguishable regions in one decoded buffer. Inspect the actual
+    // source/offset/duration handed to Web Audio for each pending request.
+    const landmarks = new Float32Array(4 * 24000);
+    landmarks.fill(.75, 12000, 21000);
+    landmarks.fill(-.5, 60000, 78000);
+    resolve({ duration: 4, sampleRate: 24000, getChannelData: () => landmarks } as unknown as AudioBuffer);
+    await vi.waitFor(() => expect(audio.voices).toHaveLength(2));
+    expect(audio.voices[0].start).toHaveBeenCalledWith(0, .5, .375);
+    expect(audio.voices[1].start).toHaveBeenCalledWith(0, 2.5, .75);
+    expect(audio.voices.map(voice => voice.playbackRate.value)).toEqual([1, 2]);
+    for (const [index, voice] of audio.voices.entries()) {
+      const buffer = voice.buffer as unknown as AudioBuffer;
+      const [, offset, duration] = voice.start.mock.calls[0];
+      const from = Math.round(offset * buffer.sampleRate);
+      const until = from + Math.round(duration * buffer.sampleRate);
+      const samples = buffer.getChannelData(0);
+      expect(samples.subarray(from, until).every(value => value === (index ? -.5 : .75))).toBe(true);
+      expect([samples[from - 1], samples[until]]).toEqual([0, 0]);
+    }
+    graph.dispose();
+  });
+
   it("sums, clamps and limits one-input controls", () => {
     expect(inletValue({ signal: "control", min: -1, max: 1 }, .5, [.2, .4])).toBe(1);
     expect(inletValue({ signal: "control", accepts: "one" }, .4, [.1, .3])).toBe(.5);

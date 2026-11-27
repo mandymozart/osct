@@ -25,33 +25,58 @@ final class SampleDelivery
             $integer = static fn(string $data, int $offset, int $len) =>
                 unpack($len === 4 ? ($wave ? 'V' : 'N') : ($wave ? 'v' : 'n'), substr($data, $offset, $len))[1];
             $end = $integer($bytes, 4, 4) + 8;
-            if ($end > strlen($bytes)) throw $invalid;
+            if ($end !== strlen($bytes)) throw $invalid;
             $stride = $payload = 0;
-            for ($i = 12; $i + 8 <= $end;) {
+            $floating = false;
+            $hasFormat = false;
+            $dataAt = null;
+            for ($i = 12; $i < $end;) {
+                if ($end - $i < 8) throw $invalid;
                 $kind = substr($bytes, $i, 4);
                 $size = $integer($bytes, $i + 4, 4);
                 $i += 8;
-                if ($i + $size > $end) throw $invalid;
-                if ($wave && $kind === 'fmt ' && $size >= 16) {
+                if ($i + $size + ($size % 2) > $end) throw $invalid;
+                if ($wave && $kind === 'fmt ') {
+                    if ($hasFormat || $size < 16) throw $invalid;
+                    $hasFormat = true;
+                    $encoding = $integer($bytes, $i, 2);
+                    $bits = $integer($bytes, $i + 14, 2);
+                    $floating = $encoding === 3;
+                    if (!in_array($encoding, [1, 3], true) || !in_array($bits, [8, 16, 24, 32], true) || ($floating && $bits !== 32)) throw $invalid;
                     $channels = $integer($bytes, $i + 2, 2);
                     $rate = $integer($bytes, $i + 4, 4);
                     $stride = $integer($bytes, $i + 12, 2);
+                    if ($stride !== $channels * intdiv($bits, 8) || $integer($bytes, $i + 8, 4) !== $rate * $stride) throw $invalid;
                 } elseif ($wave && $kind === 'data') {
+                    if ($dataAt !== null) throw $invalid;
+                    $dataAt = $i;
                     $payload = $size;
-                } elseif (!$wave && $kind === 'COMM' && $size >= 18) {
+                } elseif (!$wave && $kind === 'COMM') {
+                    $aifc = substr($bytes, 8, 4) === 'AIFC';
+                    if ($hasFormat || $size < ($aifc ? 22 : 18)) throw $invalid;
+                    $hasFormat = true;
+                    if ($aifc && !in_array(substr($bytes, $i + 18, 4), ['NONE', 'twos', 'sowt'], true)) throw $invalid;
+                    if (!in_array($integer($bytes, $i + 6, 2), [8, 16, 24, 32], true)) throw $invalid;
                     $channels = $integer($bytes, $i, 2);
                     $frames = $integer($bytes, $i + 2, 4);
                     $mantissa = $integer($bytes, $i + 10, 4) + $integer($bytes, $i + 14, 4) / 4294967296;
                     $rate = $mantissa * 2 ** ($integer($bytes, $i + 8, 2) - 16383 - 31);
                     $stride = $channels * (int)ceil($integer($bytes, $i + 6, 2) / 8);
-                } elseif (!$wave && $kind === 'SSND' && $size >= 8) {
+                } elseif (!$wave && $kind === 'SSND') {
+                    if ($dataAt !== null || $size < 8) throw $invalid;
+                    $dataAt = $i + 8 + $integer($bytes, $i, 4);
                     $payload = $size - 8 - $integer($bytes, $i, 4);
                 }
                 $i += $size + ($size % 2);
             }
             if ($stride < 1 || $payload < 1 || $payload % $stride !== 0) throw $invalid;
             if ($wave) $frames = intdiv($payload, $stride);
-            elseif ($frames * $stride > $payload) throw $invalid;
+            elseif ($frames * $stride !== $payload) throw $invalid;
+            if ($floating) {
+                for ($at = $dataAt; $at < $dataAt + $payload; $at += 4) {
+                    if (!is_finite(unpack('g', $bytes, $at)[1])) throw $invalid;
+                }
+            }
         }
         if ($rate != $attempt['source_rate'] || $frames != $attempt['source_frames'] || $channels != $attempt['channels']) throw $invalid;
     }

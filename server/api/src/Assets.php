@@ -240,20 +240,19 @@ final class Assets
     }
 
     /** Install only from a locked, complete attempt. Unique storage keys also isolate rollback cleanup. */
-    public static function installSample(array $a, array $parts, ContentStore $store, array &$written): array
+    public static function installSample(array $a, array $parts, ContentStore $store): array
     {
         $experience = $a['experience_id'];
         $id = $a['asset_id'];
         $version = (int)$a['expected_version'] + 1;
         $prior = $version > 1 ? self::checkSampleDestination($experience, $id, $version - 1, true) : null;
-        $revision = Db::uuid();
+        $revision = $a['id'];
         $user = Editor::user();
         $now = Editor::nowMs();
         $levels = [];
         foreach ([64,128,192] as $level) {
             $data = $parts[$level];
             $path = "$experience/$id/$revision/$level.mp3";
-            $written[] = $path;
             $store->put($path, $data, 'audio/mpeg');
             $levels[$level] = [$path,self::url($store, $path),strlen($data),hash('sha256', $data)];
         }
@@ -654,8 +653,21 @@ final class Assets
         if ($legacy) $module->values->sample = $to;
         if ($direct) $module->src = $to;
         // Retain an explicitly authored manual stack. Replace only levels supplied by this Library revision.
-        if (!isset($module->levels) || Editor::encode($module->levels) === Editor::encode($oldLevels)) {
+        if (!isset($module->levels)) {
             if ($levels) $module->levels = $levels;
+        } else {
+            $previous = array_column($oldLevels, 'src', 'level');
+            $next = array_column($levels, 'src', 'level');
+            $remaining = [];
+            foreach ($module->levels as $entry) {
+                $level = $entry->level ?? 0;
+                if (isset($previous[$level]) && ($entry->src ?? null) === $previous[$level]) {
+                    if (!isset($next[$level])) continue;
+                    $entry->src = $next[$level];
+                }
+                $remaining[] = $entry;
+            }
+            if ($remaining) $module->levels = $remaining;
             else unset($module->levels);
         }
         return true;

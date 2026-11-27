@@ -30,10 +30,25 @@ final class SampleImports
             throw new ApiError(400, 'invalid-sample-import', 'Expected a named lossless mono or stereo source of at most 60 seconds and a valid destination version.');
         }
         if ($asset !== null) Assets::checkSampleDestination($experience, $asset, $expected);
+        $parts = $input['parts'] ?? null;
+        if (!is_array($parts) || count($parts) !== 4) throw new ApiError(400, 'invalid-sample-parts', 'Declare the original and all three levels.');
+        foreach (['original', 64, 128, 192] as $slot) {
+            $part = $parts[$slot] ?? null;
+            if (!is_int($part['size'] ?? null) || $part['size'] < 1 || !is_string($part['sha256'] ?? null)
+                || !preg_match('/^[a-f0-9]{64}$/D', $part['sha256'])) {
+                throw new ApiError(400, 'invalid-sample-parts', "Missing size or SHA-256 for $slot.");
+            }
+        }
         $id = Db::uuid();
-        Db::run('DELETE FROM sample_imports WHERE expires_at < :now', ['now' => time()]);
-        Db::run('INSERT INTO sample_imports (id, experience_id, depositor_id, asset_id, expected_version, filename, source_frames, source_rate, channels, expires_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [$id, $experience, $person, $asset ?? Db::uuid(), $expected, $name, $frames, $rate, $channels, time() + 3600]);
+        Db::transaction(static function () {
+            $expired = Db::run('SELECT * FROM sample_imports WHERE expires_at < ?' . Db::forUpdate(), [time()])->fetchAll();
+            foreach ($expired as $attempt) {
+                self::discardObjects($attempt);
+                Db::run('DELETE FROM sample_imports WHERE id=?', [$attempt['id']]);
+            }
+        });
+        Db::run('INSERT INTO sample_imports (id, experience_id, depositor_id, asset_id, expected_version, filename, source_frames, source_rate, channels, expires_at, parts_json)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [$id, $experience, $person, $asset ?? Db::uuid(), $expected, $name, $frames, $rate, $channels, time() + 3600, Editor::encode($parts)]);
         Http::json(201, ['id' => $id]);
     }
 
@@ -45,12 +60,21 @@ final class SampleImports
         return $row;
     }
 
+    private static function verifyPart(array $attempt, string $slot, string $bytes): void
+    {
+        $expected = json_decode($attempt['parts_json'] ?? '{}', true)[$slot] ?? null;
+        if (!$expected || strlen($bytes) !== $expected['size'] || hash('sha256', $bytes) !== $expected['sha256']) {
+            throw new ApiError(409, 'sample-part-conflict', "The bytes for $slot differ from this import's declaration.");
+        }
+    }
+
     public static function part(string $experience, string $id, string $slot): never
     {
         $person = self::person();
         $attempt = self::attempt($experience, $id, $person, false);
         $max = $slot === 'original' ? Config::int('ASSET_MAX_BYTES') : 1500000;
         $bytes = Assets::body($max, "$max bytes");
+        self::verifyPart($attempt, $slot, $bytes);
         if ($slot === 'original') SampleDelivery::verifySource($bytes, $attempt);
         else SampleDelivery::verify($bytes, (int)$slot, (int)$attempt['channels'], (int)$attempt['source_frames'], (int)$attempt['source_rate']);
         Db::transaction(static function () use ($experience, $id, $person, $slot, $bytes) {
@@ -71,10 +95,9 @@ final class SampleImports
     public static function finish(string $experience, string $id): never
     {
         $person = self::person();
-        $written = [];
         $store = ContentStore::assets();
         try {
-            $result = Db::transaction(static function () use ($experience, $id, $person, $store, &$written) {
+            $result = Db::transaction(static function () use ($experience, $id, $person, $store) {
                 $attempt = self::attempt($experience, $id, $person, true);
                 if ($attempt['result_json'] !== null) return json_decode($attempt['result_json'], true, 512, JSON_THROW_ON_ERROR);
                 $parts = [];
@@ -83,24 +106,46 @@ final class SampleImports
                     $bytes = '';
                     while (($chunk = $rows->fetchColumn()) !== false) $bytes .= $chunk;
                     if ($bytes === '') throw new ApiError(409, 'incomplete-sample-import', "Missing sample part: $slot.");
+                    self::verifyPart($attempt, $slot, $bytes);
                     $parts[$slot] = $bytes;
                 }
-                $result = Assets::installSample($attempt, $parts, $store, $written);
+                $result = Assets::installSample($attempt, $parts, $store);
                 Db::run('DELETE FROM sample_import_chunks WHERE attempt_id = ?', [$id]);
                 Db::run('UPDATE sample_imports SET result_json = ? WHERE id = ?', [Editor::encode($result), $id]);
                 return $result;
             });
         } catch (Throwable $error) {
-            foreach ($written as $path) $store->delete($path);
-            throw $error;
+            // A commit acknowledgement can be lost. Re-enter on a fresh connection and
+            // serialize against a retry before touching the deterministic revision paths.
+            Db::reconnect();
+            $result = Db::transaction(static function () use ($experience, $id, $person, $error) {
+                $attempt = self::attempt($experience, $id, $person, true);
+                if ($attempt['result_json'] !== null) return json_decode($attempt['result_json'], true, 512, JSON_THROW_ON_ERROR);
+                self::discardObjects($attempt);
+                throw $error;
+            });
         }
         Http::json(200, $result);
+    }
+
+    private static function discardObjects(array $attempt): void
+    {
+        if ($attempt['result_json'] !== null) return;
+        $store = ContentStore::assets();
+        foreach ([64, 128, 192] as $level) {
+            $path = "{$attempt['experience_id']}/{$attempt['asset_id']}/{$attempt['id']}/$level.mp3";
+            if ($store->exists($path)) $store->delete($path);
+        }
     }
 
     public static function cancel(string $experience, string $id): never
     {
         $person = self::person();
-        Db::run('DELETE FROM sample_imports WHERE id = ? AND experience_id = ? AND depositor_id = ?', [$id,$experience,$person]);
+        Db::transaction(static function () use ($id, $experience, $person) {
+            $attempt = self::attempt($experience, $id, $person, true);
+            self::discardObjects($attempt);
+            if ($attempt['result_json'] === null) Db::run('DELETE FROM sample_imports WHERE id=?', [$id]);
+        });
         Http::json(204, null);
     }
 }

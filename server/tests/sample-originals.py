@@ -5,7 +5,9 @@ import io
 import json
 import os
 from pathlib import Path
+import struct
 import secrets
+import shutil
 import socket
 import sqlite3
 import subprocess
@@ -44,7 +46,23 @@ def run(folder):
     with socket.socket() as sock:
         sock.bind(("127.0.0.1",0))
         address = "127.0.0.1:"+str(sock.getsockname()[1])
-    server = subprocess.Popen(["php","-S",address,"-t",".","api/index.php"],cwd=ROOT,env=env,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+    # Instrument only a disposable copy of Db. Nothing in the real API accepts a fault header.
+    root = Path(folder) / "www"
+    shutil.copytree(ROOT / "api", root / "api", ignore=shutil.ignore_patterns("config.local.php", "var", "content-store"))
+    fault_db = root / "api/src/Db.php"
+    code = (ROOT / "api/src/Db.php").read_text(encoding="utf8")
+    needle = "            $result = $work();"
+    assert code.count(needle) == 1
+    code = code.replace(needle, needle + """
+            $fault = $_SERVER['HTTP_TEST_COMMIT_FAULT'] ?? '';
+            if ($fault === 'interrupt') exit;
+    """)
+    needle = "            else $pdo->commit();"
+    code = code.replace(needle, needle + """
+            if ($fault === 'lost-ack') { unset($_SERVER['HTTP_TEST_COMMIT_FAULT']); throw new RuntimeException('lost commit acknowledgement'); }
+    """)
+    fault_db.write_text(code, encoding="utf8")
+    server = subprocess.Popen(["php","-S",address,"-t",".","api/index.php"],cwd=root,env=env,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
     try:
         def get(account, token):
             book,_,asset,_,_ = account
@@ -80,8 +98,9 @@ def run(folder):
         assert status==200 and body==source, (status,(Path(folder)/"error.log").read_text()[-800:])
         assert headers['Content-Digest']=='sha-256=:'+base64.b64encode(hashlib.sha256(source).digest()).decode()+':'
         assert "b%C3%BChne%20take.wav" in headers['Content-Disposition'] and 'no-store' in headers['Cache-Control']
-        def upload_request(method, path, token, data=None):
+        def upload_request(method, path, token, data=None, fault=None):
             headers={"Authorization":"Bearer "+token}
+            if fault: headers["Test-Commit-Fault"]=fault
             if isinstance(data,dict):
                 headers["Content-Type"]="application/json"
                 data=json.dumps(data).encode()
@@ -110,6 +129,8 @@ def run(folder):
             book,_,asset,_,token=account
             root=f"/editor/experiences/{book}/sample-imports"
             metadata={"filename":"bühne take.wav","frames":2049*64,"rate":44100,"channels":2}
+            metadata["parts"]={str(slot):{"size":len(data),"sha256":hashlib.sha256(data).hexdigest()}
+                               for slot,data in {"original":original,**mp3}.items()}
             if expected:
                 metadata.update(assetId=asset,expectedVersion=expected)
             status,attempt=upload_request("POST",root,token,metadata)
@@ -117,10 +138,52 @@ def run(folder):
             path=root+"/"+attempt["id"]
             assert upload_request("POST",path+"/finish",token)[0]==409
             assert upload_request("PUT",path+"/original",token,original)[0]==204
-            assert upload_request("PUT",path+"/64",token,mp3[192])[0]==400
+            other = encode(original[:44] + bytes(b ^ 31 for b in original[44:]))
+            assert other[64] != mp3[64]
+            assert upload_request("PUT",path+"/64",token,other[64])[0]==409
+            assert upload_request("PUT",path+"/original",token,original)[0]==204
             for level,data in mp3.items():
                 assert upload_request("PUT",path+"/"+str(level),token,data)[0]==204
-            return lambda: upload_request("POST",path+"/finish",token)
+            return lambda fault=None: upload_request("POST",path+"/finish",token,fault=fault)
+
+        def verify_pcm(original, filename, frames, expected):
+            root=f"/editor/experiences/{a[0]}/sample-imports"
+            parts={str(n):{"size":1,"sha256":hashlib.sha256(b"x").hexdigest()} for n in (64,128,192)}
+            parts["original"]={"size":len(original),"sha256":hashlib.sha256(original).hexdigest()}
+            status,attempt=upload_request("POST",root,a[4],{"filename":filename,"frames":frames,"rate":44100,"channels":2,"parts":parts})
+            assert status==201
+            path=root+"/"+attempt["id"]
+            status,body=upload_request("PUT",path+"/original",a[4],original)
+            assert status==expected,(filename,status,body)
+            assert upload_request("DELETE",path,a[4])[0]==204
+
+        def pcm_container(wav, bits, compression=None, floating=False):
+            endian="<" if wav else ">"
+            stride=2*bits//8
+            pack=lambda fmt,*v:struct.pack(endian+fmt,*v)
+            chunk=lambda tag,data:tag+pack("I",len(data))+data+(b"\0" if len(data)%2 else b"")
+            if wav:
+                fmt=pack("HHIIHH",3 if floating else 1,2,44100,44100*stride,stride,bits)
+                content=b"WAVE"+chunk(b"fmt ",fmt)+chunk(b"data",bytes(stride))
+            else:
+                fmt=pack("HIH",2,1,bits)+bytes.fromhex("400eac44000000000000")
+                if compression: fmt+=compression+b"\0\0"
+                content=(b"AIFC" if compression else b"AIFF")+chunk(b"COMM",fmt)+chunk(b"SSND",bytes(8+stride))
+            return (b"RIFF" if wav else b"FORM")+pack("I",len(content))+content
+
+        for bits in (8,16,24,32):
+            for wav,ext,comp in [(True,"wav",None),(False,"aiff",None),*[(False,"aifc",c) for c in (b"twos",b"sowt",b"NONE")]]:
+                verify_pcm(pcm_container(wav,bits,comp),"sample."+ext,1,204)
+        floatwav=pcm_container(True,32,floating=True)
+        verify_pcm(floatwav,"float.wav",1,204)
+        verify_pcm(floatwav[:-4]+struct.pack("<f",float("nan")),"nan.wav",1,400)
+        invalid=bytearray(source)
+        invalid[32]^=1
+        verify_pcm(bytes(invalid),"unaligned.wav",2049*64,400)
+        verify_pcm(pcm_container(False,16,b"ima4"),"compressed.aifc",1,400)
+        invalid=bytearray(pcm_container(False,16))
+        struct.pack_into(">I",invalid,invalid.index(b"SSND")+8,200)
+        verify_pcm(bytes(invalid),"bad-offset.aiff",1,400)
 
         def install(account, original, expected=None):
             finish=stage(account,original,expected)
@@ -131,7 +194,14 @@ def run(folder):
             assert [x["level"] for x in item["levels"]]==[64,128,192] and item["url"]==item["levels"][1]["src"]
             return item
 
-        item=install(a,source)
+        finish = stage(a, source)
+        # Process exits after the three external writes but before SQLite commits.
+        assert finish("interrupt") == (200, None)
+        assert db.execute("SELECT count(*) FROM sample_renditions").fetchone()[0] == 0
+        status, result = finish("lost-ack")
+        assert status == 200 and finish() == (200, result)
+        item = result["asset"]
+        assert db.execute("SELECT count(*) FROM sample_renditions").fetchone()[0] == 3
         sample=(a[0],a[1],item["id"],a[3],a[4])
         status,_,recovered=get(sample,a[4])
         assert status==200 and recovered==source
@@ -158,6 +228,27 @@ def run(folder):
         assert {entry["url"] for entry in before["downloads"].values()}==urls
         assert all(entry["sha256"] for entry in before["exportFiles"])
         assert "/original" not in str(before) and all(u not in before["experience"] for u in urls)
+        publish = BOOT + """
+        $v = ContentVersion::assemble('origin', true);
+        $job = PublishJob::start('origin','local',$argv[1],null,$v,[]);
+        for ($i=0; $job['status']==='running' && $i<100; $i++) {
+            PublishJob::advance($job['id']);
+            $job=PublishJob::state(Db::one('SELECT * FROM publish_jobs WHERE id=?',[$job['id']]));
+        }
+        echo json_encode($job);
+        """
+        edition = json.loads(subprocess.check_output(["php","-r",publish,a[1]],cwd=ROOT,env=env))
+        assert edition["status"]=="done",edition
+        pinned = db.execute("SELECT url,sha256 FROM sample_renditions").fetchall()
+        graph["modules"]["clip"]["levels"][0]={"src":"/manual.mp3","level":64}
+        db.execute("UPDATE experiences SET experience_json=? WHERE id=?", (json.dumps({"id":a[0],"title":"Proof","logic":{"rules":[],"sound":graph}}),a[0]))
+        db.commit()
+        scene = {"id":"s","logic":{"rules":[],"sound":graph}}
+        placed = {"components":[{"type":"sound","module":"sampler","src":item["url"],"levels":graph["modules"]["clip"]["levels"]}]}
+        db.execute("INSERT INTO scenes VALUES(?,?,?,?,?)",(a[0],"s",0,"S",json.dumps(scene)))
+        db.execute("INSERT INTO targets(experience_id,id,entry_id,image_src,data_json) VALUES(?,?,?,?,?)",
+                   (a[0],"t","e","",json.dumps(placed)))
+        db.commit()
         stale_finish=stage(sample,recovered,1)
         replaced=install(sample,recovered,1)
         tables=("assets","asset_versions","sample_originals","sample_renditions")
@@ -167,8 +258,17 @@ def run(folder):
         assert stale_finish()[0]==409
         assert persisted()==winner
         assert replaced["id"]==item["id"] and replaced["version"]==2 and replaced["url"]!=item["url"]
+        scene_after=json.loads(db.execute("SELECT data_json FROM scenes WHERE id='s'").fetchone()[0])
+        target_after=json.loads(db.execute("SELECT data_json FROM targets WHERE id='t'").fetchone()[0])
+        want=[{"level":64,"src":"/manual.mp3"},*replaced["levels"][1:]]
+        assert scene_after["logic"]["sound"]["modules"]["clip"]["levels"]==want
+        assert target_after["components"][0]["levels"]==want
+        assert target_after["components"][0]["src"]==replaced["url"]
+        db.execute("DELETE FROM targets WHERE id='t'")
+        db.execute("DELETE FROM scenes WHERE id='s'")
+        db.commit()
         after=published()
-        assert after["module"]["levels"]==replaced["levels"] and after["module"]["values"]["sample"]==replaced["url"] and "src" not in after["module"]
+        assert after["module"]["levels"]==[{"level":64,"src":"/manual.mp3"},*replaced["levels"][1:]] and after["module"]["values"]["sample"]==replaced["url"] and "src" not in after["module"]
         assert not urls.intersection(after["files"])
         destination=install(b,recovered)
         destination_sample=(b[0],b[1],destination["id"],b[3],b[4])
@@ -188,6 +288,16 @@ def run(folder):
         db.execute("INSERT INTO user_roles(user_id,role_id,granted_at) SELECT ?,id,CURRENT_TIMESTAMP FROM roles WHERE name='editor'",(a[1],))
         db.commit()
         assert get(a,a[4])[0]==200
+        db.execute("UPDATE experiences SET experience_json='{}' WHERE id=?", (a[0],))
+        db.commit()
+        assert upload_request("DELETE",f"/editor/experiences/{a[0]}/assets/{item['id']}",a[4])[0]==204
+        manifest_url=f"http://{address}/api/content/local/origin/{edition['build']}/files.json"
+        with urllib.request.urlopen(manifest_url) as response:
+            files=json.load(response)
+        for url,digest in pinned:
+            assert url in files
+            with urllib.request.urlopen(urllib.parse.urljoin(f"http://{address}/",url)) as delivery:
+                assert hashlib.sha256(delivery.read()).hexdigest()==digest
         db.execute("DELETE FROM sessions WHERE user_id=?",(a[1],))
         db.commit()
         assert get(a,a[4])[0]==401 and get(destination_sample,b[4])[2]==recovered

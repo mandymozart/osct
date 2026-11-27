@@ -27,12 +27,18 @@ export async function importSample(experience: string, file: File, destination?:
   const { frames, rate, channels, levels } = await encode(file, signal);
   signal?.throwIfAborted();
   const path = "/editor/experiences/" + encodeURIComponent(experience) + "/sample-imports";
+  const parts = [{ level: "original", file }, ...levels];
+  const expectedParts = Object.fromEntries(await Promise.all(parts.map(async part => {
+    const digest = await crypto.subtle.digest("SHA-256", await part.file.arrayBuffer());
+    const sha256 = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+    return [String(part.level), { size: part.file.size, sha256 }];
+  })));
   const { id } = await api<{id:string}>("POST", path, {
-    filename:file.name, frames, rate, channels, assetId:destination?.id, expectedVersion:destination?.version,
+    parts: expectedParts, filename:file.name, frames, rate, channels, assetId:destination?.id, expectedVersion:destination?.version,
   });
   const attempt = path + "/" + id;
   try {
-    for (const part of [{ level:"original", file }, ...levels]) {
+    for (const part of parts) {
       signal?.throwIfAborted();
       await sendSamplePart(attempt + "/" + part.level, part.file, signal);
     }

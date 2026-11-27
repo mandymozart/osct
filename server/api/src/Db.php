@@ -11,6 +11,12 @@ final class Db
     /** Whether `transaction()` has one open (PDO does not know about SQLite's hand-written BEGIN IMMEDIATE) */
     private static bool $inTransaction = false;
 
+    public static function reconnect(): void
+    {
+        if (self::$inTransaction) throw new LogicException('Cannot reconnect during a transaction.');
+        self::$pdo = null;
+    }
+
     public static function pdo(): PDO
     {
         if (self::$pdo) return self::$pdo;

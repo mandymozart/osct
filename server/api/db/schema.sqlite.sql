@@ -437,3 +437,9 @@ CREATE TABLE IF NOT EXISTS sample_renditions (
   PRIMARY KEY (revision_id, level),
   FOREIGN KEY (revision_id) REFERENCES asset_versions(id) ON DELETE CASCADE
 );
+
+ALTER TABLE sample_imports ADD COLUMN parts_json TEXT NULL;
+
+CREATE TABLE IF NOT EXISTS published_sample_paths (
+  path VARCHAR(255) NOT NULL PRIMARY KEY
+);
