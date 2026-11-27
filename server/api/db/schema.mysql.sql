@@ -456,3 +456,30 @@ CREATE TABLE IF NOT EXISTS `publish_jobs` (
   KEY `publish_jobs_experience` (`experience_id`, `env`, `created_at`),
   CONSTRAINT `publish_jobs_experience_fk` FOREIGN KEY (`experience_id`) REFERENCES `experiences` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Versions accepted by the installer and the originals each experience owns (#420).
+CREATE TABLE IF NOT EXISTS factory_versions (
+  bundle_id VARCHAR(40) NOT NULL,
+  version VARCHAR(64) NOT NULL,
+  digest VARCHAR(64) NOT NULL,
+  PRIMARY KEY (bundle_id, version)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE IF NOT EXISTS factory_installs (
+  experience_id VARCHAR(64) NOT NULL,
+  bundle_id VARCHAR(40) NOT NULL,
+  version VARCHAR(64) NOT NULL,
+  author TEXT NULL,
+  PRIMARY KEY (experience_id, bundle_id),
+  FOREIGN KEY (experience_id) REFERENCES experiences (id) ON DELETE CASCADE,
+  FOREIGN KEY (bundle_id, version) REFERENCES factory_versions (bundle_id, version)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE IF NOT EXISTS factory_originals (
+  experience_id VARCHAR(64) NOT NULL,
+  bundle_id VARCHAR(40) NOT NULL,
+  item_id VARCHAR(40) NOT NULL,
+  plugin_id VARCHAR(64) NOT NULL,
+  PRIMARY KEY (experience_id, bundle_id, item_id),
+  UNIQUE (experience_id, plugin_id),
+  FOREIGN KEY (experience_id, bundle_id) REFERENCES factory_installs (experience_id, bundle_id) ON DELETE CASCADE,
+  FOREIGN KEY (experience_id, plugin_id) REFERENCES plugins (experience_id, id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

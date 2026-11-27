@@ -1,0 +1,74 @@
+<?php
+declare(strict_types=1);
+
+/** Explicit installation boundary for a validated server package. Activation is part of the content migration. */
+final class FactoryInstaller
+{
+    public static function install(string $experience, bool $update = false): void
+    {
+        $user = Editor::user();
+        $root = __DIR__ . '/factory/osct';
+        $raw = file_get_contents("$root/manifest.json");
+        if ($raw === false) throw new RuntimeException('Factory manifest missing.');
+        $manifest = json_decode($raw, false, 512, JSON_THROW_ON_ERROR);
+        if ($manifest->id !== 'osct' || !preg_match('/^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/D', $manifest->version)
+            || $manifest->presets !== [] || !$manifest->plugins) throw new RuntimeException('Invalid factory bundle.');
+        $items = [];
+        $types = [];
+        foreach ($manifest->plugins as $item) {
+            if (!preg_match('/^' . Plugins::ID . '$/D', $item->id) || $item->entry !== "plugins/$item->id/index.ts"
+                || $item->kind !== 'plugin' || !preg_match('/^[a-z][a-zA-Z0-9]*$/D', $item->type)
+                || !preg_match('/^[a-f0-9]{64}$/D', $item->codeSha256) || !(($item->spec->interface ?? null) instanceof stdClass)
+                || isset($items[$item->id]) || isset($types[$item->type])) throw new RuntimeException('Invalid factory item.');
+            $source = file_get_contents("$root/$item->entry");
+            if ($source === false || hash('sha256', $source) !== $item->sourceSha256) throw new RuntimeException('Factory source digest mismatch.');
+            [, $files] = Plugins::checkSource((object) ['id' => $item->id, 'source' => $source], $item->entry);
+            $items[$item->id] = [$item, $files];
+            $types[$item->type] = true;
+        }
+
+        Db::transaction(function () use ($experience, $manifest, $raw, $items, $types, $user, $update) {
+            $scope = ['experience' => $experience, 'bundle' => $manifest->id];
+            $lock = Db::forUpdate();
+            if (!Db::one('SELECT id FROM experiences WHERE id = :experience' . $lock, ['experience' => $experience])) {
+                throw new ApiError(404, 'not-found', 'No such experience.');
+            }
+            $version = ['bundle' => $manifest->id, 'version' => $manifest->version];
+            $digest = hash('sha256', $raw);
+            $insert = 'INSERT INTO factory_versions (bundle_id, version, digest) VALUES (:bundle, :version, :digest)';
+            Db::run($insert . (Db::isSqlite() ? ' ON CONFLICT (bundle_id, version) DO NOTHING' : ' ON DUPLICATE KEY UPDATE digest = factory_versions.digest'), $version + ['digest' => $digest]);
+            if (Db::value('SELECT digest FROM factory_versions WHERE bundle_id = :bundle AND version = :version' . $lock, $version) !== $digest) {
+                throw new ApiError(409, 'factory-version-conflict', 'The package changed under an existing bundle version.');
+            }
+            $installed = Db::one('SELECT version FROM factory_installs WHERE experience_id = :experience AND bundle_id = :bundle' . $lock, $scope);
+            if ($installed && $installed['version'] !== $manifest->version && (!$update || version_compare($manifest->version, $installed['version'], '<='))) {
+                throw new ApiError(409, 'factory-update-required', 'Choose an explicit update to a newer bundle version.');
+            }
+            $owned = Db::run('SELECT item_id, plugin_id FROM factory_originals WHERE experience_id = :experience AND bundle_id = :bundle' . $lock, $scope)->fetchAll(PDO::FETCH_KEY_PAIR);
+            if ($installed && (array_diff_key($items, $owned) || array_diff_key($owned, $items))) {
+                throw new ApiError(409, 'factory-inventory-conflict', 'Installed factory originals differ from the product inventory.');
+            }
+            $localIds = $installed ? array_flip($owned) : $items;
+            $rows = Db::run('SELECT id, sound_record_json FROM plugins WHERE experience_id = :experience' . $lock, ['experience' => $experience])->fetchAll();
+            foreach ($rows as $row) {
+                if (in_array($row['id'], $owned, true)) continue;
+                $registration = json_decode((string) $row['sound_record_json']);
+                if (isset($localIds[$row['id']]) || array_intersect_key((array) ($registration->soundModules ?? []), $types)) {
+                    throw new ApiError(409, 'factory-project-conflict', 'A project plugin owns a requested ID or sound type: ' . $row['id']);
+                }
+            }
+            if ($installed && $installed['version'] === $manifest->version) return;
+            $receipt = $scope + ['version' => $manifest->version, 'author' => $manifest->author];
+            if ($installed) Db::run('UPDATE factory_installs SET version = :version, author = :author WHERE experience_id = :experience AND bundle_id = :bundle', $receipt);
+            else Db::run('INSERT INTO factory_installs (experience_id, bundle_id, version, author) VALUES (:experience, :bundle, :version, :author)', $receipt);
+            foreach ($items as $id => [$item, $files]) {
+                $plugin = $owned[$id] ?? $id;
+                Plugins::save($experience, $plugin, $files, $user);
+                $record = ['sourceRevision' => hash('sha256', Plugins::filesKey($files)), 'codeHash' => $item->codeSha256, 'soundModules' => (object) [$item->type => $item->spec]];
+                Db::run('UPDATE plugins SET sound_record_json = :record WHERE experience_id = :experience AND id = :plugin',
+                    ['record' => Editor::encode($record), 'experience' => $experience, 'plugin' => $plugin]);
+                if (!$installed) Db::run('INSERT INTO factory_originals (experience_id, bundle_id, item_id, plugin_id) VALUES (:experience, :bundle, :item, :plugin)', $scope + ['item' => $id, 'plugin' => $plugin]);
+            }
+        });
+    }
+}
