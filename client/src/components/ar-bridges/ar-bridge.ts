@@ -3,6 +3,7 @@ import { type ArError, type ArStatus, CameraPermissionStatus, CARD_FLIGHT_EVENT,
 import { getEntry, getTarget } from "@/utils/game-config";
 import { EntryCategory } from "@/types";
 import { bookCoverUrl } from "@/utils/book-cover";
+import { readerVisits } from "@/services/reader-visits";
 import { LazyArScene } from "./lazy-ar-scene";
 import { reportArError } from "@engine/utils/camera-debug";
 import { getPreparedWindow } from "@engine/utils/prepared-scenes";
@@ -60,6 +61,11 @@ export class ArBridge extends HTMLElement {
     const arScene = this.arScene;
     const game = this.game;
 
+    const load = (id: string) => {
+      const visit = readerVisits.current;
+      if (visit?.sceneId === id) void arScene.load(id, visit.generation);
+      else void arScene.load(id);
+    };
     this.cleanups.push(
       arScene.on("status", (status, error) => this.handleStatus(status, error)),
       arScene.on("targetFound", id => this.handleFound(id)),
@@ -74,7 +80,7 @@ export class ArBridge extends HTMLElement {
       // The scene is tracked (or its window changed): fetch the window's target images + content into the cache
       arScene.on("ready", sceneId => void PreloaderService.getInstance().preloadScenes(getPreparedWindow(sceneId).map(scene => scene.id))),
       game.subscribeToProperty("currentScene", id => {
-        if (id) void arScene.load(id);
+        if (id) load(id);
       }),
       game.subscribeToProperty("mode", mode => {
         if (mode === GameMode.SCAN) this.scanSince = Date.now();
@@ -84,7 +90,7 @@ export class ArBridge extends HTMLElement {
     );
 
     const scene = game.state.currentScene;
-    if (scene) void arScene.load(scene);
+    if (scene) load(scene);
     this.applyArState();
     if (lazy) this.scheduleWarmUp(lazy);
   }

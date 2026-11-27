@@ -4,6 +4,7 @@ import "@/i18n";
 
 import "@/components";
 import "@/pages";
+import { startReaderVisits } from "@/services/reader-visits";
 import type { IErrorPage } from "@/pages";
 import { reportArrival, UserService, FeedbackService, GameStoreService, InstallService, LinkService, LocalDeviceStorage, ServiceWorkerService, UpdateService } from "@/services";
 import type {
@@ -53,6 +54,7 @@ if (isIOS || isSafari) {
 
 export class ReaderApp extends HTMLElement {
   private game: Readonly<IGame>;
+  private stopVisits?: () => void;
   private errorPage: IErrorPage | null = null;
 
   constructor() {
@@ -70,9 +72,15 @@ export class ReaderApp extends HTMLElement {
       return;
     }
 
+    this.stopVisits ??= startReaderVisits();
     this.render();
     this.initializeComponents();
     this.setupGameState();
+  }
+
+  disconnectedCallback() {
+    this.stopVisits?.();
+    this.stopVisits = undefined;
   }
 
   styles = /* css */ `

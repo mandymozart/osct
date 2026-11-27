@@ -7,10 +7,11 @@ class FakeScene {
   status: ArStatus = "idle";
   sceneId: string | null = null;
   loads: string[] = [];
+  generations: (number | undefined)[] = [];
   states: ArState[] = [];
   listeners = new Map<string, (...args: unknown[]) => void>();
   constructor() { created.push(this); }
-  async load(id: string) { this.loads.push(id); this.sceneId = id; }
+  async load(id: string, generation?: number) { this.generations.push(generation); this.loads.push(id); this.sceneId = id; }
   async setState(state: ArState) { this.states.push(state); }
   async dispose() {}
   on<E extends keyof ArSceneEvents>(event: E, listener: ArSceneEvents[E]) {
@@ -40,7 +41,7 @@ describe("LazyArScene", () => {
     await lazy.load("scene-1");
     await lazy.setState(ArState.STOPPED);
     await lazy.setState(ArState.PAUSED);
-    await lazy.load("scene-2");
+    await lazy.load("scene-2", 2);
     expect(created).toHaveLength(0);
     expect(lazy.status).toBe("idle");
 
@@ -49,6 +50,7 @@ describe("LazyArScene", () => {
     expect(statuses).toEqual(["loading"]);
     const scene = created[0];
     expect(scene.loads).toEqual(["scene-2"]);
+    expect(scene.generations).toEqual([2]);
     expect(scene.states).toEqual([ArState.RUNNING]);
 
     scene.listeners.get("targetFound")!("target-a");
