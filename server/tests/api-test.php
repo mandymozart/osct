@@ -1292,6 +1292,12 @@ try {
         call($api, 'PUT', $writePath, ['logic' => $siblings + ['sound' => $baseGraph]], $editor);
         [$denied] = call($api, 'PUT', $writePath, ['expectedSoundRevision' => $original['revision'], 'sound' => null], $chief);
         check($denied === 403, "$scope read-only role cannot clear sound");
+        $numeric = (object) ['2' => ['module' => 'macro'], '1' => ['module' => 'macro']];
+        [$numStatus, $numbers] = $put($original['revision'], ['modules' => $numeric, 'links' => []]);
+        $numericStamp = $audit();
+        [$replayed, $sameNumbers] = $put($numbers['revision'], ['links' => [], 'modules' => (object) array_reverse((array)$numeric, true)]);
+        check($numStatus === 200 && $replayed === 200 && $numbers['revision'] === $sameNumbers['revision'] && $audit() === $numericStamp, "$scope numeric module ids in MCP order do not change revision, timestamp or history");
+        $put($numbers['revision'], $baseGraph);
         $auditBefore = $audit();
         soundRaces($scope, $writePath, $original['revision'], $baseGraph, $editor, $settings);
         [$status, $same] = $put($original['revision'], $baseGraph);
@@ -1312,6 +1318,16 @@ try {
             [$badStatus, $failure] = $put($connected['revision'], $bad);
             check($badStatus === 400 && str_contains($failure['error']['message'], 'links[0].from.item') && $audit() === $current, "$scope $case port refused with no writes");
         }
+        $exclusive = clone $soundSpec;
+        $exclusive->interface = (object) ['trigger' => ['signal' => 'event', 'accepts' => 'one'], 'out' => ['signal' => 'audio', 'direction' => 'out']];
+        call($api, 'PUT', "$soundPath/plugins/sample/registration", array_replace($receipt, ['soundModules' => array_fill_keys($soundNames, $exclusive)]), $editor);
+        $double = $wired;
+        $double['compounds']['box']['interface']['fire'] = ['at' => 'sample', 'item' => 'trigger'];
+        $double['compounds']['outer'] = ['members' => ['box'], 'interface' => ['nestedFire' => ['at' => 'box', 'item' => 'fire']]];
+        $double['links'][] = ['from' => ['event' => 'go'], 'to' => ['at' => 'sample', 'item' => 'trigger']];
+        $double['links'][] = ['from' => ['event' => 'again'], 'to' => ['at' => 'outer', 'item' => 'nestedFire']];
+        [$badStatus, $failure] = $put($connected['revision'], $double);
+        check($badStatus === 400 && str_contains($failure['error']['message'], 'links[4].to') && $audit() === $current, "$scope compound alias shares inlet cardinality and refusal writes nothing");
         $currentSpec = clone $soundSpec;
         $currentSpec->description = 'Revised documentation, identical Interface';
         $changedReceipt = array_replace($receipt, ['soundModules' => array_fill_keys($soundNames, $currentSpec)]);

@@ -2,6 +2,7 @@
 // server/tests/api-test.php does) and the real MCP server over stdio, driven like Claude Code drives it: sign in through
 // the mail log, import a small configuration, edit an entity, add a target, upload a file, write a plugin source,
 // publish to local. Skipped with a message when php is not on the path.
+import { createHash } from "node:crypto";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
@@ -444,6 +445,61 @@ describe.skipIf(!hasPhp)("end to end: the MCP server over stdio against the PHP 
       expect(removed.ok, JSON.stringify(removed.data)).toBe(true);
       const removal = await callAs("list_changes", { experience: "osct", limit: 2 });
       expect(removal.data.changes.map((c: any) => [c.kind, c.after, c.token])).toEqual(expect.arrayContaining([["entry", null, "Claude in the e2e test"], ["target", null, "Claude in the e2e test"]]));
+
+      const base = "/editor/experiences/osct";
+      const pluginPath = base + "/plugins/gates";
+      const port = { signal: "event", accepts: "one" };
+      const spec = { description: "Independent gates", interface: { left: port, right: port } };
+      const source = `export const register = api => api.registerSoundModule("gates", ${JSON.stringify(spec)}, () => ({}));`;
+      await json("PUT", pluginPath, { source }, verified.session);
+      const plugin = (await json("GET", pluginPath, undefined, verified.session)).data.plugin;
+      const registered = await json("PUT", pluginPath + "/registration", {
+        sourceRevision: plugin.sourceRevision, codeHash: createHash("sha256").update(source).digest("hex"), soundModules: { gates: spec },
+      }, verified.session);
+      expect(registered.status).toBe(200);
+      const history = async () => (await callAs("list_changes", { experience: "osct", limit: 1 })).data.changes[0].id;
+      for (const scope of ["experience", "scene"]) {
+        const args = { experience: "osct", scope, ...(scope === "scene" ? { scene: "studio-b" } : {}) };
+        const path = base + (scope === "scene" ? "/scenes/studio-b" : "/logic");
+        const before = (await callAs("get_sound", args)).data;
+        const seed = await fetch(api + path, { method: "PUT",
+          headers: { Authorization: "Bearer " + verified.session, "Content-Type": "application/json" },
+          body: `{"expectedSoundRevision":"${before.revision}","sound":{"modules":{"2":{"module":"gates"},"1":{"module":"macro"}},"links":[]}}`,
+        });
+        expect(seed.status).toBe(200);
+        const initial = (await callAs("get_sound", args)).data;
+        const stamp = await history();
+        const save = (sound: unknown, revision: string) => callAs("put_sound", { ...args, sound, expectedSoundRevision: revision });
+        expect((await save(initial.sound, initial.revision)).data.revision).toBe(initial.revision);
+        expect(await history()).toBe(stamp);
+
+        const cable = (at: string, item: string) => ({ from: { event: "tick" }, to: { at, item } });
+        const graph = { modules: initial.sound.modules, compounds: {
+          inner: { members: ["2"], interface: { a: { at: "2", item: "left" } } },
+          outer: { members: ["inner"], interface: { b: { at: "inner", item: "a" } } },
+        }, links: [cable("outer", "b"), cable("2", "right")] };
+        const valid = await save(graph, initial.revision);
+        expect(valid.ok, valid.raw).toBe(true);
+        const opened = (await callAs("get_sound", args)).data;
+        expect(opened.sound).toEqual(graph);
+        const bad = { ...graph, links: [...graph.links, cable("2", "left")] };
+        const savedHistory = await history();
+        expect((await save(bad, opened.revision)).raw).toContain("links[2].to");
+        const rejected = await json("PUT", path, { expectedSoundRevision: opened.revision, sound: bad }, verified.session);
+        expect(rejected.status).toBe(400);
+        expect(rejected.data.error.message).toContain("links[2].to");
+        expect((await callAs("get_sound", args)).data).toEqual(opened);
+        expect(await history()).toBe(savedHistory);
+
+        // A legacy full-logic client can already have authored this graph. Replay still validates.
+        expect((await json("PUT", path, { logic: { rules: [], sound: bad } }, verified.session)).status).toBe(200);
+        const legacy = (await callAs("get_sound", args)).data;
+        const legacyHistory = await history();
+        expect((await save(legacy.sound, legacy.revision)).ok).toBe(false);
+        expect((await json("PUT", path, { sound: legacy.sound, expectedSoundRevision: legacy.revision }, verified.session)).status).toBe(400);
+        expect(await history()).toBe(legacyHistory);
+        expect((await callAs("get_sound", args)).data.revision).toBe(legacy.revision);
+      }
 
       const publish = await callAs("publish", { experience: "osct", env: "local" });
       expect(publish.ok).toBe(false);

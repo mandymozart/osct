@@ -4,7 +4,8 @@ import type { OsctApi } from "./api.ts";
 import { fail, guard, text } from "./result.ts";
 import { assertGameConfiguration, GameConfigurationError } from "../../shared/guards/game-config";
 import type { GameConfiguration } from "../../shared/types/game-config";
-import type { SoundModuleSpec } from "../../shared/types/sound";
+import { resolvedSoundDestinations } from "../../shared/api/sound-authoring";
+import type { SoundData, SoundModuleSpec } from "../../shared/types/sound";
 import { PLUGIN_API_VERSION, type PluginData } from "../../shared/types/plugins";
 
 type State = { sound: unknown; revision: string };
@@ -49,16 +50,25 @@ export function registerSoundTools(server: McpServer, api: OsctApi) {
         plugin.registered = { ...plugin.registered, soundModules: provider.interfaces ?? {} };
       }
       const prefix = scene ? `scenes[${index}].logic.sound` : "experience.logic.sound";
-      try {
-        assertGameConfiguration({ ...config, plugins });
-      } catch (error) {
-        if (!(error instanceof GameConfigurationError)) throw error;
-        const problems = error.problems.filter(p => p.startsWith(prefix) || p.startsWith("plugins[") && p.includes("soundModules"));
-        if (problems.length) {
-          const provider = problems.some(p => p.includes("unknown sound module") && !p.includes(".at:"));
-          return fail({ error: { code: provider ? "sound-provider-unresolved" : "invalid-sound", problems,
-            message: provider ? "Check the module type and run its saved plugin to record the current Interface." : problems[0] } });
+      const validate = () => {
+        try {
+          assertGameConfiguration({ ...config, plugins });
+        } catch (error) {
+          if (!(error instanceof GameConfigurationError)) throw error;
+          const problems = error.problems.filter(p => p.startsWith(prefix) || p.startsWith("plugins[") && p.includes("soundModules"));
+          if (problems.length) {
+            const provider = problems.some(p => p.includes("unknown sound module") && !p.includes(".at:"));
+            return fail({ error: { code: provider ? "sound-provider-unresolved" : "invalid-sound", problems,
+              message: provider ? "Check the module type and run its saved plugin to record the current Interface." : problems[0] } });
+          }
         }
+      };
+      const authoredError = validate();
+      if (authoredError) return authoredError;
+      if (sound.compounds && owner.logic) {
+        owner.logic.sound = resolvedSoundDestinations(sound as unknown as SoundData);
+        const aliasError = validate();
+        if (aliasError) return aliasError;
       }
     }
     return text({ experience, scope, scene, ...await api.call<State>("PUT", ownerPath + (scene ? "" : "/logic"), { expectedSoundRevision, sound }) });

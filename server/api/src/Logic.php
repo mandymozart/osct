@@ -50,7 +50,17 @@ final class Logic
     public static function soundState(stdClass $owner): array
     {
         $sound = $owner->logic->sound ?? null;
-        return ['sound' => $sound, 'revision' => hash('sha256', Editor::encode($sound))];
+        return ['sound' => $sound, 'revision' => hash('sha256', Editor::encode(self::canonicalSound($sound)))];
+    }
+
+    /** Sort object properties recursively; JSON lists retain their order and empty objects remain objects. */
+    private static function canonicalSound(mixed $value): mixed
+    {
+        if (is_array($value)) return array_map(self::canonicalSound(...), $value);
+        if (!$value instanceof stdClass) return $value;
+        $properties = get_object_vars($value);
+        ksort($properties, SORT_STRING);
+        return (object) array_map(self::canonicalSound(...), $properties);
     }
 
     public static function replaceSound(stdClass $owner, stdClass $body, string $experienceId, ?string $sceneId = null): bool

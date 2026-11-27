@@ -14,7 +14,7 @@ const sound = {
 function setup() {
   const tools = recorder();
   let current: unknown = null;
-  const spec = { description: "Test provider", interface: { gain: { signal: "control", min: 0, max: 1, default: 0.2 } } };
+  const spec = { description: "Test provider", interface: { gain: { signal: "control", min: 0, max: 1, default: 0.2, accepts: "one" } } };
   const api = fakeFetch(req => {
     if (req.path.endsWith("latest.json")) return { json: { build: "example" } };
     if (req.path.endsWith("game.config.json")) return { json: {
@@ -42,6 +42,15 @@ describe.each(["experience", "scene"])("%s sound authoring", scope => {
     expect(seen.filter(r => r.method === "PUT").map(r => r.body)).toEqual([
       { expectedSoundRevision: "r0", sound }, { expectedSoundRevision: "r1", sound: null },
     ]);
+  });
+  it("refuses a second cable to the same inlet through an alias", async () => {
+    const { call, seen } = setup();
+    const graph = { ...sound, compounds: { ...sound.compounds, instrument: {
+      members: ["voice"], interface: { level: { at: "voice", item: "gain" } },
+    } }, links: [...sound.links, { from: { at: "dial", item: "out" }, to: { at: "instrument", item: "level" } }] };
+    const result = await call("put_sound", { ...args, expectedSoundRevision: "r0", sound: graph });
+    expect(result.raw).toContain("logic.sound.links[2].to: item accepts one link");
+    expect(seen.some(r => r.method === "PUT")).toBe(false);
   });
   it("reports the bad authored value before sending a write", async () => {
     const { call, seen } = setup();
