@@ -42,14 +42,30 @@ for(const item of bundle.plugins){
   items.push({id:item.id,type:item.type,source:item.sourceSha256,code:item.codeSha256,interface:sha(JSON.stringify(item.spec)),
     receipt:{sourceRevision:sha(JSON.stringify(files)),codeHash:item.codeSha256,soundModules:registrations}});
 }
+const historical={};
+for (const [rev,id,type] of [
+  ["1dcf903c","sampler","librarySampler"],["bd7bf90f","sampler","librarySampler"],
+  ["0e9c236d","sampler","librarySampler"],["1dcf903c","lfo","libraryLfo"],
+  ["0e9c236d","voice-sidechain","voiceSidechain"]
+]){
+  const source=execFileSync("git",["show",rev+":fixtures/sound-lab/plugins/"+id+"/index.ts"],{cwd:root});
+  const build=await compiler.exports.transpilePlugin(source.toString("utf8"),id);
+  const registrations={};
+  (await import("data:text/javascript;base64,"+Buffer.from(build.code).toString("base64"))).register({
+    registerSoundModule(name,spec){registrations[name]=spec;}
+  });
+  assert.ok(registrations[type]);
+  historical[artifact(source)]={code:artifact(build.code),spec:registrations[type]};
+}
 const revision=execFileSync("git",["rev-parse","HEAD"],{cwd:root,encoding:"utf8"}).trim();
-const result={manifest:artifact(manifest),revision,compiler:"sucrase@"+require("sucrase/package.json").version,
+const result={historical,manifest:artifact(manifest),revision,compiler:"sucrase@"+require("sucrase/package.json").version,
   pluginApi:readFileSync(path.join(root,"shared/types/plugins.ts"),"utf8").match(/export const PLUGIN_API_VERSION = "([^"]+)"/)[1],items};
 const packageKey=artifact(JSON.stringify(result));
 if (process.argv[3]) {
   // Test-owned visual provider. A successful run with no sound registrations is positive evidence for this revision.
   const specimens=[
     ["project-visual","export const register = api => { api.log('visual'); };\r\n",process.argv[3]],
+    ["project-tone","export const register = api => { api.log('visual'); };\r\n",process.argv[3]+".empty"],
     ["project-tone","export const register = api => { api.registerSoundModule('samplerCopy1',{description:'Project tone',interface:{}},()=>({dispose(){}})); };\r\n",process.argv[3]+".tone"]
   ];
   for(const [id,text,filename] of specimens){

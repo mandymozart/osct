@@ -151,6 +151,44 @@ def scenario(driver,prep,pinned=None):
       write(s/'proofs.json',{**proofs,root:wrong})
       bad=obj('plan');assert any(c['reason']=='placement-project-receipt-mismatch' for c in bad['blocked'][root])
       write(s/'plan.json',bad);call('apply',fail='Unresolved shadow inventory');assert call('dump')==baseline
+      def check_reader(decl,updates,reason):
+        write(s/'reader.json',[decl]);call('reader-fixture')
+        before=call('dump')
+        current={**evidence,**updates,**obj('parent',root)}
+        write(s/'proofs.json',{**proofs,root:current})
+        result=obj('plan')
+        assert set(result['blocked'])=={root} and {c['reason'] for c in result['blocked'][root]}=={reason},result['blocked']
+        write(s/'plan.json',result);call('apply',fail='Unresolved shadow inventory')
+        assert call('dump')==before
+      # The imported executable supplies a type which its same-ID editable visual plugin never registered.
+      empty=load(prep/'visual.json.empty');pid=tone['id']
+      (s/'source.ts').write_bytes(empty['text'].encode());call('source-fixture',pid)
+      reader_origin='https://example.invalid/project-tone.js'
+      previous=load(prep/'artifacts'/tone['receiptArtifact'])
+      reader_run=dict(id=pid,origin=reader_origin,candidatePackage=previous['candidatePackage'],
+                      codeHash=previous['codeHash'],soundModules=previous['soundModules'])
+      receipt=json.dumps(reader_run).encode();key=sha(receipt);(s/'artifacts'/key).write_bytes(receipt)
+      check_reader(dict(id=pid,src=reader_origin,registered=dict(soundModules=previous['soundModules'])),
+        dict(claims={**evidence['claims'],'samplerCopy1':[dict(kind='project',id=pid,canonical=empty['canonical'])]},
+             projectRuns={**evidence['projectRuns'],pid:{k:empty[k] for k in ('canonical','receiptArtifact')}},
+             readerRuns={pid:dict(receiptArtifact=key,origin=reader_origin,codeHash=previous['codeHash'])}),
+        'placement-project-receipt-mismatch')
+      (s/'source.ts').write_bytes(tone['text'].encode());call('source-fixture',pid)
+      for editable,imported,editable_claim in [(text,wide_source,evidence['claims']['librarySampler']),
+                                              (wide_source,text,extra['claims']['librarySampler'])]:
+        (s/'source.ts').write_bytes(editable);call('source-fixture','sampler')
+        historical=pack['historical'][sha(imported)]
+        modules={'librarySampler':historical['spec']}
+        # The same factory sampler item was compiled with different effective Interfaces.
+        code=historical['code'];source=sha(imported)
+        recovery=dict(origin=reader_origin,type='librarySampler',bundle='osct',version='1.0.0',item='sampler',
+          canonicalArtifactSourceSha256=source,executableSha256=code,
+          interfaceSha256=sha(json.dumps(historical['spec'],sort_keys=True,separators=(',',':'),ensure_ascii=False).encode()))
+        check_reader(dict(id='sampler',src=reader_origin,registered=dict(soundModules=modules)),
+          dict(claims={**evidence['claims'],'librarySampler':editable_claim},recovery={'sampler':recovery},executables={reader_origin:base64.b64encode((prep/'artifacts'/code).read_bytes()).decode()},
+               sourceArtifacts={source:base64.b64encode(imported).decode()}),'editable-reader-interface-conflict')
+      (s/'source.ts').write_bytes(text);call('source-fixture','sampler')
+      write(s/'reader.json',[]);call('reader-fixture');assert call('dump')==baseline
       write(s/'proofs.json',proofs);write(s/'plan.json',plan)
       for mutation,undo in [('add','remove'),('edit','reset'),('receipt','unreceipt')]:
         call('mutation',mutation);before=call('dump')

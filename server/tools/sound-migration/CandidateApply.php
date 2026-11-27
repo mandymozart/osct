@@ -112,12 +112,12 @@ final class CandidateApply
             }
             $items[$item->id]=['type'=>$item->type,'source'=>$source,'receipt'=>$json($receipt)];
         }
-        return [$manifest,$raw,$items];
+        return [$manifest,$raw,$items,$pin->historical];
     }
 
     private function planLocked(stdClass $proofs): array
     {
-        [$bundle,$raw,$items]=$this->artifacts();
+        [$bundle,$raw,$items,$historical]=$this->artifacts();
         $inputs=hash('sha256',SoundMigrationPlan::stable((object)['proofs'=>$proofs,'package'=>$this->package,'actor'=>$this->actor,'timestamp'=>$this->stamp,'schema'=>self::SCHEMA]));
         $state=$this->state();
         $journal=$this->query('SELECT * FROM candidate_387_runs WHERE slot=1')->fetch();
@@ -141,10 +141,12 @@ final class CandidateApply
             $owned=$this->query('SELECT item_id,plugin_id FROM factory_originals WHERE experience_id=? AND bundle_id=?',[$id,$bundle->id])->fetchAll(PDO::FETCH_KEY_PAIR);
             $install=$this->query('SELECT version FROM factory_installs WHERE experience_id=? AND bundle_id=?',[$id,$bundle->id])->fetchColumn();
             if ($install!==false && ($install!==$bundle->version || ($owned!=array_combine(array_keys($items),array_keys($items))))) $conflicts[]=['reason'=>'existing-install-mismatch'];
-            $retire=[]; $removeDeclarations=[]; $projectTypes=[]; $attestations=[]; $projectReceipts=[];
+            $editableFactorySpecs=[]; $shortProfile=[]; $retire=[]; $removeDeclarations=[]; $projectTypes=[]; $attestations=[]; $projectReceipts=[];
             foreach ($book->sources as $plugin) {
                 $pid=$plugin->id;
                 if (isset($owned[$pid]) && $owned[$pid]===$pid && isset($items[$pid])) {
+                    $shortProfile[$pid]=false;
+                    $editableFactorySpecs[$pid]=json_decode($items[$pid]['receipt'])->soundModules->{$items[$pid]['type']};
                     $row=$this->query('SELECT source,files_json,sound_record_json FROM plugins WHERE experience_id=? AND id=?',[$id,$pid])->fetch();
                     if ($row['source']!==$items[$pid]['source'] || !in_array($row['files_json'],[null,'[]'],true) ||
                         $row['sound_record_json']!==$items[$pid]['receipt']) $conflicts[]=['id'=>$pid,'reason'=>'installed-original-drift'];
@@ -161,6 +163,9 @@ final class CandidateApply
                     count($plugin->files)===1 && $revision->item===$pid && isset($items[$pid])) {
                     $lineage=$this->query('SELECT factory_lineage_json FROM plugins WHERE experience_id=? AND id=?',[$id,$pid])->fetchColumn();
                     if ($lineage!==null) $conflicts[]=['id'=>$pid,'reason'=>'conflicting-clone-ancestry'];
+                    $shortProfile[$pid]=$revision->short;
+                    $editableFactorySpecs[$pid]=$historical->{$digest->entryLfSha256}->spec ?? null;
+                    if (!$editableFactorySpecs[$pid]) $conflicts[]=['id'=>$pid,'reason'=>'missing-historical-interface'];
                     $retire[]=$pid;continue;
                 }
                 if (isset($items[$pid])) { $conflicts[]=['id'=>$pid,'reason'=>'reserved-project-id'];continue; }
@@ -188,11 +193,16 @@ final class CandidateApply
                 $types=is_object($sound) ? array_keys((array)$sound) : [];
                 if (count($types)===1 && isset($proof->recovery->{$decl->id})) {
                     try {
-                        $recovered=SoundMigrationPlan::recoveredItem($types[0],$decl,$proof);
+                        [, $ref, $readerShort]=SoundMigrationPlan::recoveredProvider($types[0],$decl,$proof);
+                        $recovered=$ref->item;
                         if (isset($items[$recovered])) {
                             // A sound-only recovery must not retire unrelated components, node types, passes or materials.
                             foreach ($decl->registered as $category=>$registrations) {
                                 if ($category!=='soundModules' && (array)$registrations) throw new DomainException('mixed-reader-provider');
+                            }
+                            if (isset($editableFactorySpecs[$recovered]) &&
+                                ($shortProfile[$recovered]!==$readerShort || SoundMigrationPlan::stable($editableFactorySpecs[$recovered])!==SoundMigrationPlan::stable($sound->{$types[0]}))) {
+                                throw new DomainException('editable-reader-interface-conflict');
                             }
                             $removeDeclarations[]=$decl->id;
                             continue;
@@ -226,7 +236,7 @@ final class CandidateApply
             }
             foreach ($report['changes'] as $change) {
                 $ref=$change['after']->providerRef;
-                if ($ref->kind==='project' && ($projectTypes[$change['after']->module] ?? null)!==$ref->id) {
+                if ($ref->kind==='project' && !isset($projectReceipts[$ref->id]->soundModules->{$change['after']->module})) {
                     $conflicts[]=['path'=>$change['path'],'reason'=>'placement-project-receipt-mismatch'];
                 }
             }
@@ -282,7 +292,7 @@ final class CandidateApply
             if ($plan!==SoundMigrationPlan::stable($expected)) throw new RuntimeException('Stale plan; replan the shadow');
             if ((array)$actual->blocked) throw new RuntimeException('Unresolved shadow inventory');
             if ($completed) return 'already-applied';
-            [$bundle,$raw,$items]=$this->artifacts();
+            [$bundle,$raw,$items,$historical]=$this->artifacts();
             if (!$this->query('SELECT id FROM users WHERE id=?',[$this->actor])->fetchColumn()) throw new RuntimeException('Unknown shadow installer');
             $checkpoint && $checkpoint('fenced');
             $version=$this->query('SELECT digest,manifest_json FROM factory_versions WHERE bundle_id=? AND version=?',[$bundle->id,$bundle->version])->fetch();
