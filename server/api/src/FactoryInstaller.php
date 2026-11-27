@@ -30,7 +30,8 @@ final class FactoryInstaller
         Db::transaction(function () use ($experience, $manifest, $raw, $items, $types, $user, $update) {
             $scope = ['experience' => $experience, 'bundle' => $manifest->id];
             $lock = Db::forUpdate();
-            if (!Db::one('SELECT id FROM experiences WHERE id = :experience' . $lock, ['experience' => $experience])) {
+            $book = Db::one('SELECT plugins_json FROM experiences WHERE id = :experience' . $lock, ['experience' => $experience]);
+            if (!$book) {
                 throw new ApiError(404, 'not-found', 'No such experience.');
             }
             $version = ['bundle' => $manifest->id, 'version' => $manifest->version];
@@ -48,27 +49,62 @@ final class FactoryInstaller
             if ($installed && (array_diff_key($items, $owned) || array_diff_key($owned, $items))) {
                 throw new ApiError(409, 'factory-inventory-conflict', 'Installed factory originals differ from the product inventory.');
             }
-            $localIds = $installed ? array_flip($owned) : $items;
-            $rows = Db::run('SELECT id, sound_record_json FROM plugins WHERE experience_id = :experience' . $lock, ['experience' => $experience])->fetchAll();
-            foreach ($rows as $row) {
-                if (in_array($row['id'], $owned, true)) continue;
-                $registration = json_decode((string) $row['sound_record_json']);
-                if (isset($localIds[$row['id']]) || array_intersect_key((array) ($registration->soundModules ?? []), $types)) {
-                    throw new ApiError(409, 'factory-project-conflict', 'A project plugin owns a requested ID or sound type: ' . $row['id']);
+            $ownedByPlugin = array_flip($owned);
+            $localIds = $installed ? $ownedByPlugin : $items;
+            // A draft can run a saved source while a reader still uses the imported declaration of the same ID.
+            // Inspect both inventories before a factory original could shadow either provider.
+            foreach (Editor::decode($book['plugins_json']) as $plugin) {
+                $registered = Editor::recorded([$plugin]);
+                if (isset($localIds[$plugin->id]) || $registered === null || array_intersect($registered['soundModules'], array_keys($types))) {
+                    throw new ApiError(409, 'factory-project-conflict', 'Imported plugin ID or registrations conflict with the bundle or are unknown: ' . $plugin->id);
                 }
             }
-            if ($installed && $installed['version'] === $manifest->version) return;
+            $rows = Db::run('SELECT * FROM plugins WHERE experience_id = :experience' . $lock, ['experience' => $experience])->fetchAll();
+            $verify = $installed && $installed['version'] === $manifest->version;
+            foreach ($rows as $row) {
+                $id = $row['id'];
+                if (isset($ownedByPlugin[$id])) {
+                    if ($verify) {
+                        [$item, $files] = $items[$ownedByPlugin[$id]];
+                        self::verifyOriginal($row, $item, $files);
+                    }
+                    continue;
+                }
+                $record = Plugins::soundRecord($experience, $id);
+                if (isset($localIds[$id]) || !(($record->soundModules ?? null) instanceof stdClass)
+                    || array_intersect_key(get_object_vars($record->soundModules), $types)) {
+                    throw new ApiError(409, 'factory-project-conflict', 'Project plugin ID or registrations conflict with the bundle or are pending: ' . $id);
+                }
+            }
+            if ($verify) return;
             $receipt = $scope + ['version' => $manifest->version, 'author' => $manifest->author];
             if ($installed) Db::run('UPDATE factory_installs SET version = :version, author = :author WHERE experience_id = :experience AND bundle_id = :bundle', $receipt);
             else Db::run('INSERT INTO factory_installs (experience_id, bundle_id, version, author) VALUES (:experience, :bundle, :version, :author)', $receipt);
             foreach ($items as $id => [$item, $files]) {
                 $plugin = $owned[$id] ?? $id;
                 Plugins::save($experience, $plugin, $files, $user);
-                $record = ['sourceRevision' => hash('sha256', Plugins::filesKey($files)), 'codeHash' => $item->codeSha256, 'soundModules' => (object) [$item->type => $item->spec]];
                 Db::run('UPDATE plugins SET sound_record_json = :record WHERE experience_id = :experience AND id = :plugin',
-                    ['record' => Editor::encode($record), 'experience' => $experience, 'plugin' => $plugin]);
+                    ['record' => self::receipt($item, $files), 'experience' => $experience, 'plugin' => $plugin]);
                 if (!$installed) Db::run('INSERT INTO factory_originals (experience_id, bundle_id, item_id, plugin_id) VALUES (:experience, :bundle, :item, :plugin)', $scope + ['item' => $id, 'plugin' => $plugin]);
             }
         });
+    }
+
+    private static function receipt(stdClass $item, array $files): string
+    {
+        return Editor::encode([
+            'sourceRevision' => hash('sha256', Plugins::filesKey($files)),
+            'codeHash' => $item->codeSha256,
+            'soundModules' => (object) [$item->type => $item->spec],
+        ]);
+    }
+
+    private static function verifyOriginal(array $row, stdClass $item, array $files): void
+    {
+        // Each validated factory entry currently consists of precisely one index.ts file.
+        if ($row['source'] !== $files[0]['text'] || ($row['files_json'] !== null && $row['files_json'] !== '[]')
+            || $row['sound_record_json'] !== self::receipt($item, $files)) {
+            throw new ApiError(409, 'factory-original-conflict', 'Factory original differs from the installed package: ' . $row['id']);
+        }
     }
 }
