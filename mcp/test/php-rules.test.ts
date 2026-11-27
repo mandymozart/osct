@@ -5,6 +5,7 @@
 import { CREDITS_BATCH_MAX, CREDITS_MAX, SCENE_PAGE_MM, SCENE_PRESETS, SCENE_SURFACES_MAX, SCENE_WALL_MM, SURFACE_REFERENCE_FITS } from "../../shared/api/editor";
 import { IMAGE_MAX_PIXELS, IMAGE_MAX_SIDE, IMAGE_WEBP_QUALITY } from "../../shared/api/images";
 import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -148,6 +149,7 @@ describe.skipIf(!hasPhp)("the PHP API's copies of shared/ rules", () => {
   it("node types, components, entry categories, the node depth (Editor)", () => {
     expect(php.ENTITY_TYPES).toEqual([...ENTITY_TYPES]);
     expect(php.COMPONENT_TYPES).toEqual([...COMPONENT_TYPES]);
+    expect(JSON.parse(readFileSync(new URL("../../server/api/src/sound-interfaces.json", import.meta.url), "utf8"))).toEqual(SOUND_MODULES);
     expect(php.SOUND_MODULE_TYPES).toEqual(Object.keys(SOUND_MODULES));
     expect(php.ENTRY_CATEGORIES).toEqual([...ENTRY_CATEGORIES]);
     expect(php.MAX_NODE_DEPTH).toBe(MAX_NODE_DEPTH);

@@ -8,6 +8,12 @@ Sections per version: *Added*, *Changed*, *Fixed*, *Removed* (only those that ap
 1.1.2 are in the git history.
 
 
+## 6.29.0 – 2026-11-27
+
+### Added
+
+- Authors can read and conditionally replace experience or scene sound through MCP. Sound-only saves preserve concurrent canvas and rule edits and check current provider Interfaces before commit (#436).
+
 ## 6.28.5 – 2026-11-27
 
 ### Fixed

@@ -46,6 +46,63 @@ final class Logic
         return $value;
     }
 
+    /** Only authored sound contributes to the optimistic revision. */
+    public static function soundState(stdClass $owner): array
+    {
+        $sound = $owner->logic->sound ?? null;
+        return ['sound' => $sound, 'revision' => hash('sha256', Editor::encode($sound))];
+    }
+
+    public static function replaceSound(stdClass $owner, stdClass $body, string $experienceId, ?string $sceneId = null): bool
+    {
+        if (!property_exists($body, 'sound') || !is_string($body->expectedSoundRevision ?? null)
+            || array_diff(array_keys(get_object_vars($body)), ['sound', 'expectedSoundRevision'])) {
+            throw new ApiError(400, 'invalid-sound', 'Send only sound (graph or null) and expectedSoundRevision.');
+        }
+        $revision = self::soundState($owner)['revision'];
+        if (!hash_equals($revision, $body->expectedSoundRevision)) {
+            throw new ApiError(409, 'sound-conflict', 'Sound changed. Read get_sound again before replacing it.');
+        }
+        self::editableSound($owner->logic->sound ?? null);
+        self::editableSound($body->sound);
+        if ($body->sound === null) {
+            if (isset($owner->logic)) unset($owner->logic->sound);
+        } else {
+            $owner->logic ??= (object) ['rules' => []];
+            $owner->logic->sound = $body->sound;
+        }
+        if (isset($owner->logic)) self::check($owner->logic, $sceneId === null ? 'experience' : 'scene');
+        if ($body->sound !== null) SoundAuthoring::check($experienceId, $sceneId, $body->sound);
+        return $revision !== self::soundState($owner)['revision'];
+    }
+
+    /** A complete replacement must never erase a field that this writer cannot interpret. */
+    private static function editableSound(mixed $sound): void
+    {
+        $keys = static function (mixed $object, array $allowed, string $at): void {
+            if (!$object instanceof stdClass) return;
+            foreach (array_keys(get_object_vars($object)) as $key) {
+                if (!in_array($key, $allowed, true)) throw new ApiError(400, 'unsupported-sound-field', "$at.$key: update the authoring tool to edit this graph.");
+            }
+        };
+        $keys($sound, ['modules', 'links', 'compounds'], 'logic.sound');
+        foreach ((array) ($sound->modules ?? []) as $id => $module) {
+            $keys($module, ['module', 'values', 'src'], "logic.sound.modules.$id");
+        }
+        foreach ((array) ($sound->links ?? []) as $i => $link) {
+            $at = "logic.sound.links[$i]";
+            $keys($link, ['from', 'to', 'depth', 'curve', 'range'], $at);
+            $keys($link->from ?? null, isset($link->from->event) ? ['event', 'at'] : ['at', 'item'], "$at.from");
+            $keys($link->to ?? null, ['at', 'item'], "$at.to");
+        }
+        foreach ((array) ($sound->compounds ?? []) as $id => $group) {
+            $keys($group, ['members', 'interface'], "logic.sound.compounds.$id");
+            foreach ((array) ($group->interface ?? []) as $name => $binding) {
+                $keys($binding, ['at', 'item'], "logic.sound.compounds.$id.interface.$name");
+            }
+        }
+    }
+
     private static function sound(mixed $value, string $path, string $code): void
     {
         $fail = static fn(string $message) => throw new ApiError(400, $code, $message);

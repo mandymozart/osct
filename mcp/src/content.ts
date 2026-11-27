@@ -5,6 +5,7 @@
 // editor's link, where the person checks the draft on the stage. Production stays with the person – the tool refuses it.
 // Re-importing an experience and removing a scene or an entry take the API's two steps: the comparison or the impact, which the
 // person sees, then the import or the removal with its confirmation; plans (a move, a group, the migration) the same way.
+import { registerSoundTools } from "./sound.ts";
 import { readFile } from "node:fs/promises";
 import { basename } from "node:path";
 import type { McpServer } from "@modelcontextprotocol/server";
@@ -222,6 +223,7 @@ async function checkWrite(entity: unknown, path: string, experience: () => Promi
 }
 
 export function registerContentTools(server: McpServer, api: OsctApi, links: AppLinks): void {
+  registerSoundTools(server, api);
   const tree = (experience: string) => api.call<ExperienceTree>("GET", `/editor/experiences/${encodeURIComponent(experience)}`);
   const entities = (experience: string) => api.call<SharedEntities>("GET", `/editor/experiences/${encodeURIComponent(experience)}/entities`);
   const draft = async (experience: string) => {

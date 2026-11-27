@@ -5,7 +5,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Content model reference – OSCT docs</title>
-  <meta name="description" content="The OSCT content model, schema 6.4: scenes, entries, targets, node types, placement, components and rules, filters, passes and looks with every parameter.">
+  <meta name="description" content="The OSCT content model, schema 6.10: scenes, entries, targets, node types, placement, components and rules, filters, passes and looks with every parameter.">
   <meta name="robots" content="noindex">
   <link rel="icon" href="/favicon.ico">
   <link rel="stylesheet" href="/docs/docs.css">
@@ -16,7 +16,7 @@
 <main class="reference">
   <p class="kicker">API</p>
   <h1>Content model reference</h1>
-  <p class="lead">What an experience is made of, content schema 6.4: every built-in type with its parameters, their ranges and defaults. It is what the tool <code>describe_content_model</code> answers an agent, and what the editor's rows are built from.</p>
+  <p class="lead">What an experience is made of, content schema 6.10: every built-in type with its parameters, their ranges and defaults. It is what the tool <code>describe_content_model</code> answers an agent, and what the editor's rows are built from.</p>
   <nav id="toc" aria-label="On this page"></nav>
   <h2 id="experience">The experience</h2>
   <p>ExperienceData: { id, title, passes?, environment?, appearance?, book?, recognition? } – the experience, the top level of the content (content schema 4.0). book = BookData { author, publisher? }: the printed book it accompanies, print data only; none = not a book (a wall, a room, an exhibition). update_experience changes the title (the reader's splash, home page and account show it) and the printed book – its author and publisher (the splash shows them), book: null removes it. recognition (content schema 4.2): &quot;original&quot; (none = the default: the reader makes every target's recognition data from its printed image) or &quot;prepared&quot; (a target's frame made ahead where it has one) – update_experience recognition. Every experience adds, moves and removes its scenes in the editor.</p>
@@ -106,7 +106,7 @@
     <tr id="entity-assets-levels"><td><code>levels</code></td><td class="wrap">levels (content schema 4.3, #331, optional, an image, video or audio file only): the medium in several qualities – [{ level, src }], each level once, smallest first; level = an image's longest side (512 / 1024 / 2048 px), a video's height (480 / 720 / 1080), a sound's bitrate (64 / 128 / 192 kbps). The reader's media quality (Info → Settings: auto / low / medium / high) chooses the level it loads, falling back to the nearest; src stays the file an older reader loads – put the middle level there. Video levels are made before the upload (the editor never encodes video); upload each level (upload_asset) and put its url into src. Set them with put_entity / put_target (the node's assets).</td></tr>
   </table></div>
   <h3 id="entity-pluginNodeTypes"><code>pluginNodeTypes</code></h3>
-  <p>A plugin's node type (content schema 2.13, api.registerNodeType): written as <code>type: &lt;its name&gt;</code>, its parameters in params next to the placement; src only when its spec says which file (none | glb | video | image). The API refuses a type no plugin of the experience registers when the plugins recorded what they register (schema 2.14).</p>
+  <p>A plugin's node type (content schema 2.13, api.registerNodeType): written as <code>type: &lt;its name&gt;</code>, its parameters in params next to the placement; src only when its spec says which file (none | glb | video | image | audio). The API refuses a type no plugin of the experience registers when the plugins recorded what they register (schema 2.14).</p>
 
   <h2 id="placement">Placement</h2>
   <p>entity.params: position [x, y, z] in target widths (x → right, y → the top of the target image, z → out of the surface), rotation [x, y, z] in degrees (Euler XYZ), scale as one number or [x, y, z]. Missing values take the type's defaults.</p>
@@ -227,6 +227,8 @@
   <div class="table"><table>
     <tr id="components-typePattern"><td><code>typePattern</code></td><td class="wrap">^[a-z][a-zA-Z0-9]{0,39}$</td></tr>
   </table></div>
+  <h3 id="components-sound"><code>sound</code> <span class="who">builtIn</span></h3>
+  <p>Runs a sound module on the node.</p>
   <h3 id="components-animation"><code>animation</code> <span class="who">builtIn</span></h3>
   <p>Plays one of the model's animation clips (glTF). Without this component every clip plays in a loop.</p>
   <div class="table"><table>
@@ -579,6 +581,13 @@
 
   <h2 id="onboarding">Onboarding</h2>
   <p>The onboarding (the splash and the steps before the scan) is the reader app's own UI, translated with the app – no experience content and no tool edits it. The splash shows the experience's title and its printed book's author and publisher (update_experience).</p>
+
+  <h2 id="sound">sound</h2>
+  <div class="table"><table>
+    <tr id="sound-ownership"><td><code>ownership</code></td><td class="wrap">get_sound and put_sound select experience.logic.sound or scenes[i].logic.sound. Supply scene only for scene scope. get_sound returns authored sound or null and its revision.</td></tr>
+    <tr id="sound-writing"><td><code>writing</code></td><td class="wrap">Send the complete graph and expectedSoundRevision. Null clears sound. An empty graph has modules: {} and links: []. On sound-conflict, read again and reconcile. For sound-provider-unresolved, verify the module name and run its saved provider to record the current Interface.</td></tr>
+    <tr id="sound-target"><td><code>target</code></td><td class="wrap">A scene cable can connect {from:{at:'screen/2',item:'out'},to:{at:'master',item:'in'}} when screen child 2 provides that audio output. Read the authored target from get_experience. For an inline target edit its entity with put_target. For a shared ref use get_entity and put_entity.</td></tr>
+  </table></div>
   <footer id="pager"></footer>
 </main>
 </body>

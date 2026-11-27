@@ -1,0 +1,260 @@
+{
+  "macro": {
+    "description": "One control for several destinations",
+    "interface": {
+      "value": {
+        "signal": "control",
+        "min": 0,
+        "max": 1,
+        "default": 0
+      },
+      "out": {
+        "signal": "control",
+        "direction": "out"
+      }
+    }
+  },
+  "stick": {
+    "description": "Two-axis control",
+    "interface": {
+      "x": {
+        "signal": "control",
+        "min": -1,
+        "max": 1,
+        "default": 0
+      },
+      "y": {
+        "signal": "control",
+        "min": -1,
+        "max": 1,
+        "default": 0
+      },
+      "outX": {
+        "signal": "control",
+        "direction": "out"
+      },
+      "outY": {
+        "signal": "control",
+        "direction": "out"
+      }
+    }
+  },
+  "lfo": {
+    "fields": {
+      "wave": {
+        "kind": "choice",
+        "label": "Wave",
+        "options": [
+          "sine",
+          "square",
+          "saw",
+          "random"
+        ]
+      },
+      "invert": {
+        "kind": "toggle",
+        "label": "Invert"
+      }
+    },
+    "description": "Low-frequency oscillator",
+    "interface": {
+      "freq": {
+        "signal": "control",
+        "min": 0.05,
+        "max": 4,
+        "default": 0.6,
+        "unit": "Hz"
+      },
+      "amp": {
+        "signal": "control",
+        "min": 0,
+        "max": 1,
+        "default": 0.6
+      },
+      "phase": {
+        "signal": "control",
+        "min": 0,
+        "max": 1,
+        "default": 0
+      },
+      "offset": {
+        "signal": "control",
+        "min": -1,
+        "max": 1,
+        "default": 0
+      },
+      "rate": {
+        "signal": "control",
+        "min": 0.05,
+        "max": 4,
+        "default": 0.6,
+        "unit": "Hz",
+        "defaultFrom": "freq"
+      },
+      "out": {
+        "signal": "control",
+        "direction": "out",
+        "min": -1,
+        "max": 1
+      }
+    }
+  },
+  "sampler": {
+    "fields": {
+      "sample": {
+        "kind": "audio",
+        "label": "Sample"
+      }
+    },
+    "description": "Plays a sample on each trigger",
+    "interface": {
+      "pitch": {
+        "signal": "control",
+        "min": -24,
+        "max": 24,
+        "default": 0,
+        "unit": "st"
+      },
+      "start": {
+        "signal": "control",
+        "min": 0,
+        "max": 1,
+        "default": 0
+      },
+      "length": {
+        "signal": "control",
+        "min": 0.05,
+        "max": 4,
+        "default": 1.8,
+        "unit": "s"
+      },
+      "pan": {
+        "signal": "control",
+        "min": -1,
+        "max": 1,
+        "default": 0
+      },
+      "volume": {
+        "signal": "control",
+        "min": 0,
+        "max": 1,
+        "default": 0.7
+      },
+      "attack": {
+        "signal": "control",
+        "min": 0.002,
+        "max": 1,
+        "default": 0.01,
+        "unit": "s"
+      },
+      "release": {
+        "signal": "control",
+        "min": 0.01,
+        "max": 2,
+        "default": 0.15,
+        "unit": "s"
+      },
+      "trigger": {
+        "signal": "event"
+      },
+      "reverse": {
+        "signal": "event"
+      },
+      "out": {
+        "signal": "audio",
+        "direction": "out"
+      }
+    }
+  },
+  "video": {
+    "description": "Audio from a video node",
+    "interface": {
+      "out": {
+        "signal": "audio",
+        "direction": "out"
+      }
+    }
+  },
+  "follower": {
+    "description": "Follows the incoming audio level",
+    "interface": {
+      "in": {
+        "signal": "audio"
+      },
+      "attack": {
+        "signal": "control",
+        "min": 0.002,
+        "max": 1,
+        "default": 0.02,
+        "unit": "s"
+      },
+      "release": {
+        "signal": "control",
+        "min": 0.01,
+        "max": 2,
+        "default": 0.15,
+        "unit": "s"
+      },
+      "out": {
+        "signal": "control",
+        "direction": "out"
+      }
+    }
+  },
+  "vca": {
+    "description": "Controls the gain of incoming audio",
+    "interface": {
+      "in": {
+        "signal": "audio"
+      },
+      "gain": {
+        "signal": "control",
+        "min": 0,
+        "max": 1,
+        "default": 1
+      },
+      "out": {
+        "signal": "audio",
+        "direction": "out"
+      }
+    }
+  },
+  "bus": {
+    "description": "Mixes incoming audio and holds playback",
+    "interface": {
+      "in": {
+        "signal": "audio"
+      },
+      "gain": {
+        "signal": "control",
+        "min": 0,
+        "max": 1,
+        "default": 1
+      },
+      "hold": {
+        "signal": "event"
+      },
+      "resume": {
+        "signal": "event"
+      },
+      "out": {
+        "signal": "audio",
+        "direction": "out"
+      }
+    }
+  },
+  "master": {
+    "description": "Experience output with limiting",
+    "interface": {
+      "in": {
+        "signal": "audio"
+      },
+      "gain": {
+        "signal": "control",
+        "min": 0,
+        "max": 1,
+        "default": 1
+      }
+    }
+  }
+}

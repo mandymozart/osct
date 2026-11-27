@@ -230,6 +230,19 @@ final class Plugins
         return self::currentRecord(self::row($experienceId, $pluginId));
     }
 
+    /** Runtime Interfaces for the exact saved source revision. Historical types identify stale runs. */
+    public static function soundAuthoringProviders(string $experienceId, bool $lock = false): array
+    {
+        $providers = [];
+        foreach (Db::run('SELECT * FROM plugins WHERE experience_id = :experience ORDER BY id' . ($lock ? Db::forUpdate() : ''), ['experience' => $experienceId])->fetchAll() as $row) {
+            $record = self::currentRecord($row);
+            $previous = json_decode((string) ($row['sound_record_json'] ?? ''));
+            $providers[] = ['id' => $row['id'], 'interfaces' => $record->soundModules ?? null,
+                'previousTypes' => array_keys(get_object_vars($previous->soundModules ?? new stdClass()))];
+        }
+        return $providers;
+    }
+
     private static function currentRecord(array $row): ?stdClass
     {
         $record = json_decode((string) ($row['sound_record_json'] ?? ''));

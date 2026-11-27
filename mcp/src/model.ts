@@ -299,6 +299,11 @@ export function describeContentModel(experience?: ExperienceModel): Record<strin
   return {
     contentSchema: CONTENT_SCHEMA_VERSION,
     pluginApi: PLUGIN_API_VERSION,
+    sound: {
+      ownership: "get_sound and put_sound select experience.logic.sound or scenes[i].logic.sound. Supply scene only for scene scope. get_sound returns authored sound or null and its revision.",
+      writing: "Send the complete graph and expectedSoundRevision. Null clears sound. An empty graph has modules: {} and links: []. On sound-conflict, read again and reconcile. For sound-provider-unresolved, verify the module name and run its saved provider to record the current Interface.",
+      target: "A scene cable can connect {from:{at:'screen/2',item:'out'},to:{at:'master',item:'in'}} when screen child 2 provides that audio output. Read the authored target from get_experience. For an inline target edit its entity with put_target. For a shared ref use get_entity and put_entity.",
+    },
     logic: {
       description:
         "A scene's and the experience's rules (content schema 5.0): logic = { rules: [{ on, when?, do }], canvas? } on a scene (live while the scene is open – put_scene logic) and on the experience (live for the whole session, across scene switches – the editor's Logic view, PUT /editor/experiences/{id}/logic). " +

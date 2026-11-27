@@ -131,7 +131,7 @@ function freePort(): int
 }
 
 /** Starts the API on a free port with these settings; returns its base URL */
-function startApi(array $settings): string
+function startApi(array $settings, ?string $router = null): string
 {
     global $root, $processes;
     $port = freePort();
@@ -140,7 +140,7 @@ function startApi(array $settings): string
     $env['OSCT_CONFIG_FILE'] = '/nonexistent'; // never a developer's config.local.php
     // OSCT_TEST_PHP_ARGS: extra arguments for the API's php, e.g. "-d extension=gd" where php.ini does not load GD (#298)
     $extra = array_values(array_filter(explode(' ', (string) getenv('OSCT_TEST_PHP_ARGS'))));
-    $command = [PHP_BINARY, ...$extra, '-S', "127.0.0.1:$port", '-t', $root, "$root/api/index.php"];
+    $command = [PHP_BINARY, ...$extra, '-S', "127.0.0.1:$port", '-t', $root, $router ?? "$root/api/index.php"];
     $processes[] = proc_open($command, [1 => ['file', sys_get_temp_dir() . '/osct-api-test.log', 'a'], 2 => ['file', sys_get_temp_dir() . '/osct-api-test.log', 'a']], $pipes, $root, $env);
     for ($i = 0; $i < 50; $i++) {
         if (@fsockopen('127.0.0.1', $port)) return "http://127.0.0.1:$port/api";
@@ -1224,6 +1224,8 @@ try {
         'entities' => ['claw' => ['type' => 'group', 'assets' => [],
             'components' => [['type' => 'sound', 'module' => 'nodeSample']]]],
     ];
+    $soundBook['entries'][] = ['id' => 'inline', 'category' => 'text', 'title' => 'Inline', 'scene' => 's1', 'body' => '', 'tags' => [],
+        'target' => ['id' => 'inline', 'imageSrc' => '/screen.png', 'entity' => ['type' => 'group', 'assets' => [], 'components' => [['type' => 'sound', 'module' => 'sampler']]]]];
     $graph = static fn(string $type): array => ['rules' => [], 'sound' => ['modules' => ['sample' => ['module' => $type]], 'links' => []]];
     $soundBook['experience']['logic'] = $graph('bookSample');
     $soundBook['scenes'][0]['logic'] = $graph('sceneSample');
@@ -1271,6 +1273,76 @@ try {
     check($status === 409, 'an older Interface with unchanged type names cannot publish');
     [, $history] = call($api, 'GET', "$soundPath/versions", null, $editor);
     check($history['versions'] === [], 'failed sound publishes produce no version');
+    require_once __DIR__ . '/sound-races.php';
+    foreach (['scene' => "$soundPath/scenes/s1", 'experience' => "$soundPath/logic"] as $scope => $writePath) {
+        $readPath = $scope === 'scene' ? "$writePath/logic/sound" : "$writePath/sound";
+        [$status, $original] = call($api, 'GET', $readPath, null, $editor);
+        check($status === 200 && isset($original['revision']), "$scope authored sound revision");
+        $put = static fn($revision, $sound) => call($api, 'PUT', $writePath, ['expectedSoundRevision' => $revision, 'sound' => $sound], $editor);
+        $soundDb = connect('test');
+        $entityRows = static fn() => [
+            $soundDb->query("SELECT data_json FROM targets WHERE experience_id='sound-proof' ORDER BY id")->fetchAll(PDO::FETCH_COLUMN),
+            $soundDb->query("SELECT data_json FROM entities WHERE experience_id='sound-proof' ORDER BY ref")->fetchAll(PDO::FETCH_COLUMN),
+        ];
+        $targetsBefore = $entityRows();
+        $audit = static fn() => $soundDb->query("SELECT updated_at, (SELECT COUNT(*) FROM changes WHERE experience_id = 'sound-proof') AS changes_count FROM experiences WHERE id = 'sound-proof'")->fetch(PDO::FETCH_ASSOC);
+        $sampleType = $scope === 'scene' ? 'sceneSample' : 'bookSample';
+        $baseGraph = $graph($sampleType)['sound'];
+        $siblings = ['rules' => [], 'canvas' => ['positions' => (object) ['saved' => ['x' => 65, 'y' => 89]]]];
+        call($api, 'PUT', $writePath, ['logic' => $siblings + ['sound' => $baseGraph]], $editor);
+        [$denied] = call($api, 'PUT', $writePath, ['expectedSoundRevision' => $original['revision'], 'sound' => null], $chief);
+        check($denied === 403, "$scope read-only role cannot clear sound");
+        $auditBefore = $audit();
+        soundRaces($scope, $writePath, $original['revision'], $baseGraph, $editor, $settings);
+        [$status, $same] = $put($original['revision'], $baseGraph);
+        check($status === 200 && $same['revision'] === $original['revision'] && $audit() === $auditBefore, "$scope identical valid save preserves timestamp/history across sibling edit");
+        $wired = $baseGraph;
+        $wired['compounds'] = ['box' => ['members' => ['sample'], 'interface' => ['out' => ['at' => 'sample', 'item' => 'out']]]];
+        $wired['links'] = [['from' => ['at' => 'screen', 'item' => 'out'], 'to' => ['at' => 'master', 'item' => 'in']],
+            ['from' => ['at' => 'box', 'item' => 'out'], 'to' => ['at' => 'master', 'item' => 'in']]];
+        $wired['links'][] = ['from' => ['at' => 'inline', 'item' => 'out'], 'to' => ['at' => 'master', 'item' => 'in']];
+        [$status, $connected] = $put($original['revision'], $wired);
+        check($status === 200 && $connected['sound'] === $wired && (int)$audit()['changes_count'] === (int)$auditBefore['changes_count'] + 1, "$scope target and compound wires saved with one change");
+        [, $readBack] = call($api, 'GET', $readPath, null, $editor);
+        check($readBack === $connected, "$scope canonical saved graph reopens");
+        $current = $audit();
+        foreach (['unknown' => 'unknown', 'direction' => 'trigger'] as $case => $badPort) {
+            $bad = $wired;
+            $bad['links'][0]['from']['item'] = $badPort;
+            [$badStatus, $failure] = $put($connected['revision'], $bad);
+            check($badStatus === 400 && str_contains($failure['error']['message'], 'links[0].from.item') && $audit() === $current, "$scope $case port refused with no writes");
+        }
+        $currentSpec = clone $soundSpec;
+        $currentSpec->description = 'Revised documentation, identical Interface';
+        $changedReceipt = array_replace($receipt, ['soundModules' => array_fill_keys($soundNames, $currentSpec)]);
+        call($api, 'PUT', "$soundPath/plugins/sample/registration", $changedReceipt, $editor);
+        [$compatible] = $put($connected['revision'], $wired);
+        check($compatible === 200 && $audit() === $current, "$scope compatible provider revision can replay");
+        $currentSpec->interface = (object) ['trigger' => ['signal' => 'event']];
+        call($api, 'PUT', "$soundPath/plugins/sample/registration", $changedReceipt, $editor);
+        [$invalid, $problem] = $put($connected['revision'], $wired);
+        check($invalid === 400 && str_contains($problem['error']['message'], 'out') && $audit() === $current, "$scope replay checks removed provider port before no-op");
+        call($api, 'PUT', "$soundPath/plugins/sample/registration", $receipt, $editor);
+        [, $log] = call($api, 'GET', "$soundPath/changes?limit=1", null, $editor);
+        check(($log['changes'][0]['after']['logic']['canvas'] ?? null) === $siblings['canvas'] || ($log['changes'][0]['after']['logic']['canvas']['positions']['saved']['x'] ?? null) === 65, "$scope latest layout survives");
+        [$undo] = call($api, 'POST', "$soundPath/changes/revert", ['ids' => [$log['changes'][0]['id']], 'apply' => true], $editor);
+        [, $restored] = call($api, 'GET', $readPath, null, $editor);
+        check($undo === 200 && $restored['revision'] === $original['revision'], "$scope standard history restores sound");
+        [$status, $empty] = $put($original['revision'], ['modules' => (object) [], 'links' => []]);
+        check($status === 200, "$scope replace only sound");
+        [$status, $absent] = $put($empty['revision'], null);
+        check($status === 200 && $absent['sound'] === null && $absent['revision'] !== $empty['revision'], "$scope empty and absent distinct");
+        $current = $audit();
+        [$status, $again] = $put($absent['revision'], null);
+        check($status === 200 && $again === $absent && $audit() === $current, "$scope already absent clear is a no-op");
+        call($api, 'PUT', $writePath, ['logic' => null], $editor);
+        $noWrapper = $audit();
+        [$status] = $put($absent['revision'], null);
+        check($status === 200 && $audit() === $noWrapper, "$scope absent clear without wrapper makes no change");
+        [$status] = $put($empty['revision'], null);
+        check($entityRows() === $targetsBefore, "$scope inline and shared target rows preserved byte-for-byte");
+        check($status === 409, "$scope stale sound revision rejected");
+    }
     // #401/#404: the same uploaded sample in an existing Claw and both standalone Logic scopes.
     $wave = static fn(int $level): string => 'RIFF' . pack('V', 44) . 'WAVEfmt ' . pack('VvvVVvv', 16, 1, 1, 8000, 8000, 1, 8)
         . 'data' . pack('V', 8) . str_repeat(chr($level), 8);
