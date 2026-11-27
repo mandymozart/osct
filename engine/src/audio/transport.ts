@@ -8,16 +8,20 @@ export interface SoundOccurrence {
 
 /** A handle belongs to one placement and one occurrence. */
 export interface PreparedSound {
+  /** True while a delivered voice can still be stopped. */
+  readonly active?: boolean;
   cancel(effectiveFrame: number): void;
 }
 
 export interface ScheduledSubscription {
+  sounded?(frame: number): void;
   matches(occurrence: SoundOccurrence): boolean;
   prepare(occurrence: SoundOccurrence): PreparedSound | undefined;
 }
 
 interface PendingOccurrence {
   occurrence: SoundOccurrence;
+  delivered?: boolean;
   cancelAt?: number;
   settled?: () => void;
   prepared: Map<ScheduledSubscription, PreparedSound>;
@@ -81,7 +85,7 @@ export class SoundTransport {
   rebase(ordinal: number, frame: number, effectiveFrame = this.frame): boolean {
     const entry = this.pending.get(ordinal);
     const boundary = Math.max(effectiveFrame, this.frame);
-    if (!entry || entry.cancelAt !== undefined || !Number.isSafeInteger(frame) || !Number.isSafeInteger(boundary) ||
+    if (!entry || entry.delivered || entry.cancelAt !== undefined || !Number.isSafeInteger(frame) || !Number.isSafeInteger(boundary) ||
         entry.occurrence.frame < boundary || frame < boundary) return false;
     for (const handle of entry.prepared.values()) handle.cancel(boundary);
     entry.prepared.clear();
@@ -109,6 +113,13 @@ export class SoundTransport {
       a.occurrence.frame - b.occurrence.frame || a.occurrence.ordinal - b.occurrence.ordinal);
     for (const entry of ordered) {
       const event = entry.occurrence;
+      if (entry.delivered) {
+        if (![...entry.prepared.values()].some(handle => handle.active)) {
+          this.pending.delete(event.ordinal);
+          entry.settled?.();
+        }
+        continue;
+      }
       if (entry.cancelAt !== undefined && entry.cancelAt <= event.frame) {
         if (entry.cancelAt <= now) {
           this.pending.delete(event.ordinal);
@@ -128,10 +139,14 @@ export class SoundTransport {
         if (handle || event.frame <= now) entry.attempted.add(subscription);
       }
       if (event.frame <= now) {
-        this.pending.delete(event.ordinal);
+        entry.delivered = true;
+        for (const subscription of entry.prepared.keys()) subscription.sounded?.(event.frame);
         // A missed scheduled leaf stays silent. Ordinary event listeners still see the occurrence.
-        entry.settled?.();
         this.deliver(event, entry.attempted);
+        if (this.pending.has(event.ordinal) && ![...entry.prepared.values()].some(handle => handle.active)) {
+          this.pending.delete(event.ordinal);
+          entry.settled?.();
+        }
       }
     }
     if (!this.pending.size) this.stopTimer();

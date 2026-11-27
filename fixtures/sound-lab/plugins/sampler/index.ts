@@ -127,6 +127,7 @@ const sampler: SoundFactory = ({ context, src, settings, live, sample }) => {
       gain.disconnect();
       releaseGain.disconnect();
       endGain.disconnect();
+      voice.node = undefined;
       voices.delete(voice);
     };
     gain.gain.setValueAtTime(0, now);
@@ -152,7 +153,7 @@ const sampler: SoundFactory = ({ context, src, settings, live, sample }) => {
     const voice: Voice = { cancelled: false, onset: context.currentTime, buffer: source, start, duration, position: 0, readAt: context.currentTime, rate: playbackRate(), targetRate: playbackRate(), releasing: false };
     voices.add(voice);
     play(voice, frame === undefined ? context.currentTime : frame / context.sampleRate);
-    return { cancel(effectiveFrame: number) {
+    return { get active() { return !!voice.node; }, cancel(effectiveFrame: number) {
       if (!voice.node || !voice.gain) return;
       voice.cancelled = true;
       const when = Math.max(context.currentTime, effectiveFrame / context.sampleRate);

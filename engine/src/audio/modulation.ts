@@ -1,5 +1,6 @@
 /// <reference types="vite/client" />
 import processorUrl from "./modulation.worklet.js?worker&url";
+import { randomLfoValue } from "./random-lfo";
 import type { InterfaceItem, SoundLink } from "@shared/types/sound";
 import type { SoundLive, Values } from "./runtime";
 
@@ -32,19 +33,31 @@ export function nativeLfo(context: AudioContext, settings: Values, live: SoundLi
   });
   let current = state();
   const origin = Math.round(context.currentTime * context.sampleRate);
+  const seed = Math.floor(Math.random() * 0x100000000);
+  let anchor = origin, cycles = 0, held = false;
+  const frame = () => Math.round(context.currentTime * context.sampleRate);
+  const phaseAt = (at: number) => cycles + (held ? 0 : (at - anchor) * current.rate / context.sampleRate);
+  const reanchor = () => { const at = frame(); cycles = phaseAt(at); anchor = at; };
+  const clock = () => ({seed, anchor, cycles, held});
   const node = new AudioWorkletNode(context, "osct-sound-lfo", {
-    numberOfInputs: 0, outputChannelCount: [1], processorOptions: {...current, origin},
+    numberOfInputs: 0, outputChannelCount: [1], processorOptions: {...current, origin, clock:clock()},
   });
   return {
     node, origin,
+    randomValue() {
+      if (current.wave !== "random") return;
+      const value = randomLfoValue(seed, phaseAt(frame()) + current.phase);
+      return Math.max(-1, Math.min(1, value * current.amp * (current.invert ? -1 : 1) + current.offset));
+    },
     tick() {
       const next = state();
       if (next.rate === current.rate && next.phase === current.phase && next.amp === current.amp &&
           next.wave === current.wave && next.invert === current.invert && next.offset === current.offset) return;
+      reanchor();
       current = next;
-      node.port.postMessage(next);
+      node.port.postMessage({...next,clock:clock()});
     },
-    hold: (held: boolean) => node.port.postMessage({held}),
+    hold(next: boolean) { reanchor(); held = next; node.port.postMessage({held, clock:clock()}); },
     dispose() { node.disconnect(); node.port.close(); },
   };
 }

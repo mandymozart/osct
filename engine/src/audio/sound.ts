@@ -37,7 +37,7 @@ export interface SoundOptions {
   nodes?: ReadonlyMap<string, SoundModuleData>;
   video?: (id: string) => HTMLVideoElement | undefined;
   sample: (url: string) => Promise<AudioBuffer>;
-  listen?: (event: SoundEvent, fire: () => void, prepare?: Runtime["prepareTrigger"]) => WireListener;
+  listen?: (event: SoundEvent, fire: () => void, prepare?: Runtime["prepareTrigger"], sounded?: (frame: number) => void) => WireListener;
   page?: boolean;
 }
 
@@ -171,6 +171,12 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
       link.from.item === "out" && link.to.at === "master" && link.to.item === "in")) {
       modules.get("page")?.runtime.output?.connect(sessionOutput);
     }
+    // A BufferSource offset and duration cannot be altered after start() has been scheduled.
+    const wiredOffsets = new Set<string>();
+    for (const link of sound.links) {
+      const port = resolveSoundPort(link.to, sound.compounds);
+      if (port && (port.item === "start" || port.item === "length") && "item" in link.from) wiredOffsets.add(port.at);
+    }
     const occupied = new Set<string>();
     for (const link of sound.links) {
       const to = resolveSoundPort(link.to,sound.compounds);
@@ -183,10 +189,12 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
       if (inlet.accepts === "one" && occupied.has(key)) continue;
       if ("event" in from) {
         if (inlet.signal !== "event") continue;
-        const prepare = to.item === "trigger" && target.runtime.prepareTrigger
+        const liveOffset = wiredOffsets.has(to.at) && to.item === "trigger" && target.runtime.prepareTrigger;
+        if (liveOffset) console.warn("[sound] Scheduled trigger at " + to.at + " uses ordinary delivery because wired start or length must be sampled at onset.");
+        const prepare = !liveOffset && to.item === "trigger" && target.runtime.prepareTrigger
           ? (frame: number, payload?: unknown) => held || muted || disposed ? undefined : target.runtime.prepareTrigger!(frame, payload)
           : undefined;
-        const stop = options.listen?.(from, () => fire(to.at, to.item), prepare);
+        const stop = options.listen?.(from, () => fire(to.at, to.item), prepare, frame => { target.live.fired[to.item] = frame / context.sampleRate; });
         if (stop) cleanup.push(stop);
         if (stop?.refresh) {
           const callbacks = futureVoices.get(to.at) ?? new Set();
@@ -207,7 +215,8 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
           routes.set(key, group);
           const dest = inlets.get(to.at)!.get(to.item)!;
           const map = controlMapping(link, outlet, inlet, source.spec === SOUND_MODULES.lfo || source.spec === SOUND_MODULES.stick);
-          controls.push(() => { dest.sum += map(source.live.values[from.item]); });
+          const oscillator = from.item === source.runtime.oscillatorOutlet ? oscillators.get(from.at) : undefined;
+          controls.push(() => { dest.sum += map(oscillator?.randomValue() ?? source.live.values[from.item]); });
         }
       }
       occupied.add(key);
@@ -235,6 +244,10 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
       if (!spec) return module.runtime.read?.(item);
       if (spec.signal === "event") return module.live.fired[item] === undefined ? 0 :
         Math.max(0, 1 - (context.currentTime - module.live.fired[item]) * 5);
+      if (item === module.runtime.oscillatorOutlet) {
+        const random = oscillators.get(at)?.randomValue();
+        if (random !== undefined) return random;
+      }
       if (!samples || spec.signal !== "audio") return module.live.values[item];
       const node = spec.direction === "out" ? module.runtime.output : module.runtime.input;
       if (!node) return;
@@ -295,7 +308,10 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
           }
         }
         module.runtime.tick?.(dt);
-        oscillators.get(at)?.tick();
+        const oscillator = oscillators.get(at);
+        oscillator?.tick();
+        const random = oscillator?.randomValue();
+        if (random !== undefined && module.runtime.oscillatorOutlet) module.live.values[module.runtime.oscillatorOutlet] = random;
       }
     },
   };

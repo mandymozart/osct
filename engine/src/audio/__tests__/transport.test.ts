@@ -127,3 +127,32 @@ it("retries decoding within the horizon and suppresses a late unavailable leaf",
     expect(deliver.mock.calls[1][1].has(wire)).toBe(true);
   } finally {t.dispose();}
 });
+
+it("allows the ordinary listener to cancel the sounding tail and records only played triggers", () => {
+  const clock = {currentTime:0,sampleRate:48000};
+  const cancel = vi.fn(), sounded = vi.fn(), settled = vi.fn();
+  const handle = {active:true, cancel};
+  const prepare = vi.fn(() => handle);
+  const deliver = vi.fn(() => transport.cancel(1));
+  const transport = new SoundTransport(clock, deliver);
+  transport.subscribe({matches:()=>true, prepare, sounded});
+  try {
+    transport.enqueue({ordinal:1,event:"beat",frame:2048},settled);
+    expect(sounded).not.toHaveBeenCalled();
+    clock.currentTime=2050/48000;
+    transport.refill();
+    expect(cancel).toHaveBeenCalledWith(2050);
+    expect(sounded).toHaveBeenCalledExactlyOnceWith(2048);
+    expect(deliver).toHaveBeenCalledOnce();
+    expect(prepare).toHaveBeenCalledOnce();
+    expect(settled).not.toHaveBeenCalled();
+    handle.active=false;
+    transport.refill();
+    expect(settled).toHaveBeenCalledOnce();
+    transport.enqueue({ordinal:2,event:"beat",frame:4096});
+    transport.cancel(2);
+    clock.currentTime=4097/48000;
+    transport.refill();
+    expect(sounded).toHaveBeenCalledTimes(1);
+  } finally { transport.dispose(); }
+});

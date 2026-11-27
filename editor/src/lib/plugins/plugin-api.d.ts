@@ -671,6 +671,8 @@ interface SoundData {
 	links: SoundLink[];
 }
 interface PreparedSound {
+	/** True while a delivered voice can still be stopped. */
+	readonly active?: boolean;
 	cancel(effectiveFrame: number): void;
 }
 type Values = NonNullable<SoundModuleData["values"]>;

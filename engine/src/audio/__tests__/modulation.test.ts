@@ -1,3 +1,4 @@
+import { randomLfoValue } from "../random-lfo";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
 type Processor = {
@@ -41,16 +42,17 @@ describe("rendered LFO samples", () => {
 
   it("holds a random value per cycle after a live saw-to-random edit", () => {
     vi.stubGlobal("sampleRate", 8);
-    const random = vi.spyOn(Math, "random").mockReturnValueOnce(.75).mockReturnValueOnce(.125);
+    vi.stubGlobal("currentFrame", 0);
     try {
-      const state = { wave:"saw", amp:1, phase:0, invert:false, offset:0, rate:1 };
+      const state = { clock:{seed:17,anchor:0,cycles:0,held:false}, wave:"saw", amp:1, phase:0, invert:false, offset:0, rate:1 };
       const osc = new (registry.get("osct-sound-lfo")!)({processorOptions:state});
       osc.process([],[[new Float32Array(2)]]);
+      vi.stubGlobal("currentFrame", 2);
       osc.port.onmessage({data:{...state,wave:"random"}});
       const out = new Float32Array(8);
       osc.process([],[[out]]);
-      expect([...out]).toEqual([.5,.5,.5,.5,.5,.5,-.75,-.75]);
-    } finally { random.mockRestore(); vi.unstubAllGlobals(); }
+      expect([...out]).toEqual(Array.from({length:8}, (_, i) => Math.fround(randomLfoValue(17,(i+2)/8))));
+    } finally { vi.unstubAllGlobals(); }
   });
 
   it("maps two signed outlets before summing and clamping the destination", () => {

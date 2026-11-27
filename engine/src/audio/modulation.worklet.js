@@ -1,3 +1,4 @@
+import { randomLfoValue } from "./random-lfo";
 import { controlMapping, modulatedValue } from "./control-mapping";
 
 /** Runs exclusively on the audio rendering thread. Phase is in cycles at the next sample. */
@@ -8,9 +9,9 @@ class SoundLfo extends AudioWorkletProcessor {
     this.phase = 0;
     this.origin = this.state.origin;
     this.held = false;
-    this.cycle = undefined;
-    this.random = 0;
+    this.clock = this.state.clock;
     this.port.onmessage = ({data}) => {
+      if (data.clock) this.clock = data.clock;
       if (typeof data.held === "boolean") this.held = data.held;
       else this.state = data;
     };
@@ -25,12 +26,12 @@ class SoundLfo extends AudioWorkletProcessor {
     for (let i = 0; i < samples.length; i++) {
       const t = this.phase + phase;
       const u = t - Math.floor(t);
-      const cycle = Math.floor(t);
-      if (cycle !== this.cycle) {
-        this.cycle = cycle;
-        this.random = Math.random() * 2 - 1;
+      let random = 0;
+      if (wave === "random") {
+        const {seed, cycles, held, anchor} = this.clock;
+        random = randomLfoValue(seed, cycles + phase + (held ? 0 : (currentFrame + i - anchor) * rate / sampleRate));
       }
-      const value = wave === "random" ? this.random : wave === "square" ? (u < .5 ? 1 : -1) :
+      const value = wave === "random" ? random : wave === "square" ? (u < .5 ? 1 : -1) :
         wave === "saw" ? 2 * u - 1 : Math.sin(2 * Math.PI * u);
       samples[i] = Math.max(-1, Math.min(1, value * amp * (invert ? -1 : 1) + offset));
       if (!this.held) this.phase += rate / sampleRate;

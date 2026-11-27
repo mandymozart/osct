@@ -148,7 +148,7 @@ export class SceneSound {
       return Object.assign((frame?: number) => transport.cancel(ordinal, frame),
         { rebase: (frame: number, effective?: number) => transport.rebase(ordinal, frame, effective) });
     };
-    const listen = (source: SoundEvent, fire: () => void, prepare?: (frame: number, payload?: unknown) => PreparedSound | undefined) => {
+    const listen = (source: SoundEvent, fire: () => void, prepare?: (frame: number, payload?: unknown) => PreparedSound | undefined, sounded?: (frame: number) => void) => {
       const core: Record<string, string> = { tap: "targetTapped", found: "targetFound", lost: "targetLost" };
       const event = source.at ? core[source.event] ?? source.event : source.event;
       const matches = (payload: unknown) => !source.at || (payload !== null && typeof payload === "object" &&
@@ -157,6 +157,7 @@ export class SceneSound {
       const unsubscribe = this.soundEvents.on(event, listener);
       if (!prepare) return unsubscribe;
       const receipt: ScheduledSubscription = {
+        sounded,
         matches: occurrence => occurrence.event === event && matches(occurrence.payload),
         prepare: occurrence => prepare(occurrence.frame, occurrence.payload),
       };
