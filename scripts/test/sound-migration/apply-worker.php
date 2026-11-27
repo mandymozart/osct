@@ -104,6 +104,10 @@ try {
         $query("UPDATE scenes SET label='other writer' WHERE experience_id='resolved' AND id='stage'");
         echo 'written';exit;
     }
+    if ($cmd==='version-fixture') {
+        $query("UPDATE experiences SET content_schema=? WHERE id='resolved'",[$argv[4]]);
+        exit;
+    }
     if ($cmd==='source-fixture') {
         $query("UPDATE plugins SET source=? WHERE experience_id='resolved' AND id=?",[file_get_contents($scratch.'/source.ts'),$argv[4]]);
         exit;

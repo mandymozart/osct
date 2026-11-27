@@ -7,6 +7,9 @@ final class CandidateHttp
     /** Consume only the historical document covered by the independently prepared transformation. */
     public static function historicalImport(string $id, stdClass $body): stdClass
     {
+        if (!SoundMigrationPlan::acceptsHistoricalSchema($body->configuration->version->schema ?? null)) {
+            throw new ApiError(409,'unsupported-schema','This version cannot enter the historical migration.');
+        }
         $pin=json_decode(file_get_contents(getenv('CANDIDATE_IMPORT')),false,512,JSON_THROW_ON_ERROR);
         $controls=[];
         foreach (['create','confirm'] as $field) {

@@ -167,6 +167,13 @@ def scenario(driver,prep,pinned=None):
       for book in proofs:
         (s/(book+'.export')).write_bytes(call('archive-fixture',book))
       plan=obj('plan');assert not plan['blocked'],plan['blocked']
+      for future in ('6.11','6.12','7.0'):
+        call('version-fixture',future);state=call('dump')
+        matched={**proofs,root:{**evidence,**obj('parent',root)}};write(s/'proofs.json',matched)
+        rejected=obj('plan');assert any(c['reason']=='unsupported-schema' for c in rejected['blocked'][root])
+        write(s/'plan.json',rejected);call('apply',fail='Unresolved shadow inventory')
+        assert call('dump')==state
+      call('version-fixture',plan['books'][root]['oldSchema']);write(s/'proofs.json',proofs)
       write(s/'plan.json',plan);assert call('dump')==baseline
       # A positive no-sound run cannot satisfy a forged project claim on an active sampler placement.
       wrong={**evidence,'claims':{'librarySampler':[dict(kind='project',id=visual['id'],canonical=visual['canonical'])]}}

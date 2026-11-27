@@ -7,6 +7,11 @@ final class SoundMigrationPlan
     private const CORE = ['macro','stick','video','follower','vca','bus','master'];
     private const JSON = JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE;
 
+    public static function acceptsHistoricalSchema(mixed $schema): bool
+    {
+        return is_string($schema) && preg_match('/^(?:[1-5]\.\d+|6\.(?:[0-9]|10))$/D',$schema)===1;
+    }
+
     /** Sort object keys by UTF-8 bytes. Serialize binary64 with the same decimal cutoffs as JSON.stringify. */
     public static function stable(mixed $value): string
     {
@@ -114,7 +119,7 @@ final class SoundMigrationPlan
         $pin = hash('sha256',self::stable($inventory));
         $report = ['scope'=>'active-sound-placements','experience'=>$inventory->book,'schema'=>$inventory->schema,'inventorySha256'=>$pin,
             'files'=>(object)$files,'changes'=>[],'conflicts'=>[],'placementCount'=>count($places)];
-        if (!preg_match('/^(?:[1-5]\.\d+|6\.(?:[0-9]|10))$/D',$inventory->schema)) {
+        if (!self::acceptsHistoricalSchema($inventory->schema)) {
             $report['conflicts'][] = ['path'=>'/version/schema','reason'=>'unsupported-schema'];
             return $report;
         }

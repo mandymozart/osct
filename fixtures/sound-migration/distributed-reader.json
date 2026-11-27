@@ -1,0 +1,49 @@
+{
+  "site": "https://osct.porschuetz.de",
+  "commit": "5e41b70ba0ed4d71a251f2bf21d0d6ac7ddfef9b",
+  "deployment": 8062505496,
+  "completedUtc": "2026-11-25T15:57:31Z",
+  "entry": "/assets/app/index-BDH58c2R.js",
+  "files": {
+    "assets/app/ArrivalService-ChmqeZ7X.js": "a3751e99f0aecb1dd39bda766a6edf29f408fdfdfc99f43e323a68591b7303fd",
+    "assets/app/_virtual_osct-content-sizes-DhkRhNew.js": "9fd0dd13f712ce41f3becc224c91e1b12c6e74dfd7a4e1eb8072a7d8b2dd6ae9",
+    "assets/app/_virtual_osct-game-config-BfckKidP.js": "925e62790f126bb45a792fa64d3ddb19bcafd9bec629b2de4bce9d6cce9d8211",
+    "assets/app/_virtual_osct-landing-BfckKidP.js": "925e62790f126bb45a792fa64d3ddb19bcafd9bec629b2de4bce9d6cce9d8211",
+    "assets/app/ar-Dfu9L4TH.js": "1026914838beb8611db441ba82358310c8c36c86051e243155f2aa451955faca",
+    "assets/app/book-cover-BKCIX5Ue.js": "3efc3c94d2a4d6c7a9af7aa6c3d624e120c604400cb08ad1925152e584a6d032",
+    "assets/app/camera-debug-CtTRvm38.js": "d0dc2ed9fdad6f89aaf26aacd6b397be560b3e9d6a466fc378ca30f260935cdd",
+    "assets/app/contract-base-CvnIQ_Sh.js": "a4933d4326983584fc02344e304e101abfae60f2c952fe771211c8a8a8dec7a2",
+    "assets/app/contract-hzYpvDEK.js": "a52d1e3f0d5286f8db30753978ccbf3e733ba1aaa592ad379c9d87e88e36edaa",
+    "assets/app/cover-view-BpnPqOan.js": "0f03aac910fabe685725b735b0f46d5e11612906b6caa5c4beaa77c3d87af7a0",
+    "assets/app/derive-DDjA232V.js": "138b48a657ceea085c861c7bcdd3a5fc2fd4619fc86f1e4bfa14a02d99744ecc",
+    "assets/app/entities-DC81HnkM.js": "a1c7b3196e90a02dda7671162c76387f706b8c428a97ca2961e1f2182cebc118",
+    "assets/app/entry-CBWkFaQK.js": "eba5ec12a843d249a1fc7f840bff9e045fd8271f3cda942707492d28d25b5676",
+    "assets/app/game-config-Fq4nUr8N.js": "b3b63b351b997a5ef38b9c97b71aefe4e97d2121b245adb2ad6f7a060c2193af",
+    "assets/app/hero-DH5XcUFu.js": "8c08c2a45a9757e7e6988ae17b3492c7c3372cd7f3f78d10bb74f59ba5a6a28e",
+    "assets/app/index-BDH58c2R.js": "ec642ce2f7b9e43a345fa66abaa12378e1dcabca62e1a78e107e90d5715ba9c7",
+    "assets/app/landing-BrvIhvzM.js": "048fb01c389aabcb2ce3904622d9823bf65da2bdfcd7f73de522c26f04df2208",
+    "assets/app/landing-config-Deu8yo7X.js": "161056793bfa11410ea44e15ee11c210acf370cb9f4467a3658130db2a511fce",
+    "assets/app/languages-Pq_R5xbF.js": "184882a0212c153bc4fd7d8a7a6b7b2131f33e69d05a244989b13a1565b9f360",
+    "assets/app/main--Muw8mx2.js": "f1b9cf43a807b8dd1e6c5f9f924b04d57a79bb6eb1bb183f853c8df31614e4a6",
+    "assets/app/main-DVNJpZa0.css": "5e394fd230e8ec3bd9ba583cb3c9261a839162dfaa3c9b0b0f400a3050ede876",
+    "assets/app/model-textures-B2KpqU3L.js": "20b1dc221f36abffebbef27f3c06220bed69df84fe17094e294748fe55a5782d",
+    "assets/app/rolldown-runtime-H_PjY6_i.js": "f52c0dd9f5727a3ec36865fde18c4c31d6f5792a77f7c3dfc455db4462cd38fa",
+    "assets/app/three-Barq3-mK.js": "ff53245edc1570f852b57d57e5b46b82bf6ba70e08f5f8553e8719a4e081abc2",
+    "index.html": "56d2b486897150914be0765a34b8c5c077c67c36458a075cf52592cd49d0c003"
+  },
+  "retrievedUtcDate": "2026-11-27",
+  "applicationVersion": "6.24.2",
+  "schema": "6.4",
+  "diagnostics": {
+    "6.5": {
+      "commit": "d2ba44b904b6a91ed336bf52cc65bf30a1be7076",
+      "commitDate": "2026-11-26T03:31:19+01:00",
+      "bundleSha256": "a9a501aae0027054dae34733c17086e4a9efc1517409350cafb131b696d651db"
+    },
+    "6.10": {
+      "commit": "0e9c236d690205ec614e24ed1cc69f25eb928be0",
+      "commitDate": "2026-11-26T17:08:05+01:00",
+      "bundleSha256": "df72c30bc1824b46a0683432b3309605041beaa325cf452bc5d51c5e01cfb335"
+    }
+  }
+}

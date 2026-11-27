@@ -101,8 +101,15 @@ async function verifyReentry() {
     assert.deepEqual(submit("import",1,authority,{bytes}),original);
     assert.deepEqual(rows(),first);
     assert.equal(original.configuration.version.schema,"candidate-387");
-    const future=structuredClone(archive);future.configuration.version.schema="99.0";
-    assert.throws(()=>submit("import",1,authority,{bytes:Buffer.from(JSON.stringify(future))}),/unsupported-schema/);
+    const {plan}=await load("scripts/src/sound-migration-plan.mjs");
+    for(const schema of ["6.11","6.12","7.0"]){
+      const future=structuredClone(archive);future.configuration.version.schema=schema;
+      const data=Buffer.from(JSON.stringify(future));
+      const inventory=plan({...future.configuration,sources:future.sources},authority.proof);
+      const exact={...authority,archiveHash:hash(data),proof:{...authority.proof,inventorySha256:inventory.inventorySha256}};
+      assert.throws(()=>submit("import",1,exact,{bytes:data}),/unsupported-schema/);
+      assert.deepEqual(rows(),first);
+    }
     const ambiguous=structuredClone(authority);
     ambiguous.proof.claims.librarySampler.push(...ambiguous.proof.claims.librarySampler);
     assert.throws(()=>submit("import",1,ambiguous,{bytes}),/ambiguous-provider/);

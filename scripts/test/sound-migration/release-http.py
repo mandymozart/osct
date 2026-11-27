@@ -30,8 +30,9 @@ def run(s,book,pins,tmp):
     shutil.copytree(ROOT/'server/api/src',api/'src');shutil.copy(ROOT/'server/api/index.php',api)
     shutil.copytree(ROOT/'server/api/db',api/'db',ignore=shutil.ignore_patterns('*.sqlite','content','*.log'))
     shutil.copy(HERE/'CandidateHttp.php',api/'src')
+    shutil.copy(ROOT/'server/tools/sound-migration/Plan.php',api/'src')
     # These changes exist exclusively in the temporary server package. All actual route handlers run.
-    patch(api/'index.php',"foreach (['Version',","require __DIR__.'/src/CandidateHttp.php';\nforeach (['Version',")
+    patch(api/'index.php',"foreach (['Version',","require __DIR__.'/src/CandidateHttp.php'; require __DIR__.'/src/Plan.php';\nforeach (['Version',")
     patch(api/'src/Editor.php',"return (int) explode('.', $schema)","return $schema === 'candidate-387' || (int) explode('.', $schema)")
     patch(api/'src/Experiences.php',"!preg_match('/^\\d+\\.\\d+$/', $version->schema)","($version->schema!=='candidate-387' && !preg_match('/^\\d+\\.\\d+$/', $version->schema))")
     patch(api/'src/Experiences.php',"PublishJob::answer(PublishJob::start", "if ($version['schema']==='candidate-387') CandidateHttp::check($experienceId,$version['configuration'],$injected);\n        PublishJob::answer(PublishJob::start")
@@ -82,9 +83,14 @@ def run(s,book,pins,tmp):
             return call('POST',route+'/import',request,(200,201))
         call('POST',route+'/import',historical,(401,),False)
         before=snapshot()
-        future=json.loads(json.dumps(historical));future['configuration']['version']['schema']='99.0'
-        assert call('POST',route+'/import',future,(409,))['error']['code']=='historical-evidence'
-        assert before==snapshot()
+        changed=json.loads(json.dumps(historical));changed['configuration']['experience']['title']='unapproved'
+        assert call('POST',route+'/import',changed,(409,))['error']['code']=='historical-evidence'
+        for schema in ('6.11','6.12','7.0'):
+            future=json.loads(json.dumps(historical));future['configuration']['version']['schema']=schema
+            (tmp/'import.json').write_text(json.dumps(dict(historical=future,normalized=payload)),encoding='utf8')
+            assert call('POST',route+'/import',future,(409,))['error']['code']=='unsupported-schema'
+            assert before==snapshot()
+        (tmp/'import.json').write_text(json.dumps(dict(historical=historical,normalized=payload)),encoding='utf8')
         def history_state():
             with closing(sqlite3.connect(db)) as conn:
                 return (conn.execute('SELECT * FROM changes WHERE experience_id=? ORDER BY id',(id,)).fetchall(),
@@ -115,9 +121,22 @@ def run(s,book,pins,tmp):
         assert cfg['version']['schema']=='candidate-387' and len(cfg['scenes'])==expected_scenes
         if mirror:
             assert {p['src'] for p in cfg['plugins']}==set(mirror)
+        export=os.environ.get('OSCT_TEST_FROZEN_CASES')
+        if export and id=='resolved':
+            source=next(p.parent for p in (tmp/'store').rglob('game.config.json') if p.parent.name==build)
+            dest=Path(export)/'final'/build
+            shutil.copytree(source,dest,dirs_exist_ok=True)
+            (dest.parent/'latest.json').write_text(json.dumps(latest),encoding='utf8')
         proof=tmp/'publication.json'
         proof.write_text(json.dumps(dict(origin=origin,book=id,media=media,mirror=mirror,scenes=expected_scenes,plugins=len(cfg.get('plugins',[])))))
         subprocess.run(['node',HERE/'release-reader.mjs',proof],check=True,timeout=70)
+        if os.environ.get('OSCT_TEST_FROZEN_CASES') and media:
+            raw=pins/(id+'-'+historical['configuration']['version']['hash'][:12])
+            spec=read(proof);spec.update(fixture=str(raw/'game.config.json'),schema='6.0',fileManifest=str(raw/'files.json'),fixtureBase=historical['assetsBase'])
+            proof.write_text(json.dumps(spec))
+            subprocess.run(['node',HERE/'release-reader.mjs',proof],check=True,timeout=70)
+            assert sha((raw/'game.config.json').read_bytes())==next(r['configSha256'] for r in read(ROOT/'fixtures/sound-migration/inputs.json')['published'] if r['experience']==id)
+            print(id,'immutable schema 6.0 cold reader passed',flush=True)
         print(f'{id}: {build}, {expected_scenes} scenes, {len(cfg.get("plugins",[]))} published plugins, media {media["digest"] if media else os.environ["OSCT_TEST_MEDIA_SHA256"]}',flush=True)
     try:
         for _ in range(80):
