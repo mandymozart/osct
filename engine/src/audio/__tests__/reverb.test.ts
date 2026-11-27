@@ -31,3 +31,32 @@ it("shares active and cached room builds, preserving separate stereo tails and s
   expect(other.length).toBe(9600);
   expect(b.createBuffer).toHaveBeenCalledTimes(1);
 });
+
+it("shortens normalized high-band decay when the room damping frequency is lowered", async () => {
+  const rate = 48000;
+  const { audio } = context(rate);
+  // Measure energy in 8–20 kHz after the early reflections. The ratio cancels static attenuation.
+  function highBand(samples: Float32Array, start: number) {
+    const length = 1024;
+    let energy = 0;
+    for (let bin = 176; bin <= 416; bin += 8) {
+      let real = 0, imaginary = 0;
+      for (let i = 0; i < length; i++) {
+        const value = samples[start + i] * (.5 - .5 * Math.cos(2 * Math.PI * i / length));
+        const phase = 2 * Math.PI * bin * i / length;
+        real += value * Math.cos(phase);
+        imaginary += value * Math.sin(phase);
+      }
+      energy += real * real + imaginary * imaginary;
+    }
+    return energy;
+  }
+  const slopes = [];
+  for (const damp of [4000, 400]) {
+    const ir = await roomImpulse(audio, { size: .5, decay: .6, damp });
+    const early = 4096, late = 10240;
+    const energy = (at: number) => highBand(ir.getChannelData(0), at) + highBand(ir.getChannelData(1), at);
+    slopes.push(10 * Math.log10(energy(late) / energy(early)) * rate / (late - early));
+  }
+  expect(slopes[1]).toBeLessThan(slopes[0] - 20);
+});
