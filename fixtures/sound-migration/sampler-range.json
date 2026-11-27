@@ -1,0 +1,95 @@
+{
+  "sourceSeconds": 90,
+  "baseSeconds": 1.8,
+  "sourceRange": [
+    0,
+    1
+  ],
+  "targetType": "sampler",
+  "profiles": [
+    {
+      "origin": "builtin",
+      "compatProfile": "sampler-v1-4s",
+      "boundsSeconds": [
+        0.05,
+        4
+      ]
+    },
+    {
+      "origin": "librarySampler",
+      "boundsSeconds": [
+        0.05,
+        60
+      ]
+    }
+  ],
+  "expectedOrder": [
+    "builtin",
+    "librarySampler"
+  ],
+  "ticks": [
+    {
+      "inputs": [
+        0.25
+      ],
+      "expectedSeconds": [
+        2.7875,
+        16.7875
+      ]
+    },
+    {
+      "inputs": [
+        0.25
+      ],
+      "rangeSeconds": [
+        0,
+        2
+      ],
+      "expectedSeconds": [
+        2.3,
+        2.3
+      ]
+    },
+    {
+      "inputs": [
+        0.8,
+        0.8
+      ],
+      "expectedSeconds": [
+        4,
+        60
+      ]
+    },
+    {
+      "inputs": [
+        0.1
+      ],
+      "expectedSeconds": [
+        2.195,
+        7.795
+      ]
+    },
+    {
+      "inputs": [
+        1
+      ],
+      "rangeSeconds": [
+        0,
+        -5
+      ],
+      "expectedSeconds": [
+        0.05,
+        0.05
+      ]
+    },
+    {
+      "inputs": [
+        0
+      ],
+      "expectedSeconds": [
+        1.8,
+        1.8
+      ]
+    }
+  ]
+}

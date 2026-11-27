@@ -1,0 +1,237 @@
+{
+  "cases": [
+    {
+      "input": {
+        "schema": "6.10",
+        "type": "libraryLfo",
+        "sourceFile": "fixtures/sound-lab/plugins/lfo/index.ts",
+        "sourceCommit": "0e9c236d690205ec614e24ed1cc69f25eb928be0",
+        "rawSha256": "2bf393b78884628e021ad69e12a209824519656fd5ef84df2c06023f726b1be3",
+        "ownershipEvidence": "verified-original"
+      },
+      "expected": {
+        "action": "map",
+        "bundle": "osct",
+        "item": "lfo",
+        "runtimeType": "lfo"
+      }
+    },
+    {
+      "input": {
+        "schema": "6.10",
+        "type": "librarySampler",
+        "sourceFile": "fixtures/sound-lab/plugins/sampler/index.ts",
+        "sourceCommit": "0e9c236d690205ec614e24ed1cc69f25eb928be0",
+        "rawSha256": "28351cd76ef49247b058939f780e45b3f842335cc05dc57da64a6ff6409cde0f",
+        "ownershipEvidence": "verified-original"
+      },
+      "expected": {
+        "action": "map",
+        "bundle": "osct",
+        "item": "sampler",
+        "runtimeType": "sampler"
+      }
+    },
+    {
+      "input": {
+        "schema": "6.10",
+        "type": "voiceSidechain",
+        "sourceFile": "fixtures/sound-lab/plugins/voice-sidechain/index.ts",
+        "sourceCommit": "0e9c236d690205ec614e24ed1cc69f25eb928be0",
+        "rawSha256": "5f3e7c060280bc2e6605230e68784eb023a60af04ef3f740200a47f8bb2aaaef",
+        "ownershipEvidence": "verified-original"
+      },
+      "expected": {
+        "action": "map",
+        "bundle": "osct",
+        "item": "voice-sidechain",
+        "runtimeType": "voiceSidechain"
+      }
+    },
+    {
+      "input": {
+        "schema": "6.5",
+        "type": "sampler",
+        "provider": "historical-engine"
+      },
+      "expected": {
+        "action": "map",
+        "bundle": "osct",
+        "item": "sampler",
+        "runtimeType": "sampler",
+        "compatProfile": "sampler-v1-4s"
+      }
+    },
+    {
+      "input": {
+        "schema": "6.5",
+        "type": "lfo",
+        "provider": "historical-engine"
+      },
+      "expected": {
+        "action": "map",
+        "bundle": "osct",
+        "item": "lfo",
+        "runtimeType": "lfo"
+      }
+    },
+    {
+      "input": {
+        "evidence": "edited-project-source",
+        "runtimeType": "samplerCopy1",
+        "lineage": {
+          "bundle": "osct",
+          "version": "1.0.0",
+          "item": "sampler",
+          "type": "sampler",
+          "canonicalArtifactSourceSha256": "cb61641d380c6600a24edf91dff4b1146555b865ef126a52e9c6d8eea726b9ec",
+          "executableSha256": "8e11cc89f35c474eb6141585dd1b199e9901a1caced74f04bea424dacd8300df",
+          "interfaceSha256": "8c1e519dc7e33ba86f15d8a68be85b1e3cb9b6da41a4a02c5e86ea20d36ef9e8"
+        },
+        "sourceFingerprint": "ba1da35edd31f46cc9a4034c8ef29637ed5a97fa1f33c3537ca61bf626f0e723"
+      },
+      "expected": {
+        "action": "preserve-project"
+      }
+    },
+    {
+      "input": {
+        "evidence": "known-compiled-matches-versioned-recovery-tuple",
+        "provider": {
+          "bundle": "osct",
+          "version": "1.0.0",
+          "item": "sampler",
+          "type": "sampler",
+          "canonicalArtifactSourceSha256": "cb61641d380c6600a24edf91dff4b1146555b865ef126a52e9c6d8eea726b9ec",
+          "executableSha256": "8e11cc89f35c474eb6141585dd1b199e9901a1caced74f04bea424dacd8300df",
+          "interfaceSha256": "8c1e519dc7e33ba86f15d8a68be85b1e3cb9b6da41a4a02c5e86ea20d36ef9e8"
+        },
+        "editableFiles": null
+      },
+      "expected": {
+        "action": "recover-original"
+      }
+    },
+    {
+      "input": {
+        "evidence": "used-compiled-only-unknown",
+        "provider": {
+          "bundle": "osct",
+          "version": "1.0.0",
+          "item": "sampler",
+          "type": "sampler",
+          "canonicalArtifactSourceSha256": "cb61641d380c6600a24edf91dff4b1146555b865ef126a52e9c6d8eea726b9ec",
+          "executableSha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "interfaceSha256": "8c1e519dc7e33ba86f15d8a68be85b1e3cb9b6da41a4a02c5e86ea20d36ef9e8"
+        },
+        "editableFiles": null,
+        "uses": 1
+      },
+      "expected": {
+        "action": "quarantine-and-block"
+      }
+    },
+    {
+      "input": {
+        "evidence": "source-export-missing-parent-evidence",
+        "runtimeType": "librarySampler",
+        "declarations": [],
+        "parentInventory": null
+      },
+      "expected": {
+        "action": "block"
+      }
+    },
+    {
+      "input": {
+        "evidence": "ambiguous-ownership",
+        "runtimeType": "sampler",
+        "claims": [
+          "historical-engine",
+          "project"
+        ]
+      },
+      "expected": {
+        "action": "block"
+      }
+    },
+    {
+      "input": {
+        "evidence": "verified-current-revision-empty-interface",
+        "savedRevision": "2222222222222222222222222222222222222222222222222222222222222222",
+        "executableSha256": "3333333333333333333333333333333333333333333333333333333333333333",
+        "receipt": {
+          "sourceRevision": "2222222222222222222222222222222222222222222222222222222222222222",
+          "codeHash": "3333333333333333333333333333333333333333333333333333333333333333",
+          "soundModules": {}
+        }
+      },
+      "expected": {
+        "action": "preserve-project"
+      }
+    },
+    {
+      "input": {
+        "evidence": "missing-registration",
+        "savedRevision": "2222222222222222222222222222222222222222222222222222222222222222",
+        "executableSha256": "3333333333333333333333333333333333333333333333333333333333333333",
+        "receipt": null
+      },
+      "expected": {
+        "action": "block"
+      }
+    },
+    {
+      "input": {
+        "evidence": "stale-empty-registration",
+        "savedRevision": "2222222222222222222222222222222222222222222222222222222222222222",
+        "executableSha256": "3333333333333333333333333333333333333333333333333333333333333333",
+        "receipt": {
+          "sourceRevision": "4444444444444444444444444444444444444444444444444444444444444444",
+          "codeHash": "3333333333333333333333333333333333333333333333333333333333333333",
+          "soundModules": {}
+        }
+      },
+      "expected": {
+        "action": "block"
+      }
+    },
+    {
+      "input": {
+        "evidence": "future-schema",
+        "schema": "99.0"
+      },
+      "expected": {
+        "action": "reject-before-writes"
+      }
+    }
+  ],
+  "canonicalSource": {
+    "encoding": "v1: concatenate filename and content as uint32 big-endian length-prefixed UTF-8 strings, sorted by UTF-8 filename; normalize CRLF to LF in content only",
+    "files": {
+      "extra.ts": "// café\r\n",
+      "index.ts": "export {};\r\n"
+    },
+    "rawSha256": {
+      "extra.ts": "61bccc828d6a844bd1b9dd3c49b3e79d0e90fa6bea41cd66a76e1c7ebda8ada5",
+      "index.ts": "f761c91419d0a89422a0004ef1a92929dd4d2d5e5c16758654d8b0467d1998c6"
+    },
+    "lfRawSha256": {
+      "extra.ts": "14952601d4c2321aea9341ebb808fea2eed00877cbf362c62b4745421b46b387",
+      "index.ts": "8e609bb71c20b858c77f0e9f90bb1319db8477b13f9f965f1a1e18524bf50881"
+    },
+    "canonicalSha256": "ba1da35edd31f46cc9a4034c8ef29637ed5a97fa1f33c3537ca61bf626f0e723"
+  },
+  "interfaceDigestEncoding": "SHA-256 of UTF-8 JSON for the whole registration spec, recursively sorted object keys, compact separators.",
+  "syntheticRecoveryAllowlist": [
+    {
+      "bundle": "osct",
+      "version": "1.0.0",
+      "item": "sampler",
+      "type": "sampler",
+      "canonicalArtifactSourceSha256": "cb61641d380c6600a24edf91dff4b1146555b865ef126a52e9c6d8eea726b9ec",
+      "executableSha256": "8e11cc89f35c474eb6141585dd1b199e9901a1caced74f04bea424dacd8300df",
+      "interfaceSha256": "8c1e519dc7e33ba86f15d8a68be85b1e3cb9b6da41a4a02c5e86ea20d36ef9e8"
+    }
+  ]
+}

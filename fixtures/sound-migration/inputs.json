@@ -1,0 +1,210 @@
+{
+  "published": [
+    {
+      "experience": "osct",
+      "build": "e2e3e451dee6",
+      "schema": "6.0",
+      "configSha256": "f38abbf28f1edc8579c3ce66c0d84897b4b56486c355d78aa199704959c01048",
+      "scenes": 135,
+      "plugins": 17,
+      "archiveRecords": 1850
+    },
+    {
+      "experience": "demo",
+      "build": "a8233a0173c8",
+      "schema": "6.0",
+      "configSha256": "1ee7967e41a05e4d0a5a5a6de1406319c93603c2a76035c2d2289897fa2219eb",
+      "scenes": 9,
+      "plugins": 20,
+      "archiveRecords": 62
+    }
+  ],
+  "historical": [
+    {
+      "schema": "6.5",
+      "commit": "d2ba44b904b6a91ed336bf52cc65bf30a1be7076",
+      "tree": "7d23e061c598876882c10fa2ceb55d15c2c7eec5",
+      "files": {
+        "fixtures/sound-lab/entries/screen/entry.yaml": "127b4c9aaafa42a62d43cd09cc1835e8a11427fbefb1a91cffaae82e1790b3b9",
+        "fixtures/sound-lab/experience.yaml": "98554a2322eca9156abf46cb9da7510a8f5dece694d5b2c7301bdedf58e23d55",
+        "fixtures/sound-lab/scenes/the-switch/scene.yaml": "92e4c41f4e52cb96be94e55f14f4618bdb9a566e38cf3dc0ab77e43c41dcf470"
+      }
+    },
+    {
+      "schema": "6.6",
+      "commit": "988da6284f8128748306d95f541b7a775b9ccc01",
+      "tree": "de31054ba39ede418f25c257290a0d968046605d",
+      "files": {
+        "fixtures/sound-lab/entries/screen/entry.yaml": "8fdeececa59e3e320899e5f505e9b38c66a843ba074a94410f6d67d592f89e7d",
+        "fixtures/sound-lab/experience.yaml": "98554a2322eca9156abf46cb9da7510a8f5dece694d5b2c7301bdedf58e23d55",
+        "fixtures/sound-lab/scenes/the-switch/scene.yaml": "92e4c41f4e52cb96be94e55f14f4618bdb9a566e38cf3dc0ab77e43c41dcf470"
+      }
+    },
+    {
+      "schema": "6.7",
+      "commit": "1dcf903ce71cb42c6025e71177822314c0bc9501",
+      "tree": "7656d378260968ed78ecefbbfdad8c65ee0eb02e",
+      "files": {
+        "fixtures/sound-lab/entries/screen/entry.yaml": "00b654ed29de13bf63c98c7eadeb7ceb14753414663c8da8d7020f15768c426f",
+        "fixtures/sound-lab/experience.yaml": "98554a2322eca9156abf46cb9da7510a8f5dece694d5b2c7301bdedf58e23d55",
+        "fixtures/sound-lab/plugins/lfo/index.ts": "2bf393b78884628e021ad69e12a209824519656fd5ef84df2c06023f726b1be3",
+        "fixtures/sound-lab/plugins/sampler/index.ts": "d80c0b0c0f5c1581b3c5688a9dbf82d8623b06ca3e1e321e3a9b2942e18fc21c",
+        "fixtures/sound-lab/scenes/the-switch/scene.yaml": "92e4c41f4e52cb96be94e55f14f4618bdb9a566e38cf3dc0ab77e43c41dcf470"
+      }
+    },
+    {
+      "schema": "6.8",
+      "commit": "bd7bf90fcb2d6139e65e66145008da3f92806a29",
+      "tree": "517b60ad3c326e0999e6c830c18326ad5f83e128",
+      "files": {
+        "fixtures/sound-lab/entries/screen/entry.yaml": "e564637b64adc596481bf086583ad050076af339c69cbf21630ef27c1c5de349",
+        "fixtures/sound-lab/experience.yaml": "98554a2322eca9156abf46cb9da7510a8f5dece694d5b2c7301bdedf58e23d55",
+        "fixtures/sound-lab/plugins/lfo/index.ts": "2bf393b78884628e021ad69e12a209824519656fd5ef84df2c06023f726b1be3",
+        "fixtures/sound-lab/plugins/sampler/index.ts": "ca155bd4a7c2e7380299bec5ce54392051970761ce8b0c07086f02b2224fed00",
+        "fixtures/sound-lab/scenes/the-switch/scene.yaml": "92e4c41f4e52cb96be94e55f14f4618bdb9a566e38cf3dc0ab77e43c41dcf470"
+      }
+    },
+    {
+      "schema": "6.9",
+      "commit": "25b328bde9718c6baa739a14d1e4a3658f2d6344",
+      "tree": "517b60ad3c326e0999e6c830c18326ad5f83e128",
+      "files": {
+        "fixtures/sound-lab/entries/screen/entry.yaml": "e564637b64adc596481bf086583ad050076af339c69cbf21630ef27c1c5de349",
+        "fixtures/sound-lab/experience.yaml": "98554a2322eca9156abf46cb9da7510a8f5dece694d5b2c7301bdedf58e23d55",
+        "fixtures/sound-lab/plugins/lfo/index.ts": "2bf393b78884628e021ad69e12a209824519656fd5ef84df2c06023f726b1be3",
+        "fixtures/sound-lab/plugins/sampler/index.ts": "ca155bd4a7c2e7380299bec5ce54392051970761ce8b0c07086f02b2224fed00",
+        "fixtures/sound-lab/scenes/the-switch/scene.yaml": "92e4c41f4e52cb96be94e55f14f4618bdb9a566e38cf3dc0ab77e43c41dcf470"
+      }
+    },
+    {
+      "schema": "6.10",
+      "commit": "0e9c236d690205ec614e24ed1cc69f25eb928be0",
+      "tree": "e8a33f8a00ec18038869ab4a084038f983c4c370",
+      "files": {
+        "fixtures/sound-lab/entries/screen/entry.yaml": "e564637b64adc596481bf086583ad050076af339c69cbf21630ef27c1c5de349",
+        "fixtures/sound-lab/experience.yaml": "98554a2322eca9156abf46cb9da7510a8f5dece694d5b2c7301bdedf58e23d55",
+        "fixtures/sound-lab/plugins/lfo/index.ts": "2bf393b78884628e021ad69e12a209824519656fd5ef84df2c06023f726b1be3",
+        "fixtures/sound-lab/plugins/sampler/index.ts": "28351cd76ef49247b058939f780e45b3f842335cc05dc57da64a6ff6409cde0f",
+        "fixtures/sound-lab/plugins/voice-sidechain/index.ts": "5f3e7c060280bc2e6605230e68784eb023a60af04ef3f740200a47f8bb2aaaef",
+        "fixtures/sound-lab/scenes/the-switch/scene.yaml": "e70a13adf583e098a6a799543d5740b4c20999bfd8435037d9bb92d956df2b08"
+      }
+    }
+  ],
+  "localDrafts": {
+    "demo": {
+      "storedSchema": "6.0",
+      "tables": {
+        "experiences": {
+          "count": 1,
+          "sha256": "f0fcf1ccdcf7d7acfba921c9e4e4ac394e0a00f42aabdcd4a4d27f0550435d0d"
+        },
+        "scenes": {
+          "count": 9,
+          "sha256": "0f33dcb8b3bb45e3ba765e9e7cc8f2e3a21e70c3ce9e29291b3ab30b14711a2f"
+        },
+        "entries": {
+          "count": 16,
+          "sha256": "0b6ebbf444f75d64ebc58a90c5b048804f874732e3157c29dd8c2ad48e45ffd0"
+        },
+        "entities": {
+          "count": 2,
+          "sha256": "f4baa501c60cd44da6143dc6a5871c0b11ee1e361daa5f43c803e7de1ad6dde5"
+        },
+        "targets": {
+          "count": 14,
+          "sha256": "b6f0c312b4041780b6b3505811a3e20e81e7cca95aeedbdb9267b3640aa02b2a"
+        },
+        "plugins": {
+          "count": 5,
+          "sha256": "7a6c3c4d02b6c9567fb87605939e972956fc8af1e7eb482abbc888ad605d47bf"
+        },
+        "assets": {
+          "count": 18,
+          "sha256": "9bbaa1586d95433e9a3f3bbe68476709bd890528e74eca9ea924a5e04fb0a3c5"
+        },
+        "asset_names": {
+          "count": 0,
+          "sha256": "079ee03d91e27283327325c67a21b22c3639947cf5cf3a34ba6b8d1ece14ad41"
+        },
+        "asset_credits": {
+          "count": 1,
+          "sha256": "9f48c23be9f71a1e85ea320f613699c34f3bb506aa275178b0bbdd3d4c5efd89"
+        },
+        "page_images": {
+          "count": 0,
+          "sha256": "f46d72e04da58df9c79fc0e753e2757945c6fb581a8c19345446a4000eb94467"
+        },
+        "surface_references": {
+          "count": 0,
+          "sha256": "8ec918f55de269dbec8027357f1a10c6e86bb60fa59e09655c766f26f5bfb67f"
+        }
+      },
+      "exportSha256": "d6d83eb67bbc1a394b237c8a1af37a079486d238c9508ce4261d3bfa028547c5",
+      "sceneCount": 9,
+      "editablePlugins": [
+        "lfo",
+        "lifts",
+        "reveal",
+        "sampler",
+        "voice-sidechain"
+      ]
+    },
+    "sound-lab": {
+      "storedSchema": "6.5",
+      "tables": {
+        "experiences": {
+          "count": 1,
+          "sha256": "e8278fb8b7fe80caa6c1889b59b6237dbe57aa8230064f60f2482601edecfe45"
+        },
+        "scenes": {
+          "count": 1,
+          "sha256": "c5197c9e9903245f3190b68d20522348beb022360a4fa9fd79e5512037c4304a"
+        },
+        "entries": {
+          "count": 1,
+          "sha256": "94442c80eff360705ecdc1bb5453afbf007f9c20b2d70d229feffd83c4f92d13"
+        },
+        "entities": {
+          "count": 0,
+          "sha256": "54149f59792ec97ca68908a13f23261916280a5f6f4a45c03e21e769b82c82cb"
+        },
+        "targets": {
+          "count": 1,
+          "sha256": "e0d36721b181c038fe83f66d49c38f7d07915df7477885fb64e36268d5054d0d"
+        },
+        "plugins": {
+          "count": 3,
+          "sha256": "553c86e720af74241a6169a68d026b129ef9db39fc7526fcc688f2a5180d430a"
+        },
+        "assets": {
+          "count": 2,
+          "sha256": "e9e9ca0c57d0d38d53d2ed99421340fac5af609bc24efc9ce983a6aa153c59ec"
+        },
+        "asset_names": {
+          "count": 0,
+          "sha256": "079ee03d91e27283327325c67a21b22c3639947cf5cf3a34ba6b8d1ece14ad41"
+        },
+        "asset_credits": {
+          "count": 0,
+          "sha256": "d5151babba1835a7866a86e1d2f1c7865fbc962d6fd2670987049be9a48f88d1"
+        },
+        "page_images": {
+          "count": 0,
+          "sha256": "f46d72e04da58df9c79fc0e753e2757945c6fb581a8c19345446a4000eb94467"
+        },
+        "surface_references": {
+          "count": 0,
+          "sha256": "8ec918f55de269dbec8027357f1a10c6e86bb60fa59e09655c766f26f5bfb67f"
+        }
+      },
+      "exportSha256": "ac2d5870adf8b13d3a6a91ec24d6eab664d7838d7aaca061c060b2b3e4d37d9b",
+      "sceneCount": 1,
+      "editablePlugins": [
+        "lfo",
+        "sampler",
+        "voice-sidechain"
+      ]
+    }
+  },
+  "localDatabaseSha256": "78ebf1a8f0d490d1009c8e475251074e9157aefe797b141dabde6c7fec9993c4"
+}
