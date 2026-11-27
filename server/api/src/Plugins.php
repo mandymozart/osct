@@ -52,10 +52,12 @@ final class Plugins
         foreach ($rows as $row) {
             $files = self::filesOf($row);
             $registers = self::inventory($row);
+            $current = self::currentRecord($row);
             $plugins[] = [
                 'id' => $row['id'], 'size' => self::bytes($files), 'fileCount' => count($files), 'origin' => self::originOf($row),
                 'usages' => count(self::uses($texts, $registers)),
-                'soundModules' => $registers['soundModules'],
+                'soundModules' => $current ? $registers['soundModules'] : [],
+                'hasSoundRecord' => $row['sound_record_json'] !== null,
                 'updatedAt' => Editor::iso((int) $row['updated_at']), 'updatedBy' => $row['email'],
             ];
         }
@@ -206,7 +208,9 @@ final class Plugins
                 throw new ApiError(400, 'invalid-registration', 'Invalid recorded sound Interface.');
             }
         }
-        $record = Editor::encode((object) ['sourceRevision' => $revision, 'codeHash' => $body->codeHash, 'soundModules' => $body->soundModules]);
+        $record = get_object_vars($body->soundModules) === [] ? null : Editor::encode((object) [
+            'sourceRevision' => $revision, 'codeHash' => $body->codeHash, 'soundModules' => $body->soundModules,
+        ]);
         if (($row['sound_record_json'] ?? null) !== $record) {
             Db::run('UPDATE plugins SET sound_record_json = :record WHERE experience_id = :experience AND id = :id AND updated_at = :updated',
                 ['record' => $record, 'experience' => $experienceId, 'id' => $pluginId, 'updated' => $row['updated_at']]);
@@ -232,10 +236,11 @@ final class Plugins
         return $record && $record->sourceRevision === self::revision($row) ? $record : null;
     }
 
+    /** The Library checks live draft references against the last successful run, including while an edit awaits Run. */
     private static function inventory(array $row): array
     {
         $registers = self::registers(self::joined(self::filesOf($row)));
-        $record = self::currentRecord($row);
+        $record = json_decode((string) ($row['sound_record_json'] ?? ''));
         $registers['soundModules'] = $record ? array_keys(get_object_vars($record->soundModules)) : [];
         return $registers;
     }
@@ -567,7 +572,7 @@ final class Plugins
     {
         $files = self::filesOf($row);
         return [
-            'id' => $row['id'], 'sourceRevision' => self::revision($row), 'files' => $files, 'size' => self::bytes($files),
+            'id' => $row['id'], 'sourceRevision' => self::revision($row), 'hasSoundRecord' => $row['sound_record_json'] !== null, 'files' => $files, 'size' => self::bytes($files),
             'updatedAt' => Editor::iso((int) $row['updated_at']), 'updatedBy' => $row['email'] ?? null, 'origin' => self::originOf($row),
         ];
     }

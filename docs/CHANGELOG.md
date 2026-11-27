@@ -8,6 +8,12 @@ Sections per version: *Added*, *Changed*, *Fixed*, *Removed* (only those that ap
 1.1.2 are in the git history.
 
 
+## 6.28.3 – 2026-11-27
+
+### Fixed
+
+- The Library protects referenced sound plugins between saving changed source files and running them again (#402).
+
 ## 6.28.2 – 2026-11-27
 
 ### Fixed

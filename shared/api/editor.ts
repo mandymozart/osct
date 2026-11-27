@@ -839,6 +839,8 @@ export interface AssetUsages {
 
 /** A plugin source in the list (`GET /editor/experiences/{id}/plugins`) */
 export interface PluginSummary {
+  /** A previous saved run provided sound types, including while an edit awaits its next run. */
+  hasSoundRecord?: boolean;
   /** Sound types a saved source will register when the stage runs it. */
   soundModules?: string[];
   id: string;
@@ -856,6 +858,8 @@ export interface PluginSummary {
 
 /** One plugin source (`GET`, `PUT`, `POST …/plugins`, `PUT …/file` – `{ plugin }`): its text, without the list's `usages` */
 export interface PluginSource {
+  /** A previous saved run provided sound types, including while an edit awaits its next run. */
+  hasSoundRecord?: boolean;
   /** Digest of the complete set of saved files. */
   sourceRevision?: string;
   id: string;

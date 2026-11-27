@@ -315,15 +315,17 @@ class Plugins {
 
   private async recordRun(experienceId: string, id: string, files: readonly PluginFile[], code: string, ran: Extract<RunResult, { ok: true }>): Promise<void> {
     const names = Object.keys(ran.soundModules ?? {});
-    if (!ran.soundModules || !names.length || this.stateOf(id, files).state !== "saved") return;
+    if (this.stateOf(id, files).state !== "saved") return;
+    // A saved run that drops the last sound type retires the Library's previous record.
+    if (!names.length && !this.stored.find(plugin => plugin.id === id)?.hasSoundRecord) return;
     const saved = await this.readStored(experienceId, id);
     if (filesKey(saved.files) !== filesKey(files)) return;
     if (!saved.sourceRevision) throw new Error("The server cannot record sound Interfaces for these files.");
     const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(code));
     const hash = Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, "0")).join("");
-    const { usages } = await recordPluginSound(experienceId, id, saved.sourceRevision, hash, ran.soundModules);
+    const { usages } = await recordPluginSound(experienceId, id, saved.sourceRevision, hash, ran.soundModules ?? {});
     if (this.experienceId === experienceId) {
-      this.stored = this.stored.map(row => row.id === id ? { ...row, usages, soundModules: names } : row);
+      this.stored = this.stored.map(row => row.id === id ? { ...row, usages, soundModules: names, hasSoundRecord: names.length > 0 } : row);
     }
   }
 
@@ -644,7 +646,7 @@ class Plugins {
   private keep(plugin: PluginSource): PluginSummary {
     const usages = this.stored.find(p => p.id === plugin.id)?.usages ?? 0;
     const summary: PluginSummary = {
-      id: plugin.id, size: plugin.size, fileCount: plugin.files.length, origin: plugin.origin ?? null, usages,
+      id: plugin.id, size: plugin.size, fileCount: plugin.files.length, origin: plugin.origin ?? null, usages, hasSoundRecord: plugin.hasSoundRecord,
       updatedAt: plugin.updatedAt, updatedBy: plugin.updatedBy,
     };
     this.stored = [...this.stored.filter(p => p.id !== plugin.id), summary].sort((a, b) => a.id.localeCompare(b.id));

@@ -16,10 +16,12 @@ const SOURCES: Record<string, string> = {
   broken: "export const register = api => { api.log( };",
 };
 
+const recordSound = vi.hoisted(() => vi.fn(async () => ({ usages: 0 })));
 vi.mock("../api", async original => ({
   ...(await original<typeof import("../api")>()),
+  recordPluginSound: recordSound,
   listPlugins: async () => ({ plugins: Object.keys(SOURCES).sort().map(id => ({ id, size: 1, fileCount: 1, origin: null, usages: 0, updatedAt: "", updatedBy: null })) }),
-  getPlugin: async (_experience: string, id: string) => ({ plugin: { id, files: [{ name: "index.ts", text: SOURCES[id] }], size: 1, updatedAt: "", updatedBy: null, origin: null } }),
+  getPlugin: async (_experience: string, id: string) => ({ plugin: { id, files: [{ name: "index.ts", text: SOURCES[id] }], sourceRevision: "saved", size: 1, updatedAt: "", updatedBy: null, origin: null } }),
   putPlugin: async (_experience: string, id: string, files: Array<{ name: string; text: string }>) => ({ plugin: { id, files, size: 1, updatedAt: "", updatedBy: null, origin: null } }),
 }));
 
@@ -65,6 +67,15 @@ describe("the saved sources load by themselves when the stage starts", () => {
     expect(plugins.status.get("broken")).toMatchObject({ state: "failed" });
     expect(plugins.failed().map(f => f.id)).toEqual(["broken"]);
     expect(plugins.missingNote()).toBe("not loaded – broken failed");
+  });
+
+  it("retires the Library record when the next saved run registers no sound types", async () => {
+    const id = nextExperience();
+    await plugins.load(id);
+    plugins.stored = plugins.stored.map(row => ({ ...row, hasSoundRecord: row.id === "reveal" }));
+    await plugins.autoLoad(id, new FakeStage());
+    expect(recordSound).toHaveBeenCalledWith(id, "reveal", "saved", expect.stringMatching(/^[a-f0-9]{64}$/), {});
+    expect(plugins.stored.find(row => row.id === "reveal")?.hasSoundRecord).toBe(false);
   });
 
   it("a source the guard kept off (#340: Don't run) is not run and says why", async () => {

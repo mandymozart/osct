@@ -1295,6 +1295,15 @@ try {
     call($api, 'PUT', "$soundPath/scenes/s1", ['logic' => null], $editor);
     [, $used] = call($api, 'GET', "$soundPath/plugins/sample/usages", null, $editor);
     check($used['usages'] === [['kind' => 'entity', 'ref' => 'claw']], 'Library identifies the remaining sound card');
+    // A second save, before the next Run: this is the window in which the Library used to allow deletion.
+    [, $pending] = call($api, 'PUT', "$soundPath/plugins/sample", ['source' => $soundCode . ' // another comment'], $editor);
+    [, $list] = call($api, 'GET', "$soundPath/plugins", null, $editor);
+    [, $usage] = call($api, 'GET', "$soundPath/plugins/sample/usages", null, $editor);
+    check(($list['plugins'][0]['usages'] ?? 0) === 1 && $list['plugins'][0]['soundModules'] === [] && $usage['usages'] === [['kind' => 'entity', 'ref' => 'claw']], 'pending run keeps the referencing card in the Library');
+    [$status] = $publishSound([array_replace($provider, ['registrationRevision' => $pending['plugin']['sourceRevision'], 'registered' => $registeredSound])]);
+    check($status === 409, 'the historical Interface cannot publish under the pending revision');
+    [$status, $refusal] = call($api, 'DELETE', "$soundPath/plugins/sample", null, $editor);
+    check($status === 409 && ($refusal['error']['code'] ?? null) === 'plugin-in-use', 'ordinary delete refuses a referenced sampler between Save and Run');
     call($api, 'PUT', "$soundPath/entities/claw", ['type' => 'group', 'assets' => []], $editor);
     [$status] = call($api, 'DELETE', "$soundPath/plugins/sample", null, $editor);
     check($status === 204, 'removing the final use releases the plugin');
