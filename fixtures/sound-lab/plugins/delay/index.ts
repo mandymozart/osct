@@ -14,12 +14,16 @@ const delay: SoundFactory = ({context, settings, live}) => {
   function build() {
     const feed = context.createGain(), wet = context.createGain();
     const line = context.createDelay(2);
+    const loop = context.createDelay(2);
+    const sum = context.createGain();
     line.channelCount = 2;
     line.channelCountMode = "explicit";
     feed.gain.value = held ? 0 : 1;
     wet.gain.value = held ? 0 : mix;
     line.delayTime.value = time();
-    input.connect(feed).connect(line).connect(wet).connect(output);
+    // The native cycle contributes one processing quantum. The acyclic first tap does not.
+    loop.delayTime.value = Math.max(0, time()-floor);
+    input.connect(feed).connect(line).connect(sum).connect(wet).connect(output);
     const splitter = context.createChannelSplitter(2), merger = context.createChannelMerger(2);
     const same = [context.createGain(), context.createGain()];
     const cross = [context.createGain(), context.createGain()];
@@ -29,7 +33,7 @@ const delay: SoundFactory = ({context, settings, live}) => {
       return context.createIIRFilter([1-pole], [1,-pole]);
     }
     let filter = lowpass();
-    line.connect(filter).connect(splitter);
+    sum.connect(filter).connect(splitter);
     let lastTime = time(), fb = live.values.feedback, spread = live.values.spread;
     for (let i=0; i<2; i++) {
       same[i].gain.value = fb * (1-spread);
@@ -37,13 +41,13 @@ const delay: SoundFactory = ({context, settings, live}) => {
       splitter.connect(same[i],i); same[i].connect(merger,0,i);
       splitter.connect(cross[i],i); cross[i].connect(merger,0,1-i);
     }
-    merger.connect(line);
+    merger.connect(loop).connect(sum);
     let timer: ConstantSourceNode | undefined;
     function close() {
       retiring.delete(close);
       if (timer) { timer.onended = null; timer.disconnect(); }
       input.disconnect(feed);
-      for (const n of [feed,line,filter,splitter,...same,...cross,merger,wet]) n.disconnect();
+      for (const n of [feed,line,loop,sum,filter,splitter,...same,...cross,merger,wet]) n.disconnect();
     }
     return {
       retire() {
@@ -62,11 +66,14 @@ const delay: SoundFactory = ({context, settings, live}) => {
       },
       tick() {
         const now = context.currentTime;
-        if (time() !== lastTime) line.delayTime.setTargetAtTime(lastTime = time(), now, .12);
+        if (time() !== lastTime) {
+          line.delayTime.setTargetAtTime(lastTime = time(), now, .12);
+          loop.delayTime.setTargetAtTime(lastTime-floor, now, .12);
+        }
         if (damping !== live.values.damp) {
           damping = live.values.damp;
-          line.disconnect(filter); filter.disconnect(); filter = lowpass();
-          line.connect(filter).connect(splitter);
+          sum.disconnect(filter); filter.disconnect(); filter = lowpass();
+          sum.connect(filter).connect(splitter);
         }
         if (fb !== live.values.feedback || spread !== live.values.spread) {
           fb = live.values.feedback; spread = live.values.spread;
