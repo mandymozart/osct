@@ -8,6 +8,9 @@ export interface SoundLive {
 
 export interface Runtime {
   input?: AudioNode;
+  /** Resolve an additional named audio inlet when a cable is attached. */
+  connectInput?(name: string): AudioNode | undefined;
+  inputs?: Readonly<Record<string, AudioNode>>;
   output?: AudioNode;
   tick?(dt: number): void;
   /** Optional display telemetry, read on demand and separate from the module's wireable ports. */
