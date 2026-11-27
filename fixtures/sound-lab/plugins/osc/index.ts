@@ -40,7 +40,9 @@ const oscillator: SoundFactory = ({context, live, settings}) => {
     const amplitude = levelAt(v, now);
     if (now >= v.gateOff + v.release) return;
     const end = Math.min(v.gateOff + v.release, now + duration);
-    v.gain.gain.cancelAndHoldAtTime(now);
+    // Anchor the new ramp at the envelope's current level when replacing its scheduled tail.
+    v.gain.gain.cancelScheduledValues(now);
+    v.gain.gain.setValueAtTime(amplitude, now);
     v.gain.gain.linearRampToValueAtTime(0, end);
     v.source.stop(end);
     v.gateOff = now;

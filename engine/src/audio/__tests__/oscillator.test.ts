@@ -5,7 +5,7 @@ import { register } from "../../../../fixtures/sound-lab/plugins/osc";
 
 it("retires only the addressed oscillator through public trigger and stop wires", () => {
   const node = () => ({ connect: vi.fn(), disconnect: vi.fn() });
-  const param = () => ({ value: 0, setValueAtTime: vi.fn(), setTargetAtTime: vi.fn(), linearRampToValueAtTime: vi.fn(), cancelAndHoldAtTime: vi.fn() });
+  const param = () => ({ value: 0, setValueAtTime: vi.fn(), setTargetAtTime: vi.fn(), linearRampToValueAtTime: vi.fn(), cancelScheduledValues: vi.fn() });
   const tone = () => ({ ...node(), type: "", frequency: param(), start: vi.fn(), stop: vi.fn(), onended: null });
   const tones: ReturnType<typeof tone>[] = [];
   const audio = { currentTime: 0, sampleRate: 48000, state: "running", destination: node(),
