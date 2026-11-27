@@ -1,0 +1,27 @@
+{
+  "d80c0b0c0f5c1581b3c5688a9dbf82d8623b06ca3e1e321e3a9b2942e18fc21c": {
+    "registeredType": "librarySampler",
+    "item": "sampler",
+    "short": true
+  },
+  "ca155bd4a7c2e7380299bec5ce54392051970761ce8b0c07086f02b2224fed00": {
+    "registeredType": "librarySampler",
+    "item": "sampler",
+    "short": true
+  },
+  "28351cd76ef49247b058939f780e45b3f842335cc05dc57da64a6ff6409cde0f": {
+    "registeredType": "librarySampler",
+    "item": "sampler",
+    "short": false
+  },
+  "2bf393b78884628e021ad69e12a209824519656fd5ef84df2c06023f726b1be3": {
+    "registeredType": "libraryLfo",
+    "item": "lfo",
+    "short": false
+  },
+  "5f3e7c060280bc2e6605230e68784eb023a60af04ef3f740200a47f8bb2aaaef": {
+    "registeredType": "voiceSidechain",
+    "item": "voice-sidechain",
+    "short": false
+  }
+}

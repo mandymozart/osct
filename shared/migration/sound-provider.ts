@@ -1,3 +1,4 @@
+import catalog from "./provider-revisions.json";
 import type { SoundModuleData, SoundModuleSpec } from "../types/sound";
 
 export type FactoryItem = "sampler" | "lfo" | "voice-sidechain";
@@ -14,13 +15,9 @@ const identity = (item: FactoryItem, short = false): FactoryIdentity => ({
 });
 
 // Exact historical source artifacts. A digest match establishes revision, never ownership.
-const revisions = new Map<string, [string, FactoryIdentity]>([
-  ["d80c0b0c0f5c1581b3c5688a9dbf82d8623b06ca3e1e321e3a9b2942e18fc21c", ["librarySampler", identity("sampler", true)]],
-  ["ca155bd4a7c2e7380299bec5ce54392051970761ce8b0c07086f02b2224fed00", ["librarySampler", identity("sampler", true)]],
-  ["28351cd76ef49247b058939f780e45b3f842335cc05dc57da64a6ff6409cde0f", ["librarySampler", identity("sampler")]],
-  ["2bf393b78884628e021ad69e12a209824519656fd5ef84df2c06023f726b1be3", ["libraryLfo", identity("lfo")]],
-  ["5f3e7c060280bc2e6605230e68784eb023a60af04ef3f740200a47f8bb2aaaef", ["voiceSidechain", identity("voice-sidechain")]],
-]);
+const revisions = new Map<string, [string, FactoryIdentity]>(
+  Object.entries(catalog).map(([digest, row]) => [digest, [row.registeredType, identity(row.item as FactoryItem, row.short)]]),
+);
 
 export interface RecoveryTuple {
   bundle: string; version: string; item: string; type: string;
