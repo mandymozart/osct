@@ -100,13 +100,13 @@ final class SoundAuthoring
         foreach (($node->children ?? []) as $i => $child) $this->node($target, $child, $indices === '' ? (string) $i : "$indices.$i");
     }
 
-    private function port(stdClass $port, string $path, ?string $direction, ?string &$resolvedKey = null): stdClass
+    private function port(stdClass $port, string $path, ?string $direction, ?stdClass &$resolved = null): stdClass
     {
         while (isset($this->groups->{$port->at})) {
             $port = $this->groups->{$port->at}->interface->{$port->item} ?? null;
             if (!$port) self::invalid($path, 'Unknown compound port.');
         }
-        $resolvedKey = Editor::encode([$port->at, $port->item]);
+        $resolved = $port;
         if (isset($this->parameters[$port->at])) {
             $item = $this->parameters[$port->at][$port->item] ?? null;
         } else {
@@ -152,10 +152,11 @@ final class SoundAuthoring
                 if (isset($link->from->at) && !isset($this->nodes[$link->from->at])) self::invalid("$path.from.at", 'Unknown event node.');
                 $signal = 'event';
             } else $signal = $this->port($link->from, "$path.from", 'out')->signal;
-            $target = $this->port($link->to, "$path.to", 'in', $destinationKey);
+            $target = $this->port($link->to, "$path.to", 'in', $destination);
             if ($target->signal !== $signal) self::invalid($path, 'Signals must match.');
             foreach (['range', 'depth', 'curve'] as $key) if (property_exists($link, $key) && $signal !== 'control') self::invalid("$path.$key", 'Only control cables accept modulation.');
-            if (($target->accepts ?? '') === 'one' && isset($used[$destinationKey])) self::invalid("$path.to", 'Port accepts only one cable.');
+            $destinationKey = Editor::encode([$destination->at, $destination->item]);
+            if (($target->accepts ?? '') === 'one' && isset($used[$destinationKey])) self::invalid("$path.to", "Module $destination->at inlet $destination->item accepts only one cable.");
             $used[$destinationKey] = true;
         }
     }

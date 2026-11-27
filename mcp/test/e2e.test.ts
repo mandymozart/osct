@@ -449,7 +449,7 @@ describe.skipIf(!hasPhp)("end to end: the MCP server over stdio against the PHP 
       const base = "/editor/experiences/osct";
       const pluginPath = base + "/plugins/gates";
       const port = { signal: "event", accepts: "one" };
-      const spec = { description: "Independent gates", interface: { left: port, right: port } };
+      const spec = { description: "Independent gates", interface: { left: port, right: port, mixed: { signal: "event", accepts: "many" } } };
       const source = `export const register = api => api.registerSoundModule("gates", ${JSON.stringify(spec)}, () => ({}));`;
       await json("PUT", pluginPath, { source }, verified.session);
       const plugin = (await json("GET", pluginPath, undefined, verified.session)).data.plugin;
@@ -464,7 +464,7 @@ describe.skipIf(!hasPhp)("end to end: the MCP server over stdio against the PHP 
         const before = (await callAs("get_sound", args)).data;
         const seed = await fetch(api + path, { method: "PUT",
           headers: { Authorization: "Bearer " + verified.session, "Content-Type": "application/json" },
-          body: `{"expectedSoundRevision":"${before.revision}","sound":{"modules":{"2":{"module":"gates"},"1":{"module":"macro"}},"links":[]}}`,
+          body: `{"expectedSoundRevision":"${before.revision}","sound":{"modules":{"2":{"module":"gates"},"1":{"module":"gates"}},"links":[]}}`,
         });
         expect(seed.status).toBe(200);
         const initial = (await callAs("get_sound", args)).data;
@@ -478,18 +478,26 @@ describe.skipIf(!hasPhp)("end to end: the MCP server over stdio against the PHP 
           inner: { members: ["2"], interface: { a: { at: "2", item: "left" } } },
           outer: { members: ["inner"], interface: { b: { at: "inner", item: "a" } } },
         }, links: [cable("outer", "b"), cable("2", "right")] };
+        graph.links.push(cable("1", "left"), cable("2", "mixed"), { ...cable("2", "mixed"), from: { event: "again" } });
         const valid = await save(graph, initial.revision);
         expect(valid.ok, valid.raw).toBe(true);
         const opened = (await callAs("get_sound", args)).data;
         expect(opened.sound).toEqual(graph);
-        const bad = { ...graph, links: [...graph.links, cable("2", "left")] };
+        const direct = (sound: unknown) => json("PUT", path, { expectedSoundRevision: opened.revision, sound }, verified.session);
+        expect((await direct(graph)).status).toBe(200);
+        const invalid = (at: string, item: string) => ({ ...graph, links: [...graph.links, cable(at, item)] });
+        const bad = invalid("2", "left");
         const savedHistory = await history();
-        expect((await save(bad, opened.revision)).raw).toContain("links[2].to");
-        const rejected = await json("PUT", path, { expectedSoundRevision: opened.revision, sound: bad }, verified.session);
-        expect(rejected.status).toBe(400);
-        expect(rejected.data.error.message).toContain("links[2].to");
-        expect((await callAs("get_sound", args)).data).toEqual(opened);
-        expect(await history()).toBe(savedHistory);
+        for (const duplicate of [bad, invalid("inner", "a")]) {
+          const mcp = await save(duplicate, opened.revision);
+          expect(mcp.ok).toBe(false);
+          expect(mcp.data.error.message).toMatch(/links\[5\]\.to:.*module 2, inlet left/);
+          const rejected = await direct(duplicate);
+          expect(rejected.status).toBe(400);
+          expect(rejected.data.error.message).toMatch(/links\[5\]\.to:.*Module 2 inlet left/);
+          expect((await callAs("get_sound", args)).data).toEqual(opened);
+          expect(await history()).toBe(savedHistory);
+        }
 
         // A legacy full-logic client can already have authored this graph. Replay still validates.
         expect((await json("PUT", path, { logic: { rules: [], sound: bad } }, verified.session)).status).toBe(200);

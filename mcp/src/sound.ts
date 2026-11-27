@@ -50,12 +50,19 @@ export function registerSoundTools(server: McpServer, api: OsctApi) {
         plugin.registered = { ...plugin.registered, soundModules: provider.interfaces ?? {} };
       }
       const prefix = scene ? `scenes[${index}].logic.sound` : "experience.logic.sound";
-      const validate = () => {
+      const validate = (resolved?: SoundData) => {
         try {
           assertGameConfiguration({ ...config, plugins });
         } catch (error) {
           if (!(error instanceof GameConfigurationError)) throw error;
-          const problems = error.problems.filter(p => p.startsWith(prefix) || p.startsWith("plugins[") && p.includes("soundModules"));
+          const problems = error.problems.filter(p => p.startsWith(prefix) || p.startsWith("plugins[") && p.includes("soundModules")).flatMap(problem => {
+            const match = /\.links\[(\d+)\]\.to: item accepts one link$/.exec(problem);
+            if (!match) return [problem];
+            // Cardinality is checked after structural validation against the fully resolved graph.
+            if (!resolved) return [];
+            const { at, item } = resolved.links[Number(match[1])].to;
+            return [`${problem} (module ${at}, inlet ${item})`];
+          });
           if (problems.length) {
             const provider = problems.some(p => p.includes("unknown sound module") && !p.includes(".at:"));
             return fail({ error: { code: provider ? "sound-provider-unresolved" : "invalid-sound", problems,
@@ -63,11 +70,12 @@ export function registerSoundTools(server: McpServer, api: OsctApi) {
           }
         }
       };
-      const authoredError = validate();
+      const authored = sound as unknown as SoundData;
+      const authoredError = validate(authored.compounds ? undefined : authored);
       if (authoredError) return authoredError;
-      if (sound.compounds && owner.logic) {
-        owner.logic.sound = resolvedSoundDestinations(sound as unknown as SoundData);
-        const aliasError = validate();
+      if (authored.compounds && owner.logic) {
+        owner.logic.sound = resolvedSoundDestinations(authored);
+        const aliasError = validate(owner.logic.sound);
         if (aliasError) return aliasError;
       }
     }
