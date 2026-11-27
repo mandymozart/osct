@@ -27,6 +27,7 @@ interface ModuleOptions {
   id: string;
   settings: Values;
   live: SoundLive;
+  selectedVideo?: () => HTMLVideoElement | undefined;
   video?: () => HTMLVideoElement | undefined;
   sample: (url: string) => Promise<AudioBuffer>;
 }

@@ -58,7 +58,13 @@ export interface SoundPore {
   clip?: string;
   range?: [number,number];
 }
+export interface VideoPlacement {
+  scene: string;
+  target: string;
+  nodeId: string;
+}
 export interface SoundModuleData {
+  videoPlacement?: VideoPlacement;
   src?: string;
   module: string;
   values?: Record<string, number | string | boolean>;
@@ -122,7 +128,7 @@ export const SOUND_MODULES: Readonly<Record<string, SoundModuleSpec>> = {
     release: control(.01, 2, .15, "s"), trigger: event, reverse: event, out: output,
   } },
   video: { description: "Audio from a video node", interface: { out: output } },
-  follower: { description: "Follows the incoming audio level", interface: {
+  follower: { description: "Follows incoming audio or a selected video placement", fields: { mode: { kind: "choice", label: "Mode", options: ["level", "play-state"] } }, interface: {
     in: input, attack: control(.002, 1, .02, "s"), release: control(.01, 2, .15, "s"), out: numberOutput,
   } },
   vca: { description: "Controls the gain of incoming audio", interface: {

@@ -31,6 +31,7 @@ export interface SoundOptions {
   context: AudioContext;
   parameters?: ReadonlyMap<string, SoundParameterBinding>;
   nodes?: ReadonlyMap<string, SoundModuleData>;
+  selectedVideo?: (placement: NonNullable<SoundModuleData["videoPlacement"]>) => HTMLVideoElement | undefined;
   video?: (id: string) => HTMLVideoElement | undefined;
   sample: (url: string) => Promise<AudioBuffer>;
   listen?: (event: SoundEvent, fire: () => void) => () => void;
@@ -104,7 +105,7 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
         .filter(([, item]) => item.signal === "control")
         .map(([name, item]) => [name, settings[name] ?? item.default ?? 0])) as Record<string, number>;
       const state = { values, fired: {} };
-      const runtime = factory({ context, id, src: module.src, settings, live: state, sample: options.sample, video: () => options.video?.(id) });
+      const runtime = factory({ context, id, src: module.src, settings, live: state, sample: options.sample, selectedVideo: () => module.videoPlacement && options.selectedVideo?.(module.videoPlacement), video: () => options.video?.(id) });
       cleanup.push(() => runtime.dispose());
       modules.set(id, { spec, runtime, live: state, settings });
       live.set(id, state);

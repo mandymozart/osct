@@ -10,9 +10,10 @@ import { runtimeApi } from "./plugin-runtime";
 import { onAppUi } from "./ui";
 import { numericPassInputs, numericPluginInputs } from "@shared/types/plugin-inputs";
 import { resolveSoundPort } from "@shared/types/sound";
-import type { SoundParameterBinding } from "../audio/sound";
+import type { SoundOptions, SoundParameterBinding } from "../audio/sound";
 import { acquireAudio, type AudioLease } from "../audio/context";
 import type { SoundInstance } from "../audio/sound";
+import { selectedVideoAsset } from "../audio/playback-binding";
 import { soundHoses } from "./sound-hoses";
 import { hitSoundPore, soundNodes, type SoundNode } from "./sound-nodes";
 import { soundModuleSpec, type SoundData, type SoundEvent } from "@shared/types/sound";
@@ -128,6 +129,14 @@ export class SceneSound {
   private buildSound(): void {
     const audio = this.audio;
     if (!audio?.running) return;
+    const selectedVideo: NonNullable<SoundOptions["selectedVideo"]> = placement => {
+      const content = this.host.content;
+      if (!content || content.sceneId !== placement.scene) return;
+      const anchor = content.anchors.find(a => a.target.id === placement.target);
+      const id = anchor && selectedVideoAsset(this.host.entityOf(anchor.target), placement.nodeId);
+      const asset = id && this.host.asset(id);
+      return asset && asset.assetType === "video" ? asset.element : undefined;
+    };
     const sample = (src: string) => audio.sample(contentUrl(src));
     const listen = (source: SoundEvent, fire: () => void) => {
       const core: Record<string, string> = { tap: "targetTapped", found: "targetFound", lost: "targetLost" };
@@ -139,12 +148,12 @@ export class SceneSound {
     };
     try {
       if (!this.experienceSound && this.experienceSoundData) {
-        this.experienceSound = audio.graph(this.experienceSoundData, { sample, listen, parameters: this.pluginInputs(this.experienceSoundData, true) });
+        this.experienceSound = audio.graph(this.experienceSoundData, { sample, listen, selectedVideo, parameters: this.pluginInputs(this.experienceSoundData, true) });
       }
       if (!this.sceneSound && this.sceneSoundData) {
         const nodes = new Map(this.audioNodes.map(node => [node.address, node.module]));
         this.sceneSound = audio.graph(this.sceneSoundData, {
-          sample, listen, nodes, page: true, parameters: this.pluginInputs(this.sceneSoundData),
+          sample, listen, selectedVideo, nodes, page: true, parameters: this.pluginInputs(this.sceneSoundData),
           video: id => {
             const node = this.audioNodes.find(node => node.address === id);
             for (const asset of node?.data.assets ?? []) {
@@ -315,6 +324,9 @@ export class SceneSound {
       const after = data ? soundNodes(targetId, data) : [];
       const sameGraph = before.length === after.length && after.every((node, i) =>
         node.address === before[i].address && node.module.module === before[i].module.module &&
+        node.module.videoPlacement?.scene === before[i].module.videoPlacement?.scene &&
+        node.module.videoPlacement?.target === before[i].module.videoPlacement?.target &&
+        node.module.videoPlacement?.nodeId === before[i].module.videoPlacement?.nodeId &&
         node.module.src === before[i].module.src && node.module.values?.sample === before[i].module.values?.sample);
       if (sameGraph) {
         this.audioNodes = [...this.audioNodes.filter(node => node.target !== targetId), ...after];

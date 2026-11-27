@@ -1,5 +1,6 @@
 import type { Factory } from "./runtime";
 import { clamp, smooth } from "./parameters";
+import { playbackBinding } from "./playback-binding";
 import { sampler } from "./sampler";
 
 export function lfoWave(shape: unknown, phase: number, random: number): number {
@@ -42,20 +43,31 @@ const gain: Factory = ({ context, live }) => {
   };
 };
 
-const follower: Factory = ({ context, live }) => {
+const follower: Factory = ({ context, live, settings, selectedVideo }) => {
+  const binding = playbackBinding(() => selectedVideo?.());
   const analyser = context.createAnalyser();
   analyser.fftSize = 1024;
   const buffer = new Float32Array(analyser.fftSize);
   return {
     input: analyser,
     tick(dt) {
-      analyser.getFloatTimeDomainData(buffer);
-      const rms = Math.sqrt(buffer.reduce((sum, sample) => sum + sample * sample, 0) / buffer.length);
-      const level = clamp(rms * 4, 0, 1);
+      let level: number;
+      if (settings.mode === "play-state") {
+        level = Number(binding.read());
+      } else {
+        binding.clear();
+        analyser.getFloatTimeDomainData(buffer);
+        const rms = Math.sqrt(buffer.reduce((sum, sample) => sum + sample * sample, 0) / buffer.length);
+        level = clamp(rms * 4, 0, 1);
+      }
       const time = level > live.values.out ? live.values.attack : live.values.release;
       live.values.out += (level - live.values.out) * (1 - Math.exp(-dt / time));
     },
-    dispose: () => analyser.disconnect(),
+    hold() {
+      binding.clear();
+      if (settings.mode === "play-state") live.values.out = 0;
+    },
+    dispose() { binding.dispose(); analyser.disconnect(); },
   };
 };
 
