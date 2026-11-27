@@ -1,0 +1,74 @@
+<script lang="ts">
+  import { flushSync } from "svelte";
+  import type { AssignMember } from "#lib/logic/assign-threads";
+  import { isAssignRoute, type RouteSelection } from "#lib/logic/assign-route";
+
+  let {owner, label, members, onedit, onselect}: {
+    owner:string; label:string; members: readonly AssignMember[];
+    onedit:(route:RouteSelection, depth:number|null)=>void;
+    onselect?:(route:RouteSelection|null)=>void;
+  } = $props();
+  let open = $state(false);
+  let selected = $state<RouteSelection|null>(null);
+  let draft = $state<number|null>(null);
+  let dragging = $state(false);
+  let trigger: HTMLButtonElement;
+  let list = $state<HTMLDivElement>();
+  const rows = $derived(members.flatMap(m => isAssignRoute(m.link) ? [{id:m.link.routeId, member:m}] : []));
+  const active = $derived(selected?.owner === owner ? rows.find(r => r.id === selected?.routeId) : undefined);
+  const depth = $derived(draft ?? active?.member.link.depth ?? 1);
+  function select(route:RouteSelection|null) {
+    selected=route; draft=null; dragging=false; onselect?.(route);
+  }
+  $effect(() => { if (selected && !active) select(null); });
+  function toggle() {
+    open=!open;select(null);
+    if (open) {flushSync();list?.querySelector("button")?.focus();}
+  }
+  function commit(value:number) {
+    if (active && selected && Number.isFinite(value) && Math.abs(value)<=1) onedit(selected,value);
+    draft=null;
+  }
+  function cancel() { dragging=false; draft=null; }
+  function escape(e:KeyboardEvent) {
+    if(e.key!=="Escape")return;
+    e.stopPropagation();
+    if(dragging || draft!==null){cancel();return;}
+    open=false;select(null);trigger.focus();
+  }
+  function remove() {
+    if(!selected || !active)return;
+    onedit(selected,null);select(null);flushSync();
+    (list?.querySelector("button") ?? trigger)?.focus();
+  }
+</script>
+
+<button type="button" bind:this={trigger} aria-expanded={open} onclick={toggle}>{label}</button>
+{#if open}
+  <div bind:this={list} role="group" aria-label="Assign routes">
+    {#each rows as row, index (row.id)}
+      <button type="button" onkeydown={escape} aria-pressed={active?.id===row.id} onclick={()=>select({owner,routeId:row.id})}>
+        {index+1}. {row.member.source.at} · {row.member.source.item} → {row.member.link.to.at} · {row.member.link.to.item}
+      </button>
+    {/each}
+    {#if active}
+      <label>Depth
+        <input type="range" min="-1" max="1" step="0.01" value={depth}
+          onpointerdown={e=>{dragging=true;draft=depth;e.currentTarget.setPointerCapture(e.pointerId);}}
+          oninput={e=>{if(dragging)draft=e.currentTarget.valueAsNumber;}}
+          onpointerup={()=>{if(dragging && draft!==null){dragging=false;commit(draft);}}}
+          onpointercancel={cancel} onlostpointercapture={cancel}
+          onkeydown={e=>{
+            if(e.key==="Escape"){escape(e);return;}
+            if(e.key==="Home" || e.key==="End"){e.preventDefault();commit(e.key==="Home"?-1:1);return;}
+            const step=e.key==="ArrowRight" || e.key==="ArrowUp" ? .01 : e.key==="ArrowLeft" || e.key==="ArrowDown" ? -.01 : 0;
+            if(step){e.preventDefault();commit(Math.max(-1,Math.min(1,Math.round((depth+step)*100)/100)));}
+          }} />
+      </label>
+      <label>Signed depth
+        <input type="number" onkeydown={escape} min="-1" max="1" step="0.01" value={depth} onchange={e=>commit(e.currentTarget.valueAsNumber)} />
+      </label>
+      <button type="button" onkeydown={escape} onclick={remove}>Remove</button>
+    {/if}
+  </div>
+{/if}
