@@ -1,3 +1,4 @@
+import { vibrationPattern } from "./vibration-pattern";
 import type { NodeTypeSpec } from "./node-types";
 import { isObject } from "../guards/primitives";
 
@@ -43,7 +44,7 @@ export interface SoundModuleSpec extends Pick<NodeTypeSpec, "src"> {
   description: string;
   label?: string;
   displays?: Record<string, SampleWaveformDisplay>;
-  fields?: Record<string, { kind: "audio" | "toggle" | "choice"; label: string; options?: string[] }>;
+  fields?: Record<string, { kind: "audio" | "toggle" | "choice" | "vibrationPattern"; label: string; options?: string[] }>;
   interface: Record<string, InterfaceItem>;
 }
 export interface SoundPore {
@@ -155,8 +156,9 @@ export function soundSpecProblems(type: string, spec: unknown): string[] {
     }
   }
   if (spec.src !== undefined && spec.src !== "audio") return ["A sound module source must take audio"];
-  if (spec.fields !== undefined && (!isObject(spec.fields) || Object.values(spec.fields).some(field =>
-    !isObject(field) || typeof field.label !== "string" || !["audio","toggle","choice"].includes(String(field.kind)) ||
+  if (spec.fields !== undefined && (!isObject(spec.fields) || Object.entries(spec.fields).some(([key,field]) =>
+    !isObject(field) || typeof field.label !== "string" || !["audio","toggle","choice","vibrationPattern"].includes(String(field.kind)) ||
+    (field.kind === "vibrationPattern" && (key !== "pattern" || !field.label || Object.keys(field).some(k => k !== "label" && k !== "kind"))) ||
     (field.kind === "choice" && (!Array.isArray(field.options) || !field.options.length || !field.options.every(v => typeof v === "string")))))) return ["Invalid sound fields"];
   if (spec.displays !== undefined) {
     if (!isObject(spec.displays)) return ["Invalid sound displays"];
@@ -212,6 +214,10 @@ export function soundModuleProblems(value: unknown, at: string, meshes?: Readonl
       // Saved samplers from before src was declared kept the file in values.sample.
       if (spec.src === "audio" && name === "sample" && text(setting)) continue;
       const field = spec.fields?.[name];
+      if (field?.kind === "vibrationPattern") {
+        if (!vibrationPattern({pattern:setting})) problems.push(`${at}.values.${name}: invalid vibration pattern`);
+        continue;
+      }
       if (field?.kind === "audio" && text(setting)) continue;
       if (field?.kind === "choice" && typeof setting === "string" && field.options?.includes(setting)) continue;
       if (field?.kind === "toggle" && typeof setting === "boolean") continue;

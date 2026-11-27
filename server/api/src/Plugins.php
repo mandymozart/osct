@@ -207,6 +207,13 @@ final class Plugins
             if (!preg_match('/^[a-z][a-zA-Z0-9]*$/D', (string) $type) || !$spec instanceof stdClass || !(($spec->interface ?? null) instanceof stdClass)) {
                 throw new ApiError(400, 'invalid-registration', 'Invalid recorded sound Interface.');
             }
+            foreach ($spec->fields ?? [] as $name => $field) {
+                if (($field->kind ?? null) !== 'vibrationPattern') continue;
+                if ($name !== 'pattern' || !is_string($field->label ?? null) || $field->label === ''
+                    || array_diff(array_keys(get_object_vars($field)), ['kind', 'label'])) {
+                    throw new ApiError(400, 'invalid-registration', 'Invalid vibration pattern field descriptor.');
+                }
+            }
         }
         $record = get_object_vars($body->soundModules) === [] ? null : Editor::encode((object) [
             'sourceRevision' => $revision, 'codeHash' => $body->codeHash, 'soundModules' => $body->soundModules,

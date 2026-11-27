@@ -631,7 +631,7 @@ export interface SoundModuleSpec extends Pick<NodeTypeSpec, "src"> {
 	label?: string;
 	displays?: Record<string, SampleWaveformDisplay>;
 	fields?: Record<string, {
-		kind: "audio" | "toggle" | "choice";
+		kind: "audio" | "toggle" | "choice" | "vibrationPattern";
 		label: string;
 		options?: string[];
 	}>;
