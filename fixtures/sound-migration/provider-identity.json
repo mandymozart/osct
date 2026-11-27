@@ -18,6 +18,69 @@
     },
     {
       "input": {
+        "schema": "6.7",
+        "type": "librarySampler",
+        "sourceFile": "fixtures/sound-lab/plugins/sampler/index.ts",
+        "sourceCommit": "1dcf903ce71cb42c6025e71177822314c0bc9501",
+        "rawSha256": "d80c0b0c0f5c1581b3c5688a9dbf82d8623b06ca3e1e321e3a9b2942e18fc21c",
+        "ownershipEvidence": "verified-original"
+      },
+      "expected": {
+        "action": "map",
+        "bundle": "osct",
+        "item": "sampler",
+        "runtimeType": "sampler",
+        "compatProfile": "sampler-v1-4s",
+        "boundsSeconds": [
+          0.05,
+          4
+        ]
+      }
+    },
+    {
+      "input": {
+        "schema": "6.8",
+        "type": "librarySampler",
+        "sourceFile": "fixtures/sound-lab/plugins/sampler/index.ts",
+        "sourceCommit": "bd7bf90fcb2d6139e65e66145008da3f92806a29",
+        "rawSha256": "ca155bd4a7c2e7380299bec5ce54392051970761ce8b0c07086f02b2224fed00",
+        "ownershipEvidence": "verified-original"
+      },
+      "expected": {
+        "action": "map",
+        "bundle": "osct",
+        "item": "sampler",
+        "runtimeType": "sampler",
+        "compatProfile": "sampler-v1-4s",
+        "boundsSeconds": [
+          0.05,
+          4
+        ]
+      }
+    },
+    {
+      "input": {
+        "schema": "6.9",
+        "type": "librarySampler",
+        "sourceFile": "fixtures/sound-lab/plugins/sampler/index.ts",
+        "sourceCommit": "25b328bde9718c6baa739a14d1e4a3658f2d6344",
+        "rawSha256": "ca155bd4a7c2e7380299bec5ce54392051970761ce8b0c07086f02b2224fed00",
+        "ownershipEvidence": "verified-original"
+      },
+      "expected": {
+        "action": "map",
+        "bundle": "osct",
+        "item": "sampler",
+        "runtimeType": "sampler",
+        "compatProfile": "sampler-v1-4s",
+        "boundsSeconds": [
+          0.05,
+          4
+        ]
+      }
+    },
+    {
+      "input": {
         "schema": "6.10",
         "type": "librarySampler",
         "sourceFile": "fixtures/sound-lab/plugins/sampler/index.ts",
@@ -29,7 +92,11 @@
         "action": "map",
         "bundle": "osct",
         "item": "sampler",
-        "runtimeType": "sampler"
+        "runtimeType": "sampler",
+        "boundsSeconds": [
+          0.05,
+          60
+        ]
       }
     },
     {
@@ -203,6 +270,52 @@
       },
       "expected": {
         "action": "reject-before-writes"
+      }
+    },
+    {
+      "input": {
+        "schema": "6.5",
+        "type": "librarySampler",
+        "sourceFile": "fixtures/sound-lab/plugins/sampler/index.ts",
+        "sourceCommit": "0e9c236d690205ec614e24ed1cc69f25eb928be0",
+        "rawSha256": "28351cd76ef49247b058939f780e45b3f842335cc05dc57da64a6ff6409cde0f",
+        "ownershipEvidence": "verified-original"
+      },
+      "expected": {
+        "action": "map",
+        "bundle": "osct",
+        "item": "sampler",
+        "runtimeType": "sampler",
+        "boundsSeconds": [
+          0.05,
+          60
+        ]
+      }
+    },
+    {
+      "input": {
+        "schema": "6.5",
+        "type": "librarySampler",
+        "sourceFile": "fixtures/sound-lab/plugins/sampler/index.ts",
+        "sourceCommit": "0e9c236d690205ec614e24ed1cc69f25eb928be0",
+        "rawSha256": "28351cd76ef49247b058939f780e45b3f842335cc05dc57da64a6ff6409cde0f",
+        "ownershipEvidence": "project-owned"
+      },
+      "expected": {
+        "action": "preserve-project"
+      }
+    },
+    {
+      "input": {
+        "schema": "6.5",
+        "type": "librarySampler",
+        "sourceFile": "fixtures/sound-lab/plugins/sampler/index.ts",
+        "sourceCommit": "0e9c236d690205ec614e24ed1cc69f25eb928be0",
+        "rawSha256": "28351cd76ef49247b058939f780e45b3f842335cc05dc57da64a6ff6409cde0f",
+        "ownershipEvidence": "unresolved"
+      },
+      "expected": {
+        "action": "block"
       }
     }
   ],

@@ -8,6 +8,7 @@
   "targetType": "sampler",
   "profiles": [
     {
+      "id": "builtin4",
       "origin": "builtin",
       "compatProfile": "sampler-v1-4s",
       "boundsSeconds": [
@@ -16,7 +17,26 @@
       ]
     },
     {
+      "id": "portable4",
       "origin": "librarySampler",
+      "ownershipEvidence": "verified-original",
+      "rawSha256": [
+        "d80c0b0c0f5c1581b3c5688a9dbf82d8623b06ca3e1e321e3a9b2942e18fc21c",
+        "ca155bd4a7c2e7380299bec5ce54392051970761ce8b0c07086f02b2224fed00"
+      ],
+      "boundsSeconds": [
+        0.05,
+        4
+      ],
+      "compatProfile": "sampler-v1-4s"
+    },
+    {
+      "id": "portable60",
+      "origin": "librarySampler",
+      "ownershipEvidence": "verified-original",
+      "rawSha256": [
+        "28351cd76ef49247b058939f780e45b3f842335cc05dc57da64a6ff6409cde0f"
+      ],
       "boundsSeconds": [
         0.05,
         60
@@ -24,8 +44,9 @@
     }
   ],
   "expectedOrder": [
-    "builtin",
-    "librarySampler"
+    "builtin4",
+    "portable4",
+    "portable60"
   ],
   "ticks": [
     {
@@ -34,7 +55,18 @@
       ],
       "expectedSeconds": [
         2.7875,
+        2.7875,
         16.7875
+      ],
+      "releaseThresholdSeconds": [
+        2.7875,
+        2.7875,
+        16.7875
+      ],
+      "bufferStopSeconds": [
+        2.9375,
+        2.9375,
+        16.9375
       ]
     },
     {
@@ -47,7 +79,18 @@
       ],
       "expectedSeconds": [
         2.3,
+        2.3,
         2.3
+      ],
+      "releaseThresholdSeconds": [
+        2.3,
+        2.3,
+        2.3
+      ],
+      "bufferStopSeconds": [
+        2.45,
+        2.45,
+        2.45
       ]
     },
     {
@@ -57,7 +100,18 @@
       ],
       "expectedSeconds": [
         4,
+        4,
         60
+      ],
+      "releaseThresholdSeconds": [
+        4,
+        4,
+        60
+      ],
+      "bufferStopSeconds": [
+        4.15,
+        4.15,
+        60.15
       ]
     },
     {
@@ -66,7 +120,18 @@
       ],
       "expectedSeconds": [
         2.195,
+        2.195,
         7.795
+      ],
+      "releaseThresholdSeconds": [
+        2.195,
+        2.195,
+        7.795
+      ],
+      "bufferStopSeconds": [
+        2.345,
+        2.345,
+        7.945
       ]
     },
     {
@@ -79,7 +144,18 @@
       ],
       "expectedSeconds": [
         0.05,
+        0.05,
         0.05
+      ],
+      "releaseThresholdSeconds": [
+        0.05,
+        0.05,
+        0.05
+      ],
+      "bufferStopSeconds": [
+        0.2,
+        0.2,
+        0.2
       ]
     },
     {
@@ -88,8 +164,32 @@
       ],
       "expectedSeconds": [
         1.8,
+        1.8,
         1.8
+      ],
+      "releaseThresholdSeconds": [
+        1.8,
+        1.8,
+        1.8
+      ],
+      "bufferStopSeconds": [
+        1.95,
+        1.95,
+        1.95
       ]
     }
-  ]
+  ],
+  "assertAt": [
+    "legacy-before-conversion",
+    "converted",
+    "saved-and-reloaded"
+  ],
+  "playback": {
+    "pitchSemitones": 0,
+    "playbackRate": 1,
+    "releaseSeconds": 0.15,
+    "startFraction": 0,
+    "reverse": false,
+    "trigger": "one fresh voice per resolved tick, controls held constant throughout playback"
+  }
 }
