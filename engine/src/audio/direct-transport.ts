@@ -80,3 +80,5 @@ export function scopedSound(call?: BoundOperation) {
   };
   return { play: (address: string) => invoke("play", address), stop: (address: string) => invoke("stop", address) };
 }
+
+export type MountedSoundOwner = ReturnType<DirectSoundTransport["mountScene"]>;

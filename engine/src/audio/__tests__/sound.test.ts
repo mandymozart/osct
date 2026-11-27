@@ -1,8 +1,11 @@
-import { installPlugin, uninstallPlugin } from "../../scene/plugins";
+import { Group } from "three";
+import { applyLogic } from "../../scene/behaviour";
+import { runtimeApi } from "../../scene/plugin-runtime";
+import { applyComponents, installPlugin, uninstallPlugin } from "../../scene/plugins";
 import { describe, expect, it, vi } from "vitest";
 import { controlMapping } from "../control-mapping";
 import { ReaderVisits } from "../../scene/reader-visits";
-import { DirectSoundTransport, transportInlet, type ProviderSpec } from "../direct-transport";
+import { DirectSoundTransport, scopedSound, transportInlet, type ProviderSpec } from "../direct-transport";
 import { applySound, inletValue, lfoWave } from "../sound";
 
 function mockAudio() {
@@ -269,5 +272,64 @@ it("refuses invalid provider capabilities and broken aliases during author valid
     const compounds = { loop: { members: [...members], interface: { go: { at: target, item: "go" } } } };
     expect(() => transportInlet({ ...ports, compoundTransport, compounds }, "loop", "play", "scene:loop"))
       .toThrow(/invalid compound alias/);
+  }
+});
+
+it("runs a candidate scene rule and mounted component through the same active graph", () => {
+  const visits = new ReaderVisits();
+  const calls: string[] = [];
+  const spec: ProviderSpec = {
+    description: "One-shot", transport: { play: "strike" }, interface: { strike: { signal: "event" } },
+  };
+  let destination = "scene:first";
+  let componentSound: ReturnType<typeof scopedSound> | undefined;
+  installPlugin("consumerProof", { register(api) {
+    api.registerSoundModule("candidateBell", spec, ({ id }) => ({ fire(item) { calls.push(id + "." + item); }, dispose() {} }));
+    api.registerSoundModule("legacyBell", { description: "Legacy", interface: spec.interface },
+      () => ({ fire() { calls.push("legacy"); }, dispose() {} }));
+    api.registerComponent("bellPlayer", { description: "Fixture callback", params: {} }, context => {
+      componentSound = (context as typeof context & { sound: ReturnType<typeof scopedSound> }).sound;
+      return { onTap() { componentSound!.play(destination); } };
+    });
+  } });
+  visits.enter("A");
+  const graph = applySound({ modules: { first: { module: "candidateBell" }, second: { module: "candidateBell" },
+    old: { module: "legacyBell" } }, links: [] }, mockAudio());
+  const owner = new DirectSoundTransport().mountScene(graph, visits);
+  const object = new Group();
+  const parts = applyComponents({ object, placed: object, children: [], target: {
+    id: "poster", entryId: "entry", sceneId: "A", imageSrc: "",
+  }, node: { type: "group", assets: [], components: [{ type: "bellPlayer" }] } }, owner).parts;
+  const node = vi.fn(() => ({}));
+  const logic = applyLogic([{ on: "audition", when: null, do: [{ action: "sound", address: "scene:first" }] }],
+    { home: "scene", sceneId: "A", node, sound: scopedSound(owner.bind(() => true)) });
+  const events = runtimeApi("fixture").events;
+  const unexpected = vi.fn();
+  const off = events.on("strike", unexpected);
+  const diagnostic = vi.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    events.emit("audition");
+    expect(calls).toEqual(["first.strike"]);
+    parts[0].onTap?.();
+    expect(calls).toEqual(["first.strike", "first.strike"]);
+    expect(node).not.toHaveBeenCalled();
+    expect(unexpected).not.toHaveBeenCalled();
+    destination = "scene:old";
+    expect(() => parts[0].onTap?.()).toThrow(/play scene:old: no declared play inlet/);
+    expect(() => componentSound!.stop("scene:first")).toThrow(/no declared stop inlet/);
+    logic.tune([{ on: "audition", when: null, do: [{ action: "sound", address: destination }] }]);
+    events.emit("audition");
+    expect(String(diagnostic.mock.lastCall?.[1])).toContain("play scene:old");
+    visits.enter("B");
+    visits.enter("A");
+    destination = "scene:first";
+    expect(() => parts[0].onTap?.()).toThrow(/retired caller/);
+    events.emit("audition");
+    expect(String(diagnostic.mock.lastCall?.[1])).toContain("retired caller");
+    expect(calls).toHaveLength(2);
+    expect(graph.live.get("second")!.fired).toEqual({});
+  } finally {
+    diagnostic.mockRestore(); off(); logic.dispose(); parts.forEach(part => part.dispose?.());
+    owner.retire(); visits.dispose(); graph.dispose(); uninstallPlugin("consumerProof");
   }
 });

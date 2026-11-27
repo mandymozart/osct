@@ -41,6 +41,7 @@ import {
 } from "../types/index";
 import { contentUrl } from "../content/game-config";
 import { type LoadedAsset, loadGltf } from "./assets";
+import { scopedSound, type MountedSoundOwner } from "../audio/direct-transport";
 import { dropPluginListeners, nextRun, type PluginEvents, type PluginProgress, type PluginScene, type PluginVars, runtimeApi } from "./plugin-runtime";
 import { type PassFactory, passRegistration, registeredPassTypes, registerPass, unregisterPassesOf } from "./post/registry";
 import { deleteMaterialRegistration, type MaterialBuild, materialRegistration, setMaterialRegistration } from "./materials";
@@ -311,7 +312,7 @@ export interface PluginModule {
   default?: (api: PluginApi) => void;
 }
 
-interface ComponentRegistration { plugin: string; spec: ComponentSpec; apply: ComponentApply }
+interface ComponentRegistration { plugin: string; registered: () => boolean; spec: ComponentSpec; apply: ComponentApply }
 interface LayerRegistration { plugin: string; spec: ComponentSpec; layer: LayerDefinition }
 interface PassRegistrationStaged { spec: PassSpec; factory: PassFactory }
 interface AppearanceStaged { spec: AppearanceSpec; factory: AppearanceFactory }
@@ -478,7 +479,7 @@ export const installPlugin = (id: string, module: PluginModule): void => {
     registerComponent: (type, spec, apply) => {
       check(type, spec);
       if (typeof apply !== "function") throw new PluginError(id, `${id}: ${type} needs an apply(context) function`);
-      staged.components.set(type, { plugin: id, spec, apply: apply as ComponentApply });
+      staged.components.set(type, { plugin: id, registered: registrationLifetime(id, api), spec, apply: apply as ComponentApply });
     },
     registerLayer: (type, spec, layer) => {
       check(type, spec);
@@ -813,16 +814,19 @@ export const unknownComponentTypes = (node: EntityData, builtIn: readonly string
  */
 export const applyComponents = (
   context: Omit<ComponentContext, "params" | "three" | "emit">,
+  candidateSoundOwner?: MountedSoundOwner,
 ): { parts: ComponentInstance[]; types: string[]; tune(node: EntityData): boolean; act(verb: string): boolean } => {
   const applied = pluginComponentsOf(context.node);
   // Texture parameters arrive as three.js textures; each component's go with it
   const resolved = applied.map(({ registration, params, data }) => resolveTextures(registration.spec.params, params, `${data.type} on ${context.target.id}`));
   const parts = applied.map(({ registration, data }, i): ComponentInstance => {
     const textures = resolved[i];
+    let mounted = true;
+    const sound = candidateSoundOwner && scopedSound(candidateSoundOwner.bind(() => mounted && registration.registered()));
     let part: ComponentInstance;
     let feedbacks: OwnedFeedbacks | null = null;
     try {
-      [part, feedbacks] = collectFeedbacks(() => registration.apply({ ...context, params: textures.values, three: THREE, emit: specEmitter(registration.plugin, registration.spec, context.target, data.type) }) ?? {});
+      [part, feedbacks] = collectFeedbacks(() => registration.apply({ ...context, ...(sound && { sound }), params: textures.values, three: THREE, emit: specEmitter(registration.plugin, registration.spec, context.target, data.type) }) ?? {});
       // The component's feedback buffers pause with the node's object and go with it
       feedbacks.own(context.object);
     } catch (error) {
@@ -830,7 +834,7 @@ export const applyComponents = (
       part = {};
     }
     const owned = feedbacks;
-    if (!Object.values(textures.values).some(value => value instanceof THREE.Texture) && !owned?.count) return part;
+    if (!sound && !Object.values(textures.values).some(value => value instanceof THREE.Texture) && !owned?.count) return part;
     return {
       ...part,
       update: delta => {
@@ -838,6 +842,7 @@ export const applyComponents = (
         part.update?.(delta);
       },
       dispose: () => {
+        mounted = false;
         part.dispose?.();
         owned?.dispose();
         textures.dispose();
