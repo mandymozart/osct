@@ -634,6 +634,12 @@ export interface SoundModuleSpec extends Pick<NodeTypeSpec, "src"> {
 		kind: "audio" | "toggle" | "choice";
 		label: string;
 		options?: string[];
+	} | {
+		kind: "number";
+		label: string;
+		min: number;
+		max: number;
+		default: number;
 	}>;
 	interface: Record<string, InterfaceItem>;
 }
