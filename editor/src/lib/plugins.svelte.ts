@@ -181,6 +181,11 @@ export const JOURNAL_LINES = 100;
  * A Run also reports a node type of the plugin that did not build on the stage (its error, as a Run's), and switches a
  * node made code (`pending`) once its type builds – until then the node keeps its old type on the stage.
  */
+async function executableHash(code: string): Promise<string> {
+  const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(code));
+  return Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, "0")).join("");
+}
+
 class Plugins {
   experienceId = $state<string | null>(null);
   /** The sources stored for the experience */
@@ -321,8 +326,7 @@ class Plugins {
     const saved = await this.readStored(experienceId, id);
     if (filesKey(saved.files) !== filesKey(files)) return;
     if (!saved.sourceRevision) throw new Error("The server cannot record sound Interfaces for these files.");
-    const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(code));
-    const hash = Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, "0")).join("");
+    const hash = await executableHash(code);
     const { usages } = await recordPluginSound(experienceId, id, saved.sourceRevision, hash, ran.soundModules ?? {});
     if (this.experienceId === experienceId) {
       this.stored = this.stored.map(row => row.id === id ? { ...row, usages, soundModules: names, hasSoundRecord: names.length > 0 } : row);
@@ -374,7 +378,7 @@ class Plugins {
       let loaded = 0;
       /** The source the stage stopped answering at: the rest wait (the stage is likely still in it) */
       let stuck: string | null = null;
-      for (const { id } of this.stored) {
+      for (const { id, factoryCodeHash } of this.stored) {
         if (stuck) {
           this.status.set(id, { state: "failed", error: `not loaded – the stage stopped answering at ${stuck}` });
           continue;
@@ -396,6 +400,10 @@ class Plugins {
           if ("error" in result) {
             this.status.set(id, { state: "failed", error: buildErrorText(result.error) });
             continue;
+          }
+          if (factoryCodeHash) {
+            const actual = await executableHash(result.code);
+            if (actual !== factoryCodeHash) throw new Error("Compiled source differs from the installed factory executable.");
           }
           this.bundleSize.set(id, new TextEncoder().encode(result.code).length);
           writeHung(experienceId, id);
@@ -496,10 +504,15 @@ class Plugins {
    * whose saved version moved is read and run on the stage again, one that is gone leaves the stage; the Code tab's open
    * plugin follows unless it holds unsaved edits.
    */
-  async afterRevert(experienceId: string, stage: RunStage | null): Promise<void> {
-    const before = new Map(this.stored.map(p => [p.id, `${p.updatedAt}|${p.size}`]));
+  async afterRevert(experienceId: string, stage: RunStage | null, check: () => Promise<Map<string, string>>): Promise<void> {
+    const before = new Map(this.stored.map(p => [p.id, `${p.updatedAt}|${p.size}|${p.sourceRevision ?? ""}|${p.updatedBy ?? ""}`]));
     await this.load(experienceId);
-    const now = new Map(this.stored.map(p => [p.id, `${p.updatedAt}|${p.size}`]));
+    const now = new Map(this.stored.map(p => [p.id, `${p.updatedAt}|${p.size}|${p.sourceRevision ?? ""}|${p.updatedBy ?? ""}`]));
+    if (stage) {
+      const declined = await check();
+      this.declined.clear();
+      declined.forEach((why, id) => this.declined.set(id, why));
+    }
     let changed = false;
     for (const id of before.keys()) {
       if (now.has(id)) continue;
@@ -518,9 +531,21 @@ class Plugins {
       changed = true;
       if (this.code.open === id && !this.code.unsaved) this.code.load(files, true, origin);
       if (!stage) continue;
+      const skipped = this.declined.get(id);
+      if (skipped) {
+        uninstallPlugin(id);
+        this.status.set(id, { state: "skipped", error: skipped });
+        continue;
+      }
       const result = await buildPlugin(files, id);
       if ("error" in result) {
         this.status.set(id, { state: "failed", error: buildErrorText(result.error) });
+        continue;
+      }
+      const expected = this.stored.find(row => row.id === id)?.factoryCodeHash;
+      if (expected && await executableHash(result.code) !== expected) {
+        uninstallPlugin(id);
+        this.status.set(id, { state: "failed", error: "Compiled source differs from the installed factory executable." });
         continue;
       }
       const ran = await stage.runPlugin(id, result.code);

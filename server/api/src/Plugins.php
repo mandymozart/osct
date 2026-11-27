@@ -47,7 +47,8 @@ final class Plugins
         Editor::user();
         Experiences::exists($experienceId);
         $plugins = [];
-        $rows = Db::run('SELECT p.id, p.source, p.files_json, p.origin_json, p.sound_record_json, p.updated_at, u.email FROM plugins p LEFT JOIN users u ON u.id = p.updated_by WHERE p.experience_id = :experience ORDER BY p.id', ['experience' => $experienceId])->fetchAll();
+        $rows = Db::run('SELECT p.id, p.source, p.files_json, p.origin_json, p.sound_record_json, p.factory_lineage_json, p.updated_at, u.email FROM plugins p LEFT JOIN users u ON u.id = p.updated_by WHERE p.experience_id = :experience ORDER BY p.id', ['experience' => $experienceId])->fetchAll();
+        $factory = FactoryPlugins::verifiedExecutables($experienceId, $rows);
         $texts = $rows ? self::draftTexts($experienceId) : [];
         foreach ($rows as $row) {
             $files = self::filesOf($row);
@@ -56,6 +57,8 @@ final class Plugins
             $plugins[] = [
                 'id' => $row['id'], 'size' => self::bytes($files), 'fileCount' => count($files), 'origin' => self::originOf($row),
                 'usages' => count(self::uses($texts, $registers)),
+                ...($row['factory_lineage_json'] !== null ? ['sourceRevision' => self::revision($row)] : []),
+                ...(isset($factory[$row['id']]) ? ['factoryCodeHash' => $factory[$row['id']]] : []),
                 'soundModules' => $current ? $registers['soundModules'] : [],
                 'hasSoundRecord' => $row['sound_record_json'] !== null,
                 'updatedAt' => Editor::iso((int) $row['updated_at']), 'updatedBy' => $row['email'],
@@ -117,10 +120,8 @@ final class Plugins
         if (!preg_match('/^' . self::ID . '$/', $pluginId)) {
             throw new ApiError(400, 'invalid-plugin', "\"$name\" gives no plugin id (1–40 lower-case letters, digits or -, starting with a letter) – send ?id=.");
         }
-        if (Db::value('SELECT id FROM plugins WHERE experience_id = :experience AND id = :id', ['experience' => $experienceId, 'id' => $pluginId]) !== null) {
-            throw new ApiError(409, 'plugin-exists', "The plugin $pluginId exists – replace its source (PUT …/plugins/$pluginId/file) or send another ?id=.", ['plugin' => $pluginId]);
-        }
-        self::store($experienceId, $pluginId, [['name' => self::ENTRY, 'text' => self::fileSource($name, $extension)]], $user);
+        $files = [['name' => self::ENTRY, 'text' => self::fileSource($name, $extension)]];
+        self::store($experienceId, $pluginId, $files, $user, createOnly: true);
         Http::json(201, ['plugin' => self::summary(self::row($experienceId, $pluginId))]);
     }
 
@@ -159,16 +160,19 @@ final class Plugins
     {
         $user = Editor::user();
         Experiences::exists($experienceId);
-        $row = self::row($experienceId, $pluginId);
-        $files = self::filesOf($row);
-        $usages = self::uses(self::draftTexts($experienceId), self::inventory($row));
-        if ($usages && ($_GET['force'] ?? '') !== '1') {
-            throw new ApiError(409, 'plugin-in-use', 'The draft uses what the plugin registers – remove the uses first, or force the delete.', ['usages' => $usages]);
-        }
-        Db::transaction(function () use ($experienceId, $pluginId, $files, $user) {
+        Db::transaction(function () use ($experienceId, $pluginId, $user) {
+            FactoryPlugins::lock($experienceId);
+            FactoryPlugins::requireEditable($experienceId, $pluginId);
+            $row = self::row($experienceId, $pluginId);
+            $files = self::filesOf($row);
+            $usages = self::uses(self::draftTexts($experienceId), self::inventory($row));
+            if ($usages && ($_GET['force'] ?? '') !== '1') {
+                throw new ApiError(409, 'plugin-in-use', 'The draft uses what the plugin registers – remove the uses first, or force the delete.', ['usages' => $usages]);
+            }
             Db::run('DELETE FROM plugins WHERE experience_id = :experience AND id = :id', ['experience' => $experienceId, 'id' => $pluginId]);
             Experiences::touchExperience($experienceId);
-            Experiences::recordChange($experienceId, $user, 'plugin', $pluginId, Editor::encode($files), 'null');
+            $change = Experiences::recordChange($experienceId, $user, 'plugin', $pluginId, Editor::encode($files), 'null');
+            FactoryPlugins::rememberLineage($change, $row['factory_lineage_json'] ?? null);
         });
         Http::json(204, null);
     }
@@ -198,25 +202,30 @@ final class Plugins
     {
         Editor::user();
         $body = Editor::body();
-        $row = self::row($experienceId, $pluginId);
-        $revision = self::revision($row);
-        if (($body->sourceRevision ?? null) !== $revision) throw new ApiError(409, 'stale-sound-registration', 'The saved plugin changed. Run the saved files again.');
-        if (!is_string($body->codeHash ?? null) || !preg_match('/^[a-f0-9]{64}$/D', $body->codeHash)
-            || !(($body->soundModules ?? null) instanceof stdClass)) throw new ApiError(400, 'invalid-registration', 'Expected the compiled SHA-256 digest and recorded sound Interfaces.');
-        foreach ($body->soundModules as $type => $spec) {
-            if (!preg_match('/^[a-z][a-zA-Z0-9]*$/D', (string) $type) || !$spec instanceof stdClass || !(($spec->interface ?? null) instanceof stdClass)) {
-                throw new ApiError(400, 'invalid-registration', 'Invalid recorded sound Interface.');
-            }
-        }
-        $record = get_object_vars($body->soundModules) === [] ? null : Editor::encode((object) [
-            'sourceRevision' => $revision, 'codeHash' => $body->codeHash, 'soundModules' => $body->soundModules,
-        ]);
-        if (($row['sound_record_json'] ?? null) !== $record) {
-            Db::run('UPDATE plugins SET sound_record_json = :record WHERE experience_id = :experience AND id = :id AND updated_at = :updated',
-                ['record' => $record, 'experience' => $experienceId, 'id' => $pluginId, 'updated' => $row['updated_at']]);
+        $row = Db::transaction(function () use ($experienceId, $pluginId, $body) {
+            FactoryPlugins::lock($experienceId);
             $row = self::row($experienceId, $pluginId);
-            if (self::revision($row) !== $revision || $row['sound_record_json'] !== $record) throw new ApiError(409, 'stale-sound-registration', 'The plugin changed during registration.');
-        }
+            $revision = self::revision($row);
+            if (($body->sourceRevision ?? null) !== $revision) throw new ApiError(409, 'stale-sound-registration', 'The saved plugin changed. Run the saved files again.');
+            if (!is_string($body->codeHash ?? null) || !preg_match('/^[a-f0-9]{64}$/D', $body->codeHash)
+                || !(($body->soundModules ?? null) instanceof stdClass)) throw new ApiError(400, 'invalid-registration', 'Expected the compiled SHA-256 digest and recorded sound Interfaces.');
+            foreach ($body->soundModules as $type => $spec) {
+                if (!preg_match('/^[a-z][a-zA-Z0-9]*$/D', (string) $type) || !$spec instanceof stdClass || !(($spec->interface ?? null) instanceof stdClass)) {
+                    throw new ApiError(400, 'invalid-registration', 'Invalid recorded sound Interface.');
+                }
+            }
+            $record = get_object_vars($body->soundModules) === [] ? null : Editor::encode((object) [
+                'sourceRevision' => $revision, 'codeHash' => $body->codeHash, 'soundModules' => $body->soundModules,
+            ]);
+            if (FactoryPlugins::checkReport($experienceId, $row, $body)) return $row;
+            if (($row['sound_record_json'] ?? null) !== $record) {
+                Db::run('UPDATE plugins SET sound_record_json = :record WHERE experience_id = :experience AND id = :id AND updated_at = :updated',
+                    ['record' => $record, 'experience' => $experienceId, 'id' => $pluginId, 'updated' => $row['updated_at']]);
+                $row = self::row($experienceId, $pluginId);
+                if (self::revision($row) !== $revision || $row['sound_record_json'] !== $record) throw new ApiError(409, 'stale-sound-registration', 'The plugin changed during registration.');
+            }
+            return $row;
+        });
         Http::json(200, ['usages' => count(self::uses(self::draftTexts($experienceId), self::inventory($row)))]);
     }
 
@@ -265,11 +274,13 @@ final class Plugins
      */
     public static function replaceText(string $experienceId, string $from, string $to, array $user): int
     {
+        FactoryPlugins::lock($experienceId);
         $count = 0;
         foreach (Db::run('SELECT * FROM plugins WHERE experience_id = :experience', ['experience' => $experienceId])->fetchAll() as $row) {
             $files = self::filesOf($row);
             $next = array_map(static fn(array $file): array => ['name' => $file['name'], 'text' => str_replace($from, $to, $file['text'])], $files);
             if ($next === $files) continue;
+            foreach ($files as $i => $file) if ($next[$i] !== $file) FactoryPlugins::requireEditable($experienceId, $row['id'], $file['name']);
             self::write($experienceId, (string) $row['id'], $row, $next, $user, false);
             $count++;
         }
@@ -467,10 +478,18 @@ final class Plugins
      * New files of a plugin (new or not) in one transaction, the experience touched and the change recorded. `$origin`:
      * false keeps the link, null unlinks, { folder } links it (who and when: this save)
      */
-    private static function store(string $experienceId, string $pluginId, array $files, array $user, array|null|false $origin = false): void
+    public static function saveInstalled(FactoryInstaller $authority, string $experienceId, string $pluginId, array $files, array $user): void
     {
-        Db::transaction(function () use ($experienceId, $pluginId, $files, $user, $origin) {
+        self::store($experienceId, $pluginId, $files, $user, authority: $authority);
+    }
+
+    private static function store(string $experienceId, string $pluginId, array $files, array $user, array|null|false $origin = false, bool $createOnly = false, ?FactoryInstaller $authority = null): void
+    {
+        Db::transaction(function () use ($experienceId, $pluginId, $files, $user, $origin, $createOnly, $authority) {
+            FactoryPlugins::lock($experienceId);
             $current = Db::one('SELECT * FROM plugins WHERE experience_id = :experience AND id = :id', ['experience' => $experienceId, 'id' => $pluginId]);
+            if ($createOnly && $current) throw new ApiError(409, 'plugin-exists', "The plugin $pluginId exists.", ['plugin' => $pluginId]);
+            if ($authority === null) FactoryPlugins::requireEditable($experienceId, $pluginId);
             self::write($experienceId, $pluginId, $current ?: null, self::sorted($files), $user, $origin);
             Experiences::touchExperience($experienceId);
         });
@@ -535,6 +554,8 @@ final class Plugins
      */
     public static function restore(string $experienceId, string $pluginId, ?array $files, array $user): void
     {
+        FactoryPlugins::lock($experienceId);
+        FactoryPlugins::requireEditable($experienceId, $pluginId);
         $params = ['experience' => $experienceId, 'id' => $pluginId];
         if ($files === null) {
             Db::run('DELETE FROM plugins WHERE experience_id = :experience AND id = :id', $params);
@@ -574,6 +595,7 @@ final class Plugins
         return [
             'id' => $row['id'], 'sourceRevision' => self::revision($row), 'hasSoundRecord' => $row['sound_record_json'] !== null, 'files' => $files, 'size' => self::bytes($files),
             'updatedAt' => Editor::iso((int) $row['updated_at']), 'updatedBy' => $row['email'] ?? null, 'origin' => self::originOf($row),
+            ...(!empty($row['factory_lineage_json']) ? ['lineage' => Editor::decode($row['factory_lineage_json'])] : []),
         ];
     }
 }

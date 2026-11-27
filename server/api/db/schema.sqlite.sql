@@ -417,3 +417,8 @@ CREATE TABLE IF NOT EXISTS factory_originals (
   FOREIGN KEY (experience_id, bundle_id) REFERENCES factory_installs (experience_id, bundle_id) ON DELETE CASCADE,
   FOREIGN KEY (experience_id, plugin_id) REFERENCES plugins (experience_id, id) ON DELETE CASCADE
 );
+
+-- Retain the pinned ancestor across updates; CLI folder links and clone lineage are separate.
+ALTER TABLE factory_versions ADD COLUMN manifest_json TEXT NULL DEFAULT NULL;
+ALTER TABLE plugins ADD COLUMN factory_lineage_json TEXT NULL DEFAULT NULL;
+ALTER TABLE changes ADD COLUMN plugin_lineage_json TEXT NULL DEFAULT NULL;

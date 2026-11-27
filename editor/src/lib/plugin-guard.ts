@@ -36,13 +36,13 @@ const same = (a: string | null, b: string | null) => !!a && !!b && a.trim().toLo
  * without a stored source (its stored source would run instead – `keepPlugin`)
  */
 export const foreignSources = (
-  stored: readonly Pick<PluginSummary, "id" | "updatedAt" | "updatedBy" | "size">[],
+  stored: readonly Pick<PluginSummary, "id" | "updatedAt" | "updatedBy" | "size" | "factoryCodeHash" | "sourceRevision">[],
   declared: readonly { id: string; src: string }[],
   me: string | null,
 ): GuardSource[] => {
   const saved: GuardSource[] = stored
-    .filter(p => !same(p.updatedBy, me))
-    .map(p => ({ id: p.id, kind: "saved", savedBy: p.updatedBy ?? null, version: `${p.updatedAt}|${p.updatedBy ?? ""}|${p.size}` }));
+    .filter(p => !p.factoryCodeHash && !same(p.updatedBy, me))
+    .map(p => ({ id: p.id, kind: "saved", savedBy: p.updatedBy ?? null, version: `${p.updatedAt}|${p.updatedBy ?? ""}|${p.size}${p.sourceRevision ? "|" + p.sourceRevision : ""}` }));
   const storedIds = new Set(stored.map(p => p.id));
   const modules: GuardSource[] = declared
     .filter(p => !storedIds.has(p.id))

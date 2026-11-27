@@ -83,7 +83,7 @@ final class Export
             'files' => $files,
         ];
         if ($assetsBase !== null) $answer['assetsBase'] = $assetsBase;
-        $answer['sources'] = array_map(static fn(array $plugin): array => ['id' => $plugin['id'], 'files' => $plugin['files']], Plugins::sources($experienceId));
+        $answer['sources'] = array_map(static fn(array $plugin): array => array_intersect_key($plugin, array_flip(['id','files','lineage'])), Plugins::sources($experienceId));
         header('Content-Disposition: attachment; filename="' . $experienceId . '-' . $build . '.osct.json"');
         Http::json(200, $answer);
     }

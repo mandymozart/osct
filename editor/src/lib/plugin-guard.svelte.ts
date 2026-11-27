@@ -15,7 +15,7 @@ class PluginGuard {
 
   async check(
     experienceId: string,
-    stored: readonly Pick<PluginSummary, "id" | "updatedAt" | "updatedBy" | "size">[],
+    stored: readonly Pick<PluginSummary, "id" | "updatedAt" | "updatedBy" | "size" | "sourceRevision" | "factoryCodeHash">[],
     declared: readonly { id: string; src: string }[],
     me: string | null,
     { ask = true }: { ask?: boolean } = {},

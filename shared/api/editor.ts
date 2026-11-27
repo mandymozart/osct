@@ -202,8 +202,19 @@ export interface ExportDownload {
   sources: PluginFiles[];
 }
 
+/** A project clone's version-pinned ancestor. This carries no execution approval or ownership. */
+export interface PluginLineage {
+  bundle: string;
+  version: string;
+  item: string;
+  originalType: string;
+  sourceSha256: string;
+  projectType: string;
+}
+
 /** A plugin as an export file and an import body carry it: its id and its files (#352) */
 export interface PluginFiles {
+  lineage?: PluginLineage;
   id: string;
   files: PluginFile[];
 }
@@ -839,6 +850,10 @@ export interface AssetUsages {
 
 /** A plugin source in the list (`GET /editor/experiences/{id}/plugins`) */
 export interface PluginSummary {
+  /** Executable digest returned for a verified installed original. */
+  factoryCodeHash?: string;
+  /** Content digest for an editable clone revision. */
+  sourceRevision?: string;
   /** A previous saved run provided sound types, including while an edit awaits its next run. */
   hasSoundRecord?: boolean;
   /** Sound types a saved source will register when the stage runs it. */
@@ -858,6 +873,7 @@ export interface PluginSummary {
 
 /** One plugin source (`GET`, `PUT`, `POST …/plugins`, `PUT …/file` – `{ plugin }`): its text, without the list's `usages` */
 export interface PluginSource {
+  lineage?: PluginLineage;
   /** A previous saved run provided sound types, including while an edit awaits its next run. */
   hasSoundRecord?: boolean;
   /** Digest of the complete set of saved files. */

@@ -223,20 +223,28 @@ final class Experiences
         if (!is_string($from) || !preg_match('/^' . Editor::ID . '$/', $from)) throw new ApiError(400, 'invalid-experience', 'experience (whose store to read from the CDN) must be an experience id.');
         [$configuration, $files, $assetsBase, $source] = self::source($body, $from);
         self::renamed($configuration, $body, $experienceId);
-        $sources = self::sourcesOf($body->sources ?? null);
+        $lineages = [];
+        $sources = self::sourcesOf($body->sources ?? null, $lineages);
         $parts = self::parse($configuration, $sources !== [] || Plugins::hasSources($experienceId));
         self::experienceIdOf($configuration, $experienceId);
+        FactoryPlugins::importPlan($experienceId, $parts, $sources, $lineages);
         $incoming = self::incoming($configuration, $parts, $files, $assetsBase, $source, $sources);
+        if ($lineages) $incoming['digest'] = hash('sha256', $incoming['digest'] . Editor::encode($lineages));
         $existing = Db::one('SELECT * FROM experiences WHERE id = :id', ['id' => $experienceId]);
         if ($existing === null) self::requireFreePath($experienceId);
         if ($existing !== null) self::confirmImport($experienceId, $existing, $incoming, $user, $body->confirm ?? null, $parts, $sources);
         $imported = Editor::encode(['build' => $incoming['build'], 'hash' => $incoming['hash'], 'date' => $incoming['date'], 'appVersion' => $incoming['appVersion'],
             'schema' => $incoming['schema'], 'source' => $source, 'from' => $incoming['from'], 'at' => Editor::nowMs(), 'by' => $user['email'] ?? null]);
 
-        Db::transaction(function () use ($experienceId, $parts, $files, $assetsBase, $imported, $create, $sources, $user) {
+        Db::transaction(function () use ($experienceId, $parts, $files, $assetsBase, $imported, $create, $sources, $lineages, $user) {
+            FactoryPlugins::lock($experienceId);
+            [$parts,$sources] = FactoryPlugins::importPlan($experienceId,$parts,$sources,$lineages);
             if ($create) self::requireUnused($experienceId, true);
             self::store($experienceId, $parts, $files, $assetsBase, $imported);
-            foreach ($sources as $pluginId => $files) Plugins::save($experienceId, (string) $pluginId, $files, $user);
+            foreach ($sources as $pluginId => $files) {
+                Plugins::save($experienceId, (string) $pluginId, $files, $user);
+                if (isset($lineages[$pluginId])) FactoryPlugins::saveLineage($experienceId,$pluginId,$lineages[$pluginId]);
+            }
         });
 
         $draft = ContentVersion::assemble($experienceId);
@@ -264,13 +272,15 @@ final class Experiences
      * invalid-plugin for a broken one (the Code tab's own rule, `Plugins::checkSource`)
      * @return array<string, list<array{name: string, text: string}>>
      */
-    private static function sourcesOf(mixed $value): array
+    private static function sourcesOf(mixed $value, array &$lineages): array
     {
         if ($value === null) return [];
         if (!is_array($value)) throw new ApiError(400, 'invalid-plugin', 'sources must be a list of { id, files }.');
         $sources = [];
         foreach ($value as $i => $item) {
             [$id, $files] = Plugins::checkSource($item, "sources[$i]");
+            if (isset($sources[$id])) throw new ApiError(400,'invalid-plugin','Duplicate plugin source ID: ' . $id);
+            if (property_exists($item,'lineage')) $lineages[$id] = $item->lineage;
             $sources[$id] = $files;
         }
         return $sources;
@@ -350,9 +360,11 @@ final class Experiences
         if ($into !== null && (!is_string($into) || !preg_match('/^' . Editor::ID . '$/', $into))) throw new ApiError(400, 'invalid-experience', 'into must be an experience id.');
         [$configuration, $files, $assetsBase, $source, $manifest] = self::source($body, is_string($named) ? $named : '');
         if ($into !== null) self::renamed($configuration, (object) ['rename' => true], $into);
-        $sources = self::sourcesOf($body->sources ?? null);
+        $lineages = [];
+        $sources = self::sourcesOf($body->sources ?? null, $lineages);
         $experienceId = self::experienceIdOf($configuration);
         $parts = self::parse($configuration, $sources !== [] || Plugins::hasSources($experienceId));
+        FactoryPlugins::importPlan($experienceId, $parts, $sources, $lineages);
         $incoming = self::incoming($configuration, $parts, $files, $assetsBase, $source, $sources);
         $existing = Db::one('SELECT * FROM experiences WHERE id = :id', ['id' => $experienceId]);
         $comparison = $existing !== null ? self::comparison($experienceId, $existing, $incoming, self::editsSince($experienceId, $existing), $parts, $sources) : null;
@@ -1381,13 +1393,14 @@ final class Experiences
                 // type, so the plugin is declared without them (its types are known when it loads)
                 if (self::sameTypes($plugin->registered, $registers)) $declaration->registered = $plugin->registered;
             }
+            FactoryPlugins::checkPublish($experienceId, $id, $code, $plugin);
             $injected[$id] = ['declaration' => $declaration, 'code' => $code, 'registers' => $registers];
         }
         return $injected;
     }
 
     /** JSON object order is immaterial, unlike a port value's type or the order of a list. */
-    private static function sameInterface(mixed $left, mixed $right): bool
+    public static function sameInterface(mixed $left, mixed $right): bool
     {
         if ($left instanceof stdClass && $right instanceof stdClass) {
             $left = get_object_vars($left);

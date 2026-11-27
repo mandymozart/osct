@@ -488,7 +488,7 @@
     revisionSeen = revision;
     untrack(() => {
       // #352: plugin changes are revertable – the plugins and the stage's copies follow
-      void Promise.all([reloadContent(), entries.load(experienceId), environmentEdit.load(experienceId, true), scenes.load(experienceId, true), plugins.afterRevert(experienceId, stage)])
+      void Promise.all([reloadContent(), entries.load(experienceId), environmentEdit.load(experienceId, true), scenes.load(experienceId, true), plugins.afterRevert(experienceId, stage, () => pluginGuard.check(experienceId, plugins.stored, plugins.declared(), session.user?.email ?? null, { ask: !render }))])
         .finally(() => (panelsRevision = revision));
     });
   });

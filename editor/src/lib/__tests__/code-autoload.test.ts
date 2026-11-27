@@ -69,6 +69,21 @@ describe("the saved sources load by themselves when the stage starts", () => {
     expect(plugins.missingNote()).toBe("not loaded – broken failed");
   });
 
+  it("records a saved project Interface on Run and replays it on the next stage", async () => {
+    const experience = nextExperience();
+    const project = "reveal";
+    const modules = { voiceSidechainCopy1: { description: "Edited project Interface", interface: {} } };
+    const stage = new FakeStage(id => ({ ok: true, types: [], soundModules: id === project ? modules : undefined }));
+    await plugins.load(experience);
+    const files = await plugins.files(experience, project);
+    await plugins.run(project, files, stage);
+    const expected = [experience, project, "saved", expect.stringMatching(/^[0-9a-f]{64}$/), modules];
+    expect(recordSound).toHaveBeenCalledWith(...expected);
+    recordSound.mockClear();
+    await plugins.autoLoad(experience, stage);
+    expect(recordSound).toHaveBeenCalledWith(...expected);
+  });
+
   it("retires the Library record when the next saved run registers no sound types", async () => {
     const id = nextExperience();
     await plugins.load(id);
@@ -90,6 +105,31 @@ describe("the saved sources load by themselves when the stage starts", () => {
     // Another experience starts without that answer
     await plugins.load(nextExperience());
     expect(plugins.declined.size).toBe(0);
+  });
+
+  it("checks a factory executable before running even a cached source", async () => {
+    const experience = nextExperience();
+    await plugins.autoLoad(experience, new FakeStage());
+    plugins.stored = plugins.stored.map(p => p.id === "reveal" ? { ...p, factoryCodeHash: "a".repeat(64) } : p);
+    const stage = new FakeStage();
+    await plugins.autoLoad(experience, stage);
+    expect(stage.runs).toEqual(["lifts"]);
+    expect(plugins.status.get("reveal")).toMatchObject({ state: "failed", error: expect.stringContaining("factory executable") });
+  });
+
+  it("applies the restored revision's trust decision before running and recording it", async () => {
+    const experience = nextExperience();
+    await plugins.load(experience);
+    const stage = new FakeStage(() => ({ ok: true, types: [], soundModules: { restored: { description: "Restored", interface: {} } } }));
+    const restored = () => { plugins.stored = plugins.stored.map(p => p.id === "reveal" ? { ...p, updatedAt: "previous" } : p); };
+    restored();
+    await plugins.afterRevert(experience, stage, async () => new Map([["reveal", "declined"]]));
+    expect(stage.runs).toEqual([]);
+    expect(plugins.status.get("reveal")).toEqual({ state: "skipped", error: "declined" });
+    restored();
+    await plugins.afterRevert(experience, stage, async () => new Map());
+    expect(stage.runs).toEqual(["reveal"]);
+    expect(recordSound).toHaveBeenCalledWith(experience, "reveal", "saved", expect.stringMatching(/^[0-9a-f]{64}$/), { restored: { description: "Restored", interface: {} } });
   });
 
   it("a run the stage refuses is the source's failure", async () => {
