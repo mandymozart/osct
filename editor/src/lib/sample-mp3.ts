@@ -12,7 +12,7 @@ export async function encodeSampleLevels(pcm: SamplePcm) {
   const { createMp3Encoder } = await import("wasm-media-encoders");
   const encoder = await createMp3Encoder();
   return MEDIA_LEVELS.audio.map(level => {
-    encoder.configure({ channels: channels.length, sampleRate, outputSampleRate: 44100, bitrate: level });
+    encoder.configure({ channels: channels.length as 1 | 2, sampleRate, outputSampleRate: 44100, bitrate: level });
     const parts: ArrayBuffer[] = [];
     for (let start = 0; start < frames; start += 8192) {
       const block = channels.map(channel => channel.subarray(start, start + 8192));
