@@ -8,6 +8,12 @@ Sections per version: *Added*, *Changed*, *Fixed*, *Removed* (only those that ap
 1.1.2 are in the git history.
 
 
+## 6.28.5 – 2026-11-27
+
+### Fixed
+
+- Replacing a Library sample updates standalone samplers in scene and experience Logic, including older samplers that store the file in `values.sample` (#401, #404).
+
 ## 6.28.4 – 2026-11-27
 
 ### Fixed

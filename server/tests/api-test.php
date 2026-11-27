@@ -1271,11 +1271,58 @@ try {
     check($status === 409, 'an older Interface with unchanged type names cannot publish');
     [, $history] = call($api, 'GET', "$soundPath/versions", null, $editor);
     check($history['versions'] === [], 'failed sound publishes produce no version');
+    // #401/#404: the same uploaded sample in an existing Claw and both standalone Logic scopes.
+    $wave = static fn(int $level): string => 'RIFF' . pack('V', 44) . 'WAVEfmt ' . pack('VvvVVvv', 16, 1, 1, 8000, 8000, 1, 8)
+        . 'data' . pack('V', 8) . str_repeat(chr($level), 8);
+    [, $upload] = upload($api, 'POST', "$soundPath/assets", $wave(80), 'sample.wav', $editor);
+    $audioFile = $upload['asset'];
+    $audioPath = "$soundPath/assets/{$audioFile['id']}";
+    $v1Sound = $audioFile['url'];
+    $claw = $soundBook['entities']['claw'];
+    $claw['components'][0]['src'] = $v1Sound;
+    call($api, 'PUT', "$soundPath/entities/claw", $claw, $editor);
+    $sceneSound = $graph('sceneSample');
+    $sceneSound['sound']['modules']['sample']['src'] = $v1Sound;
+    $sceneSound['sound']['modules']['legacy'] = ['module' => 'sceneSample', 'values' => ['sample' => $v1Sound]];
+    call($api, 'PUT', "$soundPath/scenes/s1", ['logic' => $sceneSound], $editor);
+    $bookSound = $graph('bookSample');
+    $bookSound['sound']['modules']['sample']['values'] = ['sample' => $v1Sound];
+    call($api, 'PUT', "$soundPath/logic", ['logic' => $bookSound], $editor);
+    [, $beforeUses] = call($api, 'GET', "$audioPath/usages", null, $editor);
+    [$status, $replacement] = upload($api, 'PUT', "$audioPath/file", $wave(160), 'replacement.wav', $editor);
+    $v2Sound = $replacement['asset']['url'];
+    check($status === 200 && $replacement['asset']['version'] === 2 && $v1Sound !== $v2Sound && $replacement['relinked'] === 3,
+        'Library Replace relinks three sampler documents, counting the scene once');
+    [, $afterUses] = call($api, 'GET', "$audioPath/usages", null, $editor);
+    check(count($beforeUses['usages']) === 3 && $beforeUses['usages'] === $afterUses['usages'] && $replacement['asset']['usages'] === 3,
+        'v2 retains the Claw, scene and experience Library uses');
+    [, $changes] = call($api, 'GET', "$soundPath/changes?limit=3", null, $editor);
+    $changed = [];
+    foreach ($changes['changes'] as $change) {
+        if (str_contains(json_encode($change['before'], $flags), $v1Sound) && str_contains(json_encode($change['after'], $flags), $v2Sound)) {
+            $changed[] = $change['kind'] . '/' . $change['ref'];
+        }
+    }
+    sort($changed);
+    check($changed === ['entity/claw', 'logic/sound-proof', 'scene/s1'], 'replacement history records v1 and v2 in each changed document');
+    $sampleUrls = static fn(array $config): array => [
+        $config['entities']['claw']['components'][0]['src'],
+        $config['scenes'][0]['logic']['sound']['modules']['sample']['src'],
+        $config['scenes'][0]['logic']['sound']['modules']['legacy']['values']['sample'],
+        $config['experience']['logic']['sound']['modules']['sample']['values']['sample'],
+    ];
+    [, $manifest] = call($api, 'GET', "$soundPath/draft/latest.json", null, $editor);
+    [, $reloaded] = call($api, 'GET', "$soundPath/draft/{$manifest['build']}/game.config.json", null, $editor);
+    check($sampleUrls($reloaded) === array_fill(0, 4, $v2Sound), 'freshly loaded draft resolves all four sample fields to v2');
     [$status, $soundPublished] = $publishSound([$provider + ['registered' => $registeredSound]]);
     check($status === 200, 'a matching compiled sound provider publishes');
     if ($status === 200) {
         $dir = "$storeDir/local/sound-proof/{$soundPublished['build']}";
         $saved = json_decode(file_get_contents("$dir/game.config.json"));
+        [, $readerExport] = call($api, 'GET', "$soundPath/export?build={$soundPublished['build']}", null, $editor);
+        $exportedFiles = array_column($readerExport['files'], null, 'url');
+        check(!isset($exportedFiles[$v1Sound]) && ($exportedFiles[$v2Sound]['sha256'] ?? null) === hash('sha256', $wave(160))
+            && $sampleUrls($readerExport['configuration']) === array_fill(0, 4, $v2Sound), 'published reader export retains current and legacy sampler references to v2');
         $plugin = $saved->plugins[0];
         check(array_keys(get_object_vars($plugin->registered->soundModules)) === $soundNames
             && file_get_contents($dir . $plugin->src) === $soundCode, 'the published version carries the sound Interfaces and matching module');

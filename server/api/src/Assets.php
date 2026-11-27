@@ -589,27 +589,53 @@ final class Assets
         return array_map(static fn(array $use) => ['kind' => (string) $use['kind'], 'ref' => (string) $use['ref']], $uses[(string) $asset['url']] ?? []);
     }
 
+    /** Standalone sound modules take their file in src; older samplers keep it in values.sample. */
+    private static function relinkSound(stdClass $document, string $from, string $to): bool
+    {
+        $changed = false;
+        foreach ($document->logic->sound->modules ?? [] as $module) {
+            if (($module->src ?? null) === $from) {
+                $module->src = $to;
+                $changed = true;
+            }
+            if (($module->values->sample ?? null) === $from) {
+                $module->values->sample = $to;
+                $changed = true;
+            }
+        }
+        return $changed;
+    }
+
     /** Every row naming `$from` now names `$to` (a change per row); returns how many rows changed */
     private static function relink(string $experienceId, string $from, string $to, array $user): int
     {
         $count = 0;
         $swap = static fn(string $json): string => str_replace(Editor::encode($from), Editor::encode($to), $json);
-        // The experience's environment (its world model or sky): only that field of the experience's JSON, nothing else of the experience
         $experience = Db::one('SELECT experience_json FROM experiences WHERE id = :id' . Db::forUpdate(), ['id' => $experienceId]);
         $decoded = Editor::decode($experience['experience_json'] ?? null);
-        if ($decoded instanceof stdClass && ($decoded->environment ?? null) instanceof stdClass) {
-            $changed = false;
+        if ($decoded instanceof stdClass) {
+            $sound = self::relinkSound($decoded, $from, $to);
+            $environment = false;
             foreach (['worldSrc', 'skySrc'] as $key) {
                 if (($decoded->environment->{$key} ?? null) !== $from) continue;
                 $decoded->environment->{$key} = $to;
-                $changed = true;
+                $environment = true;
             }
-            if ($changed) {
+            if ($sound || $environment) {
                 $json = Editor::encode($decoded);
                 Db::run('UPDATE experiences SET experience_json = :experience WHERE id = :id', ['experience' => $json, 'id' => $experienceId]);
-                Experiences::recordChange($experienceId, $user, 'environment', $experienceId, $experience['experience_json'], $json);
+                $kind = $sound ? ($environment ? 'experience' : 'logic') : 'environment';
+                Experiences::recordChange($experienceId, $user, $kind, $experienceId, $experience['experience_json'], $json);
                 $count++;
             }
+        }
+        foreach (Scenes::rows($experienceId, true) as $row) {
+            $scene = Editor::decode($row['data_json']);
+            if (!$scene instanceof stdClass || !self::relinkSound($scene, $from, $to)) continue;
+            $json = Editor::encode($scene);
+            Db::run('UPDATE scenes SET data_json = :data WHERE experience_id = :experience AND id = :id', ['data' => $json, 'experience' => $experienceId, 'id' => $row['id']]);
+            Experiences::recordChange($experienceId, $user, Scenes::KIND, $row['id'], $row['data_json'], $json);
+            $count++;
         }
         foreach (Db::run('SELECT id, image_src, data_json FROM targets WHERE experience_id = :experience', ['experience' => $experienceId])->fetchAll() as $row) {
             $json = $swap($row['data_json']);
