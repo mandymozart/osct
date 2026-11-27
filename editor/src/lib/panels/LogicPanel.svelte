@@ -127,11 +127,13 @@
   let flash = $state<string | null>(null);
   /** The view moves with the selection elsewhere (§6.3, the reverse) */
   let follow = $state(true);
+  const pane = Symbol("Logic pane");
 
   /** The one way the level changes; `stage`: the workspace follows (a move made here – not one that follows the workspace) */
   const go = (next: Context, { stage = true, mark = null as string | null } = {}) => {
     flash = mark;
     if (sameContext(next, context)) return;
+    menu = null;
     assigning = null;
     inside = undefined;
     context = next;
@@ -267,7 +269,7 @@
   $effect(() => {
     const state = selection.snapshot();
     const id = sceneId;
-    if (!follow) return;
+    if (!follow || selection.clearedBy === pane) return;
     untrack(() => {
       const next = followSelection(view, state, id);
       go(next, { stage: false, mark: sameContext(next, context) ? flash : null });
@@ -1081,7 +1083,7 @@
   {:else if Canvas}
     <Canvas bind:this={canvasRef} {flow} {live} {readLevel} level={levelKey} selected={selectedBox} {flash} {editable} onpick={pickBox} onenter={enterBox} canconnect={canConnect}
       onconnect={connectWire}
-      onblank={() => { if (context.level === "experience") selection.selectExperience(); else selection.clear(); }}
+      onblank={() => { if (context.level === "experience") selection.selectExperience(); else selection.clear(pane); }}
       onselect={(ids: string[], wires: string[]) => { picked = ids; pickedWires = wires; }} onmenu={openMenu}
       takesfrom={takesFrom} onrefused={refused} onwiredrop={wireDrop} onexpose={exposeMenu}
       {rangeFor} assign={assigning ? assignFace : undefined} onsound={editFaceValue} readsound={(box: FlowBox,item: string,samples?: Float32Array<ArrayBuffer>) => {

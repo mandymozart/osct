@@ -1,0 +1,81 @@
+import { expect, it, vi } from "vitest";
+import { flushSync, mount, unmount } from "svelte";
+import type { Node } from "@xyflow/svelte";
+import type { CanvasChange } from "../logic/apply";
+import type { Stage } from "../stage/stage.svelte";
+import { content as fixture } from "../logic/__tests__/fixture";
+import { selection } from "../selection.svelte";
+import LogicPanel from "../panels/LogicPanel.svelte";
+
+const location = new URL("http://localhost/editor/book/door/?logic=entity:door:door:0");
+vi.mock("$app/state", () => ({ page: { get url() { return location; }, state: {} } }));
+vi.mock("$app/navigation", () => ({ replaceState: async () => {} }));
+
+const book = structuredClone(fixture);
+vi.mock("../logic-content.svelte", () => ({ logicContent: () => ({ logic: book }), logicFocus: { asked: null } }));
+vi.mock("../logic-edit.svelte", () => ({ logicEdit: {
+  setCanvas(change: CanvasChange) {
+    if (change.doc !== "scene") throw new Error("Expected the scene's canvas document");
+    book.scenes.find(s => s.id === change.scene)!.canvas = structuredClone($state.snapshot(change.canvas));
+  },
+} }));
+
+type Pane = {
+  children: (anchor: unknown) => void;
+  nodes: Node[];
+  onpaneclick(): void;
+  onpanecontextmenu(e: { event: MouseEvent }): void;
+};
+const renderer = vi.hoisted(() => vi.fn((anchor: unknown, props: Pane) => { props.children(anchor); return {}; }));
+vi.mock("@xyflow/svelte", async original => ({
+  ...await original<typeof import("@xyflow/svelte")>(), SvelteFlow: renderer, Panel: () => ({}),
+  useSvelteFlow: () => ({ screenToFlowPosition: ({ x, y }: { x: number; y: number }) => ({ x: x - 64, y: y - 32 }) }),
+}));
+
+it("clears a nested Logic pane, places a note there, and still follows deliberate workspace picks", async () => {
+  const pane = () => renderer.mock.calls.at(-1)![1];
+  const crumb = () => document.querySelector('.crumb[aria-current="location"]')?.textContent;
+  const open = async () => {
+    selection.selectNode("door", [0]);
+    renderer.mockClear();
+    const panel = mount(LogicPanel, { target: document.body, props: {
+      experienceId: "book", sceneId: "door", stage: {} as Stage, onmove: vi.fn(), onpick: vi.fn(),
+    } });
+    await vi.waitFor(() => expect(renderer).toHaveBeenCalled());
+    return panel;
+  };
+  let panel = await open();
+  try {
+    expect(crumb()).toBe("door › 0");
+    pane().onpaneclick();
+    flushSync();
+    expect(selection.scene).toBe(true);
+    expect(crumb()).toBe("door › 0");
+
+    selection.selectNode("door", [0]);
+    flushSync();
+    pane().onpanecontextmenu({ event: new MouseEvent("contextmenu", { clientX: 224, clientY: 128 }) });
+    flushSync();
+    expect(crumb()).toBe("door › 0");
+    const add = [...document.querySelectorAll("button")].find(button => button.textContent.includes("Add note"));
+    expect(add).toBeDefined();
+    add!.click();
+    flushSync();
+    expect(book.scenes.find(s => s.id === "door")?.canvas?.notes).toMatchObject([{ view: "door/0", x: 160, y: 96 }]);
+
+    await unmount(panel);
+    panel = await open();
+    expect(pane().nodes.find(node => node.type === "note")?.position).toEqual({ x: 160, y: 96 });
+    pane().onpaneclick();
+    flushSync();
+    selection.selectScene();
+    flushSync();
+    expect(crumb()).toBe("Door");
+    selection.selectGroup("ch1");
+    flushSync();
+    expect(crumb()).toBe("Chapter 1");
+  } finally {
+    await unmount(panel);
+    selection.reset();
+  }
+});

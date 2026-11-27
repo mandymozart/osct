@@ -10,6 +10,8 @@ import { added, allItems, extended, inverted, itemKey, itemOf, itemSelection, ty
  * picks on another scene, #237), else the scene. `reveal` counts the asks to show the selection in the Inspector.
  */
 class Selection implements SelectionState {
+  /** The panel that cleared the selection, until the next workspace pick. */
+  clearedBy = $state<symbol | null>(null);
   target = $state<string | null>(null);
   sound = $state<{ at: string; scene?: string } | null>(null);
   node = $state<number[]>([]);
@@ -102,6 +104,7 @@ class Selection implements SelectionState {
   }
 
   private assign(next: SelectionState): void {
+    this.clearedBy = null;
     this.sound = null;
     const settled = settledSelection(next);
     this.target = settled.target;
@@ -185,8 +188,9 @@ class Selection implements SelectionState {
   }
 
   /** A click on the stage that picks nothing: the scene is selected (the tree, the stage and the Inspector follow) */
-  clear(): void {
+  clear(origin?: symbol): void {
     this.selectScene();
+    this.clearedBy = origin ?? null;
   }
 
   /** One level up (the breadcrumb, ← in the tree) */

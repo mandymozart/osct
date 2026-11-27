@@ -8,6 +8,12 @@ Sections per version: *Added*, *Changed*, *Fixed*, *Removed* (only those that ap
 1.1.2 are in the git history.
 
 
+## 6.28.4 – 2026-11-27
+
+### Fixed
+
+- Clearing the Logic canvas keeps its current level, so adding an item from the blank-pane menu uses that level and its coordinates (#403).
+
 ## 6.28.3 – 2026-11-27
 
 ### Fixed
