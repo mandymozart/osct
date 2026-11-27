@@ -17,6 +17,7 @@ export class ReaderVisits {
   private experience: LogicInstance | null = null;
   private scene: LogicInstance | null = null;
   private retireVisual?: () => void;
+  private pendingVisual: Array<() => void> = [];
   private visual: FindNode | null = null;
 
   private node: FindNode = (id, name) => {
@@ -25,7 +26,7 @@ export class ReaderVisits {
     if (!target) return { missing: `target "${id}" is not in the open scene` };
     if (!target.entity) return { missing: `target "${id}" has no entity` };
     if (name && !namedPaths(target.entity).has(name)) return { missing: `no node named "${name}" on target "${id}"` };
-    return {};
+    return { whenAttached: apply => this.pendingVisual.push(apply) };
   };
 
   enter(sceneId: string): SceneVisit {
@@ -34,6 +35,7 @@ export class ReaderVisits {
     this.retireVisual?.();
     this.retireVisual = undefined;
     this.visual = null;
+    this.pendingVisual = [];
     const visit = this.current = { sceneId, generation: ++this.generation };
     setVariableTypes(getVariableTypes());
     this.scene = applyLogic(logicRules(getScene(sceneId)?.logic), { home: "scene", sceneId, node: this.node });
@@ -48,6 +50,10 @@ export class ReaderVisits {
     if (this.current === visit) {
       this.visual = node;
       this.retireVisual = retire;
+      for (const apply of this.pendingVisual.splice(0)) {
+        if (this.current !== visit || this.visual !== node) break;
+        apply();
+      }
     }
     return () => {
       if (this.current === visit && this.visual === node) {
@@ -62,6 +68,7 @@ export class ReaderVisits {
     this.retireVisual?.();
     this.retireVisual = undefined;
     this.current = null;
+    this.pendingVisual = [];
     this.visual = null;
     this.scene?.dispose();
     this.experience?.dispose();

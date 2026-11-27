@@ -1,13 +1,14 @@
 import { expect, it, vi } from "vitest";
+import { Group, Matrix4 } from "three";
 import { ArScene } from "../ar-scene";
 import { ReaderVisits } from "../reader-visits";
 import { runtimeApi } from "../plugin-runtime";
 
 vi.mock("../../content/game-config", () => ({
-  getScene: () => ({ logic: { rules: [{ on: "sceneChanged", do: { emit: "sceneCue" } }] } }),
+  getScene: (id: string) => ({ logic: { rules: [{ on: "sceneChanged", do: [{ hide: "target:poster/mark" }, { emit: "sceneCue" }] }, ...(id === "B" ? [{ on: "targetLost", do: { emit: "lossOnB" } }] : [])] } }),
   getExperience: () => ({ logic: { rules: [{ on: "sceneChanged", do: { emit: "bookCue" } }] } }),
   getVariableTypes: () => new Map(),
-  getTargets: () => [], getAssets: () => [], getPlugins: () => [], getPasses: () => [], getScenes: () => [],
+  getTargets: (id: string) => id.startsWith("visual") ? [{ id: "poster", entity: { type:"group", children:[{name:"mark", type:"group"}] } }] : [], getAssets: () => [], getPlugins: () => [], getPasses: () => [], getScenes: () => [],
 }));
 
 it("opens each committed visit once across camera remount and stale completion", () => {
@@ -100,4 +101,44 @@ it("does not replay a cold visit to a cue recipient bound after unlock", () => {
     off();
     visits.dispose();
   }
+});
+
+it("applies only the current visit's opening hide on first visual attachment", () => {
+  const visits = new ReaderVisits();
+  const old = visits.enter("visualOld");
+  const visit = visits.enter("visualNew");
+  const retired = new Group(), current = new Group();
+  visits.attach(old, () => ({ object: retired }));
+  visits.attach(visit, () => ({ object: current }));
+  expect(retired.visible).toBe(true);
+  expect(current.visible).toBe(false);
+  visits.dispose();
+});
+
+it("drains a tracked A anchor before B subscribes to losses", async () => {
+  const visits = new ReaderVisits();
+  const visit = visits.enter("A");
+  const ar = new ArScene(document.createElement("div"), {
+    readerVisits: visits, createTracker: () => { throw Error("no camera"); },
+  });
+  const inner = ar as unknown as {
+    wantedScene: string; wantedGeneration: number; running: boolean;
+    content: {anchors: unknown[]}; ensureView(): Promise<unknown>;
+    changeScene(id: string): Promise<void>; onTrackingUpdate(id: string, matrix: Matrix4): void;
+  };
+  inner.wantedScene = "A"; inner.wantedGeneration = visit.generation;
+  vi.spyOn(inner, "ensureView").mockResolvedValue({view:{}, tracker:{stopTracking(){}}});
+  await inner.changeScene("A");
+  inner.content.anchors.push({ target:{id:"tracked"}, group:new Group(), entity:null });
+  inner.running = true;
+  const lost = vi.fn(), onB = vi.fn();
+  const unhook = ar.on("targetLost", lost);
+  const off = runtimeApi("lossProof").events.on("lossOnB", onB);
+  try {
+    inner.onTrackingUpdate("tracked", new Matrix4());
+    visits.enter("B");
+    expect(lost).toHaveBeenCalledExactlyOnceWith("tracked");
+    await ar.dispose();
+    expect(onB).not.toHaveBeenCalled();
+  } finally { off(); unhook(); visits.dispose(); }
 });

@@ -4,7 +4,7 @@ import "@/i18n";
 
 import "@/components";
 import "@/pages";
-import { startReaderVisits } from "@/services/reader-visits";
+import { prepareReaderVisits } from "@/services/reader-visits";
 import type { IErrorPage } from "@/pages";
 import { reportArrival, UserService, FeedbackService, GameStoreService, InstallService, LinkService, LocalDeviceStorage, ServiceWorkerService, UpdateService } from "@/services";
 import type {
@@ -54,6 +54,7 @@ if (isIOS || isSafari) {
 
 export class ReaderApp extends HTMLElement {
   private game: Readonly<IGame>;
+  private connection = 0;
   private stopVisits?: () => void;
   private errorPage: IErrorPage | null = null;
 
@@ -64,7 +65,7 @@ export class ReaderApp extends HTMLElement {
     FeedbackService.getInstance().start(); // tap feedback on buttons, audio unlock on first gesture
   }
 
-  connectedCallback() {
+  async connectedCallback() {
     // Startup check: an invalid game configuration must not start the app (no scene, no camera)
     const configurationError = getConfigurationError();
     if (configurationError) {
@@ -72,13 +73,18 @@ export class ReaderApp extends HTMLElement {
       return;
     }
 
-    this.stopVisits ??= startReaderVisits();
+    const connection = ++this.connection;
+    const active = () => this.isConnected && this.connection === connection;
+    const stop = await prepareReaderVisits(active);
+    if (!active()) { stop?.(); return; }
+    this.stopVisits = stop;
     this.render();
     this.initializeComponents();
     this.setupGameState();
   }
 
   disconnectedCallback() {
+    this.connection++;
     this.stopVisits?.();
     this.stopVisits = undefined;
   }

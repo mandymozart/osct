@@ -71,7 +71,7 @@ export const namedPaths = (node: EntityData): Map<string, string> => {
 };
 
 /** A node an action names: its placement group and its timeline – or why it is not there */
-export type NodeLookup = { object?: Object3D; timeline?: NodeTimeline; act?: (verb: string) => boolean } | { missing: string };
+export type NodeLookup = { whenAttached?: (apply: () => void) => void; object?: Object3D; timeline?: NodeTimeline; act?: (verb: string) => boolean } | { missing: string };
 
 /** What a list of rules needs from where it lives */
 interface RuleHost {
@@ -147,11 +147,12 @@ const ruleRunner = (host: RuleHost) => {
     return found;
   };
 
-  const act = (action: BehaviourAction) => {
+  const act = (action: BehaviourAction): void => {
     switch (action.action) {
       case "play": case "pause": case "stop": {
         const found = lookup(action.node, action.action);
         if (!found) return;
+        if (found.whenAttached) return found.whenAttached(() => act(action));
         // A plugin part of the node that declares the verb listens to it (schema 5.1); the node's own clip plays as well
         const answered = found.act?.(action.action) ?? false;
         const timeline = found.timeline;
@@ -172,6 +173,7 @@ const ruleRunner = (host: RuleHost) => {
       }
       case "show": case "hide": {
         const found = lookup(action.node, action.action);
+        if (found?.whenAttached) return found.whenAttached(() => act(action));
         if (found?.object) found.object.visible = action.action === "show";
         found?.act?.(action.action);
         return;

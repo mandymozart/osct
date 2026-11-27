@@ -610,7 +610,10 @@ export class ArScene implements IArScene {
     this.attachedGeneration = generation;
     this.content = { sceneId, targets, anchors };
     this.sound.openSceneSound(sceneId);
-    if (visits && visit) this.detachVisit = visits.attach(visit, (id, name) => this.logicNode(id, name), () => this.removeContent());
+    if (visits && visit) this.detachVisit = visits.attach(visit, (id, name) => this.logicNode(id, name), () => {
+      this.loseAll();
+      this.removeContent();
+    });
     else this.openLogic(sceneId);
     // The scene's passes (the previous scene's are disposed; none = the scene renders straight to the canvas)
     this.applyPasses(sceneId);

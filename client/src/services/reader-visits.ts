@@ -1,6 +1,6 @@
 import { ReaderVisits } from "@engine/scene/reader-visits";
 import { setNavigator, setProgressReader, setSceneSource, type ProgressReader } from "@engine/scene/plugin-runtime";
-import { getScene, getScenes } from "@engine/content/game-config";
+import { getPlugins, getScene, getScenes } from "@engine/content/game-config";
 import { GameStoreService, resolveAddress } from "@/services";
 
 /** What the experience's plugins may know of the reader's progress (`api.progress`, the `experience` scope): through the history, never the store */
@@ -36,4 +36,15 @@ export function startReaderVisits(): () => void {
     setNavigator(undefined);
     setProgressReader(undefined);
   };
+}
+
+/** Only books with plugins load registration code before their first committed visit. */
+export async function prepareReaderVisits(stillConnected: () => boolean): Promise<(() => void) | undefined> {
+  const plugins = getPlugins();
+  if (plugins.length) {
+    const { loadPlugins } = await import("@engine/scene/plugins");
+    if (!stillConnected()) return;
+    await loadPlugins(plugins);
+  }
+  if (stillConnected()) return startReaderVisits();
 }
