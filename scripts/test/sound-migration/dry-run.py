@@ -139,10 +139,28 @@ def synthetic(tmp):
             sourceArtifacts={sha(source):base64.b64encode(source).decode()},executables={origin:base64.b64encode(code).decode()})
     proof=dump(tmp/'recovery.json',ev)
     assert parity(tmp,'compiled recovered',export,db,'compiled',proof,0)['changes'][0]['after']['compatProfile']=='sampler-v1-4s'
+    for table,key in [('executables',origin),('sourceArtifacts',sha(source))]:
+        valid=ev[table][key]
+        for bad in ('!'+valid,valid+' ',valid+'=',123,None):
+            ev[table][key]=bad
+            dump(proof,ev)
+            report=parity(tmp,'malformed '+table,export,db,'compiled',proof,2)
+            assert report['conflicts']==[dict(path='/experience/logic/sound/modules/voice',type='librarySampler',reason='quarantine-compiled-provider')]
+        ev[table][key]=valid
     ev['executables'][origin]=base64.b64encode(b'drift').decode();dump(proof,ev)
     assert parity(tmp,'compiled drift',export,db,'compiled',proof,2)['conflicts'][0]['reason']=='quarantine-compiled-provider'
     conf['version']['schema']='99.0';future=dump(tmp/'future.json',data)
     assert repeated([*CLI,'source',future],2)['conflicts'][0]['reason']=='unsupported-schema'
+
+def macro(tmp):
+    for field,extra in [('plain',{}),('profile',{'compatProfile':'sampler-v1-4s'}),('ref',{'providerRef':{'kind':'factory','item':'sampler'}})]:
+        placement={'module':'macro',**extra}
+        data={'configuration':{'version':{'schema':'6.5'},'experience':{'id':'macro','logic':{'sound':{'modules':{'control':placement}}}}}}
+        export=dump(tmp/(field+'.json'),data);db=tmp/(field+'.sqlite');database(db,data)
+        report=parity(tmp,field,export,db,'macro',None,2 if extra else 0)
+        assert report['changes']==[]
+        assert report['conflicts']==([dict(path='/experience/logic/sound/modules/control',type='macro',reason='unexpected-candidate-placement')] if extra else [])
+
 
 def pinned(tmp,inputs,matrix):
     db=inputs/'drafts.sqlite'
@@ -170,6 +188,6 @@ def pinned(tmp,inputs,matrix):
 if __name__=='__main__':
     with tempfile.TemporaryDirectory(prefix='osct387-plan-') as name:
         tmp=Path(name);matrix=load(FIX/'inputs.json')
-        synthetic(tmp);historical(tmp,matrix)
+        synthetic(tmp);macro(tmp);historical(tmp,matrix)
         if len(sys.argv)>1:pinned(tmp,Path(sys.argv[1]).resolve(),matrix)
         print('Dry-run parity passed')

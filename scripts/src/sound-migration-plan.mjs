@@ -59,7 +59,9 @@ function recovered(before,claim,proof,files,declared) {
       hash(stable(spec))!==tuple.interfaceSha256) refuse("quarantine-compiled-provider");
   for (const [base64,digest] of [[proof.executables?.[origin],tuple.executableSha256],
     [proof.sourceArtifacts?.[tuple.canonicalArtifactSourceSha256],tuple.canonicalArtifactSourceSha256]]) {
-    if (!base64 || hash(Buffer.from(base64,"base64"))!==digest) refuse("quarantine-compiled-provider");
+    if (typeof base64 !== "string" || !base64.length) refuse("quarantine-compiled-provider");
+    const bytes = Buffer.from(base64,"base64");
+    if (bytes.toString("base64") !== base64 || hash(bytes) !== digest) refuse("quarantine-compiled-provider");
   }
   const revision=catalog[tuple.canonicalArtifactSourceSha256];
   if(revision?.registeredType===type && revision.item===tuple.item && typeof tuple.version==="string" && tuple.version.length) {
@@ -96,13 +98,13 @@ export function plan(book,proof) {
     const before=places[path],type=before?.module ?? null;
     const claims=proof?.claims?.[type] ?? [];
     const owners=Object.values(declared).filter(plugin=>Object.hasOwn(plugin.registered?.soundModules ?? {},type)).map(p=>p.id);
-    if(!claims.length && !owners.length && core.has(type))continue;
     try {
+      if(before && (Object.hasOwn(before,"providerRef") || Object.hasOwn(before,"compatProfile")))refuse("unexpected-candidate-placement");
+      if(!claims.length && !owners.length && core.has(type))continue;
       if(typeof type!=="string")refuse("missing-module-type");
       if(!claims.length && owners.length===1 && !files[owners[0]])refuse("quarantine-compiled-provider");
       if(owners.length>1 || claims.length>1)refuse("ambiguous-provider");
       if(!claims.length)refuse("missing-provider-evidence");
-      if(Object.hasOwn(before,"providerRef") || Object.hasOwn(before,"compatProfile"))refuse("unexpected-candidate-placement");
       const claim=claims[0],id=claim.id;
       if(owners.some(owner=>owner!==id))refuse("conflicting-declared-provider");
       let after;

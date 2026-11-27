@@ -128,13 +128,13 @@ final class SoundMigrationPlan
             $claims = is_string($type) ? ($proof->claims->{$type} ?? []) : [];
             $owners = [];
             foreach ($declared as $id=>$plugin) if (is_string($type) && isset($plugin->registered->soundModules->{$type})) $owners[]=$id;
-            if (!$claims && !$owners && in_array($type,self::CORE,true)) continue;
             try {
+                if (is_object($before) && (property_exists($before,'providerRef') || property_exists($before,'compatProfile'))) throw new DomainException('unexpected-candidate-placement');
+                if (!$claims && !$owners && in_array($type,self::CORE,true)) continue;
                 if (!is_string($type)) throw new DomainException('missing-module-type');
                 if (!$claims && count($owners) === 1 && !isset($files[$owners[0]])) throw new DomainException('quarantine-compiled-provider');
                 if (count($owners)>1) throw new DomainException('ambiguous-provider');
                 if (count($claims) !== 1) throw new DomainException($claims ? 'ambiguous-provider' : 'missing-provider-evidence');
-                if (property_exists($before,'providerRef') || property_exists($before,'compatProfile')) throw new DomainException('unexpected-candidate-placement');
                 $after = clone $before;
                 [$after->module,$after->providerRef,$short] = self::provider($type,$claims[0],$files,$declared,$proof,$revisions);
                 if ($short) $after->compatProfile = 'sampler-v1-4s';
@@ -144,6 +144,14 @@ final class SoundMigrationPlan
             }
         }
         return $report;
+    }
+
+    private static function verifyArtifact(mixed $encoded, mixed $digest): void
+    {
+        $bytes = is_string($encoded) ? base64_decode($encoded,true) : false;
+        if ($bytes === false || $bytes === '' || base64_encode($bytes) !== $encoded || hash('sha256',$bytes) !== $digest) {
+            throw new DomainException('quarantine-compiled-provider');
+        }
     }
 
     private static function provider(string $type, stdClass $claim, array $files, array $declared, stdClass $proof, array $revisions): array
@@ -171,10 +179,8 @@ final class SoundMigrationPlan
             if (isset($files[$id]) || !$origin || !$spec || !$tuple || $tuple->origin !== $origin ||
                 $tuple->type !== $type || $tuple->bundle !== 'osct' ||
                 hash('sha256', self::stable($spec)) !== $tuple->interfaceSha256) throw new DomainException('quarantine-compiled-provider');
-            $code = base64_decode($proof->executables->{$origin} ?? '',true);
-            if (!$code || hash('sha256',$code) !== ($tuple->executableSha256 ?? null)) throw new DomainException('quarantine-compiled-provider');
-            $source = base64_decode($proof->sourceArtifacts->{$tuple->canonicalArtifactSourceSha256} ?? '',true);
-            if (!$source || hash('sha256',$source) !== $tuple->canonicalArtifactSourceSha256) throw new DomainException('quarantine-compiled-provider');
+            self::verifyArtifact($proof->executables->{$origin} ?? null,$tuple->executableSha256 ?? null);
+            self::verifyArtifact($proof->sourceArtifacts->{$tuple->canonicalArtifactSourceSha256} ?? null,$tuple->canonicalArtifactSourceSha256 ?? null);
             $revision = $revisions[$tuple->canonicalArtifactSourceSha256] ?? null;
             if ($revision && $revision['registeredType'] === $type && $revision['item'] === $tuple->item &&
                 is_string($tuple->version ?? null) && $tuple->version !== '') {
