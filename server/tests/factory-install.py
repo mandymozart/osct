@@ -17,15 +17,6 @@ if ($argv[1] === 'init') { Db::pdo(); exit; }
 $_SERVER['HTTP_AUTHORIZATION'] = 'Bearer test-session-factory-install-' . $argv[2];
 try {
     FactoryInstaller::install($argv[1], $argv[3] === 'update');
-    $manifest = json_decode(file_get_contents(getenv('FACTORY_TEST_SRC') . '/factory/osct/manifest.json'));
-    foreach ($manifest->plugins as $item) {
-        $local = Db::value('SELECT plugin_id FROM factory_originals WHERE experience_id = :e AND item_id = :item',
-            ['e' => $argv[1], 'item' => $item->id]);
-        $record = Plugins::soundRecord($argv[1], $local);
-        if (!$record || $record->codeHash !== $item->codeSha256 || $record->soundModules != (object) [$item->type => $item->spec]) {
-            throw new RuntimeException('Registration is missing or stale.');
-        }
-    }
 }
 catch (ApiError $e) { fwrite(STDERR, $e->getMessage()); exit($e->status === 409 ? 9 : 1); }
 """
@@ -66,6 +57,17 @@ class InstallerTest(unittest.TestCase):
     def snapshot(self):
         return [self.rows(t) for t in ("plugins","factory_versions","factory_installs","factory_originals","changes","experiences")]
 
+    def project_source(self, plugin, source, types):
+        files = [{"name": "index.ts", "text": source}]
+        key = json.dumps(files, separators=(",", ":")).encode()
+        receipt = None if types is None else json.dumps({
+            "sourceRevision": hashlib.sha256(key).hexdigest(),
+            "codeHash": hashlib.sha256(source.encode()).hexdigest(), "soundModules": types,
+        })
+        self.db.execute("INSERT INTO plugins(experience_id,id,source,created_at,updated_at,sound_record_json) VALUES('one',?,?,1,2,?)",
+                        (plugin, source, receipt))
+        self.db.commit()
+
     def change_manifest(self, **changes):
         self.manifest.write_text(json.dumps({**json.loads(self.manifest.read_bytes()), **changes}), encoding="utf8")
 
@@ -78,6 +80,13 @@ class InstallerTest(unittest.TestCase):
         self.assertEqual(sorted(row[2:] for row in originals), [(id,id) for id in ("lfo","sampler","voice-sidechain")])
         self.assertEqual(len(self.rows("changes")),3)
         self.assertEqual(self.db.execute("SELECT DISTINCT updated_by FROM plugins").fetchall(), [("alice",)])
+        for item in json.loads(self.manifest.read_bytes())["plugins"]:
+            row = self.db.execute("SELECT source,sound_record_json FROM plugins WHERE id=?", (item["id"],)).fetchone()
+            files = json.dumps([{"name":"index.ts","text":row[0]}], separators=(",",":"), ensure_ascii=False)
+            self.assertEqual(json.loads(row[1]), {
+                "sourceRevision": hashlib.sha256(files.encode()).hexdigest(),
+                "codeHash": item["codeSha256"], "soundModules": {item["type"]: item["spec"]},
+            })
         prior = self.snapshot()
         self.worker(actor="bob")
         self.assertEqual(prior, self.snapshot())
@@ -85,7 +94,7 @@ class InstallerTest(unittest.TestCase):
     def test_update_only_originals_and_immutable_version(self):
         self.worker()
         self.worker("two")
-        self.db.execute("INSERT INTO plugins(experience_id,id,source,created_at,updated_at) VALUES('one','my-lfo','custom',1,2)")
+        self.project_source("my-lfo", "export function register() {}", {"myLfo": {"interface": {}}})
         self.db.commit()
         copies = lambda: self.rows("plugins", "WHERE id='my-lfo' OR experience_id='two'")
         unchanged = copies()
@@ -120,6 +129,52 @@ class InstallerTest(unittest.TestCase):
         after = self.snapshot()
         self.worker(update=True)
         self.assertEqual(after, self.snapshot())
+
+    def test_reader_and_editable_inventory(self):
+        for plugin, types, saved in [
+            ("lfo", {}, False),
+            ("custom", {"voiceSidechain": {}}, False),
+            ("custom", {"sampler": {}}, True),
+        ]:
+            with self.subTest(plugin=plugin, types=types, saved=saved):
+                if saved:
+                    self.project_source(plugin, "// editable copy", {"myType": {}})
+                declared = [{"id": plugin, "registered": {"soundModules": types}}]
+                self.db.execute("UPDATE experiences SET plugins_json=? WHERE id='one'", (json.dumps(declared),))
+                self.db.commit()
+                before = self.snapshot()
+                self.worker(expected=9)
+                self.assertEqual(before, self.snapshot())
+        self.db.execute("UPDATE experiences SET plugins_json='[]'")
+        self.db.execute("DELETE FROM plugins")
+        self.project_source("pending", "// awaits first run", None)
+        before = self.snapshot()
+        self.worker(expected=9)
+        self.assertEqual(before, self.snapshot())
+
+    def test_same_version_verifies_each_original(self):
+        self.worker()
+        initial = self.snapshot()
+        receipt_json, source = self.db.execute("SELECT sound_record_json,source FROM plugins WHERE id='sampler'").fetchone()
+        receipt = json.loads(receipt_json)
+        for column, value in [
+            ("sound_record_json", None),
+            ("sound_record_json", json.dumps({**receipt, "sourceRevision": "0"*64})),
+            ("sound_record_json", json.dumps({**receipt, "codeHash": "1"*64})),
+            ("sound_record_json", json.dumps({**receipt, "soundModules": {"sampler": {"interface": {}}}})),
+            ("source", source+"// edit"),
+            ("files_json", '[{"name":"extra.ts","text":"// extra"}]'),
+        ]:
+            with self.subTest(column=column, value=str(value)[:25]):
+                self.db.execute(f"UPDATE plugins SET {column}=? WHERE id='sampler'", (value,))
+                self.db.commit()
+                damaged = self.snapshot()
+                self.worker(expected=9)
+                self.assertEqual(damaged, self.snapshot())
+                self.db.execute("UPDATE plugins SET sound_record_json=?, source=?, files_json=NULL WHERE id='sampler'", (receipt_json,source))
+                self.db.commit()
+        self.worker(actor="bob")
+        self.assertEqual(initial, self.snapshot())
 
     def test_conflicts_unauthorized_and_interrupted_install(self):
         self.worker(actor="unrecognized", expected=1)
