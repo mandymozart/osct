@@ -25,6 +25,8 @@ interface ModuleOptions {
   settings: Values;
   live: SoundLive;
   video?: () => HTMLVideoElement | undefined;
+  /** Resolve this placement's exact, digest-verified impulse response independently of sample quality. */
+  impulse?: (lengthSeconds: number) => Promise<AudioBuffer>;
   sample: (url: string) => Promise<AudioBuffer>;
 }
 export type SoundFactory = (options: ModuleOptions) => Runtime;

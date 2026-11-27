@@ -1,3 +1,4 @@
+import { impulseLoader } from "./impulse-loader";
 import { applySound, type SoundOptions } from "./sound";
 import type { SoundData } from "@shared/types/sound";
 
@@ -13,6 +14,11 @@ export function acquireAudio() {
   owners++;
   const buffers = new Map<string, Promise<AudioBuffer>>();
   let released = false;
+  const loadImpulse = impulseLoader(context, async url => {
+    const response = await fetch(url);
+    if (!response.ok) throw new Error(`IR request failed (${response.status}): ${url}`);
+    return response.arrayBuffer();
+  });
   const sample = (url: string) => {
     let pending = buffers.get(url);
     if (!pending) {
@@ -32,7 +38,7 @@ export function acquireAudio() {
     get running() { return context.state === "running"; },
     get time() { return context.currentTime; },
     async unlock() { if (context.state !== "running") await context.resume(); },
-    graph(sound: SoundData, options: Omit<SoundOptions,"context">) { return applySound(sound,{...options,context}); },
+    graph(sound: SoundData, options: Omit<SoundOptions,"context">) { return applySound(sound,{loadImpulse,...options,context}); },
     async play(url: string, volume: number) {
       if (context.state !== "running" || released) return;
       const buffer = await sample(url);

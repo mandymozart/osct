@@ -2,6 +2,7 @@ import {
   SOUND_MODULES, resolveSoundPort, type InterfaceItem, type SoundData, type SoundEvent, type SoundModuleData, type SoundModuleSpec,
 } from "@shared/types/sound";
 
+import type { ImpulseAsset } from "./impulse-loader";
 import type { Runtime, Factory, Values, SoundLive } from "./runtime";
 import { builtins, masters } from "./modules";
 import { controlMapping, modulatedValue } from "./control-mapping";
@@ -32,6 +33,8 @@ export interface SoundOptions {
   parameters?: ReadonlyMap<string, SoundParameterBinding>;
   nodes?: ReadonlyMap<string, SoundModuleData>;
   video?: (id: string) => HTMLVideoElement | undefined;
+  impulsePins?: ReadonlyMap<string, ImpulseAsset>;
+  loadImpulse?: (asset: ImpulseAsset, length: number) => Promise<AudioBuffer>;
   sample: (url: string) => Promise<AudioBuffer>;
   listen?: (event: SoundEvent, fire: () => void) => () => void;
   page?: boolean;
@@ -104,7 +107,10 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
         .filter(([, item]) => item.signal === "control")
         .map(([name, item]) => [name, settings[name] ?? item.default ?? 0])) as Record<string, number>;
       const state = { values, fired: {} };
-      const runtime = factory({ context, id, src: module.src, settings, live: state, sample: options.sample, video: () => options.video?.(id) });
+      const pin = module.src && options.impulsePins?.get(module.src);
+      const load = options.loadImpulse;
+      const impulse = pin && load ? (length: number) => load(pin, length) : undefined;
+      const runtime = factory({ context, id, src: module.src, settings, live: state, sample: options.sample, impulse, video: () => options.video?.(id) });
       cleanup.push(() => runtime.dispose());
       modules.set(id, { spec, runtime, live: state, settings });
       live.set(id, state);
