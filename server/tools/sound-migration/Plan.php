@@ -154,6 +154,14 @@ final class SoundMigrationPlan
         }
     }
 
+    /** Independently bind an imported reader declaration to its verified recovery tuple, even when editable source also exists. */
+    public static function recoveredItem(string $type, stdClass $declaration, stdClass $proof): string
+    {
+        $catalog=json_decode(file_get_contents(__DIR__.'/../../../shared/migration/provider-revisions.json'),true,512,JSON_THROW_ON_ERROR);
+        [, $ref]=self::provider($type,(object)['kind'=>'compiled-only','id'=>$declaration->id],[],[$declaration->id=>$declaration],$proof,$catalog);
+        return $ref->item;
+    }
+
     private static function provider(string $type, stdClass $claim, array $files, array $declared, stdClass $proof, array $revisions): array
     {
         $kind = $claim->kind ?? '';

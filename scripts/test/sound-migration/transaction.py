@@ -1,0 +1,212 @@
+"""Disposable-only #387 transaction tests. MariaDB runs in a fresh loopback container with a tmpfs data directory."""
+import base64
+import hashlib
+import json
+import os
+from pathlib import Path
+import secrets
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import time
+from contextlib import closing, contextmanager
+from shutil import copytree
+
+ROOT=Path(__file__).resolve().parents[3]
+HERE=Path(__file__).resolve().parent
+sha=lambda b:hashlib.sha256(b).hexdigest()
+load=lambda p:json.loads(p.read_bytes())
+def write(p,obj):p.write_bytes(json.dumps(obj,ensure_ascii=False).encode())
+def checked(args,**kw):
+    p=subprocess.run(args,capture_output=True,cwd=ROOT,timeout=90,**kw)
+    if p.returncode:raise AssertionError(p.stderr.decode(errors='replace')[-1100:])
+    return p.stdout
+
+@contextmanager
+def instance(driver,scratch):
+    nonce=secrets.token_hex(16);(scratch/'nonce').write_text(nonce)
+    env={k:v for k,v in os.environ.items() if not k.startswith('OSCT_DB_')}
+    if driver=='sqlite':
+        env['OSCT_DB_SQLITE_PATH']=str(scratch/'shadow.sqlite')
+        yield env
+        return
+    name='candidate_387_'+nonce
+    password=secrets.token_urlsafe(30)
+    denv={**env,'MARIADB_ROOT_PASSWORD':password,'MARIADB_DATABASE':name}
+    cid=checked(['docker','run','--rm','-d','--tmpfs','/var/lib/mysql','-p','127.0.0.1::3306',
+        '-e','MARIADB_ROOT_PASSWORD','-e','MARIADB_DATABASE','mariadb:10.11.14'],env=denv).decode().strip()
+    try:
+        port=checked(['docker','port',cid,'3306/tcp']).decode().strip().split(':')[-1]
+        env.update(OSCT_DB_HOST='127.0.0.1',OSCT_DB_PORT=port,OSCT_DB_NAME=name,OSCT_DB_USER='root',OSCT_DB_PASS=password)
+        for _ in range(80):
+            r=subprocess.run(['docker','exec','-e','MYSQL_PWD',cid,'mariadb','-h127.0.0.1','--protocol=TCP','-uroot',name,'-e','select 1'],
+                             capture_output=True,env={**env,'MYSQL_PWD':password})
+            if r.returncode==0:break
+            time.sleep(.5)
+        else:raise RuntimeError('Disposable database startup timed out')
+        yield env
+    finally:checked(['docker','stop',cid])
+
+def synthetic(prep,root="resolved",revision="1dcf903c"):
+    date='2026-11-27 00:00:00';actor='38700000-0000-4000-8000-000000000001'
+    visual=load(prep/'visual.json');tone=load(prep/'visual.json.tone')
+    source=checked(['git','show',revision+':fixtures/sound-lab/plugins/sampler/index.ts']).decode()
+    def placement():return {'module':'librarySampler','values':{'length':1.8},'src':'/assets/content/a.wav'}
+    def node():return {'type':'model','components':[{'type':'sound',**placement()}]}
+    def graph():return {'logic':{'sound':{'modules':{'voice':placement(),'project':{'module':'samplerCopy1'}},'links':[]}}}
+    def row(**fields):return dict(experience_id=root,**fields)
+    return {
+        'users':[dict(id=actor,email='installer@example.test',created_at=date,updated_at=date,confirmed_at=date)],
+        'user_roles':[dict(user_id=actor,role_id=2,granted_at=date)],
+        'experiences':[dict(id=root,title='Fixture',experience_json=json.dumps({'id':root,**graph()}),content_schema='6.7',
+            initial_scene='stage',assets_base='https://example.invalid/base',files_json='{}',created_at=date,updated_at=date)],
+        'scenes':[row(id='stage',label='Stage',position=0,data_json=json.dumps({'id':'stage',**graph()}))],
+        'entries':[row(id='page',scene_id='stage',position=0,category='video',title='Page',data_json='{"id":"page"}')],
+        'targets':[row(id='screen',entry_id='page',image_src='a.jpg',data_json=json.dumps({'id':'screen','entity':node()}))],
+        'entities':[row(ref='body',position=0,type='model',data_json=json.dumps(node()))],
+        'plugins':[row(id='sampler',source=source,created_at=1,updated_at=1),
+                   row(id=visual['id'],source=visual['text'],created_at=1,updated_at=1),
+                   row(id=tone['id'],source=tone['text'],created_at=1,updated_at=1)],
+        'changes':[row(id='original-change-'+root,kind='plugin',ref='project-visual',before_json='null',after_json='"retained"',created_at=1)]}
+
+def real_inputs(db):
+    # Use all rows of the two pinned redacted experiences. Auth tables in the copy are empty.
+    with closing(sqlite3.connect(db.resolve().as_uri()+'?mode=ro',uri=True)) as conn:
+        conn.row_factory=sqlite3.Row
+        return {t:[dict(r) for r in conn.execute('select * from "'+t+'"')] for (t,) in
+            conn.execute("select name from sqlite_master where type='table' and name not like 'sqlite_%' and name<>'roles'")}
+
+def wait_file(p):
+    for _ in range(200):
+        if p.exists():return
+        time.sleep(.05)
+    raise AssertionError('Handshake timeout: '+p.name)
+
+def scenario(driver,prep,pinned=None):
+  with tempfile.TemporaryDirectory(prefix='osct387-shadow-') as name:
+    s=Path(name)
+    copytree(prep/'artifacts',s/'artifacts');(s/'package').write_bytes((prep/'package').read_bytes())
+    with instance(driver,s) as env:
+      prefix=['php']+(['-d','extension=pdo_mysql'] if driver=='mysql' else [])+[str(HERE/'apply-worker.php'),driver,str(s)]
+      def job(*args):return subprocess.Popen([*prefix,*args],env=env,stdout=subprocess.PIPE,stderr=subprocess.PIPE,cwd=ROOT)
+      def call(*args,fail=None):
+        proc=job(*args);out,err=proc.communicate(timeout=30)
+        if fail:
+            assert proc.returncode and fail in err.decode(errors='replace'),(args,out[:100],err[-600:])
+        else:assert proc.returncode==0,(args,err[-600:])
+        return out
+      def obj(*args):return json.loads(call(*args))
+      call('bootstrap')
+      seed=real_inputs(pinned) if pinned else synthetic(prep)
+      if not pinned:
+        wide=synthetic(prep,"wide","0e9c236d")
+        # The wide book also uses an immutable compiled-only original. Bind its real bytes and Interface to the origin.
+        pack=load(prep/'artifacts'/(prep/'package').read_text().strip())
+        side=next(item for item in pack['items'] if item['id']=='voice-sidechain')
+        origin='https://example.invalid/base/assets/content/plugins/voice-sidechain/plugin-'+side['code'][:12]+'.js'
+        wide['experiences'][0]['plugins_json']=json.dumps([dict(id='voice-sidechain',src=origin,registered={'soundModules':side['receipt']['soundModules']})])
+        data=json.loads(wide['scenes'][0]['data_json'])
+        data['logic']['sound']['modules']['detector']={'module':'voiceSidechain'}
+        wide['scenes'][0]['data_json']=json.dumps(data)
+        for table,rows in wide.items():
+            if table not in ('users','user_roles'):seed[table].extend(rows)
+      write(s/'seed.json',seed);call('load');write(s/'proofs.json',{})
+      baseline=call('dump')
+      if pinned:
+        plan=obj('plan');write(s/'plan.json',plan)
+        assert set(plan['blocked'])=={'sound-lab','demo'}
+        for book in plan['blocked'].values():assert len([c for c in book if 'path' in c])==4
+        call('apply',fail='Unresolved shadow inventory')
+        assert call('dump')==baseline
+        print(driver,'pinned Demo and Sound lab blocked with zero writes',flush=True);return
+      root='resolved';visual=load(prep/'visual.json')
+      evidence=obj('parent',root)
+      text=seed['plugins'][0]['source'].encode()
+      canonical=sha((8).to_bytes(4,'big')+b'index.ts'+len(text).to_bytes(4,'big')+text)
+      evidence.update(claims={'librarySampler':[dict(kind='factory-source',id='sampler',canonical=canonical,sourceSha256=sha(text))]})
+      write(s/'proofs.json',{root:evidence})
+      assert any(c.get('reason')=='pending-project-registration' for c in obj('plan')['blocked'][root])
+      evidence['projectRuns']={visual['id']:{k:visual[k] for k in ('canonical','receiptArtifact')}}
+      tone=load(prep/'visual.json.tone')
+      evidence['claims']['samplerCopy1']=[dict(kind='project',id=tone['id'],canonical=tone['canonical'])]
+      evidence['projectRuns'][tone['id']]={k:tone[k] for k in ('canonical','receiptArtifact')}
+      proofs={root:evidence}
+      extra=obj('parent','wide')
+      wide_source=wide['plugins'][0]['source'].encode()
+      wide_fp=sha((8).to_bytes(4,'big')+b'index.ts'+len(wide_source).to_bytes(4,'big')+wide_source)
+      extra.update(claims={'librarySampler':[dict(kind='factory-source',id='sampler',canonical=wide_fp,sourceSha256=sha(wide_source))]},
+                   projectRuns=evidence['projectRuns'])
+      extra['claims']['samplerCopy1']=evidence['claims']['samplerCopy1']
+      extra['claims']['voiceSidechain']=[{'kind':'compiled-only','id':'voice-sidechain'}]
+      extra.update(recovery={'voice-sidechain':dict(origin=origin,type='voiceSidechain',bundle='osct',version='1.0.0',item='voice-sidechain',
+        canonicalArtifactSourceSha256=side['source'],executableSha256=side['code'],interfaceSha256=sha(json.dumps(side['receipt']['soundModules']['voiceSidechain'],
+        sort_keys=True,separators=(',',':'),ensure_ascii=False).encode()))},executables={origin:base64.b64encode((prep/'artifacts'/side['code']).read_bytes()).decode()},
+        sourceArtifacts={side['source']:base64.b64encode((prep/'artifacts'/side['source']).read_bytes()).decode()})
+      proofs['wide']=extra;write(s/'proofs.json',proofs)
+      plan=obj('plan');assert not plan['blocked'],plan['blocked']
+      write(s/'plan.json',plan);assert call('dump')==baseline
+      # A positive no-sound run cannot satisfy a forged project claim on an active sampler placement.
+      wrong={**evidence,'claims':{'librarySampler':[dict(kind='project',id=visual['id'],canonical=visual['canonical'])]}}
+      write(s/'proofs.json',{**proofs,root:wrong})
+      bad=obj('plan');assert any(c['reason']=='placement-project-receipt-mismatch' for c in bad['blocked'][root])
+      write(s/'plan.json',bad);call('apply',fail='Unresolved shadow inventory');assert call('dump')==baseline
+      write(s/'proofs.json',proofs);write(s/'plan.json',plan)
+      for mutation,undo in [('add','remove'),('edit','reset'),('receipt','unreceipt')]:
+        call('mutation',mutation);before=call('dump')
+        call('apply',fail='Stale plan');assert before==call('dump');call('mutation',undo)
+      # Plan with an additional child, remove it, attempt the stale plan, restore the original plan.
+      call('mutation','add');write(s/'plan.json',obj('plan'));call('mutation','remove')
+      call('apply',fail='Stale plan');assert call('dump')==baseline;write(s/'plan.json',plan)
+      prior=job('ahead');wait_file(s/'ahead')
+      blocked=job('apply');time.sleep(.3);assert blocked.poll() is None
+      (s/'drain').touch();assert prior.wait(timeout=8)==0
+      _,err=blocked.communicate(timeout=8);assert blocked.returncode and b'Stale plan' in err
+      call('mutation','reset');assert call('dump')==baseline
+      artifact=s/'artifacts'/load(s/'artifacts'/(s/'package').read_text().strip())['items'][0]['code']
+      good=artifact.read_bytes();artifact.write_bytes(good+b' ')
+      call('apply',fail='corrupt pinned artifact');artifact.write_bytes(good);assert call('dump')==baseline
+      for point in ['after-providers','before-schema','before-commit']:
+        call('apply',point,fail='Injected failure');assert call('dump')==baseline
+      applying=job('apply','hold');wait_file(s/'locked')
+      writer=job('writer');time.sleep(.3);assert writer.poll() is None
+      (s/'release').touch();out,err=applying.communicate(timeout=8)
+      assert applying.returncode==0 and out==b'applied',err
+      assert writer.wait(timeout=8)==0;call('mutation','reset')
+      saved=obj('dump')
+      assert len(saved['factory_originals'])==6 and len(saved['factory_installs'])==2 and len(saved['changes'])==4
+      assert all(row['content_schema']=='candidate-387' for row in saved['experiences'])
+      assert json.loads(next(row['plugins_json'] for row in saved['experiences'] if row['id']=='wide'))==[]
+      detector=json.loads(next(row['data_json'] for row in saved['scenes'] if row['experience_id']=='wide'))['logic']['sound']['modules']['detector']
+      assert detector['providerRef']=={'kind':'factory','bundle':'osct','item':'voice-sidechain'}
+      assert call('apply')==b'already-applied' and obj('plan')==plan and obj('dump')==saved
+      for table,col in [('experiences','experience_json'),('scenes','data_json'),('targets','data_json'),('entities','data_json')]:
+        for row in saved[table]:
+          data=json.loads(row[col])
+          target=data['logic']['sound']['modules']['voice'] if 'logic' in data else data.get('entity',data)['components'][0]
+          assert (target['module'],target['providerRef'],target['src'])==('sampler',{'kind':'factory','bundle':'osct','item':'sampler'},'/assets/content/a.wav')
+          assert target.get('compatProfile')==('sampler-v1-4s' if row.get('experience_id',row.get('id'))=='resolved' else None)
+      package=load(s/'artifacts'/(s/'package').read_text().strip())
+      for pin in package['items']:
+        for row in (p for p in saved['plugins'] if p['id']==pin['id']):
+          assert sha(row['source'].encode())==pin['source'] and json.loads(row['sound_record_json'])==pin['receipt']
+          assert row['updated_by']=='38700000-0000-4000-8000-000000000001'
+      for row in (p for p in saved['plugins'] if p['id']==tone['id']):
+        old=next(p for p in json.loads(baseline)['plugins'] if p['id']==tone['id'] and p['experience_id']==row['experience_id'])
+        assert {**row,'sound_record_json':None}==old
+        assert json.loads(row['sound_record_json'])['soundModules']=={'samplerCopy1':{'description':'Project tone','interface':{}}}
+      assert next(p for p in saved['plugins'] if p['id']==visual['id'])==next(p for p in json.loads(baseline)['plugins'] if p['id']==visual['id'])
+      print(driver,'stale membership, drift, two writer fences, three rollback points, retry and repeat passed',flush=True)
+
+if __name__=='__main__':
+  pins=load(ROOT/'fixtures/sound-migration/inputs.json')
+  pinned=Path(sys.argv[1])/'drafts.sqlite' if len(sys.argv)>1 else None
+  if pinned:assert sha(pinned.read_bytes())==pins['localDatabaseSha256']
+  with tempfile.TemporaryDirectory(prefix='osct387-package-') as name:
+    prep=Path(name)
+    (prep/'package').write_bytes(checked(['node',HERE/'prepare-artifacts.mjs',prep/'artifacts',prep/'visual.json']))
+    print('Pinned candidate artifact receipt', (prep/'package').read_text().strip(),flush=True)
+    for driver in sys.argv[2:] or ['sqlite','mysql']:
+      scenario(driver,prep)
+      if pinned:scenario(driver,prep,pinned)
+  if pinned:assert sha(pinned.read_bytes())==pins['localDatabaseSha256']
