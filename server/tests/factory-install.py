@@ -1,0 +1,144 @@
+"""Run with python server/tests/factory-install.py. Uses a temporary server package and SQLite database."""
+import concurrent.futures
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import sqlite3
+import subprocess
+import tempfile
+import unittest
+
+API = Path(__file__).resolve().parents[1] / "api"
+WORKER = """
+spl_autoload_register(function ($class) {require getenv('FACTORY_TEST_SRC') . "/$class.php";});
+if ($argv[1] === 'init') { Db::pdo(); exit; }
+$_SERVER['HTTP_AUTHORIZATION'] = 'Bearer test-session-factory-install-' . $argv[2];
+try {
+    FactoryInstaller::install($argv[1], $argv[3] === 'update');
+    $manifest = json_decode(file_get_contents(getenv('FACTORY_TEST_SRC') . '/factory/osct/manifest.json'));
+    foreach ($manifest->plugins as $item) {
+        $local = Db::value('SELECT plugin_id FROM factory_originals WHERE experience_id = :e AND item_id = :item',
+            ['e' => $argv[1], 'item' => $item->id]);
+        $record = Plugins::soundRecord($argv[1], $local);
+        if (!$record || $record->codeHash !== $item->codeSha256 || $record->soundModules != (object) [$item->type => $item->spec]) {
+            throw new RuntimeException('Registration is missing or stale.');
+        }
+    }
+}
+catch (ApiError $e) { fwrite(STDERR, $e->getMessage()); exit($e->status === 409 ? 9 : 1); }
+"""
+
+
+class InstallerTest(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.src = self.root / "api/src"
+        shutil.copytree(API / "src", self.src)
+        (self.root / "api/db").mkdir()
+        shutil.copyfile(API / "db/schema.sqlite.sql", self.root / "api/db/schema.sqlite.sql")
+        self.path = self.root / "test.sqlite"
+        self.worker("init")
+        self.db = sqlite3.connect(self.path)
+        self.addCleanup(self.db.close)
+        self.db.execute("PRAGMA foreign_keys=ON")
+        for actor in ("alice", "bob"):
+            self.db.execute("INSERT INTO users(id,email,created_at,updated_at,confirmed_at) VALUES(?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)", (actor, actor+"@example.test"))
+            self.db.execute("INSERT INTO user_roles(user_id,role_id,granted_at) VALUES(?,2,CURRENT_TIMESTAMP)", (actor,))
+            self.db.execute("INSERT INTO sessions(id,user_id,token_hash,created_at,last_used_at) VALUES(?,?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)", (actor,actor,hashlib.sha256(("test-session-factory-install-"+actor).encode()).hexdigest()))
+        for book in ("one", "two"):
+            self.db.execute("INSERT INTO experiences(id,title,experience_json,initial_scene,files_json,content_schema,created_at,updated_at) VALUES(?,?,'{}','','[]','6.6',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)", (book,book))
+        self.db.commit()
+        self.manifest = self.src / "factory/osct/manifest.json"
+
+    def worker(self, book="one", actor="alice", update=False, expected=0):
+        proc = subprocess.run(["php", "-r", WORKER, "--", book, actor, "update" if update else "install"],
+                              capture_output=True, text=True, timeout=30,
+                              env={**os.environ, "OSCT_DB_SQLITE_PATH": str(self.path), "FACTORY_TEST_SRC": str(self.src)})
+        self.assertEqual(proc.returncode, expected, proc.stderr + proc.stdout)
+
+    def rows(self, table, where="", args=()):
+        return self.db.execute("SELECT * FROM "+table+" "+where+" ORDER BY rowid", args).fetchall()
+
+    def snapshot(self):
+        return [self.rows(t) for t in ("plugins","factory_versions","factory_installs","factory_originals","changes","experiences")]
+
+    def change_manifest(self, **changes):
+        self.manifest.write_text(json.dumps({**json.loads(self.manifest.read_bytes()), **changes}), encoding="utf8")
+
+    def test_concurrent_install_and_repeat(self):
+        with concurrent.futures.ThreadPoolExecutor(2) as pool:
+            futures = [pool.submit(self.worker) for _ in range(2)]
+            for task in futures:
+                task.result()
+        originals = self.rows("factory_originals")
+        self.assertEqual(sorted(row[2:] for row in originals), [(id,id) for id in ("lfo","sampler","voice-sidechain")])
+        self.assertEqual(len(self.rows("changes")),3)
+        self.assertEqual(self.db.execute("SELECT DISTINCT updated_by FROM plugins").fetchall(), [("alice",)])
+        prior = self.snapshot()
+        self.worker(actor="bob")
+        self.assertEqual(prior, self.snapshot())
+
+    def test_update_only_originals_and_immutable_version(self):
+        self.worker()
+        self.worker("two")
+        self.db.execute("INSERT INTO plugins(experience_id,id,source,created_at,updated_at) VALUES('one','my-lfo','custom',1,2)")
+        self.db.commit()
+        copies = lambda: self.rows("plugins", "WHERE id='my-lfo' OR experience_id='two'")
+        unchanged = copies()
+        identities = self.rows("factory_originals")
+        prior = self.snapshot()
+        self.change_manifest(author="Test bundle credit")
+        self.worker(update=True, expected=9)
+        self.assertEqual(prior, self.snapshot())
+        self.change_manifest(version="1.1.0")
+        self.worker(expected=9)
+        self.assertEqual(prior, self.snapshot())
+        # Plain JavaScript survives the TypeScript erasure pass byte-for-byte.
+        manifest = json.loads(self.manifest.read_bytes())
+        item = manifest["plugins"][0]
+        entry = self.manifest.parent / item["entry"]
+        entry.write_bytes(("export function register(api) { api.registerSoundModule(\"lfo\", " + json.dumps(item["spec"]) + ", () => ({})); }\n").encode())
+        item["sourceSha256"] = hashlib.sha256(entry.read_bytes()).hexdigest()
+        item["codeSha256"] = item["sourceSha256"]
+        self.manifest.write_text(json.dumps(manifest), encoding="utf8")
+        self.db.execute("CREATE TRIGGER interrupt_update BEFORE UPDATE ON plugins WHEN NEW.id='sampler' BEGIN SELECT RAISE(ABORT,'interrupt'); END")
+        self.worker(actor="bob", update=True, expected=255)
+        self.assertEqual(prior, self.snapshot())
+        self.db.execute("DROP TRIGGER interrupt_update")
+        self.worker(actor="bob", update=True)
+        self.assertEqual(unchanged, copies())
+        self.assertEqual(identities, self.rows("factory_originals"))
+        self.assertEqual(self.db.execute("SELECT version, author FROM factory_installs WHERE experience_id='one'").fetchone(), ("1.1.0","Test bundle credit"))
+        for source, actor, record in self.db.execute("SELECT source,updated_by,sound_record_json FROM plugins WHERE experience_id='one' AND id='lfo'"):
+            self.assertEqual(source, entry.read_bytes().decode())
+            self.assertEqual(actor, "bob")
+            self.assertEqual(json.loads(record)["soundModules"], {"lfo":item["spec"]})
+        after = self.snapshot()
+        self.worker(update=True)
+        self.assertEqual(after, self.snapshot())
+
+    def test_conflicts_unauthorized_and_interrupted_install(self):
+        self.worker(actor="unrecognized", expected=1)
+        for id, record in [("sampler",None), ("my-plugin",json.dumps({"soundModules":{"sampler":{}}}))]:
+            self.db.execute("INSERT INTO plugins(experience_id,id,source,created_at,updated_at,sound_record_json) VALUES('one',?,'project',1,1,?)", (id,record))
+            self.db.commit()
+            prior = self.snapshot()
+            self.worker(expected=9)
+            self.assertEqual(prior, self.snapshot())
+            self.db.execute("DELETE FROM plugins")
+            self.db.commit()
+        self.db.execute("CREATE TRIGGER interrupt_install BEFORE INSERT ON plugins WHEN NEW.id='sampler' BEGIN SELECT RAISE(ABORT,'interrupt'); END")
+        prior = self.snapshot()
+        self.worker(expected=255)
+        self.assertEqual(prior, self.snapshot())
+        self.db.execute("DROP TRIGGER interrupt_install")
+        self.worker()
+        self.assertEqual(len(self.rows("plugins")),3)
+
+
+if __name__ == "__main__":
+    unittest.main()
