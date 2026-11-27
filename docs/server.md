@@ -1223,3 +1223,11 @@ endpoint, `SMTP_USER` / `SMTP_PASS` are SES SMTP credentials, `MAIL_FROM` at the
 `php server/deploy/mail-test.php <address>` sends one test mail with the current settings (in the container:
 `kamal app exec … 'php /opt/osct/mail-test.php <address>'`). Errors go to the container log (`OSCT_LOG_PATH=/dev/stderr`), read with
 `kamal app logs -d staging`.
+
+### FLAC originals on the upload host (#437)
+
+Before enabling Library sample import on a release host, provision Python 3.11+ and a supported, patched native libFLAC on that same host. Set `OSCT_FLAC_PYTHON` and `OSCT_FLAC_LIBRARY` to their administrator-owned absolute file paths. The PHP worker needs permission to execute its local helper and a private temporary directory shared by that installation's PHP workers. Keep the helper, interpreter and library outside uploaders' write access. Set a worker memory limit on the host (the Linux helper also caps its address space at 256 MiB).
+
+The worker checks the original's declared size and SHA-256 before decoding. The helper discards PCM, verifies the FLAC profile and complete frame boundaries, and returns a versioned result bound to the original bytes. Each host allows two decodes concurrently and each invocation has a 15-second deadline. A busy or unavailable validator returns HTTP 503. Retry the same attempt after recovery.
+
+For the #387 rollout gate, run `python server/tests/sample-originals.py --flac` with the configured interpreter and library in a disposable environment matching each upload host. The test also needs PHP with SQLite, FFmpeg and FFprobe to generate and inspect its test recordings. Record versions and results before activation.

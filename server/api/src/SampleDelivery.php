@@ -17,7 +17,11 @@ final class SampleDelivery
             $rate = $clock >> 12;
             $channels = (($clock >> 9) & 7) + 1;
             $frames = ($clock & 15) * 4294967296 + unpack('N', substr($bytes, 22, 4))[1];
-            if (!$frames) $frames = (int)$attempt['source_frames']; // FLAC permits an unspecified total.
+            $depth = (($clock >> 4) & 31) + 1;
+            if (!in_array($depth, [16, 24], true) || ($frames && $frames !== (int)$attempt['source_frames'])) throw $invalid;
+            $frames = (int)$attempt['source_frames'];
+            if ($rate != $attempt['source_rate'] || $channels != $attempt['channels']) throw $invalid;
+            FlacOriginal::check($bytes, $rate, $channels, $depth, $frames);
         } else {
             $wave = $ext === 'wav';
             if (strlen($bytes) < 12 || substr($bytes, 0, 4) !== ($wave ? 'RIFF' : 'FORM') ||
