@@ -57,7 +57,18 @@ if (mode==="reader") {
   }
   process.exit(0);
 }
-const {reenter,normalizeHistorySide}=await load("scripts/src/sound-migration-reentry.mjs");
+const {reenter,normalizeHistorySide,normalizeHistorical}=await load("scripts/src/sound-migration-reentry.mjs");
+if(mode==="published-baseline"){
+  const archive=JSON.parse(bytes);
+  const {plan}=await load("scripts/src/sound-migration-plan.mjs");
+  const report=plan(archive.configuration);
+  assert.equal(report.placementCount,0);
+  assert.deepEqual(report.conflicts,[]);
+  assert.ok(archive.configuration.plugins.every(p=>!Object.keys(p.registered?.soundModules ?? {}).length));
+  const content=normalizeHistorical(bytes,{id:archive.experience,archiveHash:hash(bytes),
+    proof:{inventorySha256:report.inventorySha256},approved:{changes:[],removeDeclarations:[]},providers:[]});
+  writeFileSync(authorityFile,JSON.stringify(content));process.exit(0);
+}
 const scratch=mkdtempSync(path.join(tmpdir(),"osct387-reentry-"));
 const db=new DatabaseSync(path.join(scratch,"candidate.sqlite"));
 async function verifyReentry() {
@@ -83,6 +94,7 @@ async function verifyReentry() {
     if (mode==="history-only") return;
     assert.equal(archive.configuration.experience.logic.sound.modules.voice.src,"/assets/content/a.wav");
     const original=submit("import",null,authority,{bytes});
+    if(process.env.OSCT_TEST_RELEASE_PINS) writeFileSync(path.join(path.dirname(authorityFile),"http-content.json"),JSON.stringify(original));
     assert.deepEqual(original.sources,archive.sources.filter(source=>source.id.startsWith("project-")));
     const first=rows();
     assert.equal(first.length,1);

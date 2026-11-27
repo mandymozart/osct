@@ -82,6 +82,7 @@ try {
     }
     if ($cmd==='archive-fixture') {
         $book=candidateBook($db,$argv[4]); $sources=$book->sources; unset($book->sources);
+        $book->initialScene='stage';
         echo SoundMigrationPlan::stable((object)['format'=>'osct-export','formatVersion'=>2,'experience'=>$argv[4],
             'configuration'=>$book,'sources'=>$sources,'files'=>new stdClass(),'assetsBase'=>getenv('OSCT_TEST_MEDIA_BASE')]);
         exit;

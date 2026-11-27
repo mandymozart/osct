@@ -57,17 +57,17 @@ def synthetic(prep,root="resolved",revision="1dcf903c"):
     visual=load(prep/'visual.json');tone=load(prep/'visual.json.tone')
     source=checked(['git','show',revision+':fixtures/sound-lab/plugins/sampler/index.ts']).decode()
     def placement():return {'module':'librarySampler','values':{'length':1.8},'src':'/assets/content/a.wav'}
-    def node():return {'type':'model','components':[{'type':'sound',**placement()}]}
-    def graph():return {'logic':{'sound':{'modules':{'voice':placement(),'project':{'module':'samplerCopy1'}},'links':[]}}}
+    def node():return {'type':'model','params':{},'assets':[],'components':[{'type':'sound',**placement()}]}
+    def graph():return {'logic':{'rules':[],'sound':{'modules':{'voice':placement(),'project':{'module':'samplerCopy1'}},'links':[]}}}
     def row(**fields):return dict(experience_id=root,**fields)
     return {
         'users':[dict(id=actor,email='installer@example.test',created_at=date,updated_at=date,confirmed_at=date)],
         'user_roles':[dict(user_id=actor,role_id=2,granted_at=date)],
-        'experiences':[dict(id=root,title='Fixture',experience_json=json.dumps({'id':root,**graph()}),content_schema='6.7',
+        'experiences':[dict(id=root,title='Fixture',experience_json=json.dumps({'id':root,'title':'Sampler fixture',**graph()}),content_schema='6.7',
             initial_scene='stage',assets_base='',files_json='{}',created_at=date,updated_at=date)],
-        'scenes':[row(id='stage',label='Stage',position=0,data_json=json.dumps({'id':'stage',**graph()}))],
-        'entries':[row(id='page',scene_id='stage',position=0,category='video',title='Page',data_json='{"id":"page"}')],
-        'targets':[row(id='screen',entry_id='page',image_src='a.jpg',data_json=json.dumps({'id':'screen','entity':node()}))],
+        'scenes':[row(id='stage',label='Stage',position=0,data_json=json.dumps({'id':'stage','label':'Stage','surfaces':[dict(id='surface',widthMm=100,heightMm=100,place=dict(x=0,y=0,z=0,rx=0,ry=0,rz=0))],**graph()}))],
+        'entries':[row(id='page',scene_id='stage',position=0,category='video',title='Page',data_json='{"id":"page","category":"video","title":"Page","scene":"stage","body":"","tags":[]}')],
+        'targets':[row(id='screen',entry_id='page',image_src='a.jpg',data_json=json.dumps({'id':'screen','imageSrc':'a.jpg','entity':node()}))],
         'entities':[row(ref='body',position=0,type='model',data_json=json.dumps(node()))],
         'plugins':[row(id='sampler',source=source,created_at=1,updated_at=1),
                    row(id=visual['id'],source=visual['text'],created_at=1,updated_at=1),
@@ -271,6 +271,9 @@ def scenario(driver,prep,pinned=None):
               for slot,artifact in plan['books'][book]['attestations'].items()
               for origin,pid in [slot.split('/',1)] if origin=='source']))
           checked(['node',HERE/'reentry.mjs','resolved' if kind=='logic' else 'history-only',s/(book+'.export'),s/'reentry-authority.json',s/'artifacts'],env=env)
+          if kind=='logic' and driver=='sqlite' and os.environ.get('OSCT_TEST_RELEASE_PINS'):
+            result=checked([sys.executable,'-B',HERE/'release-http.py',s,book,os.environ['OSCT_TEST_RELEASE_PINS']],env=env)
+            print(result.decode().strip(),flush=True)
           result=obj('restore-row',book,history['id'])
           assert result['plan']['counts']['revert']==1,result
           restored=obj('dump')
