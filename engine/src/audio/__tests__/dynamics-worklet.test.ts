@@ -5,7 +5,8 @@ import { acquireAudio } from "../context";
 
 it("waits for one limiter registration before releasing either graph lease", async () => {
   let complete!: () => void;
-  const addModule = vi.fn(() => new Promise<void>(resolve => { complete = resolve; }));
+  const addModule = vi.fn(async (_url: string) => {}).mockImplementationOnce(() =>
+    new Promise<void>(resolve => { complete = resolve; }));
   const close = vi.fn(async () => {});
   vi.stubGlobal("AudioContext", class {
     state = "running";
@@ -21,7 +22,8 @@ it("waits for one limiter registration before releasing either graph lease", asy
     expect(scene.graphReady).toBe(false);
     expect(experience.graphReady).toBe(false);
     expect(() => scene.graph({ modules: {}, links: [] }, { sample: vi.fn() })).toThrow("unlocked");
-    expect(addModule).toHaveBeenCalledOnce();
+    expect(addModule).toHaveBeenCalledTimes(2);
+    expect(addModule.mock.calls[1][0]).toContain("modulation.worklet");
     complete();
     await Promise.all(pending);
     expect(scene.graphReady).toBe(true);

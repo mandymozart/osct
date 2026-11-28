@@ -1,3 +1,4 @@
+import { SoundTransport, type ScheduledSubscription } from "../transport";
 import { Group } from "three";
 import { applyLogic } from "../../scene/behaviour";
 import { runtimeApi } from "../../scene/plugin-runtime";
@@ -18,6 +19,9 @@ function mockAudio() {
     value,
     setValueAtTime: vi.fn(),
     setTargetAtTime: vi.fn(),
+    linearRampToValueAtTime: vi.fn(),
+    cancelAndHoldAtTime: vi.fn(),
+    cancelScheduledValues: vi.fn(),
   });
   const node = () => ({ get context() { return context; }, connect: vi.fn(), disconnect: vi.fn() });
   const gain = () => ({ ...node(), gain: param(1) });
@@ -28,8 +32,9 @@ function mockAudio() {
   function bufferSource() {
     return { ...node(), playbackRate: param(), start: vi.fn(), stop: vi.fn(), buffer: null, onended: null };
   }
+  let currentTime = 0;
   context = {
-    state: "running", currentTime: 0, destination: node(),
+    state: "running", sampleRate: 48000, get currentTime() { return currentTime; }, destination: node(),
     createGain: () => { const next = gain(); gains.push(next); return next; },
     createStereoPanner: () => { const next = panner(); panners.push(next); return next; },
     createAnalyser: () => ({ ...node(), getFloatTimeDomainData: (values: Float32Array) => values.fill(level) }),
@@ -37,7 +42,7 @@ function mockAudio() {
     createBufferSource: () => { const voice = bufferSource(); voices.push(voice); return voice; },
   } as unknown as AudioContext;
   const sample = async () => ({ duration: 4, sampleRate: 24000, numberOfChannels: 1 }) as AudioBuffer;
-  return { context, sample, voices, gains, panners, signal: (value: number) => { level = value; } };
+  return { context, sample, voices, gains, panners, advance: (seconds: number) => { currentTime += seconds; }, signal: (value: number) => { level = value; } };
 }
 
 describe("sound graph", () => {
@@ -429,15 +434,17 @@ describe("sound graph", () => {
     }, { ...audio, page: true });
     await Promise.resolve();
     sound.fire("claw", "trigger");
+    audio.advance(.25);
     sound.tick(.25);
     const before = sound.live.get("cross")?.values.out;
     sound.hold();
+    audio.advance(.25);
     sound.tick(.25);
     sound.fire("claw", "trigger");
     expect(sound.live.get("cross")?.values.out).toBe(before);
     expect(audio.voices).toHaveLength(1);
     sound.resume();
-    expect(audio.voices[1].start.mock.calls[0].slice(0, 2)).toEqual([0, .25]);
+    expect(audio.voices[1].start.mock.calls[0].slice(0, 2)).toEqual([.5, .25]);
     sound.tick(.25);
     expect(sound.live.get("cross")?.values.out).not.toBe(before);
     sound.dispose();
@@ -445,6 +452,50 @@ describe("sound graph", () => {
   });
 });
 
+
+it("reads stand-alone onset before ordinary delivery without replaying immediate taps", async () => {
+  const audio = mockAudio();
+  const notify = vi.fn();
+  let wire: ScheduledSubscription;
+  let immediate: () => void;
+  const transport = new SoundTransport(audio.context, (_, covered) => {
+    if (!covered.has(wire)) immediate();
+    notify();
+  });
+  const graph = applySound({
+    modules: { cue: { module: "sampler", values: { sample: "hit" } } },
+    links: [{ from: { event: "beat" }, to: { at: "cue", item: "trigger" } }],
+  }, {
+    ...audio,
+    listen(_event, fire, prepare, sounded) {
+      immediate = fire;
+      wire = { matches: () => true, prepare: event => prepare!(event.frame), sounded };
+      return Object.assign(transport.subscribe(wire), { renderedFrame: () => transport.renderedFrame(wire) });
+    },
+  });
+  try {
+    await Promise.resolve();
+    transport.enqueue({ ordinal: 1, event: "beat", frame: 1024 });
+    transport.cancel(1);
+    transport.enqueue({ ordinal: 2, event: "beat", frame: 3072 });
+    expect(graph.read("cue", "trigger")).toBe(0);
+    audio.advance(3200 / 48000);
+    expect(graph.onset("cue", "trigger")).toBe(3072 / 48000);
+    expect(graph.read("cue", "trigger")).toBeGreaterThan(0);
+    expect(notify).not.toHaveBeenCalled();
+    graph.fire("cue", "trigger");
+    graph.fire("cue", "trigger");
+    audio.advance(384 / 48000);
+    transport.refill();
+    expect(notify).toHaveBeenCalledOnce();
+    expect(audio.voices).toHaveLength(4);
+    expect(graph.onset("cue", "trigger")).toBe(3200 / 48000);
+    expect(audio.voices.slice(1).map(voice => voice.start.mock.calls[0][0])).toEqual([3072 / 48000, 3200 / 48000, 3200 / 48000]);
+  } finally {
+    transport.dispose();
+    graph.dispose();
+  }
+});
 
 describe("sampler spatial routing", () => {
   const patch = {

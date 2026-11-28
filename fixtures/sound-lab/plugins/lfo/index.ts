@@ -15,6 +15,7 @@ const lfo: SoundFactory = ({ settings, live }) => {
   let random = Math.random() * 2 - 1;
   let cycle = 0;
   return {
+    oscillatorOutlet: "out" as const,
     tick(dt) {
       const values = live.values;
       phase += values.rate * dt;

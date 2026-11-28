@@ -1,3 +1,4 @@
+import { enableModulation } from "./modulation";
 import { applySound, type SoundOptions } from "./sound";
 import { prepareMasterLimiter } from "./prepare-master-limiter";
 import type { MasterLimiterFactory } from "./master-output";
@@ -33,13 +34,15 @@ export function acquireAudio() {
   };
   return {
     sample,
+    get context() { return context; },
     get running() { return context.state === "running"; },
     get graphReady() { return graphReady && !released; },
     get time() { return context.currentTime; },
     async unlock() {
       if (released) return;
       const resume = context.state === "running" ? undefined : context.resume();
-      const [prepared] = await Promise.all([prepareMasterLimiter(context), resume]);
+      const [prepared] = await Promise.all([prepareMasterLimiter(context), resume, enableModulation(context)]);
+      if (released) return;
       masterLimiter = prepared;
       graphReady = true;
     },

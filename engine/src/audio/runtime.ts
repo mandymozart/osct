@@ -8,6 +8,9 @@ export interface SoundLive {
 }
 
 export interface Runtime {
+  /** Explicit provider opt-in to the standard deterministic LFO outlet. */
+  oscillatorOutlet?: "out";
+  modulationParam?(item: string): AudioParam | undefined;
   input?: AudioNode;
   /** Resolve an additional named audio inlet when a cable is attached. */
   connectInput?(name: string): AudioNode | undefined;
@@ -19,12 +22,18 @@ export interface Runtime {
   /** Optional display telemetry, read on demand and separate from the module's wireable ports. */
   read?(name: string): number | undefined;
   fire?(item: string): void;
+  prepareTrigger?(frame: number, payload?: unknown): import("./transport").PreparedSound | undefined;
   hold?(): void;
   resume?(): void;
   dispose(): void;
 }
 
+export type ScheduledBeat = ((effectiveFrame?: number) => void) & {
+  rebase(frame: number, effectiveFrame?: number): boolean;
+};
+
 interface ModuleOptions {
+  scheduleEvent?: (event: string, frame: number, payload?: unknown) => ScheduledBeat | undefined;
   src?: string;
   context: AudioContext;
   id: string;
