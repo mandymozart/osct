@@ -664,6 +664,19 @@ interface SoundLink {
 interface SoundCompound {
 	members: string[];
 	interface: Record<string, SoundPort>;
+	instrument?: SoundInstrumentBinding;
+}
+interface SoundInstrumentBinding {
+	id: string;
+	revision: number;
+	sha256?: string;
+	name: string;
+	output: string;
+	controls: Record<string, {
+		label: string;
+		default: number;
+	}>;
+	values?: Record<string, number>;
 }
 interface SoundData {
 	compounds?: Record<string, SoundCompound>;

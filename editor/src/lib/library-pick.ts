@@ -27,10 +27,10 @@ export const nodeAssetKinds = (type: string): readonly AssetKind[] | undefined =
  * images apart from the other images, so a choice is among one kind; `code` – the scripts (plugin sources) and shaders
  * (#186), listed apart from the media; `nodes` – the logic's node types (#334), no files: dragged onto the Logic canvas. A video's subtitle files (`speak.en.vtt`, #257) are listed with the videos.
  */
-export const LIBRARY_FILTERS = ["all", "target", "surface", "image", "video", "model", "audio", "code", "nodes"] as const;
+export const LIBRARY_FILTERS = ["all", "target", "surface", "image", "video", "model", "audio", "instrument", "code", "nodes"] as const;
 export type LibraryFilter = (typeof LIBRARY_FILTERS)[number];
 const FILTER_KINDS: Record<Exclude<LibraryFilter, "all" | "target" | "surface">, readonly AssetKind[]> = {
-  image: ["image"], video: ["video", "subtitles"], model: ["glb", "gltf"], audio: ["audio"], code: ["shader"], nodes: [],
+  image: ["image"], video: ["video", "subtitles"], model: ["glb", "gltf"], audio: ["audio"], instrument: ["instrument"], code: ["shader"], nodes: [],
 };
 
 /**

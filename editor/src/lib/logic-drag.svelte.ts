@@ -11,7 +11,7 @@ class LogicDrag {
   /** The last refused drop's reason (the Library's Nodes list shows it) */
   refused = $state<string | null>(null);
   /** The Logic panel's drop: set while its canvas is there */
-  ondrop: ((kind: string, at: { x: number; y: number }) => void) | null = null;
+  ondrop: ((kind: string, at?: { x: number; y: number }) => void) | null = null;
 }
 
 export const logicDrag = new LogicDrag();
