@@ -70,6 +70,7 @@ async function launch() {
   const params = new URLSearchParams(location.search);
   const deviceCamera = params.get("tracking") === "camera";
   const diagnostics = params.has("inspect");
+  const stage = element("stage");
   const start = element<HTMLButtonElement>("start");
   const trigger = element<HTMLButtonElement>("trigger");
   const video = element<HTMLButtonElement>("video");
@@ -118,7 +119,7 @@ async function launch() {
       : !found ? "Waiting for the target." : !ready ? "Preparing the selected cue…" : "Target tracked · cue ready.");
   }
 
-  const scene = new ArScene(element("stage"), {
+  const scene = new ArScene(stage, {
     createTracker: ({ container, options }) => deviceCamera
       ? new ImageTracker(container, options, "/assets/xr8/")
       : (tracker = new ProofTracker(options)),
@@ -185,6 +186,9 @@ async function launch() {
   };
 
   source.addEventListener("change", () => { if (running) useCue(source.value); });
+  // The scene receives model taps on document. The same readiness gate covers
+  // those taps and the button while the new sampler and its dry trim load.
+  stage.addEventListener("click", event => { if (trigger.disabled) event.stopPropagation(); });
   scene.on("targetFound", id => {
     if (id !== targetId) return;
     found = true;
