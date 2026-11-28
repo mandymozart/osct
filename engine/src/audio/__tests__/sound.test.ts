@@ -34,6 +34,76 @@ function mockAudio() {
 }
 
 describe("sound graph", () => {
+  it("shares one prepared Master stage, preserves experience control during scene retirement, and releases the final output", () => {
+    const audio = mockAudio();
+    const asNode = () => audio.context.createGain();
+    const limiter = { input: asNode(), output: asNode(), setCeiling: vi.fn(), dispose: vi.fn() };
+    const masterLimiter = vi.fn(() => limiter);
+    const scope = { experienceId: "book" };
+    const build = (gain: number, ceiling: number, options = {}) => applySound({
+      modules: { master: { module: "master", values: { gain, ceiling } } }, links: [],
+    }, { ...audio, ...options });
+    const experience = build(.5, -6, { busScope: scope, masterLimiter });
+    const [,, experienceGate, masterGain] = audio.gains;
+    const sceneFirstGain = audio.gains.length;
+    const scene = build(.75, -12, { busScope: { ...scope, sceneId: "a" }, page: true, masterLimiter });
+    const [sceneGate, sceneLevel] = audio.gains.slice(sceneFirstGain);
+    const preview = build(.2, -3);
+    expect(masterLimiter).toHaveBeenCalledExactlyOnceWith(audio.context);
+    expect(masterGain.connect).toHaveBeenCalledExactlyOnceWith(limiter.input);
+    expect(limiter.output.connect).toHaveBeenCalledExactlyOnceWith(audio.context.destination);
+    expect(experienceGate.connect).toHaveBeenCalledExactlyOnceWith(masterGain);
+    expect(sceneGate.connect).toHaveBeenCalledExactlyOnceWith(sceneLevel);
+    expect(sceneLevel.connect).toHaveBeenCalledExactlyOnceWith(masterGain);
+    expect(sceneLevel.gain.value).toBe(.75);
+    expect(masterGain.gain.value).toBe(.5);
+    expect(limiter.setCeiling).toHaveBeenCalledExactlyOnceWith(-6);
+
+    preview.tick(.01);
+    scene.hold();
+    scene.resume();
+    expect(sceneGate.gain.setTargetAtTime.mock.calls.map(([value]) => value)).toEqual([0, 1]);
+    expect(masterGain.gain.setTargetAtTime).not.toHaveBeenCalled();
+    scene.dispose();
+    const returning = build(.75, -12, { busScope: { ...scope, sceneId: "a" }, page: true });
+    expect(limiter.dispose).not.toHaveBeenCalled();
+    expect(masterGain.gain.setTargetAtTime).not.toHaveBeenCalled();
+    expect(limiter.setCeiling).toHaveBeenCalledExactlyOnceWith(-6);
+
+    experience.tune("master", { mute: true });
+    experience.tick(.01);
+    expect(masterGain.gain.setTargetAtTime).toHaveBeenLastCalledWith(0, 0, .02);
+    experience.tune("master", { mute: false });
+    experience.tick(.01);
+    expect(masterGain.gain.setTargetAtTime).toHaveBeenLastCalledWith(.5, 0, .02);
+    returning.dispose();
+    preview.dispose();
+    expect(limiter.dispose).not.toHaveBeenCalled();
+    experience.dispose();
+    expect(limiter.output.disconnect).toHaveBeenCalledExactlyOnceWith(audio.context.destination);
+    expect(limiter.dispose).toHaveBeenCalledTimes(1);
+    expect(masterGain.disconnect).toHaveBeenCalledTimes(1);
+  });
+
+  it("hands Master authority back to the first standalone graph after the experience retires", () => {
+    const audio = mockAudio();
+    const sound = (gain: number) => ({ modules: { master: { module: "master", values: { gain } } }, links: [] });
+    const fallback = applySound(sound(.25), audio);
+    const [, masterGain] = audio.gains;
+    const experience = applySound(sound(.5), { ...audio, busScope: { experienceId: "book" } });
+    expect(masterGain.gain.setTargetAtTime).toHaveBeenCalledExactlyOnceWith(.5, 0, .02);
+    fallback.tune("master", { gain: .75 });
+    fallback.tick(.01);
+    expect(masterGain.gain.setTargetAtTime).toHaveBeenCalledTimes(1);
+    const lateLimiter = vi.fn(() => { throw new Error("late factory called"); });
+    expect(() => applySound(sound(1), { ...audio, masterLimiter: lateLimiter })).toThrow("before the first graph opens");
+    expect(lateLimiter).not.toHaveBeenCalled();
+    experience.dispose();
+    expect(masterGain.gain.setTargetAtTime).toHaveBeenLastCalledWith(.75, 0, .02);
+    fallback.dispose();
+    expect(masterGain.disconnect).toHaveBeenCalledTimes(1);
+  });
+
   it("samples post-fader and shared output peaks only on demand and releases both taps with the graph", async () => {
     const audio = mockAudio();
     const addModule = vi.fn(async () => {});

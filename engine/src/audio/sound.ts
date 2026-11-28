@@ -3,7 +3,8 @@ import {
 } from "@shared/types/sound";
 
 import type { Runtime, Factory, Values, SoundLive } from "./runtime";
-import { builtins, masters } from "./modules";
+import { builtins } from "./modules";
+import { masterOutputNode, type MasterLimiterFactory } from "./master-output";
 import type { BusChannel, BusSendTap } from "./bus-channel";
 import { busAddress, resolveBusEligibility, type BusAddress, type BusRoute, type BusScope } from "./bus-routing";
 import { observeStereoPeaks, type PeakMeter } from "./peak-meter";
@@ -47,6 +48,7 @@ export interface SoundOptions {
   /** Immutable bus identities indexed by the graph's local module keys. */
   busIdentities?: ReadonlyMap<string, string>;
   busSends?: readonly SoundBusSend[];
+  masterLimiter?: MasterLimiterFactory;
 }
 
 export interface SoundInstance {
@@ -95,6 +97,8 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
   let disposed = false;
   const sessionOutput = context.createGain();
   cleanup.push(() => sessionOutput.disconnect());
+  const sceneLevel = options.page ? context.createGain() : undefined;
+  if (sceneLevel) cleanup.push(() => sceneLevel.disconnect());
   const hold = () => {
     if (held || disposed) return;
     held = true;
@@ -142,7 +146,10 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
       const factoryOptions = { context, id, src: module.src, settings, live: state, sample: options.sample,
         video: () => options.video?.(id) };
       const channel = factory === builtins.bus ? builtins.bus(factoryOptions) : undefined;
-      const runtime = channel ?? factory(factoryOptions);
+      const runtime = channel ?? (factory === builtins.master ? builtins.master(factoryOptions, {
+        scene: !!sceneLevel, experience: !!options.busScope && options.busScope.sceneId === undefined, limiter: options.masterLimiter,
+      }) : factory(factoryOptions));
+      if (sceneLevel && id === "master") sceneLevel.gain.value = state.values.gain ?? 1;
       cleanup.push(() => runtime.dispose());
       if (channel) {
         const address = busAddress(busScope, options.busIdentities?.get(id) ?? id);
@@ -178,7 +185,9 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
       live.set(at,state);
       inlets.set(at,new Map(items.map(([name,item]) => [name,{item,sum:0}])));
     }
-    sessionOutput.connect(modules.get("master")!.runtime.input!);
+    const finalInput = modules.get("master")!.runtime.input!;
+    sessionOutput.connect(sceneLevel ?? finalInput);
+    sceneLevel?.connect(finalInput);
     if (!sound.links.some(link => "item" in link.from && link.from.at === "page" &&
       link.from.item === "out" && link.to.at === "master" && link.to.item === "in")) {
       const pageOut = modules.get("page")?.runtime.output;
@@ -245,7 +254,7 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
       if (source) return observeStereoPeaks(source, windowFrames, meterLifetime.signal);
     },
     async observeOutputPeaks(windowFrames) {
-      const source = masters.get(context)?.limiter;
+      const source = masterOutputNode(context);
       if (source) return observeStereoPeaks(source, windowFrames, meterLifetime.signal);
     },
     read(at, item, samples) {
@@ -304,10 +313,7 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
           module.live.values[name] = modulatedValue(inlet.item, typeof base === "number" ? base : fallback, inlet.sum);
           if (inlet.item.integer) module.live.values[name] = Math.round(module.live.values[name]);
           inlet.sum = 0;
-          if (at === "master" && name === "gain") {
-            const gain = options.page ? sessionOutput.gain : masters.get(context)?.gain.gain;
-            if (gain) smooth(gain, options.page && muted ? 0 : module.live.values[name], context);
-          }
+          if (sceneLevel && at === "master" && name === "gain") smooth(sceneLevel.gain, module.live.values[name], context);
         }
         module.runtime.tick?.(dt);
       }
