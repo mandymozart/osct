@@ -78,12 +78,28 @@ export async function resolveModel(asset: Asset, inventory: ModelInventory, sign
 export async function parseModel(snapshot: ModelSnapshot, signal: AbortSignal): Promise<Object3D> {
   signal.throwIfAborted();
   const objects = new Map<string, string>();
+  const embedded = new Set<string>();
+  let closed = false;
+  const releaseURLs = () => {
+    closed = true;
+    for (const url of objects.values()) URL.revokeObjectURL(url);
+    for (const url of embedded) URL.revokeObjectURL(url);
+    objects.clear();
+    embedded.clear();
+  };
+  signal.addEventListener("abort", releaseURLs, { once: true });
   try {
     for (const [url, file] of snapshot.sidecars) {
       objects.set(url, URL.createObjectURL(new Blob([file.bytes], { type: file.mime })));
     }
     const manager = new LoadingManager().setURLModifier(request => {
-      // The loader creates internal blob URLs for embedded GLB images.
+      // GLTFLoader revokes bufferView image URLs after successful decode only.
+      if (request.startsWith("blob:")) {
+        if (closed) URL.revokeObjectURL(request);
+        else embedded.add(request);
+      }
+      if (closed) throw new Error("Model parsing has finished");
+      signal.throwIfAborted();
       if (request.startsWith("data:") || request.startsWith("blob:")) return request;
       const delivery = new URL(request, snapshot.url);
       delivery.hash = "";
@@ -109,7 +125,8 @@ export async function parseModel(snapshot: ModelSnapshot, signal: AbortSignal): 
     ownedModels.set(scene, dispose);
     return scene;
   } finally {
-    for (const url of objects.values()) URL.revokeObjectURL(url);
+    signal.removeEventListener("abort", releaseURLs);
+    releaseURLs();
   }
 }
 

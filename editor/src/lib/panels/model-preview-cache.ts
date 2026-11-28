@@ -1,35 +1,41 @@
 import type { Asset } from "#lib/api.js";
 import type { ModelInventory, ModelSnapshot } from "./model-preview.js";
 
+export interface ModelGeneration {
+  ready: Promise<ModelSnapshot>;
+  poster: () => Promise<string>;
+  isCurrent: () => boolean;
+}
+
+type Publish = (generation: ModelGeneration) => void;
+interface Request extends ModelGeneration {
+  controller: AbortController;
+  revalidateOnOpen: boolean;
+}
+
 export function createModelPreviews() {
-  const pending = new Map<string, { controller: AbortController; users: number; ready: Promise<ModelSnapshot>; poster?: Promise<string> }>();
+  const pending = new Map<string, { request: Request; subscribers: Set<Publish> }>();
   const posters = new Map<string, string>();
   const scheduleFetch = scheduler(3);
   const scheduleDecode = scheduler(2);
   const schedulePoster = scheduler(1);
 
-  return (asset: Asset, revision: string, inventory: ModelInventory, isCurrent: () => boolean) => {
-    const key = JSON.stringify([revision, inventory.revision]);
-    let request = pending.get(key);
-    if (!request) {
-      const controller = new AbortController();
-      const ready = scheduleFetch(controller.signal, async () => {
-        const { resolveModel } = await import("./model-preview.js");
-        return resolveModel(asset, inventory, controller.signal);
-      });
-      request = { controller, users: 0, ready };
-      pending.set(key, request);
-    }
-    const active = request;
-    const { signal } = active.controller;
-    active.users++;
+  function requestModel(asset: Asset, inventory: ModelInventory, isCurrent: () => boolean): Request {
+    const controller = new AbortController();
+    const { signal } = controller;
+    const ready = scheduleFetch(signal, async () => {
+      const { resolveModel } = await import("./model-preview.js");
+      return resolveModel(asset, inventory, signal);
+    });
+    let pendingPoster: Promise<string> | undefined;
+    const current = () => !signal.aborted && isCurrent();
     const assertCurrent = () => {
       signal.throwIfAborted();
       if (!isCurrent()) throw new DOMException("Model preview superseded", "AbortError");
     };
 
     async function poster() {
-      const snapshot = await active.ready;
+      const snapshot = await ready;
       const [{ parseModel, disposeModel, MODEL_STAGE_PRESET }, { createModelStage, POSTER_SIZE }] = await Promise.all([
         import("./model-preview.js"),
         import("./model-preview-stage.js"),
@@ -42,7 +48,7 @@ export function createModelPreviews() {
         posters.set(posterKey, cached);
         return cached;
       }
-      return active.poster ??= scheduleDecode(signal, async () => {
+      return pendingPoster ??= scheduleDecode(signal, async () => {
         const model = await parseModel(snapshot, signal);
         try {
           return await schedulePoster(signal, async () => {
@@ -66,16 +72,33 @@ export function createModelPreviews() {
       });
     }
 
-    let released = false;
-    return {
-      ready: active.ready, poster,
-      release() {
-        if (released) return;
-        released = true;
-        if (--active.users) return;
-        pending.delete(key);
-        active.controller.abort();
-      },
+    const request = { controller, ready, poster, isCurrent: current, revalidateOnOpen: false };
+    // Join pending reads. A later opening must verify mutable delivery before reusing a completed snapshot.
+    void ready.then(
+      snapshot => { request.revalidateOnOpen = snapshot.sidecars.size > 0 || !asset.sha256; },
+      () => { request.revalidateOnOpen = true; },
+    );
+    return request;
+  }
+
+  return (asset: Asset, revision: string, inventory: ModelInventory, isCurrent: () => boolean, publish: Publish, detail = false) => {
+    const key = JSON.stringify([revision, inventory.revision]);
+    let entry = pending.get(key);
+    if (!entry) {
+      entry = { request: requestModel(asset, inventory, isCurrent), subscribers: new Set() };
+      pending.set(key, entry);
+    } else if (detail && entry.request.revalidateOnOpen) {
+      entry.request.controller.abort();
+      entry.request = requestModel(asset, inventory, isCurrent);
+      for (const notify of entry.subscribers) notify(entry.request);
+    }
+    const active = entry;
+    active.subscribers.add(publish);
+    publish(active.request);
+    return () => {
+      if (!active.subscribers.delete(publish) || active.subscribers.size) return;
+      pending.delete(key);
+      active.request.controller.abort();
     };
   };
 }

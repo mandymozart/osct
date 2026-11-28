@@ -2,7 +2,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Asset } from "#lib/api.js";
 import { peakCache } from "#lib/components/faces/sample-waveform.js";
 import { audioDelivery, previewRevision } from "#lib/panels/library-preview.js";
-import { resolveModel } from "#lib/panels/model-preview.js";
+import { parseModel, resolveModel, type ModelSnapshot } from "#lib/panels/model-preview.js";
+import { createModelPreviews, type ModelGeneration } from "#lib/panels/model-preview-cache.js";
 
 const base = "https://preview.example/delivery/";
 const model: Asset = {
@@ -14,6 +15,49 @@ const inventory = { revision: "fixture", urls: new Set([model.url, base + "color
 const root = JSON.stringify({ asset: { version: "2.0" }, images: [{ uri: "color.png" }], buffers: [{ uri: "shape.bin" }] });
 
 afterEach(() => vi.unstubAllGlobals());
+
+it("revokes Three's bufferView image URL when the decoder rejects on every attempt", async () => {
+  const blob = new Uint8Array(40);
+  blob.set([0, 1, 2, 3], 36);
+  const json = {
+    asset: { version: "2.0" }, scenes: [{ nodes: [0] }], nodes: [{ mesh: 0 }],
+    meshes: [{ primitives: [{ attributes: { POSITION: 0 }, material: 0 }] }],
+    buffers: [{ byteLength: 40, uri: "data:application/octet-stream;base64," + btoa(String.fromCharCode(...blob)) }],
+    bufferViews: [{ buffer: 0, byteLength: 36 }, { buffer: 0, byteOffset: 36, byteLength: 4 }],
+    accessors: [{ bufferView: 0, componentType: 5126, count: 3, type: "VEC3", min: [0, 0, 0], max: [1, 1, 0] }],
+    materials: [{ pbrMetallicRoughness: { baseColorTexture: { index: 0 } } }],
+    images: [{ bufferView: 1, mimeType: "image/png" }], textures: [{ source: 0 }],
+  };
+  const snapshot: ModelSnapshot = {
+    key: "corrupt", url: model.url, sidecars: new Map(),
+    root: { bytes: new TextEncoder().encode(JSON.stringify(json)).buffer, mime: "model/gltf+json", digest: "" },
+  };
+  const live = new Set<string>();
+  const create = vi.spyOn(URL, "createObjectURL").mockImplementation(() => {
+    const url = "blob:https://preview.example/embed";
+    live.add(url);
+    return url;
+  });
+  const revoke = vi.spyOn(URL, "revokeObjectURL").mockImplementation(url => { live.delete(url); });
+  const decode = vi.fn(async () => { throw new Error("Corrupt image"); });
+  vi.stubGlobal("createImageBitmap", decode);
+  vi.stubGlobal("fetch", async (request: Request | string) => new Response(
+    (typeof request === "string" ? request : request.url).startsWith("blob:") ? blob.slice(36) : blob,
+  ));
+  const log = vi.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      await expect(parseModel(snapshot, new AbortController().signal)).rejects.toThrow("Model dependency unavailable");
+      expect(decode).toHaveBeenCalledTimes(attempt);
+      expect(create).toHaveBeenCalledTimes(attempt);
+      expect(live.size).toBe(0);
+    }
+  } finally {
+    create.mockRestore();
+    revoke.mockRestore();
+    log.mockRestore();
+  }
+});
 
 describe("Library preview delivery", () => {
   it("selects managed MP3 delivery and avoids an original even when no delivery is ready", () => {
@@ -69,5 +113,38 @@ describe("Library preview delivery", () => {
     fetch.mockClear();
     await expect(resolveModel(model, unauthorized, new AbortController().signal)).rejects.toThrow("Missing model dependency: shape.bin");
     expect(fetch.mock.calls.map(([url]) => url)).toEqual([model.url]);
+  });
+
+  it("revalidates an open drawer against a mounted tile and publishes the same winning generation to both", async () => {
+    const files = new Map([[model.url, root], [base + "color.png", "red"], [base + "shape.bin", "narrow"]]);
+    const fetch = vi.fn(async (url: string) => new Response(files.get(url)));
+    vi.stubGlobal("fetch", fetch);
+    const subscribe = createModelPreviews();
+    const take = (detail = false) => {
+      let generation!: ModelGeneration;
+      const close = subscribe(model, previewRevision(model), inventory, () => true, next => { generation = next; }, detail);
+      return { get generation() { return generation; }, close };
+    };
+    const tile = take();
+    const drawer = take(true);
+    expect(tile.generation).toBe(drawer.generation);
+    const initial = await drawer.generation.ready;
+    expect(fetch).toHaveBeenCalledTimes(3);
+    drawer.close();
+    const digests = new Set([initial.key]);
+    for (const [url, bytes] of [[base + "color.png", "blue"], [base + "shape.bin", "wide"]]) {
+      const stale = tile.generation;
+      files.set(url, bytes);
+      const reopened = take(true);
+      expect(reopened.generation).toBe(tile.generation);
+      expect(stale.isCurrent()).toBe(false);
+      const snapshot = await reopened.generation.ready;
+      expect(snapshot.root.digest).toBe(initial.root.digest);
+      expect(digests.has(snapshot.key)).toBe(false);
+      digests.add(snapshot.key);
+      reopened.close();
+    }
+    expect(fetch).toHaveBeenCalledTimes(9);
+    tile.close();
   });
 });

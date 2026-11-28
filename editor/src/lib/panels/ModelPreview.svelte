@@ -1,12 +1,14 @@
 <script lang="ts">
   import type { Asset } from "#lib/api.js";
   import { previewRevision, type LibraryPreviews } from "./library-preview.js";
+  import type { ModelGeneration } from "./model-preview-cache.js";
   import type { createModelStage, PreviewView } from "./model-preview-stage.js";
 
   let { asset, detail, active, previews }: {
     asset: Asset; detail: boolean; active: boolean; previews: LibraryPreviews;
   } = $props();
   let canvas = $state<HTMLCanvasElement>();
+  let generation = $state.raw<ModelGeneration>();
   let frameBox = $state<HTMLElement>();
   let stage = $state.raw<ReturnType<typeof createModelStage>>();
   let poster = $state<string>();
@@ -43,25 +45,31 @@
   });
 
   $effect(() => {
-    if (!started || (detail && !canvas)) return;
-    const target = canvas;
+    if (!started) return;
     const inventory = previews.inventory();
     const isCurrent = () => previews.inventory().revision === inventory.revision;
-    const session = previews.model(asset, previewRevision(asset), inventory, isCurrent);
+    return previews.model(asset, previewRevision(asset), inventory, isCurrent, next => { generation = next; }, detail);
+  });
+
+  $effect(() => {
+    const current = generation;
+    const target = canvas;
+    if (!current || (detail && !target)) return;
+    const isCurrent = () => generation === current && current.isCurrent();
     const controller = new AbortController();
     const { signal } = controller;
     let release: (() => void) | undefined;
     failed = "";
     poster = undefined;
     stage = undefined;
-    async function load() {
+    const load = async () => {
       if (!target) {
-        const image = await session.poster();
+        const image = await current.poster();
         if (!signal.aborted && isCurrent()) poster = image;
         return;
       }
       const [snapshot, { parseModel, disposeModel }, { createModelStage }] = await Promise.all([
-        session.ready, import("./model-preview.js"), import("./model-preview-stage.js"),
+        current.ready, import("./model-preview.js"), import("./model-preview-stage.js"),
       ]);
       const model = await parseModel(snapshot, signal);
       try {
@@ -87,7 +95,7 @@
         release = undefined;
         throw error;
       }
-    }
+    };
     void load().catch(error => {
       if (signal.aborted || !isCurrent()) return;
       failed = error instanceof Error && error.message.startsWith("Missing model dependency:")
@@ -95,7 +103,6 @@
     });
     return () => {
       controller.abort();
-      session.release();
       release?.();
     };
   });
@@ -118,7 +125,7 @@
 <div class="model" bind:this={frameBox}>
   {#if detail}
     <!-- A renderer owns its context. Replacing the canvas gives the next generation a fresh one. -->
-    {#key previews.inventory().revision}
+    {#key generation}
       <canvas bind:this={canvas} aria-label="Interactive 3D model" class:ready={!!stage && active && !failed}></canvas>
     {/key}
   {:else if poster}

@@ -1,6 +1,6 @@
 import { expect, it, vi } from "vitest";
 import type { Asset } from "#lib/api.js";
-import { createModelPreviews } from "#lib/panels/model-preview-cache.js";
+import { createModelPreviews, type ModelGeneration } from "#lib/panels/model-preview-cache.js";
 
 const releaseOld = Promise.withResolvers<void>();
 const model = vi.hoisted(() => ({
@@ -10,7 +10,7 @@ const model = vi.hoisted(() => ({
 }));
 vi.mock("#lib/panels/model-preview.js", () => ({
   MODEL_STAGE_PRESET: "test-stage",
-  resolveModel: async (_asset: Asset, inventory: { revision: string }) => ({ key: inventory.revision.split(":")[0] }),
+  resolveModel: async (_asset: Asset, inventory: { revision: string }) => ({ key: inventory.revision.split(":")[0], sidecars: new Map() }),
   parseModel: model.parse,
   disposeModel: model.dispose,
 }));
@@ -30,7 +30,11 @@ it("commits only the verified replacement when an older poster decode finishes l
   const asset = { id: "same-root" } as Asset;
   const subscribe = createModelPreviews();
   let generation = "old:1";
-  const take = (revision: string) => subscribe(asset, "unchanged root", { urls: new Set(), revision }, () => generation === revision);
+  const take = (revision: string) => {
+    let request!: ModelGeneration;
+    const release = subscribe(asset, "unchanged root", { urls: new Set(), revision }, () => generation === revision, next => { request = next; });
+    return { poster: () => request.poster(), release };
+  };
   const first = take(generation);
   const watcher = take(generation);
   const stalePoster = first.poster();
