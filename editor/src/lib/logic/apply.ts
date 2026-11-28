@@ -229,6 +229,7 @@ export const actionWords = (action: BehaviourAction): string => {
     case "set": return `set ${action.name || "?"} = ${action.value ?? "unset"}${action.scope ? ` (${action.scope})` : ""}`;
     case "emit": return `emit ${action.event || "?"}`;
     case "goto": return `goto ${action.address || "?"}`;
+    case "preset": return `@preset ${action.at || "?"}`;
     case "play": return `play ${action.clip || "its clip"}${action.node ? ` on ${action.node}` : ""}`;
     default: return `${action.action} ${action.node || "its own node"}`;
   }
@@ -252,6 +253,11 @@ const actionProblem = (draft: Draft, ref: RuleRef, at: RuleAt, action: Behaviour
       if (problem) return `goto: ${problem}.`;
       const id = parseAddress(action.address)!.id;
       return draft.content.scenes.some(s => s.id === id) ? null : `The experience has no scene ${id}.`;
+    }
+    case "preset": {
+      const graph = ref.doc === "experience" ? draft.content.sound : ref.doc === "scene" ?
+        draft.content.scenes.find(scene => scene.id === ref.scene)?.sound : undefined;
+      return graph?.compounds?.[action.at]?.instrument ? null : "Choose a placed Library instrument in this rule's scope.";
     }
     default: {
       if (ref.doc === "entity") {

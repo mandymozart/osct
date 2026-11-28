@@ -4,6 +4,7 @@ import type { EntityData } from "@shared/types/game-config";
 import { soundNodes } from "@engine/scene/sound-nodes";
 import type { LogicContent } from "./project";
 import type { GraphEdge, GraphNode, PortSpec, View } from "./types";
+import { PRESET_INLET } from "@shared/types/sound-presets";
 
 const portKey = (port: SoundPort | SoundEvent) => JSON.stringify("event" in port ? [port.event, port.at] : [port.at, port.item]);
 
@@ -104,6 +105,9 @@ export function connectSound(sound: SoundData, source: PortSpec, target: PortSpe
   const from = source.sound;
   const link: SoundLink = { from, to, ...(target.signal === "control" ? { depth: 1 } : {}) };
   if (sound.links.some(prior => portKey(prior.from) === portKey(from) && portKey(prior.to) === portKey(to))) return sound;
+  if (to.item === PRESET_INLET && sound.compounds?.[to.at]?.instrument) {
+    return { ...sound, links: [...sound.links.filter(prior => portKey(prior.to) !== portKey(to)), link] };
+  }
   const destination = resolveSoundPort(to, sound.compounds);
   if (!destination) return;
   const links = target.many ? sound.links : sound.links.filter(prior => {

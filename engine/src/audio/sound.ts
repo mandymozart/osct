@@ -44,6 +44,7 @@ export interface SoundOptions {
 
 export interface SoundInstance {
   readonly live: ReadonlyMap<string, SoundLive>;
+  readonly activePresets: ReadonlyMap<string, SoundPresetRef | null>;
   tick(dt: number): void;
   read(at: string, item: string, samples?: Float32Array<ArrayBuffer>): number | undefined;
   base(at: string, item: string): number | undefined;
@@ -65,6 +66,7 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
   const inlets = new Map<string, Map<string, { item: InterfaceItem; sum: number; previous?: number }>>();
   const controls: (() => void)[] = [];
   const selectors: (() => void)[] = [];
+  const activePresets = new Map<string, SoundPresetRef | null>();
   let presetSound = sound;
   let presetDocuments = options.presets ?? [];
   const meters = new Map<AudioNode, AnalyserNode>();
@@ -86,6 +88,7 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
       const live = modulatedValue(inlet.item, value, inlet.previous ?? 0);
       module.live.values[item] = inlet.item.integer ? Math.round(live) : live;
     }
+    activePresets.set(at, pin);
     for (const problem of diagnostics) options.presetDiagnostic?.(problem);
   };
   const tryRecall = (at: string, pin: SoundPresetRef | null) => {
@@ -121,6 +124,7 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
     cleanup.reverse().forEach(release => release());
     modules.clear();
     live.clear();
+    activePresets.clear();
   };
   try {
     const data = new Map([...Object.entries(sound.modules), ...options.nodes ?? []]);
@@ -220,14 +224,14 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
       occupied.add(key);
     }
     for (const [at, group] of Object.entries(sound.compounds ?? {})) {
-      if (group.instrument?.preset) tryRecall(at, group.instrument.preset);
+      if (group.instrument) tryRecall(at, group.instrument.preset ?? null);
     }
   } catch (error) {
     dispose();
     throw error;
   }
   return {
-    live, hold, resume, fire, dispose, recallPreset,
+    live, activePresets, hold, resume, fire, dispose, recallPreset,
     syncPresets(next, documents = []) {
       const previous = presetSound;
       presetSound = next;

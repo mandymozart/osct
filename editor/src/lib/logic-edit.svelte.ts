@@ -138,6 +138,10 @@ class LogicEdit {
     this.edit(undefined, { rules });
   }
 
+  setRules(sceneId: string | undefined, rules: BehaviourRule[], sound?: SoundData): void {
+    this.edit(sceneId, { rules, ...(sound && { sound }) });
+  }
+
   setCanvas(change: { doc: "scene"; scene: string; canvas: LogicCanvas | undefined } | { doc: "experience"; canvas: LogicCanvas | undefined }): void {
     this.edit(change.doc === "scene" ? change.scene : undefined, { canvas: change.canvas });
   }

@@ -90,8 +90,14 @@ final class Assets
     public static function preset(string $experienceId, string $assetId): never
     {
         Editor::user();
-        [$version, $bytes, $sha256] = self::documentBytes($experienceId, $assetId, 'preset', $_GET['version'] ?? null);
-        Http::json(200, ['ref' => ['kind' => 'project', 'id' => $assetId], 'version' => $version, 'sha256' => $sha256, 'definition' => self::presetDocument($bytes)]);
+        Http::json(200, self::readPreset($experienceId, $assetId, $_GET['version'] ?? null));
+    }
+
+    /** Internal pinned read, including provenance for closure preflight. The caller owns auth and its read transaction. */
+    public static function readPreset(string $experienceId, string $assetId, mixed $version): array
+    {
+        [$revision, $bytes, $sha256] = self::documentBytes($experienceId, $assetId, 'preset', $version);
+        return ['ref' => ['kind' => 'project', 'id' => $assetId], 'version' => $revision, 'sha256' => $sha256, 'definition' => self::presetDocument($bytes)];
     }
 
     public static function presets(string $experienceId): never
@@ -117,7 +123,7 @@ final class Assets
     {
         $asset = self::row($experienceId, $assetId);
         if ($asset['kind'] !== $kind) throw new ApiError(404, "$kind-not-found", "This asset is not a $kind.");
-        $version ??= (string) $asset['version'];
+        $version = is_int($version) ? (string) $version : ($version ?? (string) $asset['version']);
         if (!is_string($version) || !preg_match('/^[1-9][0-9]{0,9}$/D', $version)) {
             throw new ApiError(400, 'invalid-version', "Send a positive $kind version.");
         }

@@ -50,7 +50,7 @@ export const newAction = (verb: BehaviourVerb, previous?: BehaviourAction, varia
     }
     case "emit": return { action: "emit", event: "" };
     case "goto": return { action: "goto", address: previous?.action === "goto" ? previous.address : "" };
-    case "@preset": return { action: "@preset", at: "", preset: null };
+    case "preset": return { action: "preset", at: "", preset: null };
   }
 };
 

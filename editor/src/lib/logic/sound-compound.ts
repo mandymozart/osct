@@ -1,5 +1,6 @@
 import { soundModuleSpec, resolveSoundPort, type SoundCompound, type SoundData, type SoundPort } from "@shared/types/sound";
 import { soundKnobSetting } from "./sound-face";
+import { PRESET_INLET } from "@shared/types/sound-presets";
 import type { GraphEdge, GraphNode, PortSpec, View } from "./types";
 
 /** Keep the model-node addresses intact. Crossing links use the compound's public interface. */
@@ -81,6 +82,10 @@ export function compoundView(view: View, sound: SoundData, inside?: string): Vie
       }
       if (member) ports.push({ ...member,id:"sound:"+item,label:group.instrument?.controls[item]?.label ?? item,sound:{at:id,item} });
     }
+    if (group.instrument) ports.push({
+      id: "sound:" + PRESET_INLET, label: PRESET_INLET, signal: "control", dir: "in", many: false,
+      sound: { at: id, item: PRESET_INLET },
+    });
     ports.push(...pluginPins.get(id) ?? []);
     cards.push({ id:"compound:"+id,kind:"node",label:group.instrument?.name ?? id,detail:group.instrument ? "instrument" : "module",ports,exposedItems,soundAddress:id,pick:null });
   }

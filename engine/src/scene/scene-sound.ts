@@ -39,7 +39,7 @@ function sameRouting(before: SoundData["compounds"], after: SoundData["compounds
   if (before === after) return true;
   const groups = Object.entries(before ?? {});
   return groups.length === Object.keys(after ?? {}).length && groups.every(([id, group]) => {
-    const other = after && Object.hasOwn(after, id) ? after[id] : undefined;
+    const other = after && Object.prototype.hasOwnProperty.call(after, id) ? after[id] : undefined;
     return !!other && sameData(group.members, other.members) && sameData(group.interface, other.interface);
   });
 }

@@ -4,6 +4,7 @@
   import { withSoundSetting } from "#lib/logic/sound-face.js";
   import SoundModuleFields from "./SoundModuleFields.svelte";
   import { setInstrumentValue } from "#lib/logic/instruments.js";
+  import InstrumentPresets from "./InstrumentPresets.svelte";
   import { soundNodes } from "@engine/scene/sound-nodes";
   import { untrack } from "svelte";
   import { autosave } from "#lib/autosave.svelte.js";
@@ -876,6 +877,11 @@
   {/key}
 {:else if selectedSound && compound}
   <div class="section"><span class="section-label">{compound.instrument ? `${compound.instrument.name} · instrument` : `${selectedSound.at} · module`}</span></div>
+  {#if compound.instrument && graph}
+    {#key JSON.stringify([experienceId, selectedSound.scene, selectedSound.at])}
+      <InstrumentPresets experience={experienceId} at={selectedSound.at} sound={graph} onchange={next => logicEdit.setSound(selectedSound!.scene, next)} />
+    {/key}
+  {/if}
   <SoundModuleFields module={{module:"compound", values:Object.fromEntries(bindings.flatMap(({alias, member, end}) => {
     const authored = member.values?.[end.item];
     return authored === undefined ? [] : [[alias, authored]];

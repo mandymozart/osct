@@ -458,6 +458,9 @@ class Graph {
           else if (scene !== null) this.gotos.push({ from: out, scene, home: home("do", a) });
           break;
         }
+        case "preset":
+          // The scene or experience Inspector edits preset actions against its scoped sound graph.
+          break;
         default: {
           const to = opts.nodeOf(action, a);
           if (to) this.link(out, to, "node", action.action === "play" ? `play ${action.clip || "its clip"}` : action.action, home("do", a));
