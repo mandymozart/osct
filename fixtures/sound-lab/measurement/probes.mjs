@@ -102,7 +102,7 @@ export function installNativeObservation(wavs) {
   };
   const start = AudioBufferSourceNode.prototype.start;
   AudioBufferSourceNode.prototype.start = function (...args) {
-    if (this.context instanceof AudioContext) {
+    if (this.context instanceof AudioContext && this.buffer) {
       starts.push({ args, channels: this.buffer.numberOfChannels, frames: this.buffer.length,
         time: this.context.currentTime });
     }
@@ -147,6 +147,8 @@ export function registerRecorder() {
       this.tracks = Array.from({ length: processorOptions.points * 2 }, () => new Float32Array(this.frames));
       this.written = 0;
       this.missing = 0;
+      this.silent = Array(processorOptions.points).fill(0);
+      this.unexpected = Array(processorOptions.points).fill(0);
     }
 
     process(inputs) {
@@ -154,19 +156,28 @@ export function registerRecorder() {
         this.start = currentFrame;
         this.port.postMessage({ armed: true, frame: this.start });
       }
-      const block = Math.min(128, this.frames - this.written);
-      if (currentFrame !== this.start + this.written) this.missing += block;
+      const offset = currentFrame - this.start;
+      const block = Math.max(0, Math.min(128, this.frames - offset));
+      this.missing += Math.max(0, Math.min(offset, this.frames) - this.written);
       inputs.forEach((channels, point) => {
-        if (channels.length !== 2) {
-          this.missing += block;
+        if (channels.length === 0) {
+          // Web Audio presents an inactive input as an empty array. The
+          // corresponding PCM is silence on both ears at this clock position.
+          this.silent[point] += block;
           return;
         }
+        if (channels.length !== 2) {
+          this.unexpected[point] += block;
+          return;
+        }
+        if (!block) return;
         channels.forEach((samples, ear) =>
-          this.tracks[2 * point + ear].set(samples.subarray(0, block), this.written));
+          this.tracks[2 * point + ear].set(samples.subarray(0, block), offset));
       });
-      this.written += block;
+      this.written = offset + block;
       if (this.written < this.frames) return true;
-      this.port.postMessage({ frame: this.start, tracks: this.tracks, missing: this.missing },
+      this.port.postMessage({ frame: this.start, tracks: this.tracks, missing: this.missing,
+        silent: this.silent, unexpected: this.unexpected },
         this.tracks.map(track => track.buffer));
       return false;
     }

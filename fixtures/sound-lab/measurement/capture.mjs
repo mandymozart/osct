@@ -211,9 +211,9 @@ function captureCase(config, recorderCode) {
       });
       points.forEach((node, input) => node.connect(recorder, 0, input));
       recorder.connect(context.destination);
-      const { frame, tracks, missing } = await captured;
+      const { frame, tracks, missing, silent, unexpected } = await captured;
       return {
-        frame, missing, channelCount, before, after: readState(), switchBefore, switchAfter,
+        frame, missing, silent, unexpected, channelCount, before, after: readState(), switchBefore, switchAfter,
         readinessFrame: measureClaw.hrtfReadyFrame,
         schedule: params.map((param, index) => (automation.get(param) ?? []).slice(checkpoints[index])),
         voices: starts.slice(transportCountBefore),
@@ -316,13 +316,14 @@ try {
       const { pcm, ...result } = await pageRun(captureCase, config, "(" + registerRecorder + ")()");
       assert.equal(result.before.sampleRate, rate);
       assert.equal(result.channelCount, layoutChannels[layout]);
-      assert.equal(result.missing, 0);
       for (const [index, base64] of pcm.entries()) {
         await writeFile(join(output, config.name + "." + manifest.points[index >> 1] + "." + (index % 2) + ".f32"), Buffer.from(base64, "base64"));
       }
       manifest.cases[config.name] = { config, ...result };
       await writeFile(join(output, "manifest.json"), JSON.stringify(manifest, null, 2) + "\n");
       console.log(config.name, result.frame, result.voices.length);
+      assert.equal(result.missing, 0, config.name + ": missing render-clock frames");
+      assert.ok(result.unexpected.every(count => count === 0), config.name + ": unexpected native input format");
     }
   }
   const screenshot = await call("Page.captureScreenshot", { format: "png" });

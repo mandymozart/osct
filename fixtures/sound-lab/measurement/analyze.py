@@ -29,6 +29,7 @@ def analyze(directory):
                "checks": {}, "captures": {}}
     failures = []
     data = {}
+    sources = {}
 
     def check(label, passed, values):
         results["checks"][label] = {"pass": bool(passed), "values": values}
@@ -54,6 +55,7 @@ def analyze(directory):
     for layout, info in manifest["sources"].items():
         wav = (directory / f"{layout}.wav").read_bytes()
         samples = np.frombuffer(wav[44:], dtype="<f4").reshape(-1, info["channels"])
+        sources[layout] = samples if info["channels"] == 2 else np.repeat(samples, 2, axis=1)
         value = db(peak(samples[slice(*manifest["sustain"])]))
         check(f"{layout} input", abs(value + 12) < 0.00001
               and sha256(wav).hexdigest() == info["sha256"], value)
@@ -78,6 +80,8 @@ def analyze(directory):
         channel_count = case["channelCount"]
         source_layout = config["layout"]
         expected = manifest["sources"][source_layout]["channels"]
+        known = slice(starts[0], 101000)
+        tap_difference = peak(data[name]["tap"][known] - sources[source_layout][known] * 0.7)
         settled = (
             abs(before["pan"] - config["pan"]) < 0.0001
             and abs(after["pan"] - config["pan"]) < 0.0001
@@ -95,7 +99,8 @@ def analyze(directory):
                     for panner in before["speakers"] + before["headphones"])
         )
         valid = (
-            not case["missing"] and 0 <= zero <= count - manifest["sourceFrames"]
+            not case["missing"] and not any(case["unexpected"]) and tap_difference <= 1e-6
+            and 0 <= zero <= count - manifest["sourceFrames"]
             and all(samples.shape == (count, 2) and np.isfinite(samples).all() for samples in pcm.values())
             and offset == 0 and round(duration * rate) == manifest["sourceFrames"]
             and channel_count == voice["channels"] == expected
@@ -114,6 +119,7 @@ def analyze(directory):
         check(f"{name} capture integrity", valid, {
             "settled": bool(settled), "pan": [before["pan"], after["pan"]],
             "duck": [before["duck"], after["duck"]], "page": [before["page"], after["page"]],
+            "tapDifferencePeak": tap_difference, "inactiveInputFrames": case["silent"],
             "sampleStartDelta": aligned_frame - quantized_time,
         })
 
