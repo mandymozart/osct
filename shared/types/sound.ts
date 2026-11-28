@@ -81,6 +81,17 @@ export interface SoundLink {
 export interface SoundCompound {
   members: string[];
   interface: Record<string, SoundPort>;
+  instrument?: SoundInstrumentBinding;
+}
+
+/** The Library identity and display names for a materialized placement. Its address is the compound key. */
+export interface SoundInstrumentBinding {
+  id: string;
+  revision: number;
+  name: string;
+  output: string;
+  controls: Record<string, { label: string; default: number }>;
+  values?: Record<string, number>;
 }
 
 export function resolveSoundPort(port: SoundPort, compounds?: Record<string, SoundCompound>): SoundPort | undefined {
@@ -297,6 +308,26 @@ export function soundProblems(value: unknown, at: string, nodes?: SoundNodes): s
       for (const [item, port] of Object.entries(group.interface)) {
         if (!item || !isObject(port) || !text(port.item) || !text(port.at) || !group.members.includes(port.at)) problems.push(`${at}.compounds.${id}.${item}: expected member port`);
         else bindings[item] = { at:port.at, item:port.item };
+      }
+      if (group.instrument !== undefined) {
+        const binding = group.instrument;
+        const where = `${at}.compounds.${id}.instrument`;
+        if (!isObject(binding) || !text(binding.id) || !Number.isSafeInteger(binding.revision) || Number(binding.revision) < 1
+          || !text(binding.name) || !text(binding.output) || !bindings[binding.output] || !isObject(binding.controls)) {
+          problems.push(`${where}: expected Library identity, revision, output and controls`);
+        } else {
+          for (const [key, control] of Object.entries(binding.controls)) {
+            if (!bindings[key] || !isObject(control) || !text(control.label) || !finite(control.default)) {
+              problems.push(`${where}.controls.${key}: expected an existing public port, label and numeric default`);
+            }
+          }
+          if (binding.values !== undefined) {
+            if (!isObject(binding.values)) problems.push(`${where}.values: expected control values`);
+            else for (const [key, setting] of Object.entries(binding.values)) {
+              if (!Object.hasOwn(binding.controls, key) || !finite(setting)) problems.push(`${where}.values.${key}: expected a number for a public control`);
+            }
+          }
+        }
       }
       Object.defineProperty(compounds,id,{value:{members:group.members,interface:bindings},enumerable:true});
     }

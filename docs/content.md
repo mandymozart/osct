@@ -1161,6 +1161,7 @@ current schema (a test checks that it matches `CONTENT_SCHEMA_VERSION`, so a new
 | 6.8 | 6.28.0 | local | A plugin can declare an audio file with `src: "audio"`. A sound instance saves its selected file in `src` (#404). | Earlier readers use the plugin API and fields they know. |
 | 6.9 | 6.28.0 | local | Exposed numeric sound inlets default to knobs on both faces (#405). Saved face overrides still apply. | Earlier editors show their previous default Inspector control. |
 | 6.10 | 6.28.0 | local | A sound plugin can declare a read-only sample waveform bound to its audio source, controls and playback readings (#410). | Earlier editors skip the display. Its source, controls and playback continue to work. |
+| 6.12 | next | local | A sound compound can carry its Library instrument ID, pinned definition revision, stable exposed controls and placement values (#430). | Earlier readers use the materialized compound, modules and links. |
 
 Several schema bumps may share one app version. Each bump gets its own row when it merges, and a rebase that meets
 another bump takes the next free number. *released* = on production (`main`), *in develop* = on staging only.

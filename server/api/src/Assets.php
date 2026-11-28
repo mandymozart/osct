@@ -34,6 +34,7 @@ final class Assets
         'vtt' => 'subtitles',
         // The editor stage's own sky and light (#371) – never content
         'hdr' => 'hdri',
+        'instrument' => 'instrument',
     ];
     public const MIMES = [
         'glb' => 'model/gltf-binary', 'gltf' => 'model/gltf+json',
@@ -43,9 +44,10 @@ final class Assets
         'glsl' => 'text/x-glsl; charset=utf-8', 'frag' => 'text/x-glsl; charset=utf-8', 'vert' => 'text/x-glsl; charset=utf-8', 'wgsl' => 'text/wgsl; charset=utf-8',
         'vtt' => 'text/vtt; charset=utf-8',
         'hdr' => 'image/vnd.radiance',
+        'instrument' => 'application/json',
     ];
     /** The kinds whose files are text – source code, a video's subtitles (`Subtitles`): checked as text, at most TEXT_MAX_BYTES */
-    public const TEXT_KINDS = ['shader', 'subtitles'];
+    public const TEXT_KINDS = ['shader', 'subtitles', 'instrument'];
     /** A source file (a shader, a script) larger than this is refused – a plugin source's limit */
     public const TEXT_MAX_BYTES = Plugins::MAX_SOURCE_BYTES;
     /** The content types a text file may be sent as besides text/* (a browser sends octet-stream for a type it does not know) */
@@ -73,6 +75,22 @@ final class Assets
             $assets[$i]['place'] = AssetNames::place($uses[$asset['url']] ?? []);
         }
         Http::json(200, ['assets' => $assets]);
+    }
+
+    /** Library documents use the asset's ID and version as their pinned identity. */
+    public static function instrument(string $experienceId, string $assetId): never
+    {
+        Editor::user();
+        $asset = self::row($experienceId, $assetId);
+        if ($asset['kind'] !== 'instrument') throw new ApiError(404, 'instrument-not-found', 'This asset is not an instrument.');
+        $version = $_GET['version'] ?? (string) $asset['version'];
+        if (!is_string($version) || !preg_match('/^[1-9][0-9]{0,9}$/D', $version)) {
+            throw new ApiError(400, 'invalid-version', 'Send a positive instrument version.');
+        }
+        $path = Db::value('SELECT path FROM asset_versions WHERE asset_id = :id AND version = :version', ['id' => $assetId, 'version' => (int) $version]);
+        $bytes = $path !== null ? ContentStore::assets()->get((string) $path) : null;
+        if ($bytes === null) throw new ApiError(404, 'instrument-version-not-found', "No instrument version $version.");
+        Http::json(200, ['id' => $assetId, 'version' => (int) $version, 'definition' => self::instrumentDocument($bytes)]);
     }
 
     /**
@@ -340,6 +358,9 @@ final class Assets
         // – inside the transaction, while no other replace can have written that path.
         [$url, $relinked] = Db::transaction(function () use ($experienceId, $assetId, $name, $extension, $data, $width, $height, $duration, $now, $user, $store) {
             $current = self::row($experienceId, $assetId, true);
+            if ($extension === 'instrument' && (string) $current['version'] !== ($_GET['version'] ?? null)) {
+                throw new ApiError(409, 'instrument-version-conflict', 'The instrument changed. Reopen it before editing.');
+            }
             $version = (int) $current['version'] + 1;
             $path = self::path($experienceId, $assetId, $version, $extension);
             $url = self::url($store, $path);
@@ -422,7 +443,69 @@ final class Assets
         $text = in_array(self::KINDS[$extension], self::TEXT_KINDS, true);
         $data = self::body($text ? self::TEXT_MAX_BYTES : Config::int('ASSET_MAX_BYTES'), $text ? self::TEXT_MAX_BYTES . ' bytes' : 'ASSET_MAX_BYTES');
         if ($text) self::checkText($name, $extension, $data);
+        if ($extension === 'instrument') self::instrumentDocument($data);
         return [$name, $extension, $data];
+    }
+
+    private static function instrumentDocument(string $data): stdClass
+    {
+        $value = json_decode($data);
+        $fail = static fn(string $path, string $message) => throw new ApiError(400, 'invalid-instrument', "instrument.$path: $message");
+        if (!$value instanceof stdClass) $fail('definition', 'expected a JSON object');
+        if (!is_string($value->name ?? null) || trim($value->name) === '' || mb_strlen($value->name) > 100) $fail('name', 'enter a name of 1–100 characters');
+        Logic::check((object) ['rules' => [], 'sound' => $value->graph ?? null], 'experience', 'instrument', 'invalid-instrument');
+        $graph = $value->graph;
+        $groups = $graph->compounds ?? new stdClass();
+        $root = $value->root ?? null;
+        $output = $value->output ?? null;
+        if (!is_string($root) || !isset($groups->$root)) $fail('root', 'choose a compound inside the graph');
+        if (!is_string($output) || !isset($groups->$root->interface->$output)) $fail('output', 'choose an existing public port');
+        if (!($value->controls ?? null) instanceof stdClass) $fail('controls', 'expected named public controls');
+        $seen = [];
+        $visit = static function (string $id, string $path) use (&$visit, &$seen, $groups, $graph, $fail): void {
+            if (isset($seen[$id]) || !preg_match('/^[A-Za-z0-9_-]{1,96}$/D', $id)
+                || in_array($id, ['page', 'master', 'constructor', 'prototype', '__proto__'], true)) $fail($path, "recursive, repeated or invalid address $id");
+            $seen[$id] = true;
+            if (isset($groups->$id)) {
+                if (isset($graph->modules->$id) || property_exists($groups->$id, 'instrument')) $fail($path, "duplicate address or nested Library instrument $id");
+                foreach ($groups->$id->members as $index => $member) $visit($member, "graph.compounds.$id.members[$index]");
+            } elseif (!isset($graph->modules->$id) || in_array($graph->modules->$id->module, ['video', 'master'], true)) {
+                $fail($path, "unresolved or scene-dependent member $id");
+            }
+        };
+        $visit($root, 'root');
+        if (count($seen) !== count(get_object_vars($groups)) + count(get_object_vars($graph->modules))) $fail('graph', 'all members must belong to the root');
+        $resolve = static function (mixed $port, string $path) use ($groups, $graph, $fail): stdClass {
+            if (!$port instanceof stdClass || !is_string($port->at ?? null) || !is_string($port->item ?? null)) $fail($path, 'expected an internal port');
+            while (isset($groups->{$port->at})) {
+                $port = $groups->{$port->at}->interface->{$port->item} ?? null;
+                if (!$port instanceof stdClass) $fail($path, 'unresolved compound port');
+            }
+            if (!isset($graph->modules->{$port->at})) $fail($path, 'port must name an internal module');
+            return $port;
+        };
+        foreach ($groups as $id => $group) foreach ($group->interface as $name => $port) $resolve($port, "graph.compounds.$id.interface.$name");
+        foreach ($graph->links as $index => $link) {
+            $resolve($link->from, "graph.links[$index].from");
+            $resolve($link->to, "graph.links[$index].to");
+        }
+        $targets = [];
+        foreach ($value->controls as $id => $control) {
+            $at = "controls.$id";
+            if (!$control instanceof stdClass || !is_string($control->label ?? null) || trim($control->label) === '' || mb_strlen($control->label) > 100) $fail("$at.label", 'enter a label of 1–100 characters');
+            $port = $resolve($groups->$root->interface->$id ?? null, "$at.target");
+            $target = $resolve($control->target ?? null, "$at.target");
+            if ($port->at !== $target->at || $port->item !== $target->item) $fail("$at.target", 'expected the resolved public inlet');
+            $key = json_encode([$target->at, $target->item]);
+            if (isset($targets[$key])) $fail("$at.target", 'inlet already has a public identity');
+            $targets[$key] = true;
+            $spec = $control->spec ?? null;
+            if (!$spec instanceof stdClass || ($spec->signal ?? null) !== 'control' || !is_numeric($spec->min ?? null)
+                || !is_numeric($spec->max ?? null) || !is_numeric($spec->default ?? null) || $spec->min > $spec->default || $spec->default > $spec->max) {
+                $fail("$at.spec", 'expected numeric range and default');
+            }
+        }
+        return $value;
     }
 
     /**
@@ -498,7 +581,7 @@ final class Assets
         // Windows registers .ts as an MPEG transport stream (video/mp2t, video/vnd.dlna.mpeg-tts), so a browser sends that
         // type for a TypeScript file – the bytes decide below
         $stream = $extension === 'ts' && str_starts_with($type, 'video/') && (str_contains($type, 'mp2t') || str_contains($type, 'mpeg-tts'));
-        $textual = str_starts_with($type, 'text/') || in_array($type, self::TEXT_TYPES, true) || $stream;
+        $textual = str_starts_with($type, 'text/') || in_array($type, self::TEXT_TYPES, true) || $stream || ($extension === 'instrument' && $type === 'application/json');
         if (!$textual) throw new ApiError(400, 'invalid-file', "\"$name\" was sent as $type – a source file is text.");
         if (str_contains($data, "\0") || !preg_match('//u', $data)) throw new ApiError(400, 'invalid-file', "\"$name\" is no text file (UTF-8 without binary bytes).");
     }

@@ -77,6 +77,27 @@ final class Logic
                         $fail("$path.compounds.$id.interface.$alias must name a member port.");
                     }
                 }
+                if (property_exists($group, 'instrument')) {
+                    $at = "$path.compounds.$id.instrument";
+                    $instrument = $group->instrument;
+                    if (!$instrument instanceof stdClass || !$text($instrument->id ?? null) || !$text($instrument->name ?? null)
+                        || !is_int($instrument->revision ?? null) || $instrument->revision < 1 || !$text($instrument->output ?? null)
+                        || !isset($group->interface->{$instrument->output}) || !($instrument->controls ?? null) instanceof stdClass) {
+                        $fail("$at: expected a Library identity, revision, output and controls.");
+                    }
+                    $number = static fn(mixed $value): bool => (is_int($value) || is_float($value)) && is_finite((float) $value);
+                    foreach ($instrument->controls as $key => $control) {
+                        if (!isset($group->interface->$key) || !$control instanceof stdClass || !$text($control->label ?? null) || !$number($control->default ?? null)) {
+                            $fail("$at.controls.$key: expected an existing public port, label and numeric default.");
+                        }
+                    }
+                    if (property_exists($instrument, 'values')) {
+                        if (!$instrument->values instanceof stdClass) $fail("$at.values: expected control values.");
+                        foreach ($instrument->values as $key => $value) {
+                            if (!isset($instrument->controls->$key) || !$number($value)) $fail("$at.values.$key: expected a number for a public control.");
+                        }
+                    }
+                }
             }
             foreach ($value->compounds as $id => $_) {
                 $seen = [];
