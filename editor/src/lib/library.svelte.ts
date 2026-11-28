@@ -26,6 +26,10 @@ export const ACCEPT = [acceptOf(ASSET_KINDS), ...CODE_EXTENSIONS.script, ".zip"]
 class Library {
   experienceId = $state<string | null>(null);
   assets = $state<Asset[]>([]);
+  modelSidecars = $state<string[]>([]);
+  /** Imports can reuse delivery URLs. A new inventory read revalidates their bytes. */
+  inventoryRead = $state(0);
+  private listRequest = 0;
   loading = $state(false);
   error = $state<string | null>(null);
   /** Uploads in flight, by file name */
@@ -34,15 +38,20 @@ class Library {
   converted = $state<Conversion | null>(null);
 
   async load(experienceId: string): Promise<void> {
+    const request = ++this.listRequest;
     this.loading = true;
     this.error = null;
     try {
-      this.assets = (await listAssets(experienceId)).assets;
+      const result = await listAssets(experienceId);
+      if (request !== this.listRequest) return;
+      this.assets = result.assets;
+      this.modelSidecars = result.modelSidecars ?? [];
+      this.inventoryRead++;
       this.experienceId = experienceId;
     } catch (e) {
-      this.error = errorText(e);
+      if (request === this.listRequest) this.error = errorText(e);
     } finally {
-      this.loading = false;
+      if (request === this.listRequest) this.loading = false;
     }
   }
 
@@ -144,9 +153,15 @@ class Library {
 
   /** The number of uses changed (a save): read the list again without a loading state */
   async refresh(): Promise<void> {
-    if (!this.experienceId) return;
+    if (!this.experienceId || this.loading) return;
+    const request = ++this.listRequest;
     try {
-      this.assets = (await listAssets(this.experienceId)).assets;
+      const experienceId = this.experienceId;
+      const result = await listAssets(experienceId);
+      if (request !== this.listRequest || this.experienceId !== experienceId) return;
+      this.assets = result.assets;
+      this.modelSidecars = result.modelSidecars ?? [];
+      this.inventoryRead++;
     } catch {
       // the next load tells
     }

@@ -4,6 +4,7 @@
   import { insideMarks, readGlbInside } from "#lib/glb-inside.js";
   import Icon from "#lib/components/Icon.svelte";
   import AssetThumb from "./AssetThumb.svelte";
+  import { previewRevision } from "./library-preview.js";
 
   /**
    * A Library file as a tile (#330) – the panel's grid and the browser's: a square preview only (the picture contained on
@@ -84,7 +85,7 @@
     }
   }}>
   <div class="pic">
-    {#key asset.url}<AssetThumb {asset} square controls={false} />{/key}
+    {#key previewRevision(asset)}<AssetThumb {asset} square controls={false} />{/key}
     <span class="kind">{#if target}<Icon name="target" size="0.85em" stroke={2.5} />{/if}{kind}</span>
     <span class="uses" class:unused={asset.usages === 0} title={asset.usages === 0 ? "Unused – no scene, entry, environment or plugin uses it" : `${asset.usages} use${asset.usages === 1 ? "" : "s"}`}>{asset.usages}</span>
     {#if asset.durationMs}<span class="duration">{formatDuration(asset.durationMs)}</span>{/if}
