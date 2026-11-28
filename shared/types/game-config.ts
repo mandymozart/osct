@@ -148,7 +148,7 @@ export type AssetType = (typeof ASSET_TYPES)[number];
  */
 /** 6.5 (#379): optional logic.sound and node sound components.
  * 6.6 (#386): compound interfaces, control mappings, body gestures and editable faces. */
-export const CONTENT_SCHEMA_VERSION = "6.10";
+export const CONTENT_SCHEMA_VERSION = "6.11";
 /** The oldest content schema MAJOR this contract reads – 6: no 5.x content is read (6.0 renamed a spec's `uses.hears` to `uses.listens`) */
 export const OLDEST_READABLE_SCHEMA_MAJOR = 6;
 
@@ -317,6 +317,8 @@ export interface EntityData {
   assets: AssetData[];
   /** Placement: position / rotation / scale (see ./placement.ts); a plugin node type's parameters (schema 2.13, `./node-types.ts`) */
   params?: Record<string, unknown>;
+  /** A group placed directly inside a sampler supplies its spatial audio pose. */
+  spatialAudio?: SpatialAudioSourceData;
   filters?: FilterData[]; // video only, applied in order (see ./filters.ts)
   /**
    * Components applied to this node (schema 2.2 – `componentSpec`): the built-in `animation` on a model and `behaviour`
@@ -336,6 +338,11 @@ export interface EntityData {
   color?: string;
   /** `light` nodes (schema 2.6 – `LIGHT_PARAMS`): kind, colour, intensity, …; every value optional */
   light?: LightData;
+}
+
+export interface SpatialAudioSourceData {
+  widthMetres?: number;
+  mode?: "speakers" | "headphones";
 }
 
 /** Reference to a shared entity in `GameConfiguration.entities`. */

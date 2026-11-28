@@ -2,6 +2,7 @@ import {
   SOUND_MODULES, resolveSoundPort, type InterfaceItem, type SoundData, type SoundEvent, type SoundModuleData, type SoundModuleSpec,
 } from "@shared/types/sound";
 
+import type { ISpatialAudioRenderer, SpatialAudioRoute } from "./spatial-audio";
 import type { Runtime, Factory, Values, SoundLive } from "./runtime";
 import { builtins, masters } from "./modules";
 import { controlMapping, modulatedValue } from "./control-mapping";
@@ -35,6 +36,9 @@ export interface SoundOptions {
   sample: (url: string) => Promise<AudioBuffer>;
   listen?: (event: SoundEvent, fire: () => void) => () => void;
   page?: boolean;
+  /** Selects the pre-pan renderer return for the listed modules' authored audio wires. */
+  spatialAudio?: ReadonlyMap<string, SpatialAudioRoute>;
+  onSpatialError?: (error: unknown) => void;
 }
 
 export interface SoundInstance {
@@ -58,6 +62,7 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
   const inlets = new Map<string, Map<string, { item: InterfaceItem; sum: number }>>();
   const controls: (() => void)[] = [];
   const meters = new Map<AudioNode, AnalyserNode>();
+  const spatialUpdates = new Map<string, () => void>();
   let held = false;
   let muted = false;
   let disposed = false;
@@ -68,11 +73,13 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
     held = true;
     smooth(sessionOutput.gain, 0, context);
     for (const module of modules.values()) module.runtime.hold?.();
+    for (const update of spatialUpdates.values()) update();
   };
   const resume = () => {
     if (!held || disposed) return;
     held = false;
     smooth(sessionOutput.gain, muted ? 0 : 1, context);
+    for (const update of spatialUpdates.values()) update();
     for (const module of modules.values()) module.runtime.resume?.();
   };
   const fire = (at: string, item: string) => {
@@ -82,12 +89,14 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
     const module = modules.get(at);
     if (held || module?.spec.interface[item]?.signal !== "event") return;
     module.live.fired[item] = context.currentTime;
+    spatialUpdates.get(at)?.();
     module.runtime.fire?.(item);
   };
   const dispose = () => {
     if (disposed) return;
     disposed = true;
     cleanup.reverse().forEach(release => release());
+    spatialUpdates.clear();
     modules.clear();
     live.clear();
   };
@@ -138,6 +147,7 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
       modules.get("page")?.runtime.output?.connect(sessionOutput);
     }
     const occupied = new Set<string>();
+    const spatialDestinations = new Map<string, Set<AudioNode>>();
     for (const link of sound.links) {
       const to = resolveSoundPort(link.to,sound.compounds);
       const from = "item" in link.from ? resolveSoundPort(link.from,sound.compounds) : link.from;
@@ -156,7 +166,14 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
         const outlet = source?.spec.interface[from.item];
         if (!source || outlet?.direction !== "out" || outlet.signal !== inlet.signal) continue;
         if (inlet.signal === "audio" && source.runtime.output && target.runtime.input) {
-          source.runtime.output.connect(to.at === "master" ? sessionOutput : target.runtime.input);
+          const destination = to.at === "master" ? sessionOutput : target.runtime.input;
+          if (source.runtime.onSpatialTap && options.spatialAudio?.has(from.at)) {
+            const destinations = spatialDestinations.get(from.at) ?? new Set<AudioNode>();
+            destinations.add(destination);
+            spatialDestinations.set(from.at, destinations);
+          } else {
+            source.runtime.output.connect(destination);
+          }
         }
         if (inlet.signal === "control") {
           const dest = inlets.get(to.at)!.get(to.item)!;
@@ -165,6 +182,42 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
         }
       }
       occupied.add(key);
+    }
+    for (const [at, destinations] of spatialDestinations) {
+      const route = options.spatialAudio!.get(at)!;
+      let renderer: ISpatialAudioRenderer | undefined;
+      const connected: AudioNode[] = [];
+      const release = () => {
+        const active = renderer;
+        if (!active) return;
+        renderer = undefined;
+        spatialUpdates.delete(at);
+        try {
+          for (const destination of connected) active.output.disconnect(destination);
+        } finally {
+          active.dispose();
+        }
+      };
+      cleanup.push(release);
+      const runtime = modules.get(at)!.runtime;
+      runtime.onSpatialTap!(tap => {
+        if (disposed || renderer) return;
+        try {
+          const active = route.createRenderer(context, tap);
+          renderer = active;
+          const update = () => active.updatePoses(route.readPoses());
+          update();
+          for (const destination of destinations) {
+            active.output.connect(destination);
+            connected.push(destination);
+          }
+          spatialUpdates.set(at, update);
+        } catch (error) {
+          release();
+          for (const destination of destinations) runtime.output!.connect(destination);
+          options.onSpatialError?.(error);
+        }
+      });
     }
   } catch (error) {
     dispose();
@@ -213,7 +266,9 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
       if (!held) smooth(sessionOutput.gain, muted ? 0 : 1, context);
     },
     tick(dt) {
-      if (held || disposed || context.state !== "running") return;
+      if (disposed || context.state !== "running") return;
+      for (const update of spatialUpdates.values()) update();
+      if (held) return;
       // Snapshot every source before updating modules, including cyclic patches.
       for (const sampleWire of controls) sampleWire();
       for (const [at, module] of modules) {

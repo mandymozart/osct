@@ -1,3 +1,4 @@
+import type { SpatialAudioTap } from "./spatial-audio";
 import type { Factory } from "./runtime";
 import { smooth } from "./parameters";
 
@@ -13,6 +14,12 @@ interface Voice {
 
 export const sampler: Factory = ({ context, settings, live, sample }) => {
   const output = context.createStereoPanner();
+  const voiceSum = context.createGain();
+  voiceSum.channelCount = 1;
+  voiceSum.channelCountMode = "explicit";
+  voiceSum.channelInterpretation = "discrete";
+  voiceSum.connect(output);
+  let tapReady: ((tap: SpatialAudioTap) => void) | undefined;
   const voices = new Set<Voice>();
   let buffer: AudioBuffer | undefined;
   let reversed: AudioBuffer | undefined;
@@ -25,6 +32,10 @@ export const sampler: Factory = ({ context, settings, live, sample }) => {
     void sample(settings.sample).then(decoded => {
       if (disposed) return;
       buffer = decoded;
+      voiceSum.channelCount = decoded.numberOfChannels;
+      const ready = tapReady;
+      tapReady = undefined;
+      ready?.({ output: voiceSum, channelCount: decoded.numberOfChannels });
       if (triggerPending && !held) {
         triggerPending = false;
         trigger();
@@ -50,7 +61,7 @@ export const sampler: Factory = ({ context, settings, live, sample }) => {
     node.buffer = voice.buffer;
     node.playbackRate.value = playbackRate();
     node.connect(gain);
-    gain.connect(output);
+    gain.connect(voiceSum);
     node.onended = () => {
       node.disconnect();
       gain.disconnect();
@@ -82,6 +93,11 @@ export const sampler: Factory = ({ context, settings, live, sample }) => {
   };
   return {
     output,
+    onSpatialTap(ready) {
+      if (disposed) return;
+      if (buffer) ready({ output: voiceSum, channelCount: buffer.numberOfChannels });
+      else tapReady = ready;
+    },
     fire(item) {
       if (item === "reverse") reverse = !reverse;
       if (item === "trigger") trigger();
@@ -123,6 +139,7 @@ export const sampler: Factory = ({ context, settings, live, sample }) => {
     },
     dispose() {
       disposed = true;
+      tapReady = undefined;
       voices.forEach(stop);
       voices.clear();
       for (const [node, gain] of tails) {
@@ -132,6 +149,7 @@ export const sampler: Factory = ({ context, settings, live, sample }) => {
         gain.disconnect();
       }
       tails.clear();
+      voiceSum.disconnect();
       output.disconnect();
     },
   };

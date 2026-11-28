@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { Vector2, Vector3 } from "three";
+import { Quaternion, Vector2, Vector3, type Object3D } from "three";
 import type { EntityData, PassData, SceneInspection, Target } from "../types/index";
 import { contentUrl, getExperience, getPlugins, getScene } from "../content/game-config";
 import type { AssetStore } from "./assets";
@@ -13,8 +13,10 @@ import { resolveSoundPort } from "@shared/types/sound";
 import type { SoundParameterBinding } from "../audio/sound";
 import { acquireAudio, type AudioLease } from "../audio/context";
 import type { SoundInstance } from "../audio/sound";
+import { createClawSpatialAudio } from "../audio/claw-spatial-audio";
+import type { SpatialAudioRoute } from "../audio/spatial-audio";
 import { soundHoses } from "./sound-hoses";
-import { hitSoundPore, soundDriveClips, soundNodes, type SoundNode } from "./sound-nodes";
+import { hitSoundPore, soundDriveClips, soundNodes, spatialSourceOf, type SoundNode } from "./sound-nodes";
 import { soundModuleSpec, type SoundData, type SoundModuleData, type SoundEvent } from "@shared/types/sound";
 import { createSoundGesture } from "./sound-gesture";
 
@@ -43,13 +45,21 @@ function tuneModule(graph: SoundInstance | undefined, at: string, before: SoundM
 /** A placed sound edit leaves the playing 3D entity, its video and its tracking lifecycle alone. */
 export function sameVisualEntity(a: EntityData, b: EntityData): boolean {
   if (a === b) return true;
-  const { components: ac, children: ak, ...av } = a, { components: bc, children: bk, ...bv } = b;
+  const { components: ac, children: ak, spatialAudio: as, ...av } = a;
+  const { components: bc, children: bk, spatialAudio: bs, ...bv } = b;
   if (a.type === "model" && !sameData(soundDriveClips(a), soundDriveClips(b))) return false;
   return sameData(av, bv) && sameData(ac?.filter(part => part.type !== "sound") ?? [], bc?.filter(part => part.type !== "sound") ?? []) &&
     (ak?.length ?? 0) === (bk?.length ?? 0) && (ak ?? []).every((child, i) => sameVisualEntity(child, bk![i]));
 }
 
 const emptyGraph: SoundData = { modules: {}, links: [] };
+
+function worldPose(object: Object3D) {
+  const position = new Vector3(), orientation = new Quaternion();
+  object.updateWorldMatrix(true, false);
+  object.matrixWorld.decompose(position, orientation, new Vector3());
+  return { positionMetres: position.toArray(), orientation: orientation.normalize().toArray() };
+}
 
 interface SoundHost {
   readonly content: SceneContent | null;
@@ -74,9 +84,12 @@ export class SceneSound {
   private sceneSoundData: SoundData | undefined;
   private experienceSoundData: SoundData | undefined;
   private hoses?: ReturnType<typeof soundHoses>;
+  private objectAt(target: string, path: string) {
+    const entity = this.host.content?.anchors.find(anchor => anchor.target.id === target)?.entity;
+    return entity?.nodes?.[path] ?? (!path ? entity?.object : undefined);
+  }
   private soundObject = (node: SoundNode) => {
-    const entity = this.host.content?.anchors.find(anchor => anchor.target.id === node.target)?.entity;
-    return entity?.nodes?.[node.path] ?? (!node.path ? entity?.object : undefined);
+    return this.objectAt(node.target, node.path);
   };
   private resetHoses(): void {
     this.hoses?.dispose();
@@ -177,6 +190,30 @@ export class SceneSound {
     return bindings;
   }
 
+  private spatialRoutes(): ReadonlyMap<string, SpatialAudioRoute> {
+    const routes = new Map<string, SpatialAudioRoute>();
+    for (const { address, target, path, data } of this.audioNodes) {
+      const marker = spatialSourceOf(data);
+      if (!marker) continue;
+      const controller = createClawSpatialAudio(marker.settings);
+      routes.set(address, {
+        createRenderer: controller.createRenderer,
+        readPoses: () => {
+          const current = this.audioNodes.find(node => node.address === address);
+          const source = current && spatialSourceOf(current.data);
+          const camera = this.host.view?.camera;
+          if (!source || !camera || !this.host.found.has(target)) return null;
+          const object = this.objectAt(target, path ? `${path}.${source.index}` : String(source.index));
+          if (!object) return null;
+          controller.setWidthMetres(source.settings.widthMetres ?? 0);
+          controller.setMode(source.settings.mode ?? "speakers");
+          return { source: worldPose(object), listener: worldPose(camera) };
+        },
+      });
+    }
+    return routes;
+  }
+
   private buildSound(): void {
     const audio = this.audio;
     if (!audio?.running) return;
@@ -198,6 +235,8 @@ export class SceneSound {
         const nodes = new Map(this.audioNodes.map(node => [node.address, node.module]));
         this.sceneSound = audio.graph(this.sceneSoundData, {
           sample, listen, nodes, page: true, parameters: this.pluginInputs(this.sceneSoundData),
+          spatialAudio: this.spatialRoutes(),
+          onSpatialError: error => this.reportSound(error),
           video: id => {
             const node = this.audioNodes.find(node => node.address === id);
             for (const asset of node?.data.assets ?? []) {
@@ -368,7 +407,8 @@ export class SceneSound {
     const after = data ? soundNodes(targetId, data) : [];
     if (!before.length && !after.length) return;
     const sameGraph = before.length === after.length && after.every((node, i) =>
-      node.address === before[i].address && sameSource(before[i].module, node.module));
+      node.address === before[i].address && sameSource(before[i].module, node.module) &&
+      !!spatialSourceOf(node.data) === !!spatialSourceOf(before[i].data));
     // Pore identity remembers the last event sent to a clip. A settings-only edit must not replay it.
     const samePores = sameGraph && after.every((node, i) => sameData(node.pores, before[i].pores));
     if (samePores) after.forEach((node, i) => { node.pores = before[i].pores; });

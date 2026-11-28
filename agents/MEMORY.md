@@ -4,6 +4,12 @@ Decisions and context that are not obvious from the code. Newest first.
 Add new entries at the top with a date. Tick `[x]` open items when resolved and note the
 outcome in the line (or move it into a dated decision block).
 
+## 2026-11-28 · Spatial Audio Library (#458)
+
+- An authored Spatial Source is an optional child group on the sampler. Its world pose and the active camera drive
+  spatial rendering. The sampler retains transport, modulation and the graph's wires. A copy of the demo's project
+  sampler provides the pre-pan tap, with its own provider ID and sound type. [Verification and preview](../docs/spatial-audio.md)
+
 ## 2026-11-26 · Sound module interiors (#386)
 
 - Compound membership leaves model addresses intact. External wires bind to named Interface ports. Body animation controls apply additive deltas from each clip’s first frame.

@@ -72,7 +72,7 @@
    * without one. Bytes the Library held already say so (the file takes the upload's name); a picture the image rule
    * converted says what it became.
    */
-  let { experienceId, sceneId: sceneIdProp = null, pick = null, nodeType = null, targetId = null, onuse, onusetarget, onchanged, onopencode }: {
+  let { experienceId, sceneId: sceneIdProp = null, pick = null, nodeType = null, targetId = null, onuse, onusetarget, onchanged, onopencode, placeSpatialSource, canPlaceSpatialSource }: {
     experienceId: string;
     /** The open scene (its files are the scope *This scene*) – by default the route's */
     sceneId?: string | null;
@@ -90,6 +90,8 @@
     onchanged?: () => Promise<void>;
     /** Show the Code tab (a script of the code list is in `plugins.focus`) */
     onopencode?: () => void;
+    placeSpatialSource?: () => void;
+    canPlaceSpatialSource?: boolean;
   } = $props();
 
   const sceneId = $derived(sceneIdProp ?? page.params.scene ?? null);
@@ -189,7 +191,7 @@
   const kinds = $derived(kindCounts(scoped, targetImages, surfaceImages));
   const codeCount = $derived(library.assets.filter(asset => asset.kind === "shader").length + plugins.stored.length);
   /** The logic's node types (#334): the registry's, the same list as the Logic canvas's menu */
-  const nodeCount = palette().length;
+  const nodeCount = $derived(palette().length + (placeSpatialSource ? 1 : 0));
   /** The kinds' chips: the ones that hold a file, the one chosen; Code apart from a picker */
   const kindChips = $derived(LIBRARY_FILTERS.filter(kind => kind === "all" || kind === filter || (kind === "code" || kind === "nodes" ? !pick : kinds[kind] > 0)));
   const shown = $derived(scoped.filter(asset => matchesFilter(asset, filter, targetImages, surfaceImages)));
@@ -759,7 +761,7 @@
     <CodeFiles {experienceId} {search} all={filter === "all"} {onopencode} />
   {/if}
   {#if filter === "nodes" && !pick}
-    <LibraryNodes {search} />
+    <LibraryNodes {search} {placeSpatialSource} {canPlaceSpatialSource} />
   {/if}
 {/snippet}
 

@@ -12,6 +12,7 @@ Sections per version: *Added*, *Changed*, *Fixed*, *Removed* (only those that ap
 
 ### Added
 
+- Library → Nodes → Spatial Audio can place a Spatial Source inside a scene sampler. The editor and reader use its placement and the active camera, with stereo Width and speaker or headphone output (#458).
 - Stick cards in Logic have an XY pad beside the knobs. Drag or tap to set both axes, and follow their effective positions as the patch modulates them (#456).
 - The Inspector shows the same live XY pad for scene, experience, and placed Sticks (#457).
 

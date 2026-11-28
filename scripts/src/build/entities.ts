@@ -1,4 +1,4 @@
-import type { AssetData, EntityData, EntityRefData } from '../../../shared/types/game-config';
+import type { AssetData, EntityData, EntityRefData, SpatialAudioSourceData } from '../../../shared/types/game-config';
 import { isKnownNodeType, nodeAssetTypes, nodeParamProblems, nodeTypes, nodeTypeSpec } from '../../../shared/types/node-types';
 import { type FilterData, filterProblems } from '../../../shared/types/filters';
 import { componentProblems, componentSpec, paramProblems, textureSource, type ComponentData, type ComponentParamSpec } from '../../../shared/types/components';
@@ -228,6 +228,7 @@ export function buildNode(
     type,
     assets,
     ...(isMapping(params) ? { params } : {}),
+    ...(raw.spatialAudio !== undefined ? { spatialAudio: raw.spatialAudio as SpatialAudioSourceData } : {}),
     ...(filters ? { filters } : {}),
     ...(components?.length ? { components } : {}),
     ...(material ? { material } : {}),

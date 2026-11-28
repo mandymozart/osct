@@ -19,6 +19,11 @@ from the current Library and stores its URL on that instance. Each factory owns 
 them in `dispose()`. Download the plugin from Code and import its ZIP into another book to carry its source and interface.
 The complete LFO and Sampler examples live in `fixtures/sound-lab/plugins/`.
 
+**Plugin API 4.5** (#458) adds the optional `onSpatialTap(ready)` to a sound factory's runtime. A sampler calls
+`ready({ output, channelCount })` once it has decoded the sample and before playing a queued trigger. Give the host
+the channel-preserving voice sum before the sampler's stereo panner. Opted-in mono or stereo routes use the tap
+and return to their existing audio links. See [Spatial Audio](spatial-audio.md) for placement and preview.
+
 **Plugin API 4.1** (content schema 6.3, #361): `api.registerCardLook` – how the marginalia card is picked up, in code ("A
 card look" below).
 

@@ -30,7 +30,7 @@ final class Editor
      * experience of an older MAJOR is refused (`Db::migrate` turns every stored 4.x experience into 6.0 – `Migration5`, #334 –
      * and every 5.x one – `Migration6`, #341)
      */
-    public const CONTENT_SCHEMA = '6.10';
+    public const CONTENT_SCHEMA = '6.11';
     /**
      * The levels a picture, video or sound may hold (shared/types/media-levels.ts `MEDIA_LEVELS`, schema 4.3, #331): image
      * px (longest side), video height, audio kbps
@@ -134,6 +134,19 @@ final class Editor
         }
         if (property_exists($value, 'id') && !is_string($value->id)) throw new ApiError(400, 'invalid-entity', "$path.id must be a string.");
         if (property_exists($value, 'name') && !is_string($value->name)) throw new ApiError(400, 'invalid-entity', "$path.name must be a string.");
+        if (property_exists($value, 'spatialAudio')) {
+            $spatial = $value->spatialAudio;
+            if ($type !== 'group' || !$spatial instanceof stdClass) {
+                throw new ApiError(400, 'invalid-entity', "$path.spatialAudio must be an object on a group.");
+            }
+            if (property_exists($spatial, 'widthMetres') &&
+                ((!is_float($spatial->widthMetres) && !is_int($spatial->widthMetres)) || !is_finite($spatial->widthMetres) || $spatial->widthMetres < 0)) {
+                throw new ApiError(400, 'invalid-entity', "$path.spatialAudio.widthMetres must be a non-negative distance in metres.");
+            }
+            if (property_exists($spatial, 'mode') && !in_array($spatial->mode, ['speakers', 'headphones'], true)) {
+                throw new ApiError(400, 'invalid-entity', "$path.spatialAudio.mode must be speakers or headphones.");
+            }
+        }
         if (property_exists($value, 'text') && !is_string($value->text)) throw new ApiError(400, 'invalid-entity', "$path.text must be a string.");
         if (property_exists($value, 'color') && !(is_string($value->color) && preg_match('/^#[0-9a-f]{6}$/i', $value->color))) {
             throw new ApiError(400, 'invalid-entity', "$path.color must be #rrggbb.");
