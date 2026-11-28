@@ -1278,10 +1278,21 @@ final class Experiences
         // The store must be reachable by name (env and id checked) before anything is assembled
         ContentStore::for($env, $experienceId);
 
-        $injected = self::injectedPlugins($experienceId, $body->plugins ?? null);
-        // Readers get no authoring data: the logic's canvas stays in the draft (#334)
-        $version = ContentVersion::assemble($experienceId, true);
+        $job = Db::transaction(static fn(): string => self::planPublication($experienceId, $env, (string) $user['id'], $note, $body));
+        PublishJob::answer(PublishJob::run($job));
+    }
+
+    private static function planPublication(string $experienceId, string $env, string $userId, ?string $note, stdClass $body): string
+    {
+        $snapshot = LibraryPublication::snapshot($experienceId, $env);
+        if ($snapshot['managed'] && !ContentStore::for($env, $experienceId)->isLocal()) {
+            throw new ApiError(409, 'edition-delivery-unavailable', 'This content environment must use the committed reader edition endpoint before publishing Library instruments.');
+        }
+        $injected = self::injectedPlugins($experienceId, $body->plugins ?? null, $snapshot['texts']);
+        LibraryPublication::bind($snapshot, $body->receipt ?? null, $injected);
+        $version = $snapshot['version'];
         if ($injected) $version = ContentVersion::withPlugins($version, array_map(static fn(array $plugin): stdClass => $plugin['declaration'], $injected));
+        elseif ($snapshot['managed']) $version = ContentVersion::rehash($version);
         // A component type no plugin can register would make the reader refuse the whole content: a plugin of the Code tab
         // reaches readers only when the publish carries it (`plugins`). What the compiled plugins register is known when
         // they recorded it (none declared: nothing) – else they may register anything; what a carried source registers
@@ -1335,8 +1346,8 @@ final class Experiences
         }
         $missing = array_values(array_diff(self::soundModuleTypes($version['configuration']), Editor::SOUND_MODULE_TYPES, $providers));
         if ($missing) throw new ApiError(409, 'unknown-sound-modules', 'No compiled plugin records the sound Interface for: ' . implode(', ', $missing) . '. Run the provider in the editor and include it in the publish.', ['soundModules' => $missing]);
-        // The writing is a job (#345, PublishJob): done within PUBLISH_STEP_SECONDS → 200 with the outcome, else 202 { job }
-        PublishJob::answer(PublishJob::start($experienceId, $env, (string) $user['id'], $note, $version, $injected));
+        return PublishJob::start($experienceId, $env, $userId, $note, $version, $injected,
+            $snapshot['managed'] ? $snapshot['receipt'] : null);
     }
 
     /**
@@ -1344,11 +1355,10 @@ final class Experiences
      * types the saved source registers, `Plugins::registers`) }. Null or absent = none.
      * @return array<string, array{declaration: stdClass, code: string, registers: array<string, array<int, string>>}>
      */
-    private static function injectedPlugins(string $experienceId, mixed $raw): array
+    private static function injectedPlugins(string $experienceId, mixed $raw, array $sources): array
     {
         if ($raw === null) return [];
         if (!is_array($raw)) throw new ApiError(400, 'invalid-plugins', 'plugins must be a list of { id, code, api, registered? }.');
-        $sources = Plugins::texts($experienceId);
         $injected = [];
         foreach ($raw as $i => $plugin) {
             $at = "plugins[$i]";
@@ -1892,7 +1902,8 @@ final class Experiences
 
     private static function touch(string $experienceId): void
     {
-        Db::run('UPDATE experiences SET updated_at = :now WHERE id = :id', ['now' => Db::now(), 'id' => $experienceId]);
+        Db::run('UPDATE experiences SET updated_at = :now, closure_revision = closure_revision + 1 WHERE id = :id',
+            ['now' => Db::now(), 'id' => $experienceId]);
     }
 
     /**

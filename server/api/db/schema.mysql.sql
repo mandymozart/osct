@@ -360,6 +360,26 @@ CREATE TABLE IF NOT EXISTS `asset_names` (
 -- Scenes (#307 phase 2): the experience's groups – a label over several scenes (`GroupData[]`, the content's root `groups`);
 -- a scene (a `scenes` row) names its group in its data_json (`group`), with its surfaces, layout and label
 ALTER TABLE `experiences` ADD COLUMN `groups_json` TEXT NOT NULL DEFAULT '[]';
+ALTER TABLE `experiences` ADD COLUMN `closure_revision` BIGINT NOT NULL DEFAULT 0;
+
+CREATE TABLE IF NOT EXISTS `experience_releases` (
+  `experience_id` VARCHAR(64) NOT NULL,
+  `env` VARCHAR(32) NOT NULL,
+  `generation` CHAR(36) NOT NULL,
+  `index_json` MEDIUMTEXT NOT NULL,
+  `manifest_json` TEXT NOT NULL,
+  PRIMARY KEY (`experience_id`, `env`),
+  FOREIGN KEY (`experience_id`) REFERENCES `experiences` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `library_editions` (
+  `experience_id` VARCHAR(64) NOT NULL,
+  `env` VARCHAR(32) NOT NULL,
+  `build` CHAR(12) NOT NULL,
+  `receipt_json` MEDIUMTEXT NOT NULL,
+  PRIMARY KEY (`experience_id`, `env`, `build`),
+  FOREIGN KEY (`experience_id`) REFERENCES `experiences` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- Reverts (#312): a revert is a new change; the changes one revert writes share a set, each names the change it takes back
 ALTER TABLE `changes` ADD COLUMN `change_set` CHAR(36) NULL DEFAULT NULL;

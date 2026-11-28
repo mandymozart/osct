@@ -300,6 +300,24 @@ CREATE TABLE IF NOT EXISTS asset_names (
 
 -- Scenes (#307 phase 2): the experience's groups (schema.mysql.sql has the notes)
 ALTER TABLE experiences ADD COLUMN groups_json TEXT NOT NULL DEFAULT '[]';
+ALTER TABLE experiences ADD COLUMN closure_revision INTEGER NOT NULL DEFAULT 0;
+
+CREATE TABLE IF NOT EXISTS experience_releases (
+  experience_id TEXT NOT NULL REFERENCES experiences (id) ON DELETE CASCADE,
+  env TEXT NOT NULL,
+  generation TEXT NOT NULL,
+  index_json TEXT NOT NULL,
+  manifest_json TEXT NOT NULL,
+  PRIMARY KEY (experience_id, env)
+);
+
+CREATE TABLE IF NOT EXISTS library_editions (
+  experience_id TEXT NOT NULL REFERENCES experiences (id) ON DELETE CASCADE,
+  env TEXT NOT NULL,
+  build TEXT NOT NULL,
+  receipt_json TEXT NOT NULL,
+  PRIMARY KEY (experience_id, env, build)
+);
 
 -- Reverts (#312, schema.mysql.sql has the notes)
 ALTER TABLE changes ADD COLUMN change_set TEXT NULL DEFAULT NULL;

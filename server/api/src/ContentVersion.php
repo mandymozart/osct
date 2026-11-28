@@ -185,6 +185,13 @@ final class ContentVersion
             }
         }
         $configuration->plugins = [...$declared, ...array_values($byId)];
+        return self::rehash($version);
+    }
+
+    /** Update the edition identity once after assembling its frozen reader data. */
+    public static function rehash(array $version): array
+    {
+        $configuration = $version['configuration'];
         $configuration->version = (object) ['version' => Version::APP, 'schema' => $version['schema']];
         $hash = hash('sha256', Editor::encode($configuration));
         $configuration->version = (object) ['version' => Version::APP, 'timestamp' => Editor::iso(), 'hash' => $hash, 'schema' => $version['schema']];

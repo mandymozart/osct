@@ -98,6 +98,12 @@ final class Assets
     {
         Editor::user();
         Experiences::exists($experienceId);
+        Http::json(200, ['documents' => self::projectPresets($experienceId)]);
+    }
+
+    /** Verified current project documents, used by authoring and Library closure. */
+    public static function projectPresets(string $experienceId): array
+    {
         $rows = Db::run("SELECT id, version, path, sha256 FROM assets WHERE experience_id = :experience AND kind = 'preset' AND status = 'active' ORDER BY name, id",
             ['experience' => $experienceId])->fetchAll();
         $store = ContentStore::assets();
@@ -107,10 +113,17 @@ final class Assets
             if ($bytes === null || !hash_equals((string) $row['sha256'], hash('sha256', $bytes))) {
                 throw new ApiError(409, 'preset-digest-conflict', "Preset {$row['id']} version {$row['version']} is missing or differs from its stored digest.");
             }
-            $documents[] = ['ref' => ['kind' => 'project', 'id' => $row['id']], 'version' => (int) $row['version'], 'sha256' => $row['sha256'],
-                'definition' => self::presetDocument($bytes)];
+            $documents[] = (object) ['ref' => (object) ['kind' => 'project', 'id' => $row['id']], 'version' => (int) $row['version'],
+                'sha256' => $row['sha256'], 'definition' => self::presetDocument($bytes)];
         }
-        Http::json(200, ['documents' => $documents]);
+        return $documents;
+    }
+
+    public static function libraryDocument(string $experienceId, string $assetId, string $kind, int $revision): array
+    {
+        [$version, $bytes, $sha256] = self::documentBytes($experienceId, $assetId, $kind, (string) $revision);
+        return ['kind' => $kind, 'version' => $version, 'sha256' => $sha256, 'bytes' => $bytes, 'definition' =>
+            $kind === 'instrument' ? self::instrumentDocument($bytes) : self::presetDocument($bytes)];
     }
 
     private static function documentBytes(string $experienceId, string $assetId, string $kind, mixed $version): array
@@ -388,15 +401,13 @@ final class Assets
         $store->put($path, $data, self::MIMES[$extension]);
         try {
             Db::transaction(function () use ($experienceId, $extension, $data, $row, $user, $now) {
-                if ($extension === 'preset') {
-                    Experiences::experienceRow($experienceId, true);
-                    self::checkPresetTarget($experienceId, $data);
-                }
+                Experiences::experienceRow($experienceId, true);
+                if ($extension === 'preset') self::checkPresetTarget($experienceId, $data);
                 Db::run('INSERT INTO assets (id, experience_id, name, kind, mime, size, sha256, width, height, duration_ms, version, path, url, status, created_by, created_at, updated_at)
                          VALUES (:id, :experience_id, :name, :kind, :mime, :size, :sha256, :width, :height, :duration_ms, :version, :path, :url, :status, :created_by, :created_at, :updated_at)', $row);
                 Db::run('INSERT INTO asset_versions (id, asset_id, version, path, url, size, sha256, mime, created_by, created_at) VALUES (:id, :asset, 1, :path, :url, :size, :sha, :mime, :by, :at)',
                     ['id' => Db::uuid(), 'asset' => $row['id'], 'path' => $row['path'], 'url' => $row['url'], 'size' => $row['size'], 'sha' => $row['sha256'], 'mime' => $row['mime'], 'by' => $user['id'], 'at' => $now]);
-                if ($extension === 'preset') Experiences::touchExperience($experienceId);
+                Experiences::touchExperience($experienceId);
             });
         } catch (Throwable $error) {
             self::deleteFile($store, $path);
@@ -427,7 +438,7 @@ final class Assets
         // next number instead of writing the same path. The file goes first; rows that cannot be written take it with them
         // – inside the transaction, while no other replace can have written that path.
         [$url, $relinked] = Db::transaction(function () use ($experienceId, $assetId, $name, $extension, $data, $width, $height, $duration, $now, $user, $store) {
-            if ($extension === 'preset') Experiences::experienceRow($experienceId, true);
+            Experiences::experienceRow($experienceId, true);
             $current = self::row($experienceId, $assetId, true);
             if (in_array($extension, ['instrument', 'preset'], true) && (string) $current['version'] !== ($_GET['version'] ?? null)) {
                 throw new ApiError(409, "$extension-version-conflict", "The $extension changed. Reopen it before editing.");
@@ -443,7 +454,7 @@ final class Assets
                      'version' => $version, 'path' => $path, 'url' => $url, 'now' => $now, 'id' => $assetId]);
                 Db::run('INSERT INTO asset_versions (id, asset_id, version, path, url, size, sha256, mime, created_by, created_at) VALUES (:id, :asset, :version, :path, :url, :size, :sha, :mime, :by, :at)',
                     ['id' => Db::uuid(), 'asset' => $assetId, 'version' => $version, 'path' => $path, 'url' => $url, 'size' => strlen($data), 'sha' => hash('sha256', $data), 'mime' => self::MIMES[$extension], 'by' => $user['id'], 'at' => $now]);
-                if ($extension === 'preset') Experiences::touchExperience($experienceId);
+                Experiences::touchExperience($experienceId);
                 return [$url, self::relink($experienceId, $current['url'], $url, $user)];
             } catch (Throwable $error) {
                 self::deleteFile($store, $path);
@@ -484,6 +495,7 @@ final class Assets
             // A forced delete takes the surface reference images that showed it (#314) – a change each
             SurfaceReferences::dropUrl($experienceId, (string) $asset['url'], $user);
             Experiences::recordChange($experienceId, $user, 'asset', $assetId, Editor::encode(self::before($asset, $versions)), 'null');
+            Experiences::touchExperience($experienceId);
             return array_column($versions, 'path');
         });
         Removal::deleteStoredFiles($paths);
