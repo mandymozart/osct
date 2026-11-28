@@ -330,8 +330,10 @@ const installedNodeTypes = new Map<string, string[]>();
 /** Plugins installed, by id → the materials and the procedural textures they registered */
 const installedMaterials = new Map<string, string[]>();
 const installedTextures = new Map<string, string[]>();
-/** The compiled modules loaded, by URL (a scene switch never loads a plugin twice) */
-const loaded = new Map<string, Promise<void>>();
+/** In-flight and resolved compiled modules, shared by URL across callers. */
+const loaded = new Map<string, Promise<unknown>>();
+/** The source and lifetime of each installation made by the compiled plugin loader. */
+const compiled = new Map<string, { source: string; signal?: AbortSignal }>();
 /** Plugins whose code the editor installed itself (a Run, the saved sources' auto-load, #269): the content's module of the same id is not loaded over them */
 const keptPlugins = new Set<string>();
 
@@ -394,6 +396,7 @@ export const uninstallPlugin = (id: string): void => {
 };
 
 const removeRegistrations = (id: string): void => {
+  compiled.delete(id);
   (installed.get(id) ?? []).forEach(type => {
     if (components.get(type)?.plugin === id) components.delete(type);
     if (layers.get(type)?.plugin === id) layers.delete(type);
@@ -708,28 +711,38 @@ export const loadPlugins = async (
   // Compiled book plugins are standalone ES modules served from the content store.
   // An absolute URL keeps Vite from rewriting a local public asset as a source import.
   importer: (url: string) => Promise<unknown> = url => import(/* @vite-ignore */ new URL(url, document.baseURI).href),
+  signal?: AbortSignal,
 ): Promise<void> => {
-  await Promise.all(plugins.map(plugin => {
+  await Promise.all(plugins.map(async plugin => {
     // The editor's stage runs the Code tab's saved source of this id instead (#269): the compiled module – maybe built
     // against an older plugin API – is neither checked nor loaded
-    if (keptPlugins.has(plugin.id)) return Promise.resolve();
+    if (signal?.aborted || keptPlugins.has(plugin.id)) return;
     if (!pluginApiCompatible(plugin.api)) {
       console.error(`[plugins] ${plugin.id} was built against plugin API ${plugin.api}, this engine runs ${PLUGIN_API_VERSION} – not loaded`);
-      return Promise.resolve();
+      return;
     }
     let loading = loaded.get(plugin.src);
     if (!loading) {
-      loading = importer(plugin.src)
-        .then(module => {
-          if (!keptPlugins.has(plugin.id)) installPlugin(plugin.id, module as PluginModule);
-        })
-        .catch(error => {
-          loaded.delete(plugin.src);
-          console.error(`[plugins] ${plugin.id} (${plugin.src}) could not be loaded:`, error);
-        });
+      loading = Promise.resolve().then(() => importer(plugin.src));
       loaded.set(plugin.src, loading);
     }
-    return loading;
+    try {
+      const module = await loading;
+      if (signal?.aborted || keptPlugins.has(plugin.id) || loaded.get(plugin.src) !== loading) return;
+      const existing = compiled.get(plugin.id);
+      if (existing?.source === plugin.src && existing.signal === signal) return;
+      installPlugin(plugin.id, module as PluginModule);
+      const registration = { source: plugin.src, signal };
+      compiled.set(plugin.id, registration);
+      const retire = () => {
+        if (compiled.get(plugin.id) === registration) uninstallPlugin(plugin.id);
+      };
+      if (signal?.aborted) retire();
+      else signal?.addEventListener("abort", retire, { once: true });
+    } catch (error) {
+      if (loaded.get(plugin.src) === loading) loaded.delete(plugin.src);
+      console.error(`[plugins] ${plugin.id} (${plugin.src}) could not be loaded:`, error);
+    }
   }));
 };
 

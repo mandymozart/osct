@@ -103,19 +103,24 @@ it("does not replay a cold visit to a cue recipient bound after unlock", () => {
   }
 });
 
-it("applies only the current visit's opening hide on first visual attachment", () => {
+it("retains the current visit's visibility on replacement objects without repeating the node action", () => {
   const visits = new ReaderVisits();
   const old = visits.enter("visualOld");
   const visit = visits.enter("visualNew");
-  const retired = new Group(), current = new Group();
+  const retired = new Group(), current = new Group(), replacement = new Group();
+  const act = vi.fn(() => true);
   visits.attach(old, () => ({ object: retired }));
-  visits.attach(visit, () => ({ object: current }));
+  const detach = visits.attach(visit, () => ({ object: current, act }));
+  detach();
+  visits.attach(visit, () => ({ object: replacement, act }));
   expect(retired.visible).toBe(true);
   expect(current.visible).toBe(false);
+  expect(replacement.visible).toBe(false);
+  expect(act).toHaveBeenCalledExactlyOnceWith("hide");
   visits.dispose();
 });
 
-it("drains a tracked A anchor before B subscribes to losses", async () => {
+it.each([false, true])("drains a tracked A anchor before opening the next visit (redirect: %s)", async redirect => {
   const visits = new ReaderVisits();
   const visit = visits.enter("A");
   const ar = new ArScene(document.createElement("div"), {
@@ -133,12 +138,19 @@ it("drains a tracked A anchor before B subscribes to losses", async () => {
   inner.running = true;
   const lost = vi.fn(), onB = vi.fn();
   const unhook = ar.on("targetLost", lost);
-  const off = runtimeApi("lossProof").events.on("lossOnB", onB);
+  const { events } = runtimeApi("lossProof");
+  const off = events.on("lossOnB", onB);
+  const offRedirect = events.on("targetLost", () => { if (redirect) visits.enter("C"); });
+  const next = vi.fn();
+  const offCue = events.on("sceneCue", next);
   try {
     inner.onTrackingUpdate("tracked", new Matrix4());
     visits.enter("B");
     expect(lost).toHaveBeenCalledExactlyOnceWith("tracked");
+    const expected = redirect ? "C" : "B";
+    expect(visits.current).toEqual({ sceneId: expected, generation: visit.generation + 1 });
+    expect(next).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ scene: expected }));
     await ar.dispose();
     expect(onB).not.toHaveBeenCalled();
-  } finally { off(); unhook(); visits.dispose(); }
+  } finally { offCue(); offRedirect(); off(); unhook(); visits.dispose(); }
 });

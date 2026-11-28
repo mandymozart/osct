@@ -17,11 +17,21 @@ export class ReaderVisits {
   private experience: LogicInstance | null = null;
   private scene: LogicInstance | null = null;
   private retireVisual?: () => void;
+  private retiring?: { visit: SceneVisit; nextScene: string };
   private pendingVisual: Array<() => void> = [];
+  private visibility = new Map<string, { target: string; name: string; visible: boolean }>();
   private visual: FindNode | null = null;
 
   private node: FindNode = (id, name) => {
-    if (this.visual) return this.visual(id, name);
+    if (this.visual) {
+      const found = this.visual(id, name);
+      if ("missing" in found || !found.object) return found;
+      const object = found.object;
+      return { ...found, setVisible: visible => {
+        object.visible = visible;
+        this.visibility.set(JSON.stringify([id, name]), { target: id, name, visible });
+      } };
+    }
     const target = this.current && getTargets(this.current.sceneId).find(item => item.id === id);
     if (!target) return { missing: `target "${id}" is not in the open scene` };
     if (!target.entity) return { missing: `target "${id}" has no entity` };
@@ -30,12 +40,34 @@ export class ReaderVisits {
   };
 
   enter(sceneId: string): SceneVisit {
+    // Keep outgoing losses together. A loss rule can select a different scene synchronously.
+    if (this.retiring) {
+      this.retiring.nextScene = sceneId;
+      return this.retiring.visit;
+    }
     if (this.current?.sceneId === sceneId) return this.current;
+    const previous = this.current;
     this.scene?.dispose();
-    this.retireVisual?.();
+    this.scene = null;
+    const retire = this.retireVisual;
     this.retireVisual = undefined;
     this.visual = null;
+    if (previous && retire) {
+      const retiring = this.retiring = { visit: previous, nextScene: sceneId };
+      try {
+        retire();
+      } finally {
+        this.retiring = undefined;
+      }
+      if (this.current !== previous) return previous;
+      sceneId = retiring.nextScene;
+      if (sceneId === previous.sceneId) {
+        this.scene = applyLogic(logicRules(getScene(sceneId)?.logic), { home: "scene", sceneId, node: this.node });
+        return previous;
+      }
+    }
     this.pendingVisual = [];
+    this.visibility.clear();
     const visit = this.current = { sceneId, generation: ++this.generation };
     setVariableTypes(getVariableTypes());
     this.scene = applyLogic(logicRules(getScene(sceneId)?.logic), { home: "scene", sceneId, node: this.node });
@@ -50,6 +82,10 @@ export class ReaderVisits {
     if (this.current === visit) {
       this.visual = node;
       this.retireVisual = retire;
+      for (const { target, name, visible } of this.visibility.values()) {
+        const found = node(target, name);
+        if (!("missing" in found) && found.object) found.object.visible = visible;
+      }
       for (const apply of this.pendingVisual.splice(0)) {
         if (this.current !== visit || this.visual !== node) break;
         apply();
@@ -65,14 +101,16 @@ export class ReaderVisits {
 
   dispose(): void {
     if (!this.current) return;
-    this.retireVisual?.();
+    const retire = this.retireVisual;
     this.retireVisual = undefined;
     this.current = null;
     this.pendingVisual = [];
+    this.visibility.clear();
     this.visual = null;
     this.scene?.dispose();
     this.experience?.dispose();
     this.scene = this.experience = null;
+    retire?.();
     stageEnded();
   }
 }

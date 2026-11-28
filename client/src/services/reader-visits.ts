@@ -39,12 +39,11 @@ export function startReaderVisits(): () => void {
 }
 
 /** Only books with plugins load registration code before their first committed visit. */
-export async function prepareReaderVisits(stillConnected: () => boolean): Promise<(() => void) | undefined> {
+export async function prepareReaderVisits(signal: AbortSignal): Promise<(() => void) | undefined> {
   const plugins = getPlugins();
   if (plugins.length) {
     const { loadPlugins } = await import("@engine/scene/plugins");
-    if (!stillConnected()) return;
-    await loadPlugins(plugins);
+    await loadPlugins(plugins, undefined, signal);
   }
-  if (stillConnected()) return startReaderVisits();
+  if (!signal.aborted) return startReaderVisits();
 }

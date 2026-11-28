@@ -594,11 +594,11 @@ export class ArScene implements IArScene {
     this.started = false;
     this.running = false;
 
-    // 2. Swap the content (assets both scenes use stay loaded); the experience's plugins load with the first scene
+    // 2. Swap the content (assets both scenes use stay loaded); the standalone stage loads its own plugins.
     this.removeContent();
     const assets = getAssets(sceneId);
     this.assets.release(new Set(assets.map(a => a.id)));
-    await Promise.all([this.assets.load(assets), loadPlugins(getPlugins())]);
+    await Promise.all([this.assets.load(assets), visits ? undefined : loadPlugins(getPlugins())]);
     if (staleVisit()) return;
     const targets = getTargets(sceneId);
     // The content's typed variables (schema 5.0): read again – the content may have changed
@@ -610,11 +610,17 @@ export class ArScene implements IArScene {
     this.attachedGeneration = generation;
     this.content = { sceneId, targets, anchors };
     this.sound.openSceneSound(sceneId);
-    if (visits && visit) this.detachVisit = visits.attach(visit, (id, name) => this.logicNode(id, name), () => {
-      this.loseAll();
-      this.removeContent();
-    });
-    else this.openLogic(sceneId);
+    if (visits && visit) {
+      const detach = visits.attach(visit, (id, name) => this.logicNode(id, name), () => {
+        this.loseAll();
+        this.removeContent();
+      });
+      if (staleVisit()) {
+        detach();
+        return;
+      }
+      this.detachVisit = detach;
+    } else this.openLogic(sceneId);
     // The scene's passes (the previous scene's are disposed; none = the scene renders straight to the canvas)
     this.applyPasses(sceneId);
 
@@ -925,11 +931,12 @@ export class ArScene implements IArScene {
   private loseAll(): void {
     this.finishAnimations();
     this.content?.anchors.forEach(a => (a.group.visible = false));
-    this.found.forEach(id => {
+    const lost = [...this.found];
+    this.found.clear();
+    lost.forEach(id => {
       this.emitter.emit("targetLost", id);
       emitCoreEvent("targetLost", { targetId: id });
     });
-    this.found.clear();
     this.sound.pageSound(false);
   }
 }

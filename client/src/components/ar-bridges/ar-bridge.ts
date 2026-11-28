@@ -64,7 +64,7 @@ export class ArBridge extends HTMLElement {
     const load = (id: string) => {
       const visit = readerVisits.current;
       if (visit?.sceneId === id) void arScene.load(id, visit.generation);
-      else void arScene.load(id);
+      else if (!visit) void arScene.load(id);
     };
     this.cleanups.push(
       arScene.on("status", (status, error) => this.handleStatus(status, error)),

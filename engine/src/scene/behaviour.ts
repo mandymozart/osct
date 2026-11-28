@@ -71,7 +71,13 @@ export const namedPaths = (node: EntityData): Map<string, string> => {
 };
 
 /** A node an action names: its placement group and its timeline – or why it is not there */
-export type NodeLookup = { whenAttached?: (apply: () => void) => void; object?: Object3D; timeline?: NodeTimeline; act?: (verb: string) => boolean } | { missing: string };
+export type NodeLookup = {
+  whenAttached?: (apply: () => void) => void;
+  object?: Object3D;
+  setVisible?: (visible: boolean) => void;
+  timeline?: NodeTimeline;
+  act?: (verb: string) => boolean;
+} | { missing: string };
 
 /** What a list of rules needs from where it lives */
 interface RuleHost {
@@ -173,9 +179,12 @@ const ruleRunner = (host: RuleHost) => {
       }
       case "show": case "hide": {
         const found = lookup(action.node, action.action);
-        if (found?.whenAttached) return found.whenAttached(() => act(action));
-        if (found?.object) found.object.visible = action.action === "show";
-        found?.act?.(action.action);
+        if (!found) return;
+        if (found.whenAttached) return found.whenAttached(() => act(action));
+        const visible = action.action === "show";
+        if (found.setVisible) found.setVisible(visible);
+        else if (found.object) found.object.visible = visible;
+        found.act?.(action.action);
         return;
       }
       case "set": {

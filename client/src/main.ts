@@ -54,7 +54,7 @@ if (isIOS || isSafari) {
 
 export class ReaderApp extends HTMLElement {
   private game: Readonly<IGame>;
-  private connection = 0;
+  private connection?: AbortController;
   private stopVisits?: () => void;
   private errorPage: IErrorPage | null = null;
 
@@ -73,10 +73,9 @@ export class ReaderApp extends HTMLElement {
       return;
     }
 
-    const connection = ++this.connection;
-    const active = () => this.isConnected && this.connection === connection;
-    const stop = await prepareReaderVisits(active);
-    if (!active()) { stop?.(); return; }
+    const connection = this.connection = new AbortController();
+    const stop = await prepareReaderVisits(connection.signal);
+    if (connection.signal.aborted) { stop?.(); return; }
     this.stopVisits = stop;
     this.render();
     this.initializeComponents();
@@ -84,7 +83,8 @@ export class ReaderApp extends HTMLElement {
   }
 
   disconnectedCallback() {
-    this.connection++;
+    this.connection?.abort();
+    this.connection = undefined;
     this.stopVisits?.();
     this.stopVisits = undefined;
   }
