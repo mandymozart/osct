@@ -7,6 +7,7 @@ import { entries } from "../entries.svelte";
 import { library } from "../library.svelte";
 import { logicEdit } from "../logic-edit.svelte";
 import EntityPanel from "../panels/EntityPanel.svelte";
+import SoundModuleFields from "../panels/SoundModuleFields.svelte";
 import { selection } from "../selection.svelte";
 import type { Stage } from "../stage/stage.svelte";
 
@@ -103,6 +104,13 @@ it("uses the inspector's scoped readers and applies each XY gesture to one owner
     expect(setSound).not.toHaveBeenCalled();
 
     selection.selectSound("target/0", "s");
+    content.scenes[0].logic!.canvas = { faces: { "sound:target/0": { inspector: {
+      x: { section: "Horizontal", order: 1 }, y: { section: "Vertical", order: 0 },
+    } } } };
+    flushSync();
+    expect(document.querySelectorAll('button[aria-label="XY pad"]')).toHaveLength(1);
+    expect(pad().closest(".knobs")?.querySelector('[role="slider"]')?.getAttribute("aria-label")).toBe("y");
+
     content.scenes[0].logic!.canvas = { faces: { "sound:target/0": { inspector: { x: { control: "none" }, y: { control: "none" } } } } };
     flushSync();
     expect(pad()).toBeNull();
@@ -114,5 +122,25 @@ it("uses the inspector's scoped readers and applies each XY gesture to one owner
     library.experienceId = entries.experienceId = null;
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
+  }
+});
+
+it.each(["x", "y"])("omits the pad when the inspector hides %s and keeps the other knob editable", async hidden => {
+  const visible = hidden === "x" ? "y" : "x";
+  const values = { x: 0, y: 0 };
+  const onchange = vi.fn();
+  const panel = mount(SoundModuleFields, { target: document.body, props: {
+    module: { module: "stick", values }, face: { [hidden]: { control: "none" } }, onchange,
+  } });
+  try {
+    flushSync();
+    expect(document.querySelector('button[aria-label="XY pad"]')).toBeNull();
+    const knobs = document.querySelectorAll('[role="slider"]');
+    expect(knobs).toHaveLength(1);
+    expect(knobs[0].getAttribute("aria-label")).toBe(visible);
+    knobs[0].dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }));
+    expect(onchange).toHaveBeenCalledExactlyOnceWith({ ...values, [visible]: .01 });
+  } finally {
+    await unmount(panel);
   }
 });

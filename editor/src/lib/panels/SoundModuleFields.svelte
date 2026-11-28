@@ -48,8 +48,13 @@
     }
     return groups;
   });
-  const stickGroup = $derived(module.module === "stick" ? groups.find(group => group.ports.some(port =>
-    port.face.control === "knob" && (port.name === "x" || port.name === "y"))) : undefined);
+  const stickGroup = $derived.by(() => {
+    if (module.module !== "stick") return;
+    const axisGroup = (name: string) => groups.findIndex(group => group.ports.some(port =>
+      port.name === name && port.face.control === "knob"));
+    const x = axisGroup("x"), y = axisGroup("y");
+    if (x >= 0 && y >= 0) return groups[Math.min(x, y)];
+  });
   const setting = (name: string, spec: InterfaceItem) => {
     const end = at && resolveSoundPort({ at, item: name }, sound?.compounds);
     const member = end && (sound?.modules[end.at] ?? nodeSources[end.at]);
