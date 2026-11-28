@@ -1,6 +1,6 @@
 import {
   BEHAVIOUR_CORE_EVENTS, BEHAVIOUR_NODE_ACTIONS, BEHAVIOUR_TYPE, behaviourData, behaviourRules, isBehaviourNodeEvent,
-  type BehaviourAction, type BehaviourRule, type ComponentData, type EntityData, type LogicCanvas, type LogicCanvasGroup, type LogicCanvasNote,
+  type BehaviourAction, type BehaviourRule, type ComponentData, type EntityData, type LogicCanvas, type LogicCanvasGroup, type LogicCanvasNote, type LogicCanvasPoint,
 } from "@engine/types";
 import { CAMEL_CASE_NAME } from "@shared/guards/primitives";
 import { expressionVariables } from "@shared/text/expressions";
@@ -674,6 +674,28 @@ const leanCanvas = (canvas: LogicCanvas): LogicCanvas | undefined => {
   if (canvas.positions && Object.keys(canvas.positions).length) next.positions = canvas.positions;
   return Object.keys(next).length ? next : undefined;
 };
+
+/** Drop the removed cards' authoring data and leave their annotations free on the canvas. */
+export function withoutCanvasBoxes(canvas: LogicCanvas | undefined, ids: ReadonlySet<string>,
+  notePosition: (note: LogicCanvasNote) => LogicCanvasPoint | undefined): LogicCanvas | undefined {
+  if (!canvas || !ids.size) return canvas;
+  const without = <T>(record?: Record<string, T>) => record && Object.fromEntries(Object.entries(record).filter(([id]) => !ids.has(id)));
+  const notes = canvas.notes?.map(note => {
+    if (!note.box || !ids.has(note.box)) return note;
+    const { box: _gone, ...free } = note;
+    const point = notePosition(note);
+    return point ? { ...free, x: snap(point.x), y: snap(point.y) } : free;
+  });
+  return leanCanvas({
+    faces: without(canvas.faces), exposed: without(canvas.exposed), positions: without(canvas.positions),
+    folds: canvas.folds?.filter(id => !ids.has(id)), notes,
+    groups: canvas.groups?.flatMap(group => {
+      const members = group.members.filter(id => !ids.has(id));
+      if (members.length === group.members.length) return [group];
+      return members.length ? [{ ...group, members }] : [];
+    }),
+  });
+}
 
 /** A note's key in a `place` edit's positions */
 const NOTE_KEY = "note:";

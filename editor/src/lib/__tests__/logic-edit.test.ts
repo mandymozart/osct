@@ -8,12 +8,18 @@ vi.mock("../api", async original => ({
   putExperienceVariables: vi.fn(async (...args: unknown[]) => { calls.variables.push(args); return { variables: null }; }),
 }));
 
-import type { Scene } from "@engine/types";
+import type { LogicCanvas, Scene } from "@engine/types";
+import { logicProblems, type LogicData } from "@shared/types/logic";
 import type { SoundData } from "@shared/types/sound";
 import { putScene } from "../api";
 import { autosave } from "../autosave.svelte";
+import { baselineOf, clearBaselines } from "../baselines";
 import { content } from "../content.svelte";
 import { logicEdit, logicIssues } from "../logic-edit.svelte";
+import { withoutCanvasBoxes } from "../logic/apply";
+import { flowOf } from "../logic/flow";
+import { project } from "../logic/project";
+import { deleteSoundSelection } from "../logic/sound";
 import { declarationProblems, parseDefault, renamed, retyped, variableRows, withDeclaration, withoutDeclaration } from "../variables-edit";
 
 describe("the variables editor (#334 B7)", () => {
@@ -54,6 +60,7 @@ describe("the variables editor (#334 B7)", () => {
 
 describe("saving a scene's and the experience's rules and the variables (#334)", () => {
   beforeEach(() => {
+    clearBaselines();
     calls.scene.length = 0;
     calls.logic.length = 0;
     calls.variables.length = 0;
@@ -123,6 +130,51 @@ describe("saving a scene's and the experience's rules and the variables (#334)",
     const saved = scene ? content.scene(scene)?.logic : content.experienceLogic;
     expect(saved).toEqual({ rules: [], canvas, sound: sound(0.4) });
     expect(logicEdit.sound(scene)).toEqual(sound(0.4));
+  });
+
+  it.each(["scene", "experience"] as const)("saves deletion of a free-standing %s stick and its canvas references together", async home => {
+    const scene = home === "scene" ? "door" : undefined;
+    const context = scene ? { level: "scene", scene } as const : { level: "experience" } as const;
+    const graph: SoundData = { modules: { stick: { module: "stick" }, amp: { module: "vca" } }, links: [] };
+    const canvas: LogicCanvas = {
+      positions: { "sound:stick": { x: 320, y: 160 }, "sound:amp": { x: 640, y: 160 } },
+      faces: { "sound:stick": { node: { x: { port: false } } } },
+      folds: ["sound:stick", "sound:amp"], exposed: { "sound:stick": ["sound:x"] },
+      notes: [{ id: "n", text: "Keep this annotation", x: 32, y: 16, box: "sound:stick" }],
+      groups: [{ id: "one", label: "Controls", members: scene ? ["sound:stick", "sound:amp"] : ["sound:stick"] }],
+    };
+    const doc: LogicData = { rules: [], sound: graph, canvas };
+    if (scene) content.adoptLogic(scene, doc);
+    else content.experienceLogic = doc;
+    const projectDoc = ({ sound, canvas }: LogicData) => project(scene
+      ? { scenes: [{ id: scene, label: scene, targets: [], sound, canvas }] }
+      : { scenes: [], sound, canvas }, context);
+    const before = projectDoc(doc);
+    const deleted = deleteSoundSelection(graph, before.nodes.filter(node => node.id === "sound:stick"), new Set())!;
+    const drawn = flowOf(before, canvas);
+    const nextCanvas = withoutCanvasBoxes(canvas, new Set(deleted.removed.values()), note => drawn.notes.find(item => item.id === note.id));
+    logicEdit.setSound(scene, deleted.sound, { canvas: nextCanvas });
+    await autosave.flush();
+
+    const puts = scene ? calls.scene : calls.logic;
+    expect(puts).toHaveLength(1);
+    const saved = JSON.parse(JSON.stringify(scene ? (puts[0][2] as { logic: LogicData }).logic : puts[0][1])) as LogicData;
+    expect(saved).toEqual({
+      rules: [], sound: { modules: { amp: graph.modules.amp }, links: [] },
+      canvas: {
+        positions: { "sound:amp": canvas.positions!["sound:amp"] }, folds: ["sound:amp"],
+        notes: [{ id: "n", text: "Keep this annotation", x: drawn.notes[0].x, y: drawn.notes[0].y }],
+        ...(scene && { groups: [{ id: "one", label: "Controls", members: ["sound:amp"] }] }),
+      },
+    });
+    expect(logicProblems(saved, "logic", home)).toEqual([]);
+    expect(baselineOf(scene ? `logic:demo:${scene}` : "logic:demo")).toEqual(doc);
+    logicEdit.enter("reset");
+    logicEdit.enter("demo");
+    content.adoptLogic(scene, saved);
+    expect(logicEdit.sound(scene)).toEqual(saved.sound);
+    expect(projectDoc(saved).nodes.map(node => node.id)).not.toContain("sound:stick");
+    expect(logicEdit.onsaved).not.toHaveBeenCalled();
   });
 
   it("retains new settings when the previous PUT finishes and takes the final response as the baseline", async () => {

@@ -116,9 +116,10 @@
   } = $props();
 
   /** Select these boxes, as a click would (`add`: to what is selected) – the group menu's Select boxes */
-  export function selectBoxes(ids: string[], add = false) {
+  export function selectBoxes(ids: string[], add = false, focus = false) {
     if (!editable) return;
     choose(add ? [...new Set([...chosen.nodes, ...ids])] : ids, add ? [...chosen.edges] : []);
+    if (focus) canvas.focus({ preventScroll: true });
   }
   /** A screen point on the flow (null before the flow is up) – N adds a note at the pointer */
   export function flowPoint(at: { x: number; y: number }): { x: number; y: number } | null {

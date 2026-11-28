@@ -113,8 +113,8 @@ class LogicEdit {
     });
   }
 
-  setSound(sceneId: string | undefined, sound: SoundData): void {
-    this.edit(sceneId, { sound });
+  setSound(sceneId: string | undefined, sound: SoundData, canvas?: { canvas: LogicCanvas | undefined }): void {
+    this.edit(sceneId, { ...canvas, sound });
   }
 
   /** The logic content with the rules and variables as edited: the scenes' and the experience's rules, the declarations */

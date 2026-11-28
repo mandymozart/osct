@@ -1,7 +1,7 @@
 <script lang="ts">
   import { updateFace, withSoundSetting, soundFaceItems } from "#lib/logic/sound-face.js";
   import { compoundView, wrapSound } from "#lib/logic/sound-compound.js";
-  import { connectSound, editSoundLink } from "#lib/logic/sound.js";
+  import { connectSound, deleteSoundSelection, editSoundLink, graphSoundCard } from "#lib/logic/sound.js";
   import { plugins as soundPlugins } from "#lib/plugins.svelte.js";
   import { pluginSoundSpecs, soundModuleSpec, FACE_CONTROLS, type FaceItem, type SoundLink, type SoundData } from "@shared/types/sound";
   import { nodeAt, withNode } from "#lib/values.js";
@@ -18,7 +18,7 @@
   import { logicTypes, project, type LogicContent } from "#lib/logic/project.js";
   import { NOT_RUNNING, parsePayload, parseValue, stageItems, type StageAction, type StageItem } from "#lib/logic/fire.js";
   import { describePayload } from "#lib/stage/event-log.js";
-  import { NOTE_NODE, flowOf, handleId, type FlowBox } from "#lib/logic/flow.js";
+  import { NOTE_NODE, flowOf, handleId, noteView, type FlowBox } from "#lib/logic/flow.js";
   import { DECK_SIGNALS } from "#lib/logic/signals.js";
   import { addHit, emptyLive, freshLines, liveHit, liveIndex, markSeen, nodeNames, prune, LIVE_MS, type LiveState } from "#lib/logic/live.js";
   import { readStored, writeStored } from "#lib/storage.js";
@@ -29,7 +29,7 @@
     stageMove, type SearchHit, type StageMove,
   } from "#lib/logic/navigation.js";
   import type { Context, LogicPick, Op, RulePlace, RuleRef } from "#lib/logic/types.js";
-  import { apply, refOf, takesWire, type OpResult } from "#lib/logic/apply.js";
+  import { apply, refOf, takesWire, withoutCanvasBoxes, type OpResult } from "#lib/logic/apply.js";
   import { logicEdit } from "#lib/logic-edit.svelte.js";
   import { addChoices, wireChoices, type AddChoice, type AddContext, type WireFrom } from "#lib/logic/palette.js";
   import { logicDrag } from "#lib/logic-drag.svelte.js";
@@ -308,8 +308,6 @@
       const boxes = flow.boxes.filter(b => picked.includes(b.id));
       const notes = picked.filter(id => id.startsWith(NOTE_NODE)).map(id => id.slice(NOTE_NODE.length));
       if (boxes.length || pickedWires.length || notes.length) removeBoxes(boxes, pickedWires, notes);
-      picked = [];
-      pickedWires = [];
     } else if (e.key === "Backspace" || (e.altKey && e.key === "ArrowUp")) {
       e.preventDefault();
       goUp();
@@ -690,6 +688,11 @@
     });
     if (pin) canvasOp({ edit: "place", positions: { ["sound:" + at]: pin } });
     selection.selectSound(at, doc);
+    const level = levelKey;
+    const id = `sound:${at}`;
+    void tick().then(() => {
+      if (levelKey === level && flow.boxes.some(box => box.id === id)) canvasRef?.selectBoxes?.([id], false, true);
+    });
   };
   const addHead = (kind: string | null) => `Add${kind ? ` ${kind}` : ""}`;
   const openAdd = (at: Pin, kind: string | null = null, pin: Pin | null = null) => {
@@ -732,32 +735,34 @@
     }
     menu = { at, head: `Add – wired to ${node.label}${port?.label ? ` · ${port.label}` : ""}`, add: { kind: null, from: { node, port: from[1], dir }, pin: flowAt }, items: [] };
   };
-  /** Delete on what is selected: one wire or one rule per op (the ids of the rest change with it) */
   /**
-   * Delete on what is selected (one wire or rule, or everything a selection box took – #334): the wires first, then the
-   * rules from the last one up (an earlier rule's index stays right), each op on the documents the one before left; what
-   * is refused is skipped and said. A node, an event or a variable is not deleted here.
+   * Delete selected notes, wires, rules and graph-owned sound cards. Rules go from the last one up so their indexes
+   * stay valid. Sound links are matched to the original selection before deleting cards can change wire indexes.
    */
   const removeBoxes = (boxes: FlowBox[], edges: string[], notes: string[] = []) => {
+    if (!editable) return say(readOnlyHint ?? "Read-only here.", true);
+    canvasRef?.selectBoxes?.([]);
+    picked = [];
+    pickedWires = [];
     const sound = soundData();
-    const cut = new Set(view.edges.filter(edge => edges.includes(edge.id) && edge.sound).map(edge => edge.sound!));
-    if (editable && sound && cut.size) {
-      logicEdit.setSound(soundScene(), { ...sound, links: sound.links.filter(link => !cut.has(link)) });
-      edges = edges.filter(id => !id.startsWith("sound:link:"));
-      if (!edges.length && !boxes.length && !notes.length) return;
-    }
+    const cuts = view.edges.filter(edge => edges.includes(edge.id) && edge.sound);
+    const cutIds = new Set(cuts.map(edge => edge.id));
+    const nodes = boxes.flatMap(box => box.node && !box.stub && !box.pill ? [box.node] : []);
+    const deleted = sound && deleteSoundSelection(sound, nodes, new Set(cuts.map(edge => edge.sound!)));
+    const removed = new Set(deleted?.removed.values());
     const refs = boxes.flatMap(b => (b.node?.kind === "rule" ? [ruleRefOf(b.id)] : [])).filter((r): r is RuleRef => r !== null).sort((x, y) => y.rule - x.rule);
-    const others = boxes.filter(b => b.node && b.node.kind !== "rule");
+    const kept = nodes.find(node => node.kind !== "rule" && !removed.has(node.id));
+    const owner = graphSoundCard(sound, kept)?.owner;
+    const keptReason = kept && (owner !== undefined ? `${kept.label} belongs to the ${owner} sound module.`
+      : kept.pick?.kind === "node" ? `${kept.label} can be deleted from the scene tree.`
+        : `${kept.label} is protected at this level.`);
     // Notes first (an empty text removes one), then the wires, then the rules from the last one up
     const ops: Op[] = [
       ...notes.map((note): Op => ({ op: "canvas", edit: { edit: "noteText", note, text: "" } })),
-      ...edges.map((edge): Op => ({ op: "disconnect", edge })), ...refs.map((ref): Op => ({ op: "removeRule", home: { ...ref, part: "on" } })),
+      ...edges.filter(edge => !cutIds.has(edge)).map((edge): Op => ({ op: "disconnect", edge })),
+      ...refs.map((ref): Op => ({ op: "removeRule", home: { ...ref, part: "on" } })),
     ];
-    if (!ops.length) {
-      if (others.length) say(`${others[0].node!.label}: only rules and wires are deleted here – a node goes in the tree, an event or a variable with the rules that name it.`, true);
-      return;
-    }
-    if (ops.length === 1) return run(ops[0]);
+    if (ops.length === 1 && !deleted && !kept) return run(ops[0]);
     let docs = logic;
     let merged: Extract<OpResult, { ok: true }> | null = null;
     const refused: string[] = [];
@@ -773,9 +778,21 @@
         canvas: [...merged.canvas.filter(c => !result.canvas.some(n => key(n) === key(c))), ...result.canvas],
       };
     }
-    if (!merged) return say(refused[0] ?? "Nothing deleted.", true);
-    const done = ops.length - refused.length;
-    push({ ...merged, words: `Deleted ${done} of the selection (${[notes.length && `${notes.length} note${notes.length === 1 ? "" : "s"}`, edges.length && `${edges.length} wire${edges.length === 1 ? "" : "s"}`, refs.length && `${refs.length} rule${refs.length === 1 ? "" : "s"}`].filter(Boolean).join(", ")})${refused.length ? ` – ${refused.length} refused: ${refused[0]}` : ""}${others.length ? " – nodes, events and variables stay" : ""}.` });
+    if (!merged && !deleted) return say(refused[0] ?? keptReason ?? "Nothing deleted.", true);
+    const count = ops.length - refused.length + removed.size + cuts.length;
+    const detail = [refused[0], keptReason].filter(Boolean).join(" ");
+    const words = `${count === 1 ? "Deleted 1 item" : `Deleted ${count} items`}.${detail ? ` ${detail}` : ""}`;
+    if (deleted) {
+      const scene = soundScene();
+      const canvas = merged ? (scene ? docs.scenes.find(item => item.id === scene)?.canvas : docs.canvas) : levelCanvas;
+      const here = noteView(context);
+      const nextCanvas = withoutCanvasBoxes(canvas, removed, note => note.view === here ? flow.notes.find(drawn => drawn.id === note.id) : undefined);
+      if (merged) push({ ...merged, words });
+      logicEdit.setSound(scene, deleted.sound, removed.size ? { canvas: nextCanvas } : undefined);
+      if (selection.sound?.scene === scene && selection.sound && deleted.removed.has(selection.sound.at)) selection.sound = null;
+      if (assigning && removed.has(assigning[0])) assigning = null;
+      if (!merged) say(words);
+    } else if (merged) push({ ...merged, words });
   };
   // ── Testing on the stage (#334): fire an event, set a variable, run a rule – the running stage only, never the draft ──
   const types = $derived(logicTypes(logic));
@@ -943,6 +960,10 @@
     } else if (box.node?.kind === "node" && box.node.pick?.kind === "node") {
       items.push({ key: "add", label: "Add a rule on this node…", disabled: editable ? null : readOnlyHint, select: () => { picked = [box.id]; void tick().then(() => openAdd(at)); } });
     }
+    const graphCard = !box.stub && graphSoundCard(soundData(), box.node);
+    if (graphCard) items.push({ key: "delete-sound", label: "Delete sound module", detail: "Delete",
+      disabled: graphCard.owner === undefined ? (editable ? null : readOnlyHint) : `This card belongs to the ${graphCard.owner} sound module.`,
+      select: () => removeBoxes([box], []) });
     if (box.pill) return groupMenu(box.pill.id, at);
     if (box.node) {
       items.push({ key: "fold", label: box.folded ? "Open the box" : "Fold to its head", disabled: editable ? null : readOnlyHint, select: () => foldBox(box, !box.folded) });

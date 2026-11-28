@@ -1,8 +1,8 @@
 import { updateFace } from "../sound-face";
-import { resolveSoundPort, defaultFace } from "@shared/types/sound";
+import { resolveSoundPort, defaultFace, soundProblems } from "@shared/types/sound";
 import { describe, expect, it } from "vitest";
 import type { SoundData } from "@shared/types/sound";
-import { connectSound, editSoundLink } from "../sound";
+import { connectSound, deleteSoundSelection, editSoundLink } from "../sound";
 import { compoundView, wrapSound } from "../sound-compound";
 import { project } from "../project";
 import type { PortSpec } from "../types";
@@ -16,6 +16,39 @@ describe("sound in the Logic canvas", () => {
     const view = project({ scenes: [{ id: "lab", label: "Lab", targets: [], sound }] }, { level: "scene", scene: "lab" });
     expect(view.nodes.find(node => node.id === "sound:voice")?.ports).toContainEqual(expect.objectContaining({ signal: "audio", dir: "in" }));
     expect(view.edges.find(edge => edge.sound)).toMatchObject({ signal: "control", label: "-0.8" });
+  });
+
+  it("deletes selected standalone cards and their links while preserving protected nodes and compound ports", () => {
+    const sound: SoundData = {
+      modules: { stick: { module: "stick" }, dial: { module: "macro" }, amp: { module: "vca" }, nested: { module: "vca" } },
+      compounds: {
+        inner: { members: ["nested", "model"], interface: { gain: { at: "nested", item: "gain" } } },
+        outer: { members: ["inner"], interface: { trim: { at: "inner", item: "gain" } } },
+      },
+      links: [
+        { from: { at: "dial", item: "out" }, to: { at: "amp", item: "gain" } },
+        { from: { at: "dial", item: "out" }, to: { at: "outer", item: "trim" } },
+        { from: { at: "amp", item: "out" }, to: { at: "page", item: "in" } },
+        { from: { at: "nested", item: "out" }, to: { at: "page", item: "in" } },
+      ],
+    };
+    const base = project({ scenes: [{ id: "lab", label: "Lab", sound, targets: [{
+      id: "model", entity: { type: "model", assets: {}, components: [{ type: "sound", module: "macro" }] },
+    }] }] }, { level: "scene", scene: "lab" });
+    const cards = [...base.nodes, ...compoundView(base, sound).nodes.filter(node => node.id === "compound:outer")];
+    const ids = ["sound:stick", "sound:amp", "sound:nested", "node:model/", "sound:page", "sound:master", "compound:outer"];
+    const picked = cards.filter(node => ids.includes(node.id));
+    expect(picked.map(node => node.id)).toEqual(expect.arrayContaining(ids));
+    expect(deleteSoundSelection(sound, picked.filter(node => !["stick", "amp"].includes(node.soundAddress ?? "")), new Set())).toBeUndefined();
+
+    const deleted = deleteSoundSelection(sound, picked, new Set([sound.links[1]]))!;
+    expect(Object.fromEntries(deleted.removed)).toEqual({ stick: "sound:stick", amp: "sound:amp" });
+    expect(deleted.sound.modules).toEqual({ dial: sound.modules.dial, nested: sound.modules.nested });
+    expect(deleted.sound.compounds).toEqual(sound.compounds);
+    expect(deleted.sound.links).toEqual([sound.links[3]]);
+    expect(soundProblems(deleted.sound, "logic.sound", { modules: new Map([["model", "macro"]]), addresses: new Set(["model"]) })).toEqual([]);
+    expect(Object.keys(sound.modules)).toHaveLength(4);
+    expect(sound.links).toHaveLength(4);
   });
 
   it("wraps two modules, preserves their internal link, and shows the two interface borders", () => {

@@ -119,3 +119,27 @@ export function editSoundLink(sound: SoundData, link: SoundLink, patch?: Partial
     : sound.links.map(item => item === link ? { ...item, ...patch } : item);
   return { ...sound, links };
 }
+
+/** Editable cards backed by this document's module map. Compound members keep their owning face intact. */
+export function graphSoundCard(sound: SoundData | undefined, node: GraphNode | null | undefined) {
+  const at = node?.soundAddress;
+  if (!sound || !at || !node?.soundModule || node.pick || node.far || node.id !== `sound:${at}` ||
+    at === "master" || at === "page" || !Object.hasOwn(sound.modules, at)) return;
+  const owner = Object.entries(sound.compounds ?? {}).find(([, group]) =>
+    group.members.includes(at) || Object.values(group.interface).some(port => port.at === at));
+  return { at, owner: owner?.[0] };
+}
+
+export function deleteSoundSelection(sound: SoundData, nodes: readonly GraphNode[], cut: ReadonlySet<SoundLink>) {
+  const removed = new Map<string, string>();
+  for (const node of nodes) {
+    const card = graphSoundCard(sound, node);
+    if (card && card.owner === undefined) removed.set(card.at, node.id);
+  }
+  const links = sound.links.filter(link => !cut.has(link) && !removed.has(link.to.at) &&
+    !("item" in link.from && removed.has(link.from.at)));
+  if (!removed.size && links.length === sound.links.length) return;
+  const modules = { ...sound.modules };
+  for (const at of removed.keys()) delete modules[at];
+  return { sound: { ...sound, modules, links }, removed };
+}
