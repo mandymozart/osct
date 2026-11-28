@@ -307,23 +307,28 @@ try {
     sources: Object.fromEntries(Object.entries(files).map(([layout, bytes]) => [layout, {
       sha256: createHash("sha256").update(bytes).digest("hex"), channels: layoutChannels[layout],
     }])),
-    cases: {}, exceptions,
+    cases: {}, rejectedCaptures: {}, exceptions,
   };
   for (const layout of Object.keys(layoutChannels)) {
     await control("source", layout);
     await until(ready, layout + " cue");
     for (const config of cases.filter(item => item.layout === layout)) {
-      const { pcm, ...result } = await pageRun(captureCase, config, "(" + registerRecorder + ")()");
-      assert.equal(result.before.sampleRate, rate);
-      assert.equal(result.channelCount, layoutChannels[layout]);
-      for (const [index, base64] of pcm.entries()) {
-        await writeFile(join(output, config.name + "." + manifest.points[index >> 1] + "." + (index % 2) + ".f32"), Buffer.from(base64, "base64"));
+      for (let attempt = 1; attempt <= 4; attempt++) {
+        const { pcm, ...result } = await pageRun(captureCase, config, "(" + registerRecorder + ")()");
+        assert.equal(result.before.sampleRate, rate);
+        assert.equal(result.channelCount, layoutChannels[layout]);
+        const invalid = result.missing || result.unexpected.some(count => count !== 0);
+        const captureName = invalid ? config.name + ".rejected-" + attempt : config.name;
+        for (const [index, base64] of pcm.entries()) {
+          await writeFile(join(output, captureName + "." + manifest.points[index >> 1] + "." + (index % 2) + ".f32"), Buffer.from(base64, "base64"));
+        }
+        const collection = invalid ? manifest.rejectedCaptures : manifest.cases;
+        collection[captureName] = { config, ...result };
+        await writeFile(join(output, "manifest.json"), JSON.stringify(manifest, null, 2) + "\n");
+        console.log(captureName, result.frame, result.voices.length, "missing:", result.missing);
+        if (!invalid) break;
+        if (attempt === 4) throw new Error(config.name + ": no gap-free native capture in four attempts");
       }
-      manifest.cases[config.name] = { config, ...result };
-      await writeFile(join(output, "manifest.json"), JSON.stringify(manifest, null, 2) + "\n");
-      console.log(config.name, result.frame, result.voices.length);
-      assert.equal(result.missing, 0, config.name + ": missing render-clock frames");
-      assert.ok(result.unexpected.every(count => count === 0), config.name + ": unexpected native input format");
     }
   }
   const screenshot = await call("Page.captureScreenshot", { format: "png" });
