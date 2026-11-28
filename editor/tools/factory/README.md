@@ -4,7 +4,9 @@ Run the product inventory and its rejection cases from the project root with `np
 
 Each item pins its source digest, the digest produced by the editor's one-file plugin compiler, and the sound module declaration obtained by calling its exported `register`. Validation uses a fresh registry for each candidate. It leaves the installed plugin registry and the reserved built-in names intact.
 
-The immutable historical 1.0.0 receipt contains LFO, Sampler and Voice Sidechain. The 1.1.0 inventory adds the sama voice providers, LFO, four effects, one instrument and eight presets. It pins the donor commit and module path. The release check requires the approved bundle and sama display credits.
+The immutable historical 1.0.0 receipt contains LFO, Sampler and Voice Sidechain. The 1.1.0 inventory adds the sama voice providers, LFO, four effects, one instrument and eight presets. It pins the donor commit and module path. The bundle and each item display the approved credit Mandy Mozart.
+
+The existing OSCT Sampler is the sole packaged sampler. The sama instrument selects noise, sine, wind, FM, pluck or grain. Its eight presets use that selector, and its dependency list omits the OSCT Sampler.
 
 Run both sama composers, then `node editor/tools/factory/build-sama-manifest.mjs` to regenerate the receipt. Both composers and the manifest command support `--check`. Package files remain separate for authoring and review. The receipt includes the document bytes so a pinned instrument or preset still resolves after its packaged file changes. The install transaction changes documents and originals together.
 

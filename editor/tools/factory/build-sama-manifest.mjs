@@ -16,7 +16,7 @@ if (sha256(historical) !== initialDigest) throw new Error("The historical factor
 const current = JSON.parse(await readFile(manifestPath, "utf8"));
 const starting = JSON.parse(historical);
 const manifest = {
-  id: "osct", version: "1.1.0", author: current.author,
+  id: "osct", version: "1.1.0", author: "Mandy Mozart",
   provenance: null, plugins: [], instruments: [], presets: [],
 };
 const vite = await createServer({
@@ -27,7 +27,7 @@ const vite = await createServer({
 try {
   const { factoryRegistrationOffset, inspectFactorySource, samaPluginTypes, samaPresets, samaProvenance, validateFactoryPackage }
     = await vite.ssrLoadModule("/editor/tools/factory/validate.ts");
-  manifest.provenance = { sama: { ...samaProvenance, author: current.provenance?.sama?.author ?? null } };
+  manifest.provenance = { sama: { ...samaProvenance, author: manifest.author } };
   const metadata = starting.plugins.map(({ id, type, category, label }) => ({ id, type, category, label }));
   metadata.push(...Object.entries(samaPluginTypes).map(([id, type]) => ({
     id, type, category: id === "sama-lfo" ? "logic" : "audio", provenance: "sama",

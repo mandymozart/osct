@@ -1,13 +1,13 @@
 {
   "id": "osct",
   "version": "1.1.0",
-  "author": null,
+  "author": "Mandy Mozart",
   "provenance": {
     "sama": {
       "repository": "https://github.com/mandymozart/samarecordings",
       "revision": "093670e787f51124aed2fd28092d275edfaca9e4",
       "path": "theme/sama/assets/js/motion.js",
-      "author": null
+      "author": "Mandy Mozart"
     }
   },
   "plugins": [

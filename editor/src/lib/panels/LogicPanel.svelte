@@ -2,8 +2,8 @@
   import { updateFace, withSoundSetting, soundFaceItems } from "#lib/logic/sound-face.js";
   import { compoundView, wrapSound } from "#lib/logic/sound-compound.js";
   import { instrumentPorts, placeInstrument, prepareInstrument, setInstrumentValue } from "#lib/logic/instruments.js";
-  import { instrumentName, library } from "#lib/library.svelte.js";
-  import { errorText, type Asset } from "#lib/api.js";
+  import { instrumentName, library, type LibraryInstrument } from "#lib/library.svelte.js";
+  import { errorText } from "#lib/api.js";
   import InstrumentForm from "./InstrumentForm.svelte";
   import { connectSound, deleteSoundSelection, editSoundLink, graphSoundCard } from "#lib/logic/sound.js";
   import { plugins as soundPlugins } from "#lib/plugins.svelte.js";
@@ -434,8 +434,9 @@
     logicEdit.setSound(intent.scene, prepared.fold(asset));
     say(`Saved ${name.trim()} in the Library.`);
   };
-  const addInstrument = async (asset: Asset, pin?: Pin | null) => {
+  const addInstrument = async (asset: LibraryInstrument, pin?: Pin | null) => {
     if (!editable) return say(readOnlyHint ?? "Open an editable Logic level.", true);
+    if ("ref" in asset && soundPlugins.autoLoading) return say("The factory instrument's sound modules are loading.", true);
     const projectId = experienceId, doc = soundScene(), parent = inside, location = levelKey;
     if (parent && soundData()?.compounds?.[parent]?.instrument) return say("Place the instrument outside the existing Library placement.", true);
     try {
@@ -708,10 +709,12 @@
     const choices = add.from ? wireChoices(addContext, add.from, { query: menuQuery }) : addChoices(addContext, { kind: add.kind, query: menuQuery });
     const rows = choices.map(c => rowOf(c, add.pin));
     if (!add.from && !add.kind) {
-      for (const asset of library.experienceId === experienceId ? library.ofKinds(["instrument"]) : []) {
+      for (const asset of library.experienceId === experienceId ? library.instruments() : []) {
         const label = instrumentName(asset);
         if (`instrument ${label}`.toLowerCase().includes(menuQuery.trim().toLowerCase())) {
-          rows.push({ key: `instrument:${asset.id}`, label, group: "Instruments", select: () => void addInstrument(asset, add.pin) });
+          rows.push({ key: `instrument:${asset.id}`, label, group: "Instruments",
+            disabled: "ref" in asset && soundPlugins.autoLoading ? "Loading sound modules" : null,
+            select: () => void addInstrument(asset, add.pin) });
         }
       }
       for (const [type, label] of soundTypes) {
@@ -743,7 +746,7 @@
       ? { kind: "factory", bundle: "osct", item: source.factory.item }
       : { kind: "project", id: source.id };
   };
-  const addSound = (type: string, pin?: Pin | null) => {
+  const addSound = (type: string, pin?: Pin | null, graphOnly = false) => {
     const providerRef = soundProvider(type);
     const module: SoundModuleData = { module: type, ...(providerRef && { providerRef }) };
     const doc = soundScene();
@@ -752,7 +755,7 @@
     const path = selection.node;
     const root = doc && target && stage ? stage.treeOf(target) : undefined;
     const node = root && nodeAt(root, path);
-    const onNode = !pin && !inside && !selection.onTarget && node && ((node.type === "model" && type !== "video") || (node.type === "video" && type === "video"));
+    const onNode = !graphOnly && !pin && !inside && !selection.onTarget && node && ((node.type === "model" && type !== "video") || (node.type === "video" && type === "video"));
     if (onNode && root && target && stage) {
       if (node.components?.some(component => component.type === "sound")) return say("This node already runs a sound module.", true);
       void stage.override(target, withNode(root, path, { ...node, components: [...node.components ?? [], { type: "sound", ...module }] }));
@@ -1078,14 +1081,14 @@
         if (soundProvider(type)?.kind !== "factory") {
           return say("The factory module is not registered in this draft.", true);
         }
-        addSound(type, at && canvasRef?.flowPoint?.(at));
+        addSound(type, at && canvasRef?.flowPoint?.(at), true);
         return;
       }
       if (!kind.startsWith("instrument:")) {
         if (at) openAdd(at, kind);
         return;
       }
-      const asset = library.experienceId === experienceId && library.assets.find(asset => asset.kind === "instrument" && `instrument:${asset.id}` === kind);
+      const asset = library.experienceId === experienceId && library.instruments().find(asset => `instrument:${asset.id}` === kind);
       if (asset) void addInstrument(asset, at && canvasRef?.flowPoint?.(at));
     };
     return () => { logicDrag.ondrop = null; };

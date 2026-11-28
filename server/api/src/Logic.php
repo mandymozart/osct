@@ -91,6 +91,11 @@ final class Logic
                     if (property_exists($instrument, 'sha256') && (!is_string($instrument->sha256) || !preg_match('/^[0-9a-f]{64}$/D', $instrument->sha256))) {
                         $fail("$at.sha256: expected a definition digest.");
                     }
+                    if (property_exists($instrument, 'ref') && (!self::soundProviderRef($instrument->ref) ||
+                        $instrument->ref->kind !== 'factory' || $instrument->id !== "factory:{$instrument->ref->bundle}:{$instrument->ref->item}" ||
+                        !isset($instrument->sha256))) {
+                        $fail("$at.ref: expected the pinned factory document identity.");
+                    }
                     $number = static fn(mixed $value): bool => (is_int($value) || is_float($value)) && is_finite((float) $value);
                     foreach ($instrument->controls as $key => $control) {
                         if (!isset($group->interface->$key) || !$control instanceof stdClass || !$text($control->label ?? null) || !$number($control->default ?? null)) {

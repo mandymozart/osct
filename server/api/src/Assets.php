@@ -74,7 +74,10 @@ final class Assets
             $assets[$i]['credits'] = $credits[$asset['url']] ?? null;
             $assets[$i]['place'] = AssetNames::place($uses[$asset['url']] ?? []);
         }
-        Http::json(200, ['assets' => $assets]);
+        $documents = !is_string($kind) || $kind === '' || in_array($kind, ['instrument', 'preset'], true)
+            ? FactoryDocuments::summaries($experienceId) : [];
+        if (is_string($kind) && $kind !== '') $documents = array_values(array_filter($documents, fn($document) => $document['kind'] === $kind));
+        Http::json(200, ['assets' => $assets, ...($documents ? ['factoryDocuments' => $documents] : [])]);
     }
 
     /** Library documents use the asset's ID and version as their pinned identity. */

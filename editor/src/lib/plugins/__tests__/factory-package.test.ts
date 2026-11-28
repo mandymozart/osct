@@ -36,8 +36,10 @@ afterEach(async () => { await Promise.all(temp.splice(0).map(path => rm(path, { 
 describe("inactive OSCT factory package", () => {
   it("pins the expanded product IDs, document closure and executable hashes without installing a type", async () => {
     const before = [...pluginSoundSpecs];
-    const bundle = await validateFactoryPackage(product);
+    const bundle = await validateFactoryPackage(product, { release: true });
     expect(bundle.id).toBe("osct");
+    expect(bundle.author).toBe("Mandy Mozart");
+    expect(bundle.provenance?.sama.author).toBe("Mandy Mozart");
     expect(bundle.plugins.slice(0, 3).map(({ id, category, type }) => [id, category, type])).toEqual([
       ["lfo", "logic", "lfo"], ["sampler", "audio", "sampler"], ["voice-sidechain", "audio", "voiceSidechain"],
     ]);
@@ -45,6 +47,18 @@ describe("inactive OSCT factory package", () => {
     expect(bundle.instruments?.map(item => item.id)).toEqual(["sama-instrument"]);
     expect(bundle.presets.map(item => item.id)).toEqual(samaPresets);
     expect(bundle.presets.every(item => item.target?.item === "sama-instrument")).toBe(true);
+    expect(bundle.plugins.filter(item => /sampl(er|e)/i.test(item.id) || /sampl(er|e)/i.test(item.type))
+      .map(item => [item.id, item.type])).toEqual([["sampler", "sampler"]]);
+    const instrument = bundle.instruments![0];
+    expect(instrument.requires.map(ref => ref.item)).toEqual([
+      "sama-voice", "sama-drive", "sama-filter", "sama-delay", "sama-reverb", "sama-lfo",
+    ]);
+    const definition = JSON.parse(instrument.text);
+    expect(Object.values<{ module: string }>(definition.graph.modules).map(module => module.module))
+      .toEqual(["samaVoice", "samaDrive", "samaFilter", "samaDelay", "samaReverb", "samaLfo", "bus"]);
+    expect(definition.controls.synth.spec.max).toBe(5);
+    expect(bundle.presets.map(item => JSON.parse(item.text).values.synth ?? definition.controls.synth.spec.default))
+      .toEqual([0, 1, 2, 0, 3, 0, 1, 1]);
     expect([...pluginSoundSpecs]).toEqual(before);
     for (const plugin of bundle.plugins.slice(0, 2)) expect(soundSpecProblems(plugin.type, plugin.spec)).not.toEqual([]);
   });
@@ -53,10 +67,10 @@ describe("inactive OSCT factory package", () => {
     const root = await copyPackage();
     await edit(root, bundle => { bundle.author = null; });
     await expect(validateFactoryPackage(root, { release: true })).rejects.toThrow(/display credit/i);
-    await edit(root, bundle => { bundle.author = "Test display credit"; });
+    await edit(root, bundle => { bundle.author = "Mandy Mozart"; bundle.provenance!.sama.author = null; });
     await expect(validateFactoryPackage(root, { release: true })).rejects.toThrow(/sama display credit/i);
-    await edit(root, bundle => { bundle.provenance!.sama.author = "Test sama credit"; });
-    expect((await validateFactoryPackage(root, { release: true })).author).toBe("Test display credit");
+    await edit(root, bundle => { bundle.provenance!.sama.author = "Mandy Mozart"; });
+    expect((await validateFactoryPackage(root, { release: true })).author).toBe("Mandy Mozart");
   });
 
   it.each([

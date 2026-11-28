@@ -795,6 +795,7 @@ export interface Usage {
 /** `GET /editor/experiences/{id}/assets[?kind=]` */
 export interface AssetList {
   assets: Asset[];
+  factoryDocuments?: FactoryDocumentSummary[];
 }
 
 /**

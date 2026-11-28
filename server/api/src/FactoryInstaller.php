@@ -6,7 +6,14 @@ final class FactoryInstaller
 {
     private function __construct() {}
 
-    public static function install(string $experience, bool $update = false): void
+    public static function packageReceipt(): array
+    {
+        $raw = FactoryPlugins::packageManifest(null);
+        $manifest = json_decode($raw, false, 512, JSON_THROW_ON_ERROR);
+        return ['bundle' => $manifest->id, 'version' => $manifest->version, 'sha256' => hash('sha256', $raw)];
+    }
+
+    public static function install(string $experience, bool $update = false, ?array $expectedPackage = null): void
     {
         $user = Editor::user();
         $root = __DIR__ . '/factory/osct';
@@ -15,6 +22,12 @@ final class FactoryInstaller
         $manifest = json_decode($raw, false, 512, JSON_THROW_ON_ERROR);
         if ($manifest->id !== 'osct' || !preg_match('/^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/D', $manifest->version)
             || !$manifest->plugins) throw new RuntimeException('Invalid factory bundle.');
+        $digest = hash('sha256', $raw);
+        if ($expectedPackage !== null &&
+            (($expectedPackage['bundle'] ?? null) !== $manifest->id || ($expectedPackage['version'] ?? null) !== $manifest->version ||
+                ($expectedPackage['sha256'] ?? null) !== $digest)) {
+            throw new ApiError(409, 'factory-package-changed', 'The package differs from the prepared factory receipt.');
+        }
         $items = [];
         $types = [];
         foreach ($manifest->plugins as $item) {
@@ -31,7 +44,7 @@ final class FactoryInstaller
         }
         FactoryDocuments::preflight($manifest, $root, $items);
 
-        Db::transaction(function () use ($experience, $manifest, $raw, $items, $types, $user, $update) {
+        Db::transaction(function () use ($experience, $manifest, $raw, $digest, $items, $types, $user, $update) {
             $scope = ['experience' => $experience, 'bundle' => $manifest->id];
             $lock = Db::forUpdate();
             $book = Db::one('SELECT plugins_json FROM experiences WHERE id = :experience' . $lock, ['experience' => $experience]);
@@ -39,7 +52,6 @@ final class FactoryInstaller
                 throw new ApiError(404, 'not-found', 'No such experience.');
             }
             $version = ['bundle' => $manifest->id, 'version' => $manifest->version];
-            $digest = hash('sha256', $raw);
             $insert = 'INSERT INTO factory_versions (bundle_id, version, digest, manifest_json) VALUES (:bundle, :version, :digest, :manifest)';
             Db::run($insert . (Db::isSqlite() ? ' ON CONFLICT (bundle_id, version) DO NOTHING' : ' ON DUPLICATE KEY UPDATE digest = factory_versions.digest'), $version + ['digest' => $digest, 'manifest' => $raw]);
             if (Db::value('SELECT digest FROM factory_versions WHERE bundle_id = :bundle AND version = :version' . $lock, $version) !== $digest) {

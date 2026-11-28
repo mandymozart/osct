@@ -637,9 +637,18 @@ export interface SoundModuleSpec extends Pick<NodeTypeSpec, "src"> {
 	}>;
 	interface: Record<string, InterfaceItem>;
 }
+type SoundProviderRef = {
+	kind: "factory";
+	bundle: "osct";
+	item: string;
+} | {
+	kind: "project";
+	id: string;
+};
 interface SoundModuleData {
 	src?: string;
 	module: string;
+	providerRef?: SoundProviderRef;
 	values?: Record<string, number | string | boolean>;
 }
 interface SoundPort {
@@ -668,6 +677,9 @@ interface SoundCompound {
 }
 interface SoundInstrumentBinding {
 	id: string;
+	ref?: Extract<SoundProviderRef, {
+		kind: "factory";
+	}>;
 	revision: number;
 	sha256?: string;
 	name: string;

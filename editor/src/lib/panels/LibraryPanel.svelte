@@ -6,7 +6,7 @@
   import { ApiError, assetUsages, errorText, planAssetNames, type Asset, type AssetRename, type Usage } from "#lib/api.js";
   import { content } from "#lib/content.svelte.js";
   import { codeKindOf, codeUploadProblem, pluginIdFrom } from "#lib/library-code.js";
-  import { ACCEPT, instrumentName, library } from "#lib/library.svelte.js";
+  import { ACCEPT, instrumentName, library, type FactoryInstrument } from "#lib/library.svelte.js";
   import { logicDrag, pressNodeType } from "#lib/logic-drag.svelte.js";
   import type { InstrumentDefinition } from "@shared/api/instruments";
   import InstrumentForm from "./InstrumentForm.svelte";
@@ -128,12 +128,24 @@
   let notice = $state<string | null>(null);
   let editingInstrument = $state<{ id: string; version: number; definition: InstrumentDefinition } | null>(null);
   let instrumentError = $state("");
-  const instrumentAssets = $derived(!pick && library.experienceId === experienceId ? library.ofKinds(["instrument"]) : []);
-  const visibleInstruments = $derived(instrumentAssets.filter(asset => instrumentName(asset).toLowerCase().includes(search.trim().toLowerCase()) && matchesOrigin(asset, origin)));
+  const instrumentAssets = $derived(!pick && library.experienceId === experienceId ? library.instruments() : []);
+  const visibleInstruments = $derived(instrumentAssets.filter(asset => {
+    const text = "ref" in asset ? `${asset.label} ${asset.author ?? ""} factory` : instrumentName(asset);
+    return text.toLowerCase().includes(search.trim().toLowerCase()) && ("ref" in asset ? origin === "all" : matchesOrigin(asset, origin));
+  }));
+  let cloningInstrument = $state(false);
   const editInstrument = async (asset: Asset) => {
     instrumentError = "";
     try { editingInstrument = await library.readInstrument(experienceId, asset); }
     catch (error) { instrumentError = errorText(error); }
+  };
+  const cloneInstrument = async (original: FactoryInstrument) => {
+    if (cloningInstrument) return;
+    cloningInstrument = true;
+    instrumentError = "";
+    try { await editInstrument(await library.cloneFactoryInstrument(experienceId, original)); }
+    catch (error) { instrumentError = errorText(error); }
+    finally { cloningInstrument = false; }
   };
   const saveInstrumentLabels = async (name: string, _output: string, labels: Record<string, string>) => {
     if (!editingInstrument) return;
@@ -741,12 +753,20 @@
     {#if instrumentError || logicDrag.refused}<p class="danger small" role="alert">{instrumentError || logicDrag.refused}</p>{/if}
     <ul class="instruments" aria-label="Library instruments">
       {#each visibleInstruments as asset (asset.id)}
-        <li><button type="button" class="instrument-name" title="Place on Logic or drag to a position" onpointerdown={event => pressNodeType(event, `instrument:${asset.id}`, instrumentName(asset))}
+        <li><button type="button" class="instrument-name" disabled={"ref" in asset && plugins.autoLoading}
+          title={"ref" in asset && plugins.autoLoading ? "Loading the instrument's sound modules" : "Place on Logic or drag to a position"}
+          onpointerdown={event => pressNodeType(event, `instrument:${asset.id}`, instrumentName(asset))}
           onclick={() => {
             if (logicDrag.ondrop) logicDrag.ondrop(`instrument:${asset.id}`);
             else logicDrag.refused = "Open the Logic panel to place the instrument.";
           }}>{instrumentName(asset)}</button>
-          <button type="button" class="pill" onclick={() => void editInstrument(asset)}>Edit labels</button></li>
+          {#if "ref" in asset}
+            <span class="muted small">Factory · {asset.bundleVersion}{asset.author ? ` · ${asset.author}` : ""}</span>
+            <button type="button" class="pill" disabled={cloningInstrument || plugins.autoLoading} onclick={() => void cloneInstrument(asset)}>Clone to project</button>
+          {:else}
+            <button type="button" class="pill" onclick={() => void editInstrument(asset)}>Edit labels</button>
+          {/if}
+        </li>
       {:else}<li class="muted">No instruments match.</li>{/each}
     </ul>
   {:else if filter === "code" || filter === "nodes"}

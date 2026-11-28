@@ -114,6 +114,27 @@ final class FactoryPlugins
         return $result;
     }
 
+    /** Exact provider receipt for a frozen draft or publication closure. */
+    public static function resolveProvider(string $experience, string $bundle, string $itemId, string $type, ?string $version = null): array
+    {
+        foreach (self::originals($experience) as $id => [$item, $ownerBundle, $installed]) {
+            if ($bundle !== $ownerBundle || $itemId !== $item->id) continue;
+            if ($item->type !== $type || ($version !== null && $installed !== $version)) {
+                throw new ApiError(409, 'factory-provider-binding', "Factory item $bundle/$itemId does not supply $type at the pinned version.");
+            }
+            $row = Db::one('SELECT * FROM plugins WHERE experience_id=:e AND id=:id', ['e'=>$experience, 'id'=>$id]);
+            $files = self::verifySource($row, $item);
+            $saved = Plugins::currentRecord($row);
+            return [
+                'ref' => ['kind' => 'factory', 'bundle' => $bundle, 'item' => $itemId],
+                'id' => $id, 'type' => $type, 'bundleVersion' => $installed,
+                'sourceSha256' => $item->sourceSha256, 'sourceRevision' => $saved->sourceRevision,
+                'codeHash' => $saved->codeHash, 'spec' => $item->spec, 'files' => $files,
+            ];
+        }
+        throw new ApiError(409, 'factory-provider-binding', "Factory provider $bundle/$itemId is not installed.");
+    }
+
     public static function checkReport(string $experience, array $row, stdClass $body): bool
     {
         $id = $row['id'];

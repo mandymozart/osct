@@ -1,5 +1,6 @@
-import { deleteAsset, errorText, getInstrument, listAssets, renameAsset, replaceAsset, replaceInstrument, setAssetCredits, uploadAsset, type Asset } from "./api";
+import { cloneFactoryInstrument, deleteAsset, errorText, getFactoryDocument, getInstrument, listAssets, renameAsset, replaceAsset, replaceInstrument, setAssetCredits, uploadAsset, type Asset } from "./api";
 import { instrumentProblems, type InstrumentDefinition } from "@shared/api/instruments";
+import type { FactoryDocumentRef, FactoryDocumentSummary } from "@shared/api/editor";
 import { CODE_EXTENSIONS } from "./library-code";
 import { acceptOf } from "./library-pick";
 import { ASSET_KINDS } from "@shared/api/rules";
@@ -19,7 +20,9 @@ export interface Conversion {
 /** The files the library accepts: the API's `Assets::KINDS`, scripts (they become plugin sources – #186) and a plugin's zip (#352) */
 export const ACCEPT = [acceptOf(ASSET_KINDS), ...CODE_EXTENSIONS.script, ".zip"].join(",");
 
-export const instrumentName = (asset: Asset): string => asset.name.replace(/\.instrument$/i, "");
+export type FactoryInstrument = Extract<FactoryDocumentSummary, { kind: "instrument" }>;
+export type LibraryInstrument = Asset | FactoryInstrument;
+export const instrumentName = (asset: LibraryInstrument): string => "ref" in asset ? asset.label : asset.name.replace(/\.instrument$/i, "");
 
 /**
  * The experience's library: the files uploaded in the editor (the API's assets – docs/server.md "Assets"), loaded per experience,
@@ -29,6 +32,7 @@ export const instrumentName = (asset: Asset): string => asset.name.replace(/\.in
 class Library {
   experienceId = $state<string | null>(null);
   assets = $state<Asset[]>([]);
+  factoryDocuments = $state<FactoryDocumentSummary[]>([]);
   loading = $state(false);
   error = $state<string | null>(null);
   /** Uploads in flight, by file name */
@@ -46,6 +50,7 @@ class Library {
       const result = await listAssets(experienceId);
       if (this.loadingId !== experienceId) return;
       this.assets = result.assets;
+      this.factoryDocuments = result.factoryDocuments ?? [];
       this.experienceId = experienceId;
     } catch (e) {
       if (this.loadingId === experienceId) this.error = errorText(e);
@@ -74,14 +79,33 @@ class Library {
     return this.assets.filter(asset => kinds.includes(asset.kind));
   }
 
-  async readInstrument(experienceId: string, asset: Asset, version = asset.version) {
-    const result = await getInstrument(experienceId, asset.id, version);
+  instruments(): LibraryInstrument[] {
+    return [
+      ...this.ofKinds(["instrument"]),
+      ...this.factoryDocuments.filter((item): item is FactoryInstrument => item.kind === "instrument"),
+    ];
+  }
+
+  async readInstrument(experienceId: string, asset: LibraryInstrument, version = asset.version) {
+    const factory = "ref" in asset ? await getFactoryDocument<InstrumentDefinition>(experienceId, asset.ref.item, version) : null;
+    const result: { id: string; version: number; sha256: string; definition: InstrumentDefinition; ref?: FactoryDocumentRef }
+      = factory ?? await getInstrument(experienceId, asset.id, version);
     if (result.id !== asset.id || result.version !== version || (version === asset.version && result.sha256 !== asset.sha256)) {
       throw new Error("The Library definition changed. Refresh the Library and choose it again.");
+    }
+    if ("ref" in asset && (factory?.kind !== "instrument" ||
+        factory.ref.bundle !== asset.ref.bundle || factory.ref.item !== asset.ref.item)) {
+      throw new Error("The factory instrument identity differs from the Library entry.");
     }
     const [problem] = instrumentProblems(result.definition);
     if (problem) throw new Error(problem);
     return result;
+  }
+
+  async cloneFactoryInstrument(experienceId: string, original: FactoryInstrument): Promise<Asset> {
+    const { asset } = await cloneFactoryInstrument(experienceId, original.ref.item, original.version);
+    if (this.experienceId === experienceId) this.assets = [asset, ...this.assets.filter(item => item.id !== asset.id)];
+    return asset;
   }
 
   async saveInstrument(experienceId: string, definition: InstrumentDefinition, previous?: { id: string; version: number }): Promise<Asset> {

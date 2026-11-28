@@ -104,6 +104,7 @@ export interface SoundCompound {
 /** The Library identity and display names for a materialized placement. Its address is the compound key. */
 export interface SoundInstrumentBinding {
   id: string;
+  ref?: Extract<SoundProviderRef, { kind: "factory" }>;
   revision: number;
   sha256?: string;
   name: string;
@@ -342,6 +343,10 @@ export function soundProblems(value: unknown, at: string, nodes?: SoundNodes): s
         } else {
           if (binding.sha256 !== undefined && (typeof binding.sha256 !== "string" || !/^[0-9a-f]{64}$/.test(binding.sha256))) {
             problems.push(`${where}.sha256: expected a definition digest`);
+          }
+          if (binding.ref !== undefined && (!isSoundProviderRef(binding.ref) || binding.ref.kind !== "factory" ||
+              binding.id !== `factory:${binding.ref.bundle}:${binding.ref.item}` || !binding.sha256)) {
+            problems.push(`${where}.ref: expected the pinned factory document identity`);
           }
           for (const [key, control] of Object.entries(binding.controls)) {
             if (!bindings[key] || !isObject(control) || !text(control.label) || !finite(control.default)) {

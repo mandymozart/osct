@@ -4,7 +4,7 @@ import { resolveSoundPort, soundModuleSpec } from "@shared/types/sound";
 import type { SoundCompound, SoundData, SoundInstrumentBinding, SoundLink, SoundPort } from "@shared/types/sound";
 import { soundSetting } from "./sound-face";
 
-export type InstrumentRef = { id: string; version: number; sha256?: string | null };
+export type InstrumentRef = { id: string; version: number; sha256?: string | null; ref?: SoundInstrumentBinding["ref"] };
 const entries = <T>(record?: Record<string, T>) => Object.entries(record ?? {});
 const copy = <T>(value: T): T => JSON.parse(JSON.stringify(value));
 const portKey = (port: SoundPort) => JSON.stringify([port.at, port.item]);
@@ -20,7 +20,7 @@ export function instrumentPorts(sound: SoundData, root: string) {
 }
 
 function binding(ref: InstrumentRef, definition: InstrumentDefinition): SoundInstrumentBinding {
-  return { id: ref.id, revision: ref.version, ...(ref.sha256 && { sha256: ref.sha256 }), name: definition.name, output: definition.output,
+  return { id: ref.id, revision: ref.version, ...(ref.sha256 && { sha256: ref.sha256 }), ...(ref.ref && { ref: ref.ref }), name: definition.name, output: definition.output,
     controls: Object.fromEntries(entries(definition.controls).map(([id, control]) => [id, { label: control.label, default: control.spec.default }])) };
 }
 

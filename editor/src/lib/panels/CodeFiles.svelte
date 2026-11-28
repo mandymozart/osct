@@ -172,7 +172,7 @@
       <tbody>
         {#each files as file (file.key)}
           <tr class:on={opened === file.key} onclick={() => void open(file)}
-            onpointerdown={e => { if (file.factory) pressNodeType(e, `sound:${file.factory.type}`, file.factory.label); }}>
+            onpointerdown={e => { if (file.factory && !plugins.autoLoading) pressNodeType(e, `sound:${file.factory.type}`, file.factory.label); }}>
             <td class="name" title={file.asset?.url ?? `The plugin source ${file.plugin}${file.plugin === plugins.code.unsavedId ? " – unsaved edits in the Code tab" : ""}${file.plugin && typeErrors.has(file.plugin) ? " – its saved files have type errors: it will not publish (Open in Code shows them)" : ""}`}><button type="button" class="open" aria-expanded={opened === file.key}>{file.label}</button>{#if file.version && file.version > 1} <span class="muted">v{file.version}</span>{/if}</td>
             <td class="muted kind">{file.factory ? "factory" : file.kind}</td>
             <td class="num muted size">{formatSize(file.size)}</td>
@@ -196,6 +196,10 @@
                   {#if file.factory}
                     <button type="button" class="pill primary" disabled={cloning} onclick={() => void cloneToProject(file)}>{cloning ? "Cloning…" : "Clone to project"}</button>
                     <button type="button" class="pill" onclick={() => openInCode(file)}>View in Code</button>
+                    <button type="button" class="pill" disabled={plugins.autoLoading} onclick={() => {
+                      if (logicDrag.ondrop) logicDrag.ondrop(`sound:${file.factory?.type}`);
+                      else logicDrag.refused = "Open the Logic panel to place the module.";
+                    }}>Place in Logic</button>
                   {:else if file.plugin}
                     <button type="button" class="pill primary" data-help-name="Open in Code" data-help="Opens this script in the Code tab: edit, Run on the stage, Save." onclick={() => openInCode(file)}>Open in Code</button>
                   {:else}

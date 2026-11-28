@@ -154,9 +154,20 @@ final class FactoryDocuments
     {
         Editor::user();
         Experiences::exists($experience);
+        Http::json(200, ['documents' => self::summaries($experience, $bundle)]);
+    }
+
+    public static function summaries(string $experience, string $bundle = 'osct'): array
+    {
         $manifest = self::active($experience, $bundle);
         $items = $manifest ? self::documents($manifest) : [];
-        Http::json(200, ['documents' => array_values(array_map(fn($item) => self::summary($manifest, $item), $items))]);
+        return array_values(array_map(fn($item) => self::summary($manifest, $item), $items));
+    }
+
+    public static function presetsForInstrument(string $experience, string $bundle, string $item): array
+    {
+        return array_values(array_filter(self::summaries($experience, $bundle),
+            static fn($document) => $document['kind'] === 'preset' && self::ref($document['target']) === $item));
     }
 
     /** Resolve a pinned definition from immutable, verified receipts. The reader receives frozen publication data. */
