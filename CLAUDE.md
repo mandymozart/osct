@@ -29,3 +29,5 @@ While working:
 - Add new decisions to the top of `MEMORY.md` with a date; add rules to `RULES.md`.
 - Never remove a feature, page, component or manager that the plan does not list as removed.
   If something seems obsolete, add it as an open item in `MEMORY.md` instead.
+
+For a dispatched or reviewed workflow unit, follow the [workflow outcome booking instructions](AGENTS.md#workflow-outcomes).

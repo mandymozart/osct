@@ -1,8 +1,56 @@
 # Handoff – where the OSCT orchestrator left off
 
+**Current takeover, 28 November 2026.** Codex is parked. Start with the [Claude handoff for epic #373](373-claude-handoff.md) for the pushed feature branches, confirmed checks and next assignments.
+
 A fresh orchestrator session starts here (`C:\Development\ORCHESTRATION.md` §1, "Fresh sessions"). The previous one
 updates this file before it ends; it is the only state that carries over. Long sessions are expensive (≈ $1,360 list in
 four days for one orchestrator, `agents/costs.json`), so sessions are short and this file is complete.
+
+## Active #373 driver checkpoint · 2026-11-27
+
+Use the shared multi-agent-efficiency skill linked from [ORCHESTRATION.md](ORCHESTRATION.md). Resume from this checkpoint and the issue evidence. Wait on the active Codex turn or test process until it completes, fails, or needs attention. Use included-credit sessions only. Keep this epic local. Preserve the branch, release and device gates in the project rules.
+
+- **Integration** `01a2150a-a953-7b43-b915-d46ec1685a21` is wiring Assign into the normal Logic canvas from `9465f137` in `C:/Development/osct/osct-445-assign`. Nine focused route-picker tests passed. Browser slot is free pending a ready fixture. #442 observer/Inspector and local PCM passed, with timed follower and shared Master open. #443 independent validator and adapter passed at `ec550f82`, with cold-click routing tied to #428. [#442 visual proof](https://github.com/mandymozart/osct/issues/442#issuecomment-7224927832)
+- **Reviewer** `01a219a4-aea0-7082-8eff-a363322006f6` has used the plan review and recheck for #440–#443 and #444/#445. Their build reviews remain available. #440 timed LFO and #441 timed cutoff depend on #450. #441 older-edition retention depends on #437. #437's focused recheck awaits the complete fix bundle. [#441 cold proof](https://github.com/mandymozart/osct/issues/441#issuecomment-7224622952) · [#437 checkpoint](https://github.com/mandymozart/osct/issues/437#issuecomment-7223856040)
+- **Planner** `01a21994-6e2a-7983-93bc-322327922f86` recorded #437's FLAC validation options. Owner decision pending on same-host validation versus an authenticated OSCT-operated service. Continue independent work while it is open. [FLAC acceptance](https://github.com/mandymozart/osct/issues/437#issuecomment-7223835857)
+- #429 and #450 exhausted their focused build rechecks and remain parked with recorded findings. #428/#439 passed plan review. #438's sampler integration depends on #437. #409 passed research review and is closed. [#429 findings](https://github.com/mandymozart/osct/issues/429#issuecomment-7223366609) · [#450 finding](https://github.com/mandymozart/osct/issues/450#issuecomment-7221866211)
+- The account-wide included allowance displayed 100% used while the host still explicitly allowed ordinary usage. Verify fresh availability before dispatch. Stop if the host denies it. The account snapshot cannot attribute usage to a role or ticket.
+- Tokyo is the first supported reader. Pre-Tokyo reader compatibility and the PixiJS/XYFlow optimization proposal are outside the implementation queue. Keep existing authored-content migration and the rest of the Tokyo gates. [Rollout handoff](https://github.com/mandymozart/osct/issues/387#issuecomment-7222985720)
+
+## Usage receipt · 2026-11-28
+
+- mandymozart/osct#373 · session `01a21993` · orchestration checkpoint after Assign browser pass and FLAC resumption. Coordinated #437 Library verification, #434 plan review and #452 preview planning. Live receipt: four cumulative per-day/model entries, four updated, zero removed, estimated list price $69.8105.
+- At the tracker check, Reviewer `01a219a4` had three rows across #373 and #434. Integration `01a2150a` and Planner `01a21994` had no rows. These worker sessions span multiple tickets. Preserve posted rows and reconcile round coverage from dispatch and transcript evidence before booking more.
+
+## Workflow checkpoint · 2026-11-28
+
+- Follow the shared agents workflow and cost-booking rules from the canonical checkout. Dispatch with the qualified owning issue first and a stable, versioned gate identity. Keep the formal verdict, original timestamps, evidence links and per-round receipts together. Use a separate metered assignment when the owning ticket changes.
+- Active gate `osct-437-library-delivery-v1`, mandymozart/osct#437. Integration owns the build and test evidence. Collect one local Library acceptance covering import and regeneration using both server encoding and browser fallback, exact private original, full frame count and three playable levels. Keep the original independent findings and focused recheck as evidence. The owner clarification is [on #437](https://github.com/mandymozart/osct/issues/437#issuecomment-7233756423). This gate has no confirmed verdict or verified finish yet.
+- Use the actual dispatch and verdict timestamps for tracking. Role-specific usage for historical mixed-ticket rollouts remains unreconciled under agents#33. Preserve current rows and avoid full-session replays.
+
+## Night run queue · 2026-11-28
+
+1. Integration continues the in-flight #437 build to a safe checkpoint. Reviewer's active #434 focused plan recheck may run in parallel. [Amendment](https://github.com/mandymozart/osct/issues/434#issuecomment-7231912075)
+2. Finish #434's routing eligibility, joined scene/experience limiter and meter proof. The routing resolver is independently cleared. Hold the integrated work on any surviving contract blocker. Keep #435 and #446 as downstream consumers. Use one independent build verdict with one focused recheck.
+3. Review and build #452. Use the normal Library and preserve the waveform, view thumbnail and item fallback coverage. Verify a slow orbit, preview-only standard stage and static thumbnail, then attach captioned screenshots. [Stage amendment](https://github.com/mandymozart/osct/issues/452#issuecomment-7231064923)
+4. Release the browser slot after every measured run. Wait on the active turn or process handle. On failure preserve the exact revision, evidence and queue position, then continue eligible independent work. Publish only authorized local evidence and ticket updates.
+5. Keep a stable versioned gate identity per stage. Record dispatch, evidence and formal verdict timestamps, plus separate metered receipts where available. Preserve mixed historical rows for agents#33. Resume from this queue and the saved evidence, starting at the first unfinished check.
+
+## Verified timing checkpoint · 2026-11-28
+
+- #434 round 4, worker `01a22060`, turn `01a22136-a987-7d71-a508-0fa1241eb91f`. Codex reports start epoch 1795853560, finish epoch 1795853607 and elapsed 47.445 s. This is the worker turn wall interval for the peak-tap checkpoint, not full stage cycle time or active time. [PCM results](https://github.com/mandymozart/osct/issues/434#issuecomment-7236442995). One tracker usage unit updated, per the worker receipt.
+- Future gate records use actual start/finish and verdict timestamps with source links. Record estimates and limits only when evidenced before the start, and keep worker wall time, stage wall time and active time distinct. Leave unsupported boundaries unknown. Run workflow-sync dry-run, write and readback before claiming a timing receipt.
+
+## Live timing backfill · 2026-11-28
+
+- The [epic timing receipt](https://github.com/mandymozart/osct/issues/373#issuecomment-7237053278) supersedes the pending sync above. The tracker returned 58/58, 41/41 and 12/12 new facts. Replay confirmed all 111 and the six existing facts. All 78 event timestamps matched the authenticated report, including 29 starts and 17 finishes. The 12 open clocks include worker turns, builds and a review with outstanding findings.
+- First published plan through independent PASS took 4h 33m 12s on #434 and 7h 39m 06s on #452. Their dedicated build clocks began at 04:19:07.966Z and 08:17:11.716Z respectively. The #437 two-route browser fixture took 2m 47.420s from slot grant through publication. Its revised delivery gate awaits independent acceptance.
+- #434 has one dedicated meter linked to its build. Its input total is unknown. Preserve historical mixed usage rows. Reviewer has the single accounting verification handoff. At readback, Outcomes listed 29 epic items and verified the existing #428/#439 item. Private replay files are in `%LOCALAPPDATA%/osct-workflow/373-timing/manifest-{existing,a,b,c}.json`. Use the same item identities for subsequent events.
+
+## Sound Lab live-edit fix · 2026-11-28
+
+- Native #373 child [#453 passed independent local build review](https://github.com/mandymozart/osct/issues/453#issuecomment-7237376432) at `9ba5f2ba` on `feature/373-sound-lap2`. The local preview on port 5175 serves this fix. Release integration is pending. Disposable browser tests covered both graph and placed samplers, audible pitch, Inspector and card edits, card movement, one sustained voice, tracking counts and cold persistence. Captures and traces are in `%LOCALAPPDATA%/osct-workflow/453-proof/`.
+- Stage clock `persistent-sound-lab-editing`: 09:16:00.509Z builder dispatch through 09:38:28Z independent PASS, 22m 27.491s. The live tracker contains the initial findings, focused PASS, both clocks and both runs' links. Builder `01a22170` (gpt-6.2-astra, #453) implemented and fixed the three findings in two rounds; cumulative receipt $6.8302 estimated list. Reviewer `01a2217b` (gpt-6.2-astra, #453) reviewed and rechecked all three, 32 independent recheck tests; cumulative receipt $1.6031 estimated list. Root mixed-session usage remains under agents#33.
 
 ## Starting a session (in this order)
 1. Read `CLAUDE.md`, `agents/RULES.md`, `agents/PLAN.md`, the top of `agents/MEMORY.md` (older entries: `agents/archive/`, see its README),
