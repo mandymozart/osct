@@ -31,23 +31,25 @@ function warmHrtf(context: AudioContext): Promise<boolean> {
       const filter = panner(context, "HRTF");
       filter.positionX.value = refDistance;
       const splitter = context.createChannelSplitter(2);
+      const invert = context.createGain();
+      invert.gain.value = -1;
+      const difference = context.createAnalyser();
+      difference.fftSize = 128;
       const silent = context.createGain();
       silent.gain.value = 0;
+      // Subtract in the audio graph so both ears come from the same frames.
       probe.connect(filter).connect(splitter);
-      silent.connect(context.destination);
-      const ears = [context.createAnalyser(), context.createAnalyser()];
-      const buffers = ears.map((ear, channel) => {
-        ear.fftSize = 128;
-        splitter.connect(ear, channel);
-        ear.connect(silent);
-        return new Float32Array(ear.fftSize);
-      });
+      splitter.connect(invert, 0);
+      invert.connect(difference);
+      splitter.connect(difference, 1);
+      difference.connect(silent).connect(context.destination);
+      const buffer = new Float32Array(difference.fftSize);
       const deadline = context.currentTime + 5;
       probe.start();
 
       const poll = setInterval(() => {
-        ears.forEach((ear, channel) => ear.getFloatTimeDomainData(buffers[channel]));
-        const filtered = buffers[0].some((value, index) => Math.abs(value - buffers[1][index]) > .01);
+        difference.getFloatTimeDomainData(buffer);
+        const filtered = buffer.some(value => Math.abs(value) > .01);
         const timedOut = context.currentTime >= deadline;
         if (!filtered && !timedOut && context.state !== "closed") return;
         clearInterval(poll);
@@ -55,7 +57,8 @@ function warmHrtf(context: AudioContext): Promise<boolean> {
         probe.disconnect();
         filter.disconnect();
         splitter.disconnect();
-        ears.forEach(ear => ear.disconnect());
+        invert.disconnect();
+        difference.disconnect();
         silent.disconnect();
         if (!filtered && timedOut) console.warn("[sound] Claw HRTF did not become ready");
         resolve(filtered);
