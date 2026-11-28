@@ -9,7 +9,7 @@ export interface MasterLimiter {
 }
 
 /** Supplies a ready limiter for the context before the first graph acquires its output. */
-export type MasterLimiterFactory = (context: AudioContext) => MasterLimiter;
+export type MasterLimiterFactory = (context: AudioContext, ceiling: number) => MasterLimiter;
 
 interface MasterControls {
   readonly experience: boolean;
@@ -50,6 +50,11 @@ function masterWriter(output: MasterOutput): MasterControls | undefined {
   return first;
 }
 
+function masterCeiling(writer?: MasterControls): number {
+  const authored = writer?.live.values.ceiling ?? writer?.settings.ceiling;
+  return typeof authored === "number" ? clamp(authored, -24, 0) : -1;
+}
+
 function applyControls(context: AudioContext, output: MasterOutput, writer?: MasterControls, immediate = false): void {
   const gain = writer?.settings.mute === true ? 0 : writer?.live.values.gain ?? 1;
   if (output.appliedGain !== gain) {
@@ -57,8 +62,7 @@ function applyControls(context: AudioContext, output: MasterOutput, writer?: Mas
     if (immediate) output.gain.gain.value = gain;
     else smooth(output.gain.gain, gain, context);
   }
-  const authoredCeiling = writer?.live.values.ceiling ?? writer?.settings.ceiling;
-  const ceiling = typeof authoredCeiling === "number" ? clamp(authoredCeiling, -24, 0) : -1;
+  const ceiling = masterCeiling(writer);
   if (output.appliedCeiling === ceiling) return;
   output.limiter.setCeiling?.(ceiling);
   output.appliedCeiling = ceiling;
@@ -71,7 +75,7 @@ export function acquireMasterOutput(context: AudioContext, controls?: MasterCont
   }
   if (!output) {
     const gain = context.createGain();
-    const limiter = (factory ?? legacyLimiter)(context);
+    const limiter = (factory ?? legacyLimiter)(context, masterCeiling(controls));
     try {
       gain.connect(limiter.input);
       limiter.output.connect(context.destination);

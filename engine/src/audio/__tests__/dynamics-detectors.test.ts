@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { runInNewContext } from "node:vm";
-import { detectorSource } from "../../../../fixtures/sound-lab/plugins/dynamics/worklet";
+import { detectorSource } from "../dynamics-worklet";
 const { CompressorDetector, GateDetector, LimiterDetector } = runInNewContext(detectorSource + "\n({ CompressorDetector, GateDetector, LimiterDetector })");
 
 const rate = 48000;

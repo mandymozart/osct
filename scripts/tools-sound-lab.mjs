@@ -15,6 +15,8 @@ const demo = join(root, "fixtures/demo/entries/screen");
 const models = join(root, "agents/design/claw-faces");
 mkdirSync(screen, { recursive: true });
 cpSync(join(fixture, "plugins"), join(local, "plugins"), { recursive: true });
+// Keep the copied plugin self-contained and on the same processor as Master.
+copyFileSync(join(root, "engine/src/audio/dynamics-worklet.ts"), join(local, "plugins/dynamics/worklet.ts"));
 cpSync(join(fixture, "scenes"), join(local, "scenes"), { recursive: true });
 for (const file of ["experience.yaml", "FIXTURE.md"]) copyFileSync(join(fixture, file), join(local, file));
 if (clawProof) {

@@ -1,4 +1,6 @@
 import { applySound, type SoundOptions } from "./sound";
+import { prepareMasterLimiter } from "./prepare-master-limiter";
+import type { MasterLimiterFactory } from "./master-output";
 import type { SoundData } from "@shared/types/sound";
 
 /** One browser audio context per document. Each scene or UI sound service owns one lease. */
@@ -13,6 +15,8 @@ export function acquireAudio() {
   owners++;
   const buffers = new Map<string, Promise<AudioBuffer>>();
   let released = false;
+  let graphReady = false;
+  let masterLimiter: MasterLimiterFactory | undefined;
   const sample = (url: string) => {
     let pending = buffers.get(url);
     if (!pending) {
@@ -30,9 +34,19 @@ export function acquireAudio() {
   return {
     sample,
     get running() { return context.state === "running"; },
+    get graphReady() { return graphReady && !released; },
     get time() { return context.currentTime; },
-    async unlock() { if (context.state !== "running") await context.resume(); },
-    graph(sound: SoundData, options: Omit<SoundOptions,"context">) { return applySound(sound,{...options,context}); },
+    async unlock() {
+      if (released) return;
+      const resume = context.state === "running" ? undefined : context.resume();
+      const [prepared] = await Promise.all([prepareMasterLimiter(context), resume]);
+      masterLimiter = prepared;
+      graphReady = true;
+    },
+    graph(sound: SoundData, options: Omit<SoundOptions, "context">) {
+      if (!graphReady || released) throw new Error("The audio lease must be unlocked before opening a graph");
+      return applySound(sound, { ...options, masterLimiter: options.masterLimiter ?? masterLimiter, context });
+    },
     async play(url: string, volume: number) {
       if (context.state !== "running" || released) return;
       const buffer = await sample(url);

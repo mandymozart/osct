@@ -51,7 +51,7 @@ describe("sound graph", () => {
     const scene = build(.75, -12, { busScope: { ...scope, sceneId: "a" }, page: true, masterLimiter });
     const [sceneGate, sceneLevel] = audio.gains.slice(sceneFirstGain);
     const preview = build(.2, -3);
-    expect(masterLimiter).toHaveBeenCalledExactlyOnceWith(audio.context);
+    expect(masterLimiter).toHaveBeenCalledExactlyOnceWith(audio.context, -6);
     expect(masterGain.connect).toHaveBeenCalledExactlyOnceWith(limiter.input);
     expect(limiter.output.connect).toHaveBeenCalledExactlyOnceWith(audio.context.destination);
     expect(experienceGate.connect).toHaveBeenCalledExactlyOnceWith(masterGain);

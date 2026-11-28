@@ -209,7 +209,7 @@ export class SceneSound {
 
   private buildSound(): void {
     const audio = this.audio;
-    if (!audio?.running) return;
+    if (!audio?.running || !audio.graphReady) return;
     const sample = (src: string) => audio.sample(contentUrl(src));
     const listen = (source: SoundEvent, fire: () => void) => {
       const core: Record<string, string> = { tap: "targetTapped", found: "targetFound", lost: "targetLost" };

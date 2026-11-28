@@ -1,6 +1,38 @@
 import { runInNewContext } from "node:vm";
-import { expect, it } from "vitest";
-import { processorSource } from "../../../../fixtures/sound-lab/plugins/dynamics/worklet";
+import { expect, it, vi } from "vitest";
+import { processorSource } from "../dynamics-worklet";
+import { acquireAudio } from "../context";
+
+it("waits for one limiter registration before releasing either graph lease", async () => {
+  let complete!: () => void;
+  const addModule = vi.fn(() => new Promise<void>(resolve => { complete = resolve; }));
+  const close = vi.fn(async () => {});
+  vi.stubGlobal("AudioContext", class {
+    state = "running";
+    audioWorklet = { addModule };
+    close = close;
+  });
+  vi.stubGlobal("AudioWorkletNode", class {});
+  const scene = acquireAudio()!;
+  const experience = acquireAudio()!;
+  try {
+    const pending = [scene.unlock(), experience.unlock()];
+    expect(scene.running).toBe(true);
+    expect(scene.graphReady).toBe(false);
+    expect(experience.graphReady).toBe(false);
+    expect(() => scene.graph({ modules: {}, links: [] }, { sample: vi.fn() })).toThrow("unlocked");
+    expect(addModule).toHaveBeenCalledOnce();
+    complete();
+    await Promise.all(pending);
+    expect(scene.graphReady).toBe(true);
+    expect(experience.graphReady).toBe(true);
+  } finally {
+    scene.release();
+    experience.release();
+    vi.unstubAllGlobals();
+  }
+  expect(close).toHaveBeenCalledOnce();
+});
 
 it("runs the registered worklet with a left-only key, applying the same gain to both programme channels", () => {
   let Processor: any;
