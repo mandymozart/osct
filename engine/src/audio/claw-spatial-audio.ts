@@ -23,18 +23,44 @@ function hrtfLatency(sampleRate: number): number {
 function warmHrtf(context: AudioContext): Promise<boolean> {
   let ready = warmups.get(context);
   if (!ready) {
-    // Blink shares its HRTF database by sample rate. Offline rendering waits
-    // for the loader, while a live panner can temporarily pass input through.
-    ready = (async () => {
-      const offline = new OfflineAudioContext(2, 128, context.sampleRate);
-      const signal = offline.createConstantSource();
-      const panner = offline.createPanner();
-      panner.panningModel = "HRTF";
-      signal.connect(panner).connect(offline.destination);
-      signal.start();
-      await offline.startRendering();
-      return true;
-    })().catch(error => {
+    ready = new Promise<boolean>(resolve => {
+      // While the native database loads, the panner copies its mono input
+      // to both ears. A silent lateral probe can detect when filtering begins.
+      const probe = context.createOscillator();
+      probe.frequency.value = 2000;
+      const filter = panner(context, "HRTF");
+      filter.positionX.value = refDistance;
+      const splitter = context.createChannelSplitter(2);
+      const silent = context.createGain();
+      silent.gain.value = 0;
+      probe.connect(filter).connect(splitter);
+      silent.connect(context.destination);
+      const ears = [context.createAnalyser(), context.createAnalyser()];
+      const buffers = ears.map((ear, channel) => {
+        ear.fftSize = 128;
+        splitter.connect(ear, channel);
+        ear.connect(silent);
+        return new Float32Array(ear.fftSize);
+      });
+      const deadline = context.currentTime + 5;
+      probe.start();
+
+      const poll = setInterval(() => {
+        ears.forEach((ear, channel) => ear.getFloatTimeDomainData(buffers[channel]));
+        const filtered = buffers[0].some((value, index) => Math.abs(value - buffers[1][index]) > .01);
+        const timedOut = context.currentTime >= deadline;
+        if (!filtered && !timedOut && context.state !== "closed") return;
+        clearInterval(poll);
+        probe.stop();
+        probe.disconnect();
+        filter.disconnect();
+        splitter.disconnect();
+        ears.forEach(ear => ear.disconnect());
+        silent.disconnect();
+        if (!filtered && timedOut) console.warn("[sound] Claw HRTF did not become ready");
+        resolve(filtered);
+      }, 20);
+    }).catch(error => {
       console.warn("[sound] Claw headphones unavailable", error);
       return false;
     });
