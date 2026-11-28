@@ -1,0 +1,20 @@
+{
+  "name": "Swell",
+  "instrument": {
+    "kind": "factory",
+    "bundle": "osct",
+    "item": "sama-instrument"
+  },
+  "values": {
+    "pitch": 520,
+    "len": 0.9,
+    "vol": 0.02,
+    "tone": 0.15,
+    "shape": 0.6,
+    "cut": 5000,
+    "dfb": 0.25,
+    "dmix": 0.25,
+    "rsize": 2.2,
+    "rmix": 1
+  }
+}
