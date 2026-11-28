@@ -6,12 +6,13 @@ import { applySound, inletValue, lfoWave } from "../sound";
 
 function mockAudio() {
   let level = 0;
+  let context: AudioContext;
   const param = (value = 0) => ({
     value,
     setValueAtTime: vi.fn(),
     setTargetAtTime: vi.fn(),
   });
-  const node = () => ({ connect: vi.fn(), disconnect: vi.fn() });
+  const node = () => ({ get context() { return context; }, connect: vi.fn(), disconnect: vi.fn() });
   const gain = () => ({ ...node(), gain: param(1) });
   const panner = () => ({ ...node(), pan: param() });
   const gains: ReturnType<typeof gain>[] = [];
@@ -20,7 +21,7 @@ function mockAudio() {
   function bufferSource() {
     return { ...node(), playbackRate: param(), start: vi.fn(), stop: vi.fn(), buffer: null, onended: null };
   }
-  const context = {
+  context = {
     state: "running", currentTime: 0, destination: node(),
     createGain: () => { const next = gain(); gains.push(next); return next; },
     createStereoPanner: () => { const next = panner(); panners.push(next); return next; },
@@ -33,6 +34,86 @@ function mockAudio() {
 }
 
 describe("sound graph", () => {
+  it("samples post-fader and shared output peaks only on demand and releases both taps with the graph", async () => {
+    const audio = mockAudio();
+    const addModule = vi.fn(async () => {});
+    Object.assign(audio.context, { audioWorklet: { addModule } });
+    const ports = Array.from({ length: 2 }, () => ({ postMessage: vi.fn(), close: vi.fn(),
+      onmessage: undefined as ((message: { data: object }) => void) | undefined }));
+    let installed = 0;
+    vi.stubGlobal("AudioWorkletNode", class { readonly port = ports[installed++]; });
+    const scope = { experienceId: "book" };
+    const graph = applySound({ modules: { bed: { module: "bus", values: { gain: .5 } } }, links: [] }, {
+      ...audio, busScope: scope,
+    });
+    try {
+      const bus = await graph.observeBusPeaks(busAddress(scope, "bed"), 256);
+      const output = await graph.observeOutputPeaks(256);
+      expect(bus).toBeDefined();
+      expect(output).toBeDefined();
+      expect(addModule).toHaveBeenCalledTimes(1);
+      expect(ports[0].postMessage).not.toHaveBeenCalled();
+      expect(ports[1].postMessage).not.toHaveBeenCalled();
+      const read = bus!.read();
+      expect(bus!.read()).toBe(read);
+      expect(ports[0].postMessage).toHaveBeenCalledExactlyOnceWith(1);
+      ports[0].onmessage?.({ data: { id: 1, frameEnd: 256, current: [.2, .1], held: [.3, .3] } });
+      await expect(read).resolves.toEqual({ frameEnd: 256, current: [.2, .1], held: [.3, .3] });
+      bus!.resetHeld();
+      expect(graph.base("bed", "gain")).toBe(.5);
+      expect(ports[0].postMessage).toHaveBeenLastCalledWith("reset");
+      const retiring = output!.read();
+      graph.dispose();
+      await expect(retiring).resolves.toBeUndefined();
+      for (const port of ports) {
+        expect(port.postMessage).toHaveBeenLastCalledWith("close");
+        expect(port.close).toHaveBeenCalledTimes(1);
+      }
+    } finally {
+      graph.dispose();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("uses immutable bus identity across a renamed graph key and refuses a retired destination after recreation", () => {
+    const audio = mockAudio();
+    const experience = { experienceId: "book" };
+    const scene = { ...experience, sceneId: "sound-lab" };
+    const endpoint = busAddress(scene, "witnessed-bed");
+    const send = { from: busAddress(scene, "source"), to: endpoint, tap: "post", amount: 1 } as const;
+    const experienceGraph = applySound({ modules: { bed: { module: "bus" } }, links: [] }, {
+      ...audio, busScope: experience, busIdentities: new Map([["bed", "witnessed-bed"]]),
+    });
+    const buildScene = (localKey: string, identity: string, solo: boolean) => applySound({
+      modules: { source: { module: "bus" }, [localKey]: { module: "bus", values: { solo } } }, links: [],
+    }, { ...audio, busScope: scene, busIdentities: new Map([[localKey, identity]]), busSends: [send] });
+
+    const sceneGraph = buildScene("bed", "witnessed-bed", true);
+    expect(sceneGraph.busAddress("bed")).toBe(endpoint);
+    expect(sceneGraph.busEligible(endpoint)).toBe(true);
+    expect(sceneGraph.unresolvedBusSends).toEqual([]);
+    expect(experienceGraph.busAddress("bed")).toBe(busAddress(experience, "witnessed-bed"));
+    expect(experienceGraph.busEligible(endpoint)).toBeUndefined();
+    const previousVisit = sceneGraph.live.get("bed");
+    sceneGraph.dispose();
+
+    const renamed = buildScene("rest", "witnessed-bed", true);
+    expect(renamed.busAddress("rest")).toBe(endpoint);
+    expect(renamed.busEligible(endpoint)).toBe(true);
+    expect(renamed.unresolvedBusSends).toEqual([]);
+    expect(renamed.live.get("rest")).toBeDefined();
+    expect(renamed.live.get("rest")).not.toBe(previousVisit);
+    renamed.dispose();
+
+    const replacement = buildScene("bed", "new-bed", false);
+    expect(replacement.busAddress("bed")).toBe(busAddress(scene, "new-bed"));
+    expect(replacement.busEligible(endpoint)).toBeUndefined();
+    expect(replacement.unresolvedBusSends).toEqual([send]);
+    expect(experienceGraph.busEligible(busAddress(experience, "witnessed-bed"))).toBe(true);
+    replacement.dispose();
+    experienceGraph.dispose();
+  });
+
   it("shares bus eligibility with strips and gates the main route and both send taps independently of the fader", () => {
     const audio = mockAudio();
     const busScope = { experienceId: "book", sceneId: "sound-lab" };

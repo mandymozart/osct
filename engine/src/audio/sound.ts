@@ -6,6 +6,7 @@ import type { Runtime, Factory, Values, SoundLive } from "./runtime";
 import { builtins, masters } from "./modules";
 import type { BusChannel, BusSendTap } from "./bus-channel";
 import { busAddress, resolveBusEligibility, type BusAddress, type BusRoute, type BusScope } from "./bus-routing";
+import { observeStereoPeaks, type PeakMeter } from "./peak-meter";
 import { controlMapping, modulatedValue } from "./control-mapping";
 export { inletValue } from "./control-mapping";
 import { smooth } from "./parameters";
@@ -43,12 +44,17 @@ export interface SoundOptions {
   listen?: (event: SoundEvent, fire: () => void) => () => void;
   page?: boolean;
   busScope?: BusScope;
+  /** Immutable bus identities indexed by the graph's local module keys. */
+  busIdentities?: ReadonlyMap<string, string>;
   busSends?: readonly SoundBusSend[];
 }
 
 export interface SoundInstance {
   readonly live: ReadonlyMap<string, SoundLive>;
+  busAddress(at: string): BusAddress | undefined;
   busEligible(address: BusAddress): boolean | undefined;
+  observeBusPeaks(address: BusAddress, windowFrames: number): Promise<PeakMeter | undefined>;
+  observeOutputPeaks(windowFrames: number): Promise<PeakMeter | undefined>;
   readonly unresolvedBusSends: readonly SoundBusSend[];
   tick(dt: number): void;
   read(at: string, item: string, samples?: Float32Array<ArrayBuffer>): number | undefined;
@@ -67,14 +73,13 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
   const live = new Map<string, SoundLive>();
   const channels = new Map<BusAddress, { channel: BusChannel; settings: Values }>();
   const busScope = options.busScope ?? { experienceId: "" };
-  const addressOf = (id: string) => busAddress(busScope, id);
-  const routes: BusRoute[] = [];
+  const addresses = new Map<string, BusAddress | symbol>();
+  const routes: BusRoute<BusAddress | symbol>[] = [];
   const unresolvedBusSends: SoundBusSend[] = [];
-  let eligibility: ReadonlyMap<BusAddress, boolean> = new Map();
+  let eligibility: ReadonlyMap<BusAddress | symbol, boolean> = new Map();
   function updateBusEligibility(immediate = false): void {
-    const nodes = Array.from(modules.keys(), id => {
-      const address = addressOf(id);
-      const settings = channels.get(address)?.settings;
+    const nodes = Array.from(addresses.values(), address => {
+      const settings = typeof address === "string" ? channels.get(address)?.settings : undefined;
       return { address, solo: settings?.solo === true, mute: settings?.mute === true };
     });
     eligibility = resolveBusEligibility(nodes, routes);
@@ -84,6 +89,7 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
   const inlets = new Map<string, Map<string, { item: InterfaceItem; sum: number }>>();
   const controls: (() => void)[] = [];
   const meters = new Map<AudioNode, AnalyserNode>();
+  const meterLifetime = new AbortController();
   let held = false;
   let muted = false;
   let disposed = false;
@@ -113,10 +119,12 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
   const dispose = () => {
     if (disposed) return;
     disposed = true;
+    meterLifetime.abort();
     cleanup.reverse().forEach(release => release());
     modules.clear();
     live.clear();
     channels.clear();
+    addresses.clear();
   };
   try {
     const data = new Map([...Object.entries(sound.modules), ...options.nodes ?? []]);
@@ -135,8 +143,15 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
         video: () => options.video?.(id) };
       const channel = factory === builtins.bus ? builtins.bus(factoryOptions) : undefined;
       const runtime = channel ?? factory(factoryOptions);
-      if (channel) channels.set(addressOf(id), { channel, settings });
       cleanup.push(() => runtime.dispose());
+      if (channel) {
+        const address = busAddress(busScope, options.busIdentities?.get(id) ?? id);
+        if (channels.has(address)) throw new Error(`Duplicate sound bus address: ${address}`);
+        channels.set(address, { channel, settings });
+        addresses.set(id, address);
+      } else {
+        addresses.set(id, Symbol(id));
+      }
       modules.set(id, { spec, runtime, live: state, settings });
       live.set(id, state);
       inlets.set(id, new Map(Object.entries(spec.interface)
@@ -169,7 +184,7 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
       const pageOut = modules.get("page")?.runtime.output;
       if (pageOut) {
         pageOut.connect(sessionOutput);
-        routes.push({ from: addressOf("page"), to: addressOf("master") });
+        routes.push({ from: addresses.get("page")!, to: addresses.get("master")! });
       }
     }
     const occupied = new Set<string>();
@@ -192,7 +207,7 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
         if (!source || outlet?.direction !== "out" || outlet.signal !== inlet.signal) continue;
         if (inlet.signal === "audio" && source.runtime.output && target.runtime.input) {
           source.runtime.output.connect(to.at === "master" ? sessionOutput : target.runtime.input);
-          routes.push({ from: addressOf(from.at), to: addressOf(to.at) });
+          routes.push({ from: addresses.get(from.at)!, to: addresses.get(to.at)! });
         }
         if (inlet.signal === "control") {
           const dest = inlets.get(to.at)!.get(to.item)!;
@@ -220,7 +235,19 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
   return {
     live, hold, resume, fire, dispose,
     unresolvedBusSends,
+    busAddress(at) {
+      const address = addresses.get(at);
+      return typeof address === "string" ? address : undefined;
+    },
     busEligible: address => channels.has(address) ? eligibility.get(address) : undefined,
+    async observeBusPeaks(address, windowFrames) {
+      const source = channels.get(address)?.channel.output;
+      if (source) return observeStereoPeaks(source, windowFrames, meterLifetime.signal);
+    },
+    async observeOutputPeaks(windowFrames) {
+      const source = masters.get(context)?.limiter;
+      if (source) return observeStereoPeaks(source, windowFrames, meterLifetime.signal);
+    },
     read(at, item, samples) {
       const module = modules.get(at);
       if (!module) return;

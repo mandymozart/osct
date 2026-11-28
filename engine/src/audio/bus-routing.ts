@@ -12,19 +12,19 @@ export function busAddress(scope: BusScope, busId: string): BusAddress {
   return JSON.stringify([scope.experienceId, scope.sceneId ?? null, busId]) as BusAddress;
 }
 
-export interface RoutingBus {
-  readonly address: BusAddress;
+export interface RoutingBus<Address = BusAddress> {
+  readonly address: Address;
   readonly mute?: boolean;
   readonly solo?: boolean;
 }
 
 /** A directed audio route, including a main output, folder route or send. */
-export interface BusRoute {
-  readonly from: BusAddress;
-  readonly to: BusAddress;
+export interface BusRoute<Address = BusAddress> {
+  readonly from: Address;
+  readonly to: Address;
 }
 
-function walkRoutes(roots: readonly BusAddress[], edges: ReadonlyMap<BusAddress, readonly BusAddress[]>): Set<BusAddress> {
+function walkRoutes<Address>(roots: readonly Address[], edges: ReadonlyMap<Address, readonly Address[]>): Set<Address> {
   const visited = new Set(roots);
   const pending = [...visited];
   while (pending.length > 0) {
@@ -39,15 +39,15 @@ function walkRoutes(roots: readonly BusAddress[], edges: ReadonlyMap<BusAddress,
 }
 
 /** Resolve the gate shared by audio and mixer strips for the current routing graph. */
-export function resolveBusEligibility(
-  buses: readonly RoutingBus[],
-  routes: readonly BusRoute[],
-): ReadonlyMap<BusAddress, boolean> {
+export function resolveBusEligibility<Address>(
+  buses: readonly RoutingBus<Address>[],
+  routes: readonly BusRoute<Address>[],
+): ReadonlyMap<Address, boolean> {
   const soloRoots = buses.filter((bus) => bus.solo).map((bus) => bus.address);
   if (soloRoots.length === 0) return new Map(buses.map((bus) => [bus.address, !bus.mute]));
 
-  const upstream = new Map(buses.map((bus) => [bus.address, [] as BusAddress[]]));
-  const downstream = new Map(buses.map((bus) => [bus.address, [] as BusAddress[]]));
+  const upstream = new Map<Address, Address[]>(buses.map((bus) => [bus.address, []]));
+  const downstream = new Map<Address, Address[]>(buses.map((bus) => [bus.address, []]));
   for (const { from, to } of routes) {
     const inputs = upstream.get(to);
     const outputs = downstream.get(from);
