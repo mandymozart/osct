@@ -1,6 +1,7 @@
 import { resolveSoundPreset } from "@shared/types/resolve-sound-preset";
 import { instrumentReference, resolveSoundPort } from "@shared/types/sound";
 import type { SoundData } from "@shared/types/sound";
+import type { BehaviourRule } from "@shared/types/behaviour";
 import { soundPresetKey } from "@shared/types/sound-presets";
 import type { InstrumentPresetDefinition, SoundPresetDocument, SoundPresetRef } from "@shared/types/sound-presets";
 
@@ -9,6 +10,21 @@ export const presetPin = ({ ref, version }: SoundPresetRef): SoundPresetRef => (
 export function cachePreset(sound: SoundData, document: SoundPresetDocument): SoundData {
   const presets = sound.presets ?? [];
   return presets.some(item => soundPresetKey(item) === soundPresetKey(document)) ? sound : { ...sound, presets: [...presets, document] };
+}
+
+export function prunePresetCache(sound: SoundData, rules: readonly BehaviourRule[]): SoundData {
+  if (!sound.presets?.length) return sound;
+  const needed = new Set<string>();
+  const keep = (pin: SoundPresetRef | null | undefined) => { if (pin) needed.add(soundPresetKey(pin)); };
+  for (const group of Object.values(sound.compounds ?? {})) {
+    keep(group.instrument?.preset);
+    group.instrument?.presetChoices?.forEach(keep);
+  }
+  for (const rule of rules) for (const action of rule.do) {
+    if (action.action === "preset") keep(action.preset);
+  }
+  const presets = sound.presets.filter(document => needed.has(soundPresetKey(document)));
+  return presets.length === sound.presets.length ? sound : { ...sound, presets };
 }
 
 export function addPresetChoice(sound: SoundData, at: string, document: SoundPresetDocument): SoundData {

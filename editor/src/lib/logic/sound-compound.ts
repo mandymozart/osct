@@ -15,7 +15,7 @@ export function wrapSound(sound: SoundData, cards: GraphNode[], parent?: string)
   const ports: SoundCompound["interface"] = Object.create(null);
   const names = new Map<string,string>();
   for (const card of selected) for (const pin of card.ports) {
-    if (!pin.sound || !("item" in pin.sound) || pin.sound.at !== card.soundAddress) continue;
+    if (!pin.sound || !("item" in pin.sound) || pin.sound.at !== card.soundAddress || pin.sound.item === PRESET_INLET) continue;
     const port = pin.sound;
     const stem = port.item;
     let name = stem;
