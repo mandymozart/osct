@@ -601,6 +601,12 @@ must be in `ALLOWED_ORIGINS`, as for any other call).
 
 ## Assets
 
+Project instruments are JSON Library documents stored as `.instrument` assets. `GET /editor/experiences/{id}/assets/{asset}/instrument?version=N` reads a pinned definition and returns its server-owned `id`, `version` and `definition`. Omit `version` to read the latest. Write an edited definition through the asset file endpoint with `?version=N` set to the version being edited. A concurrent edit returns `409 instrument-version-conflict`.
+
+The definition contains `name`, `graph`, `root`, `output` and `controls`. The graph contains document-local modules, nested compounds and internal links. `output` names the root's public audio outlet. Control IDs are root Interface keys. Their display labels can change without changing a key, and their targets resolve to local leaf inlets. A placement names the document ID and pinned revision and keeps its own numeric overrides keyed by control ID. Installed graphs materialize aliases, link endpoints and modules under the placement's address. The Library uses the latest definition for new placements. Reopening an existing placement uses its saved graph and values.
+
+Editable transfer must carry the document versions that placements reference and the dependencies used by their graphs. A project copy receives a new Library ID. Rewrite references to cloned documents and deliberately cloned provider types. Preserve control keys and document-local graph addresses so persisted values and links still resolve. See the separate publication and transfer scope in [#432](https://github.com/mandymozart/osct/issues/432).
+
 The files an editor uploads (`Assets.php`, after Scutoons' asset layer – `scutoons/agents/ASSETS.md` – sized for
 OSCT): models (glb, gltf), videos (mp4, webm, mov), images (jpg, png, webp) and sounds (mp3, m4a, ogg, wav), at most
 `ASSET_MAX_BYTES` (64 MB), and **shaders** (glsl, frag, vert, wgsl – the kind `shader`, #186), at most 256 KB

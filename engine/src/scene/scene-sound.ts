@@ -33,6 +33,15 @@ function sameSource(before: SoundModuleData, after: SoundModuleData): boolean {
       field.kind !== "audio" || before.values?.[name] === after.values?.[name]);
 }
 
+function sameRouting(before: SoundData["compounds"], after: SoundData["compounds"]): boolean {
+  if (before === after) return true;
+  const groups = Object.entries(before ?? {});
+  return groups.length === Object.keys(after ?? {}).length && groups.every(([id, group]) => {
+    const other = after && Object.hasOwn(after, id) ? after[id] : undefined;
+    return !!other && sameData(group.members, other.members) && sameData(group.interface, other.interface);
+  });
+}
+
 function tuneModule(graph: SoundInstance | undefined, at: string, before: SoundModuleData, after: SoundModuleData): void {
   if (!graph || before.values === after.values) return;
   const values = Object.fromEntries(Object.entries(after.values ?? {}).filter(([key, value]) => before.values?.[key] !== value));
@@ -117,7 +126,7 @@ export class SceneSound {
     const graph = experience ? this.experienceSound : this.sceneSound;
     if (experience) this.experienceSoundData = next;
     else this.sceneSoundData = next;
-    if (previous && next && sameData(previous.links, next.links) && sameData(previous.compounds, next.compounds) &&
+    if (previous && next && sameData(previous.links, next.links) && sameRouting(previous.compounds, next.compounds) &&
         Object.keys(previous.modules).length === Object.keys(next.modules).length &&
         Object.entries(next.modules).every(([at, mod]) => Object.prototype.hasOwnProperty.call(previous.modules, at) && sameSource(previous.modules[at], mod))) {
       for (const [at, mod] of Object.entries(next.modules)) tuneModule(graph, at, previous.modules[at], mod);

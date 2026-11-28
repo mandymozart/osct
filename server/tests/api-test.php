@@ -1254,6 +1254,49 @@ try {
         && ($used['registers']['soundModules'] ?? []) === $soundNames, 'fresh draft and Library see all constant registrations, ignoring the commented name');
     [$status] = call($api, 'DELETE', "$soundPath/plugins/sample", null, $editor);
     check($status === 409, 'Library protects the referenced constant provider');
+
+    // #430: a Library document's server version is independent of the Logic placement.
+    $instrument = ['name' => 'Nested sampler', 'root' => 'root', 'output' => 'audio', 'controls' => [
+        'pitch' => ['label' => 'Pitch', 'target' => ['at' => 'voice', 'item' => 'pitch'],
+            'spec' => ['signal' => 'control', 'min' => -24, 'max' => 24, 'default' => 0]],
+    ], 'graph' => ['modules' => ['voice' => ['module' => 'sampler']], 'links' => [], 'compounds' => [
+        'box' => ['members' => ['voice'], 'interface' => ['audio' => ['at' => 'voice', 'item' => 'out'], 'pitch' => ['at' => 'voice', 'item' => 'pitch']]],
+        'root' => ['members' => ['box'], 'interface' => ['audio' => ['at' => 'box', 'item' => 'audio'], 'pitch' => ['at' => 'box', 'item' => 'pitch']]],
+    ]]];
+    $brokenInstrument = $instrument;
+    $brokenInstrument['graph']['compounds']['box']['members'][] = 'root';
+    [$status, $invalid] = upload($api, 'POST', "$soundPath/assets", json_encode($brokenInstrument), 'Broken.instrument', $editor);
+    check($status === 400 && $invalid['error']['code'] === 'invalid-instrument', 'Library rejects recursive instrument ownership');
+    [$status, $created] = upload($api, 'POST', "$soundPath/assets", json_encode($instrument), 'Nested sampler.instrument', $editor);
+    check($status === 201 && $created['asset']['kind'] === 'instrument', 'save a named instrument in the project Library');
+    $documentId = $created['asset']['id'];
+    $documentPath = "$soundPath/assets/$documentId";
+    [$status, $versionOne] = call($api, 'GET', "$documentPath/instrument?version=1", null, $editor);
+    check($status === 200 && $versionOne['id'] === $documentId && $versionOne['definition'] === $instrument, 'reopen the pinned nested graph and public IDs');
+    $patched = $instrument;
+    $patched['controls']['pitch']['label'] = 'Sample pitch';
+    [$status, $versionTwo] = upload($api, 'PUT', "$documentPath/file?version=1", json_encode($patched), 'Nested sampler.instrument', $editor);
+    check($status === 200 && $versionTwo['asset']['id'] === $documentId && $versionTwo['asset']['version'] === 2, 'label edit keeps the stable Library identity and creates a version');
+    [$status] = upload($api, 'PUT', "$documentPath/file?version=1", json_encode($instrument), 'Nested sampler.instrument', $editor);
+    check($status === 409, 'a stale label edit cannot replace a newer version');
+    [, $instrumentFiles] = call($api, 'GET', "$soundPath/assets?kind=instrument", null, $editor);
+    [, $pinned] = call($api, 'GET', "$documentPath/instrument?version=1", null, $editor);
+    [, $latest] = call($api, 'GET', "$documentPath/instrument", null, $editor);
+    check(array_column($instrumentFiles['assets'], 'id') === [$documentId] && $pinned['definition'] === $instrument
+        && $latest['definition'] === $patched, 'Library reopens the renamed control while a pinned definition stays intact');
+
+    $placement = ['id' => $documentId, 'revision' => 1, 'name' => 'Nested sampler', 'output' => 'audio',
+        'controls' => ['pitch' => ['label' => 'Pitch', 'default' => 0]], 'values' => ['pitch' => 3]];
+    $previous = $soundBook['scenes'][0]['logic'];
+    $placed = ['rules' => [], 'sound' => $instrument['graph']];
+    $placed['sound']['modules']['voice']['values'] = ['pitch' => 3];
+    $placed['sound']['compounds']['root']['instrument'] = $placement;
+    [$status] = call($api, 'PUT', "$soundPath/scenes/s1", ['logic' => $placed], $editor);
+    [, $draftVersion] = call($api, 'GET', "$soundPath/draft/latest.json", null, $editor);
+    [, $reopenedDraft] = call($api, 'GET', "$soundPath/draft/{$draftVersion['build']}/game.config.json", null, $editor);
+    check($status === 200 && ($reopenedDraft['scenes'][0]['logic']['sound']['compounds']['root']['instrument'] ?? null) === $placement,
+        'save and reopen the Logic placement with the original revision and its own values');
+    call($api, 'PUT', "$soundPath/scenes/s1", ['logic' => $previous], $editor);
     $changedSpec = clone $soundSpec;
     $changedSpec->description = 'Earlier Interface';
     [$status] = $publishSound([$provider + ['registered' => ['soundModules' => array_fill_keys($soundNames, $changedSpec)]]]);
