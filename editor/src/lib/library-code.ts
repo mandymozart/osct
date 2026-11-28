@@ -54,6 +54,7 @@ export interface CodeFile {
   version: number | null;
   /** The plugin's id (a script) */
   plugin?: string;
+  factory?: PluginSummary["factory"];
   /** The asset (a shader) */
   asset?: Asset;
 }
@@ -90,14 +91,19 @@ export const pluginOptions = (ids: readonly string[], code: OpenCode, failing: R
 export const codeFiles = (scripts: readonly PluginSummary[], assets: readonly Asset[], unsaved: string | null = null, failing: ReadonlySet<string> = new Set()): CodeFile[] =>
   [
     // A plugin of several files (#352) is listed as its folder
-    ...scripts.map((p): CodeFile => ({ key: `script:${p.id}`, kind: "script", name: (p.fileCount ?? 1) > 1 ? `${p.id}/` : `${p.id}.ts`, label: pluginLabel((p.fileCount ?? 1) > 1 ? `${p.id}/ · ${p.fileCount} files` : `${p.id}.ts`, p.id === unsaved, failing.has(p.id)), size: p.size, usages: p.usages ?? 0, updatedAt: p.updatedAt, version: null, plugin: p.id })),
+    ...scripts.map((p): CodeFile => ({
+      key: `script:${p.id}`, kind: "script", name: (p.fileCount ?? 1) > 1 ? `${p.id}/` : `${p.id}.ts`,
+      label: pluginLabel(p.factory?.label ?? ((p.fileCount ?? 1) > 1 ? `${p.id}/ · ${p.fileCount} files` : `${p.id}.ts`), p.id === unsaved, failing.has(p.id)),
+      size: p.size, usages: p.usages ?? 0, updatedAt: p.updatedAt, version: null, plugin: p.id, ...(p.factory && { factory: p.factory }),
+    })),
     ...assets.filter(a => a.kind === "shader").map((a): CodeFile => ({ key: `shader:${a.id}`, kind: "shader", name: a.name, label: a.name, size: a.size, usages: a.usages, updatedAt: a.updatedAt, version: a.version, asset: a })),
   ].sort((a, b) => a.name.localeCompare(b.name) || a.kind.localeCompare(b.kind));
 
 /** Every word of the query in the file's name or kind */
-export const matchesCodeSearch = (file: Pick<CodeFile, "name" | "kind">, query: string): boolean => {
+export const matchesCodeSearch = (file: Pick<CodeFile, "name" | "kind" | "factory">, query: string): boolean => {
   const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  const text = `${file.name} ${file.kind} code`.toLowerCase();
+  const credit = file.factory ? ` factory ${file.factory.label} ${file.factory.author ?? ""}` : "";
+  const text = `${file.name} ${file.kind} code${credit}`.toLowerCase();
   return words.every(word => text.includes(word));
 };
 

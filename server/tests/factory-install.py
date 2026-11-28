@@ -44,6 +44,9 @@ class FactoryFixture(unittest.TestCase):
             self.db.execute("INSERT INTO experiences(id,title,experience_json,initial_scene,files_json,content_schema,created_at,updated_at) VALUES(?,?,'{}','','[]','6.6',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)", (book,book))
         self.db.commit()
         self.manifest = self.src / "factory/osct/manifest.json"
+        self.product_manifest = self.manifest.read_bytes()
+        historical = self.src / "factory-history/4e26e903a92d030199e12aaa5a941dbb8d0cd070abd1372b1c86d9c070ad0842.json"
+        self.manifest.write_bytes(historical.read_bytes())
 
     def worker(self, book="one", actor="alice", update=False, expected=0):
         proc = subprocess.run(["php", "-r", WORKER, "--", book, actor, "update" if update else "install"],
@@ -195,6 +198,62 @@ class InstallerTest(FactoryFixture):
         self.db.execute("DROP TRIGGER interrupt_install")
         self.worker()
         self.assertEqual(len(self.rows("plugins")),3)
+
+
+class SamaInstallerTest(FactoryFixture):
+    def test_clean_install_and_additive_upgrade(self):
+        self.worker()
+        before = {row[2:4] for row in self.rows("factory_originals")}
+        self.manifest.write_bytes(self.product_manifest)
+        self.worker(expected=9)
+        self.worker("two")
+        self.worker(update=True)
+        originals = [row for row in self.rows("factory_originals") if row[0] == "one"]
+        self.assertEqual(len(originals), 15)
+        self.assertTrue(before <= {row[2:4] for row in originals})
+        self.assertEqual(len(self.rows("factory_installs")), 2)
+        installed = next(row[3] for row in self.rows("factory_versions") if row[1] == "1.1.0")
+        manifest = json.loads(installed)
+        self.assertEqual([item["id"] for item in manifest["instruments"]], ["sama-instrument"])
+        self.assertEqual(len(manifest["presets"]), 8)
+        prior = self.snapshot()
+        self.worker(update=True)
+        self.assertEqual(prior, self.snapshot())
+
+    def test_update_late_failure_rolls_back_new_rows_and_document_receipt(self):
+        self.worker()
+        self.manifest.write_bytes(self.product_manifest)
+        self.db.execute("CREATE TRIGGER fail_final_provider BEFORE INSERT ON plugins WHEN NEW.id='sama-reverb' BEGIN SELECT RAISE(ABORT,'late'); END")
+        prior = self.snapshot()
+        self.worker(update=True, expected=255)
+        self.assertEqual(prior, self.snapshot())
+        self.db.execute("DROP TRIGGER fail_final_provider")
+        self.worker(update=True)
+
+    def test_removal_uses_graph_and_history_edges(self):
+        self.manifest.write_bytes(self.product_manifest)
+        self.worker()
+        ref = {"kind": "factory", "bundle": "osct", "item": "sama-hiss"}
+        self.db.execute("INSERT INTO changes(id,experience_id,kind,ref,before_json,created_at) VALUES('preset-history','one','scene','scene',?,1)",
+                        (json.dumps({"presets": [ref]}),))
+        self.db.commit()
+        prior = self.snapshot()
+        # Changing the live provider would also invalidate the old instrument pinned transitively by the saved preset.
+        manifest = json.loads(self.product_manifest)
+        voice = next(item for item in manifest["plugins"] if item["id"] == "sama-voice")
+        source = self.manifest.parent / voice["entry"]
+        source.write_bytes(source.read_bytes() + b"// changed\n")
+        voice["sourceSha256"] = hashlib.sha256(source.read_bytes()).hexdigest()
+        self.change_manifest(version="1.2.0", plugins=manifest["plugins"])
+        self.worker(update=True, expected=9)
+        self.assertEqual(prior, self.snapshot())
+        # Standalone pluck is an independent installed card. The instrument uses the selectable voice provider.
+        manifest = json.loads(self.product_manifest)
+        source.write_bytes(source.read_bytes().removesuffix(b"// changed\n"))
+        self.change_manifest(version="1.2.0", plugins=[item for item in manifest["plugins"] if item["id"] != "sama-pluck"])
+        self.worker(update=True)
+        self.assertFalse(self.rows("plugins", "WHERE id='sama-pluck'"))
+        self.assertTrue(self.rows("changes", "WHERE id='preset-history'"))
 
 
 if __name__ == "__main__":

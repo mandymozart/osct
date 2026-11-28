@@ -14,7 +14,7 @@ final class FactoryInstaller
         if ($raw === false) throw new RuntimeException('Factory manifest missing.');
         $manifest = json_decode($raw, false, 512, JSON_THROW_ON_ERROR);
         if ($manifest->id !== 'osct' || !preg_match('/^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/D', $manifest->version)
-            || $manifest->presets !== [] || !$manifest->plugins) throw new RuntimeException('Invalid factory bundle.');
+            || !$manifest->plugins) throw new RuntimeException('Invalid factory bundle.');
         $items = [];
         $types = [];
         foreach ($manifest->plugins as $item) {
@@ -24,10 +24,12 @@ final class FactoryInstaller
                 || isset($items[$item->id]) || isset($types[$item->type])) throw new RuntimeException('Invalid factory item.');
             $source = file_get_contents("$root/$item->entry");
             if ($source === false || hash('sha256', $source) !== $item->sourceSha256) throw new RuntimeException('Factory source digest mismatch.');
+            if (isset($item->registrationOffset)) FactoryPlugins::rewrite($item, $source, $item->type);
             [, $files] = Plugins::checkSource((object) ['id' => $item->id, 'source' => $source], $item->entry);
             $items[$item->id] = [$item, $files];
             $types[$item->type] = true;
         }
+        FactoryDocuments::preflight($manifest, $root, $items);
 
         Db::transaction(function () use ($experience, $manifest, $raw, $items, $types, $user, $update) {
             $scope = ['experience' => $experience, 'bundle' => $manifest->id];
@@ -53,11 +55,30 @@ final class FactoryInstaller
                 throw new ApiError(409, 'factory-update-required', 'Choose an explicit update to a newer bundle version.');
             }
             $owned = Db::run('SELECT item_id, plugin_id FROM factory_originals WHERE experience_id = :experience AND bundle_id = :bundle' . $lock, $scope)->fetchAll(PDO::FETCH_KEY_PAIR);
-            if ($installed && (array_diff_key($items, $owned) || array_diff_key($owned, $items))) {
-                throw new ApiError(409, 'factory-inventory-conflict', 'Installed factory originals differ from the product inventory.');
+            $previous = $installed ? FactoryPlugins::installedManifest($manifest->id, $installed['version']) : null;
+            if ($previous !== null) FactoryDocuments::verifyUpdate($experience, $previous, $manifest);
+            $previousItems = [];
+            foreach ($previous->plugins ?? [] as $item) $previousItems[$item->id] = $item;
+            if (array_diff_key($previousItems, $owned) || array_diff_key($owned, $previousItems)) {
+                throw new ApiError(409, 'factory-inventory-conflict', 'Installed originals differ from their recorded inventory.');
+            }
+            foreach ($previousItems as $id => $previousItem) {
+                if (isset($items[$id]) && $items[$id][0]->type !== $previousItem->type) {
+                    throw new ApiError(409, 'factory-inventory-conflict', "The update would change the identity of $id.");
+                }
+            }
+            $removed = array_diff_key($owned, $items);
+            foreach ($previousItems as $id => $before) {
+                $after = $items[$id][0] ?? null;
+                if ($after && $after->sourceSha256 === $before->sourceSha256 && $after->codeSha256 === $before->codeSha256 &&
+                    Experiences::sameInterface($after->spec, $before->spec)) continue;
+                $references = FactoryDocuments::references($experience, $previous, $id, $before->type);
+                if ($references) {
+                    throw new ApiError(409, 'factory-plugin-in-use', "The update would change the pinned provider $id.", ['references' => $references]);
+                }
             }
             $ownedByPlugin = array_flip($owned);
-            $localIds = $installed ? $ownedByPlugin : $items;
+            $localIds = $ownedByPlugin + array_diff_key($items, $owned);
             // A draft can run a saved source while a reader still uses the imported declaration of the same ID.
             // Inspect both inventories before a factory original could shadow either provider.
             foreach (Editor::decode($book['plugins_json']) as $plugin) {
@@ -68,13 +89,13 @@ final class FactoryInstaller
             }
             $rows = Db::run('SELECT * FROM plugins WHERE experience_id = :experience' . $lock, ['experience' => $experience])->fetchAll();
             $verify = $installed && $installed['version'] === $manifest->version;
+            $found = [];
             foreach ($rows as $row) {
                 $id = $row['id'];
                 if (isset($ownedByPlugin[$id])) {
-                    if ($verify) {
-                        [$item, $files] = $items[$ownedByPlugin[$id]];
-                        self::verifyOriginal($row, $item, $files);
-                    }
+                    $item = $previousItems[$ownedByPlugin[$id]];
+                    FactoryPlugins::verifySource($row, $item);
+                    $found[$id] = true;
                     continue;
                 }
                 $record = Plugins::soundRecord($experience, $id);
@@ -83,7 +104,12 @@ final class FactoryInstaller
                     throw new ApiError(409, 'factory-project-conflict', 'Project plugin ID or registrations conflict with the bundle or are pending: ' . $id);
                 }
             }
+            if (array_diff_key($ownedByPlugin, $found)) throw new ApiError(409, 'factory-original-conflict', 'An installed original is missing.');
             if ($verify) return;
+            foreach ($removed as $id => $plugin) {
+                Db::run('DELETE FROM factory_originals WHERE experience_id=:experience AND bundle_id=:bundle AND item_id=:item', $scope + ['item'=>$id]);
+                Db::run('DELETE FROM plugins WHERE experience_id=:experience AND id=:id', ['experience'=>$experience, 'id'=>$plugin]);
+            }
             $receipt = $scope + ['version' => $manifest->version, 'author' => $manifest->author];
             if ($installed) Db::run('UPDATE factory_installs SET version = :version, author = :author WHERE experience_id = :experience AND bundle_id = :bundle', $receipt);
             else Db::run('INSERT INTO factory_installs (experience_id, bundle_id, version, author) VALUES (:experience, :bundle, :version, :author)', $receipt);
@@ -92,7 +118,7 @@ final class FactoryInstaller
                 Plugins::saveInstalled(new self(), $experience, $plugin, $files, $user);
                 Db::run('UPDATE plugins SET sound_record_json = :record WHERE experience_id = :experience AND id = :plugin',
                     ['record' => self::receipt($item, $files), 'experience' => $experience, 'plugin' => $plugin]);
-                if (!$installed) Db::run('INSERT INTO factory_originals (experience_id, bundle_id, item_id, plugin_id) VALUES (:experience, :bundle, :item, :plugin)', $scope + ['item' => $id, 'plugin' => $plugin]);
+                if (!isset($owned[$id])) Db::run('INSERT INTO factory_originals (experience_id, bundle_id, item_id, plugin_id) VALUES (:experience, :bundle, :item, :plugin)', $scope + ['item' => $id, 'plugin' => $plugin]);
             }
         });
     }

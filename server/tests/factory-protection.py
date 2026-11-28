@@ -57,6 +57,35 @@ class ProtectionTest(fixture.FactoryFixture):
     def record(self, id):
         return json.loads(self.db.execute("SELECT sound_record_json FROM plugins WHERE experience_id='one' AND id=?",(id,)).fetchone()[0])
 
+    def test_expanded_documents_and_editable_fx_clone(self):
+        self.manifest.write_bytes(self.product_manifest)
+        self.worker(update=True)
+        base = "one/factory/osct/documents"
+        docs = self.call("GET", base)["documents"]
+        self.assertEqual(len(docs), 9)
+        self.assertEqual(self.call("GET", "two/factory/osct/documents")["documents"], [])
+        instrument = self.call("GET", base + "/sama-instrument?version=1")
+        self.assertEqual(instrument["ref"], {"kind": "factory", "bundle": "osct", "item": "sama-instrument"})
+        self.assertEqual(instrument["definition"]["output"], "out")
+        chime = self.call("GET", base + "/sama-chime?version=1")
+        self.assertEqual(chime["target"], instrument["ref"])
+        self.assertEqual(chime["definition"]["values"]["synth"], 3)
+        self.call("GET", base + "/sama-chime?version=2", status=404)
+
+        listed = self.call("GET", "one/plugins")["plugins"]
+        original = next(item for item in listed if item["id"] == "sama-delay")
+        self.assertEqual(original["factory"]["type"], "samaDelay")
+        path = "one/plugins/sama-delay"
+        old = self.call("GET", path)["plugin"]["files"][0]["text"]
+        self.call("DELETE", path + "?force=1", status=409)
+        clone = self.call("POST", path + "/clone", status=201)
+        self.assertEqual(clone["lineage"]["projectType"], "samaDelayCopy1")
+        copied_path = "one/plugins/" + clone["id"]
+        copied = self.call("GET", copied_path)["plugin"]["files"][0]["text"]
+        self.assertEqual(copied, old.replace('registerSoundModule("samaDelay"', 'registerSoundModule("samaDelayCopy1"'))
+        self.call("PUT", copied_path, {"source": copied + "\n// local edit"})
+        self.assertEqual(self.call("GET", path)["plugin"]["files"][0]["text"], old)
+
     def test_repeat_install_backfills_only_verified_manifest_bytes(self):
         raw=self.manifest.read_bytes()
         self.db.execute("UPDATE factory_versions SET manifest_json=NULL")

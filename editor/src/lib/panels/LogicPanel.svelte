@@ -993,7 +993,14 @@
   // A node type dragged from the Library lands here while the canvas is there
   $effect(() => {
     if (!Canvas) return;
-    logicDrag.ondrop = (kind, at) => openAdd(at, kind);
+    logicDrag.ondrop = (kind, at) => {
+      if (!kind.startsWith("sound:")) return openAdd(at, kind);
+      const type = kind.slice("sound:".length);
+      if (!editable) return say(readOnlyHint ?? "Read-only here.", true);
+      if (!soundModuleSpec(type)) return say("The sound module is unavailable.", true);
+      const pin = canvasRef?.flowPoint?.(at);
+      if (pin) addSound(type, pin);
+    };
     return () => { logicDrag.ondrop = null; };
   });
 

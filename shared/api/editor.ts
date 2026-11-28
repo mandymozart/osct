@@ -852,6 +852,7 @@ export interface AssetUsages {
 export interface PluginSummary {
   /** Executable digest returned for a verified installed original. */
   factoryCodeHash?: string;
+  factory?: { bundle: string; version: string; author: string | null; item: string; label: string; type: string };
   /** Content digest for an editable clone revision. */
   sourceRevision?: string;
   /** A previous saved run provided sound types, including while an edit awaits its next run. */

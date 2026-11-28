@@ -700,6 +700,9 @@ const removalBody = (confirm: string | undefined, deleteFiles: boolean) => (conf
 
 export const listPlugins = (experienceId: string) => api<{ plugins: PluginSummary[] }>("GET", `/editor/experiences/${encodeURIComponent(experienceId)}/plugins`);
 
+export const cloneFactoryPlugin = (experienceId: string, pluginId: string) =>
+  api<{ id: string }>("POST", `/editor/experiences/${encodeURIComponent(experienceId)}/plugins/${encodeURIComponent(pluginId)}/clone`);
+
 export const getPlugin = (experienceId: string, pluginId: string) =>
   api<{ plugin: PluginSource }>("GET", `/editor/experiences/${encodeURIComponent(experienceId)}/plugins/${encodeURIComponent(pluginId)}`);
 

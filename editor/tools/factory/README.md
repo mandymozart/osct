@@ -4,4 +4,25 @@ Run the product inventory and its rejection cases from the project root with `np
 
 Each item pins its source digest, the digest produced by the editor's one-file plugin compiler, and the sound module declaration obtained by calling its exported `register`. Validation uses a fresh registry for each candidate. It leaves the installed plugin registry and the reserved built-in names intact.
 
-The bundle has no approved presets. Its display credit is pending owner approval. Release validation requires that credit. Installation, protection, cloning, and the switch from the existing Sound lab providers have their own tickets.
+The immutable historical 1.0.0 receipt contains LFO, Sampler and Voice Sidechain. The 1.1.0 inventory adds the sama voice providers, LFO, four effects, one instrument and eight presets. It pins the donor commit and module path. The release check requires the approved bundle and sama display credits.
+
+Run both sama composers, then `node editor/tools/factory/build-sama-manifest.mjs` to regenerate the receipt. Both composers and the manifest command support `--check`. Package files remain separate for authoring and review. The receipt includes the document bytes so a pinned instrument or preset still resolves after its packaged file changes. The install transaction changes documents and originals together.
+
+## sama effects
+
+The donor pans the voice, runs 2× oversampled drive into a low-pass filter and sends the filtered signal to three paths. The dry path and the independent wet returns sum at the instrument's 0.8 gain stage. Keep delay and reverb in **Wet** mode in that graph. **Insert** mode adds a unity dry path for standalone use.
+
+| Factory item | Port controls |
+| --- | --- |
+| `osct/sama-drive` | `drive` 0–1 with a clean zero and the donor's cached soft-saturation curves |
+| `osct/sama-filter` | `cut` 200–12000 Hz, `res` 0.3–12 Q, `env` −1–1 for a ±4 octave trigger sweep, `edecay` 0.02–2 s |
+| `osct/sama-delay` | `dtime` 0.03–0.9 s, `dfb` 0–0.85, `dmix` 0–1, `dwidth` 0–1. The first leg applies the donor's 2200 Hz low-pass |
+| `osct/sama-reverb` | `rsize` 0.2–3 s in tenth-second steps, `rmix` 0–1.5, `rwidth` 0–1. The room is authored while gain and width can modulate live |
+
+Run `node editor/tools/factory/sama-fx-proof.mjs <local-samarecordings-checkout> <evidence-directory> <chromium-executable>` to compare the four registered modules with Web Audio rendering of the pinned donor's actual bus. The report keeps raw amplitude deltas and second-return frame offsets. The matching WAVs retain the original unaligned PCM for listening.
+
+## Authenticated draft document API
+
+`GET /editor/experiences/{experience}/factory/osct/documents` lists installed instruments and presets. Each entry supplies `id`, a typed `ref`, `kind`, `label`, `version`, `bundleVersion`, `author`, `sha256` and `requires`. A preset also has a `target` factory reference.
+
+`GET /editor/experiences/{experience}/factory/osct/documents/{item}?version=N` returns the same fields and the pinned `definition`. The preset definition contains `name`, the typed `instrument` reference and sparse numeric `values`. The instrument uses the portable Library definition. These authenticated endpoints serve authoring. Published editions resolve the document and its dependencies from frozen publication data.

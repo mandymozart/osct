@@ -249,6 +249,8 @@ try {
         (bool) preg_match("#^GET /editor/experiences/($id)/assets/($uuid)/usages$#", $route, $match) => Assets::usages($match[1], $match[2]),
         (bool) preg_match("#^DELETE /editor/experiences/($id)/assets/($uuid)$#", $route, $match) => Assets::delete($match[1], $match[2]),
         (bool) preg_match("#^GET /editor/experiences/($id)/plugins$#", $route, $match) => Plugins::list($match[1]),
+        (bool) preg_match("#^GET /editor/experiences/($id)/factory/(osct)/documents$#", $route, $match) => FactoryDocuments::list($match[1], $match[2]),
+        (bool) preg_match("#^GET /editor/experiences/($id)/factory/(osct)/documents/($id)$#", $route, $match) => FactoryDocuments::get($match[1], $match[2], $match[3]),
         (bool) preg_match("#^POST /editor/experiences/($id)/plugins$#", $route, $match) => Plugins::upload($match[1]),
         (bool) preg_match("#^POST /editor/experiences/($id)/plugins/($id)/clone$#", $route, $match) => FactoryPlugins::makeClone($match[1], $match[2]),
         (bool) preg_match("#^PUT /editor/experiences/($id)/plugins/($id)/file$#", $route, $match) => Plugins::replaceFile($match[1], $match[2]),

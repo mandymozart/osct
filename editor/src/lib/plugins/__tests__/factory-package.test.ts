@@ -4,7 +4,7 @@ import { cp, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/pr
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { inspectFactorySource, validateFactoryPackage } from "../../../../tools/factory/validate";
+import { inspectFactorySource, samaPluginTypes, samaPresets, validateFactoryPackage } from "../../../../tools/factory/validate";
 import { pluginSoundSpecs, soundSpecProblems } from "@shared/types/sound";
 
 const repo = fileURLToPath(new URL("../../../../../", import.meta.url));
@@ -34,14 +34,17 @@ async function edit(root: string, change: (manifest: Manifest) => void) {
 afterEach(async () => { await Promise.all(temp.splice(0).map(path => rm(path, { recursive: true, force: true }))); });
 
 describe("inactive OSCT factory package", () => {
-  it("pins the three product IDs, their actual Interfaces and executable hashes without installing a type", async () => {
+  it("pins the expanded product IDs, document closure and executable hashes without installing a type", async () => {
     const before = [...pluginSoundSpecs];
     const bundle = await validateFactoryPackage(product);
     expect(bundle.id).toBe("osct");
-    expect(bundle.plugins.map(({ id, category, type }) => [id, category, type])).toEqual([
+    expect(bundle.plugins.slice(0, 3).map(({ id, category, type }) => [id, category, type])).toEqual([
       ["lfo", "logic", "lfo"], ["sampler", "audio", "sampler"], ["voice-sidechain", "audio", "voiceSidechain"],
     ]);
-    expect(bundle.presets).toEqual([]);
+    expect(Object.fromEntries(bundle.plugins.slice(3).map(({ id, type }) => [id, type]))).toEqual(samaPluginTypes);
+    expect(bundle.instruments?.map(item => item.id)).toEqual(["sama-instrument"]);
+    expect(bundle.presets.map(item => item.id)).toEqual(samaPresets);
+    expect(bundle.presets.every(item => item.target?.item === "sama-instrument")).toBe(true);
     expect([...pluginSoundSpecs]).toEqual(before);
     for (const plugin of bundle.plugins.slice(0, 2)) expect(soundSpecProblems(plugin.type, plugin.spec)).not.toEqual([]);
   });
@@ -51,6 +54,8 @@ describe("inactive OSCT factory package", () => {
     await edit(root, bundle => { bundle.author = null; });
     await expect(validateFactoryPackage(root, { release: true })).rejects.toThrow(/display credit/i);
     await edit(root, bundle => { bundle.author = "Test display credit"; });
+    await expect(validateFactoryPackage(root, { release: true })).rejects.toThrow(/sama display credit/i);
+    await edit(root, bundle => { bundle.provenance!.sama.author = "Test sama credit"; });
     expect((await validateFactoryPackage(root, { release: true })).author).toBe("Test display credit");
   });
 
@@ -58,11 +63,12 @@ describe("inactive OSCT factory package", () => {
     ["wrong product category", (b: Manifest) => { b.plugins[0].category = "audio"; }, /product inventory/i],
     ["duplicate ID", (b: Manifest) => { b.plugins[1].id = b.plugins[0].id; }, /duplicate factory ID/i],
     ["duplicate runtime type", (b: Manifest) => { b.plugins[1].type = b.plugins[0].type; }, /duplicate factory sound type/i],
-    ["unapproved preset", (b: Manifest) => { Object.assign(b, { presets: [{ id: "test-preset" }] }); }, /approved presets/i],
+    ["unapproved preset", (b: Manifest) => { Object.assign(b, { presets: [{ id: "test-preset" }] }); }, /factory preset/i],
     ["escaping source", (b: Manifest) => { b.plugins[1].entry = "../project/index.ts"; }, /plugin entry/i],
     ["wrong executable", (b: Manifest) => { b.plugins[1].codeSha256 = "0".repeat(64); }, /artifact hash/i],
     ["stale Interface", (b: Manifest) => { b.plugins[1].spec.description = "test edit"; }, /interface mismatch/i],
-    ["renamed runtime provider", (b: Manifest) => { b.plugins[1].type = "testSampler"; }, /registered an unexpected/i],
+    ["renamed runtime provider", (b: Manifest) => { b.plugins[1].type = "testSampler"; }, /direct registration/i],
+    ["wrong clone rewrite offset", (b: Manifest) => { b.plugins[5].registrationOffset = 4; }, /registration offset mismatch/i],
     ["reserved unrelated type", (b: Manifest) => { b.plugins[1].type = "master"; }, /reserved sound type/i],
   ] as const)("rejects %s", async (_name, change, message) => {
     const root = await copyPackage();

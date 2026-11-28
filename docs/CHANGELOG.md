@@ -12,6 +12,7 @@ Sections per version: *Added*, *Changed*, *Fixed*, *Removed* (only those that ap
 
 ### Added
 
+- Package the sama voice providers, effects, reusable instrument and eight presets in the OSCT 1.1.0 factory bundle. Installed code originals display their factory credit in the Library and can be placed in Logic or cloned into editable project code (#459).
 - Stick cards in Logic have an XY pad beside the knobs. Drag or tap to set both axes, and follow their effective positions as the patch modulates them (#456).
 - The Inspector shows the same live XY pad for scene, experience, and placed Sticks (#457).
 

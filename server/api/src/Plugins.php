@@ -48,7 +48,7 @@ final class Plugins
         Experiences::exists($experienceId);
         $plugins = [];
         $rows = Db::run('SELECT p.id, p.source, p.files_json, p.origin_json, p.sound_record_json, p.factory_lineage_json, p.updated_at, u.email FROM plugins p LEFT JOIN users u ON u.id = p.updated_by WHERE p.experience_id = :experience ORDER BY p.id', ['experience' => $experienceId])->fetchAll();
-        $factory = FactoryPlugins::verifiedExecutables($experienceId, $rows);
+        $factory = FactoryPlugins::verifiedOriginals($experienceId, $rows);
         $texts = $rows ? self::draftTexts($experienceId) : [];
         foreach ($rows as $row) {
             $files = self::filesOf($row);
@@ -58,7 +58,7 @@ final class Plugins
                 'id' => $row['id'], 'size' => self::bytes($files), 'fileCount' => count($files), 'origin' => self::originOf($row),
                 'usages' => count(self::uses($texts, $registers)),
                 ...($row['factory_lineage_json'] !== null ? ['sourceRevision' => self::revision($row)] : []),
-                ...(isset($factory[$row['id']]) ? ['factoryCodeHash' => $factory[$row['id']]] : []),
+                ...($factory[$row['id']] ?? []),
                 'soundModules' => $current ? $registers['soundModules'] : [],
                 'hasSoundRecord' => $row['sound_record_json'] !== null,
                 'updatedAt' => Editor::iso((int) $row['updated_at']), 'updatedBy' => $row['email'],
@@ -372,6 +372,40 @@ final class Plugins
             $texts[] = ['kind' => 'entity', 'ref' => (string) $row['ref'], 'text' => (string) $row['data_json']];
         }
         return $texts;
+    }
+
+    /** Installed factory removals must preserve draft, Library and undo references. */
+    public static function factoryUses(string $experience, string $item, ?string $type = null): array
+    {
+        $matches = static function (mixed $value) use (&$matches, $item, $type): bool {
+            if (is_array($value)) {
+                foreach ($value as $child) if ($matches($child)) return true;
+            } elseif ($value instanceof stdClass) {
+                if (($value->kind ?? null) === 'factory' && ($value->bundle ?? null) === 'osct' && ($value->item ?? null) === $item) return true;
+                if ($type !== null && ($value->module ?? null) === $type) return true;
+                if (($value->id ?? null) === "factory:osct:$item" && isset($value->revision)) return true;
+                foreach ($value as $child) if ($matches($child)) return true;
+            }
+            return false;
+        };
+        $references = [];
+        foreach (self::draftTexts($experience) as $row) {
+            if ($matches(Editor::decode($row['text']))) $references[] = "$row[kind]/$row[ref]";
+        }
+        foreach (Db::run('SELECT id, kind, ref, before_json, after_json FROM changes WHERE experience_id=:e', ['e'=>$experience]) as $row) {
+            if ($matches(Editor::decode($row['before_json'])) || $matches(Editor::decode($row['after_json']))) {
+                $references[] = "history/$row[id]/$row[kind]/$row[ref]";
+            }
+        }
+        $versions = Db::run("SELECT a.id, v.version, v.path FROM assets a JOIN asset_versions v ON v.asset_id=a.id
+            WHERE a.experience_id=:e AND a.kind IN ('instrument', 'preset')", ['e'=>$experience]);
+        foreach ($versions as $row) {
+            $bytes = ContentStore::assets()->get($row['path']);
+            if ($bytes === null || $matches(json_decode($bytes, false, 512, JSON_THROW_ON_ERROR))) {
+                $references[] = "library/$row[id]/$row[version]";
+            }
+        }
+        return $references;
     }
 
     private static function checkExtension(string $name, string $extension): void

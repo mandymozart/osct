@@ -11,14 +11,23 @@ final class FactoryPlugins
 
     private static function originals(string $experience): array
     {
-        $rows = Db::run('SELECT o.plugin_id, o.item_id, i.bundle_id, i.version, v.digest, v.manifest_json
+        $rows = Db::run('SELECT o.plugin_id, o.item_id, i.bundle_id, i.version, i.author
             FROM factory_originals o JOIN factory_installs i ON o.experience_id=i.experience_id AND o.bundle_id=i.bundle_id
-            JOIN factory_versions v ON i.bundle_id=v.bundle_id AND i.version=v.version WHERE o.experience_id=:e',
+            WHERE o.experience_id=:e',
             ['e' => $experience])->fetchAll();
         $result = [];
+        $packages = [];
         foreach ($rows as $row) {
-            $item = self::ancestor($row['bundle_id'], $row['version'], $row['item_id'], $row);
-            $result[$row['plugin_id']] = [$item, $row['bundle_id'], $row['version']];
+            $key = $row['bundle_id'] . '/' . $row['version'];
+            if (!isset($packages[$key])) {
+                $manifest = self::installedManifest($row['bundle_id'], $row['version']);
+                $packages[$key] = [$manifest, array_column($manifest->plugins, null, 'id')];
+            }
+            [$manifest, $items] = $packages[$key];
+            $item = $items[$row['item_id']] ?? null;
+            if (!$item) throw new ApiError(409, 'factory-ancestor', "Unknown installed factory item $key/$row[item_id].");
+            $author = isset($item->provenance) ? ($manifest->provenance->{$item->provenance}->author ?? $row['author']) : $row['author'];
+            $result[$row['plugin_id']] = [$item, $row['bundle_id'], $row['version'], $author];
         }
         return $result;
     }
@@ -29,6 +38,12 @@ final class FactoryPlugins
         $receipt ??= Db::one('SELECT manifest_json,digest FROM factory_versions WHERE bundle_id=:b AND version=:v', ['b'=>$bundle,'v'=>$version]);
         foreach (self::manifest($bundle,$version,$receipt)->plugins as $item) if ($item->id === $id) return $item;
         throw new ApiError(409, 'factory-ancestor', "Unknown factory item $bundle $version / $id.");
+    }
+
+    public static function installedManifest(string $bundle, string $version): stdClass
+    {
+        $receipt = Db::one('SELECT manifest_json,digest FROM factory_versions WHERE bundle_id=:b AND version=:v', ['b'=>$bundle,'v'=>$version]);
+        return self::manifest($bundle, $version, $receipt);
     }
 
     private static function manifest(string $bundle, string $version, ?array $receipt): stdClass
@@ -73,7 +88,7 @@ final class FactoryPlugins
         if ($reserved) throw new ApiError(409, 'factory-original', 'Clone the installed factory plugin to edit it.', ['plugin'=>$id,'path'=>$path]);
     }
 
-    private static function verified(?array $row, stdClass $item): array
+    public static function verifySource(?array $row, stdClass $item): array
     {
         if (!$row || hash('sha256', $row['source']) !== $item->sourceSha256) throw new ApiError(409, 'factory-original-conflict', 'Installed factory source changed.');
         $files = [['name'=>'index.ts','text'=>$row['source']]];
@@ -82,17 +97,21 @@ final class FactoryPlugins
     }
 
     /** Only an installed original with intact bytes and receipt is eligible for unattended auto-load. */
-    public static function verifiedExecutables(string $experience, array $rows): array
+    public static function verifiedOriginals(string $experience, array $rows): array
     {
         $owned = self::originals($experience);
-        $hashes = [];
+        $result = [];
         foreach ($rows as $row) {
             if (!isset($owned[$row['id']])) continue;
-            [$item] = $owned[$row['id']];
-            self::verified($row,$item);
-            $hashes[$row['id']] = $item->codeSha256;
+            [$item, $bundle, $version, $author] = $owned[$row['id']];
+            self::verifySource($row,$item);
+            $result[$row['id']] = [
+                'factoryCodeHash' => $item->codeSha256,
+                'factory' => ['bundle' => $bundle, 'version' => $version, 'author' => $item->author ?? $author,
+                    'item' => $item->id, 'label' => $item->label, 'type' => $item->type],
+            ];
         }
-        return $hashes;
+        return $result;
     }
 
     public static function checkReport(string $experience, array $row, stdClass $body): bool
@@ -101,7 +120,7 @@ final class FactoryPlugins
         $originals = self::originals($experience);
         if (isset($originals[$id])) {
             [$item] = $originals[$id];
-            self::verified($row, $item);
+            self::verifySource($row, $item);
             $expected = json_decode($row['sound_record_json']);
             if ($body->sourceRevision !== $expected->sourceRevision || $body->codeHash !== $expected->codeHash ||
                 !Experiences::sameInterface($body->soundModules, $expected->soundModules)) {
@@ -146,7 +165,7 @@ final class FactoryPlugins
             $ids = []; $types = [];
             foreach ($rows as $row) {
                 $ids[$row['id']] = true;
-                if ($row['id'] === $original) $files = self::verified($row, $item);
+                if ($row['id'] === $original) $files = self::verifySource($row, $item);
                 $record = Plugins::currentRecord($row);
                 if (!isset($originals[$row['id']]) && !(($record->soundModules ?? null) instanceof stdClass)) {
                     throw new ApiError(409, 'factory-project-conflict', 'Project registration is pending: ' . $row['id']);
@@ -184,8 +203,9 @@ final class FactoryPlugins
             'cb61641d380c6600a24edf91dff4b1146555b865ef126a52e9c6d8eea726b9ec'=>6280,
             '5f3e7c060280bc2e6605230e68784eb023a60af04ef3f740200a47f8bb2aaaef'=>823,
         ];
-        $at = $positions[$item->sourceSha256] ?? null;
-        if ($at === null || hash('sha256',$source) !== $item->sourceSha256 || substr($source,$at,strlen($item->type)) !== $item->type) {
+        $at = $item->registrationOffset ?? $positions[$item->sourceSha256] ?? null;
+        if (!is_int($at) || $at < 1 || hash('sha256',$source) !== $item->sourceSha256 ||
+            substr($source,$at - 1,strlen($item->type) + 2) !== '"' . $item->type . '"') {
             throw new ApiError(409,'factory-clone-source','No verified registration rewrite for this source version.');
         }
         return substr_replace($source,$type,$at,strlen($item->type));
@@ -226,7 +246,7 @@ final class FactoryPlugins
         foreach ($owned as $id => [$item]) {
             if (!isset($sources[$id])) continue;
             $row = Db::one('SELECT * FROM plugins WHERE experience_id=:e AND id=:id',['e'=>$experience,'id'=>$id]);
-            if ($sources[$id] !== self::verified($row,$item)) throw new ApiError(409,'factory-original','Imported source differs from installed original: ' . $id);
+            if ($sources[$id] !== self::verifySource($row,$item)) throw new ApiError(409,'factory-original','Imported source differs from installed original: ' . $id);
             unset($sources[$id]);
         }
         $declared = [];

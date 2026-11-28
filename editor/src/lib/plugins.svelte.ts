@@ -2,7 +2,7 @@ import { SvelteMap } from "svelte/reactivity";
 import { nodeTypeFailure, pluginNodeTypesOf, uninstallPlugin } from "@engine/scene/plugins";
 import { getPlugins } from "@engine/content/game-config";
 import type { EntityData } from "@engine/types";
-import { deletePlugin, errorText, getPlugin, listPlugins, putPlugin, recordPluginSound, replacePluginFile, uploadPlugin, type PluginSource, type PluginSummary } from "./api";
+import { cloneFactoryPlugin, deletePlugin, errorText, getPlugin, listPlugins, putPlugin, recordPluginSound, replacePluginFile, uploadPlugin, type PluginSource, type PluginSummary } from "./api";
 import { library } from "./library.svelte";
 import type { CompileError } from "#lib/plugins/compile.js";
 import { buildPlugin } from "#lib/plugins/bundle.js";
@@ -652,6 +652,13 @@ class Plugins {
   /** A script file replaces the source of `id` */
   async replaceFile(experienceId: string, id: string, file: File): Promise<PluginSummary> {
     return this.keep(await replacePluginFile(experienceId, id, file));
+  }
+
+  async cloneFactory(experienceId: string, id: string): Promise<string> {
+    const clone = await cloneFactoryPlugin(experienceId, id);
+    await this.load(experienceId);
+    if (this.error) throw new Error(this.error);
+    return clone.id;
   }
 
   /** Remove a source; refused while the draft uses what it registers (409 plugin-in-use with the usages) unless forced */
