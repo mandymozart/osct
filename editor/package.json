@@ -23,6 +23,7 @@
   "dependencies": {
     "@wasm-audio-decoders/flac": "0.2.12",
     "@xyflow/svelte": "^1.7.0",
+    "codec-parser": "2.5.0",
     "esbuild-wasm": "0.25.2",
     "monaco-editor": "^0.57.0",
     "sucrase": "^3.35.1",

@@ -12,6 +12,16 @@ async function decodeFlac(bytes: Uint8Array): Promise<SamplePcm> {
   checkSampleFrames(rate, total || 1);
 
   const { FLACDecoder } = await import("@wasm-audio-decoders/flac");
+  const { default: CodecParser } = await import("codec-parser");
+  const parser = new CodecParser("audio/flac", { enableFrameCRC32: false });
+  let start = 4;
+  let lastMetadata = false;
+  while (!lastMetadata) {
+    if (start + 4 > bytes.length) throw new Error("Truncated FLAC metadata.");
+    lastMetadata = !!(bytes[start] & 128);
+    start += 4 + bytes[start + 1] * 65536 + bytes[start + 2] * 256 + bytes[start + 3];
+  }
+  if (start >= bytes.length) throw new Error("Missing FLAC frames.");
   const decoder = new FLACDecoder();
   const chunks = Array.from({ length: count }, () => [] as Float32Array[]);
   let frames = 0;
@@ -26,8 +36,27 @@ async function decodeFlac(bytes: Uint8Array): Promise<SamplePcm> {
   };
   try {
     await decoder.ready;
-    for (let i = 0; i < bytes.length; i += 16384) append(await decoder.decode(bytes.subarray(i, i + 16384)));
-    append(await decoder.flush());
+    let consumed = start;
+    async function parse(chunk: Uint8Array) {
+      const parsed = parser.parseChunk(chunk);
+      for (let next = parsed.next(); !next.done; next = parsed.next()) {
+        if (consumed === bytes.length) break;
+        const { data, samples } = next.value;
+        if (data.length > bytes.length - consumed || !data.every((v, i) => v === bytes[consumed + i]))
+          throw new Error("Corrupt or skipped FLAC frame.");
+        const result = await decoder.decodeFrames([data]);
+        if (result.samplesDecoded !== samples) throw new Error("Incomplete FLAC frame.");
+        append(result);
+        consumed += data.length;
+      }
+    }
+    for (let i = start; i < bytes.length; i += 16384) await parse(bytes.subarray(i, i + 16384));
+    // The parser validates a frame footer against the following header. Supply a header
+    // as lookahead at EOF; only contiguous bytes of the original can reach the decoder.
+    const lookahead = new Uint8Array(32);
+    lookahead.set(bytes.subarray(start, start + lookahead.length));
+    await parse(lookahead);
+    if (consumed !== bytes.length) throw new Error("Incomplete or corrupt final FLAC frame.");
   } finally {
     decoder.free();
   }
