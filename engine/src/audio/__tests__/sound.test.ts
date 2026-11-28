@@ -2,6 +2,7 @@ import { installPlugin, uninstallPlugin } from "../../scene/plugins";
 import { describe, expect, it, vi } from "vitest";
 import { controlMapping } from "../control-mapping";
 import { applySound, inletValue, lfoWave } from "../sound";
+import type { SpatialAudioTap } from "../spatial-audio";
 
 function mockAudio() {
   let level = 0;
@@ -16,15 +17,17 @@ function mockAudio() {
   function bufferSource() {
     return { ...node(), playbackRate: param(), start: vi.fn(), stop: vi.fn(), buffer: null, onended: null };
   }
+  const panners: ReturnType<typeof panner>[] = [];
+  function panner() { return { ...node(), pan: param() }; }
   const context = {
     state: "running", currentTime: 0, destination: node(), createGain: gain,
-    createStereoPanner: () => ({ ...node(), pan: param() }),
+    createStereoPanner: () => { const output = panner(); panners.push(output); return output; },
     createAnalyser: () => ({ ...node(), getFloatTimeDomainData: (values: Float32Array) => values.fill(level) }),
     createDynamicsCompressor: () => ({ ...node(), threshold: param(), ratio: param(), knee: param() }),
     createBufferSource: () => { const voice = bufferSource(); voices.push(voice); return voice; },
   } as unknown as AudioContext;
-  const sample = async () => ({ duration: 4, sampleRate: 24000 }) as AudioBuffer;
-  return { context, sample, voices, signal: (value: number) => { level = value; } };
+  const sample = async () => ({ duration: 4, sampleRate: 24000, numberOfChannels: 1 }) as AudioBuffer;
+  return { context, sample, voices, panners, signal: (value: number) => { level = value; } };
 }
 
 describe("sound graph", () => {
@@ -191,5 +194,73 @@ describe("sound graph", () => {
     expect(sound.live.get("cross")?.values.out).not.toBe(before);
     sound.dispose();
     expect(audio.voices[1].stop).toHaveBeenCalled();
+  });
+});
+
+
+describe("sampler spatial routing", () => {
+  const patch = {
+    modules: {
+      claw: { module: "sampler", values: { sample: "cue" } },
+      duck: { module: "vca" },
+    },
+    links: [
+      { from: { at: "claw", item: "out" }, to: { at: "duck", item: "in" } },
+      { from: { at: "claw", item: "out" }, to: { at: "master", item: "in" } },
+      { from: { at: "duck", item: "out" }, to: { at: "page", item: "in" } },
+    ],
+  };
+
+  it("replaces the selected sampler's dry wires only and disposes its renderer at graph close", async () => {
+    const audio = mockAudio();
+    const output = audio.context.createGain();
+    const dispose = vi.fn();
+    const updatePoses = vi.fn();
+    const createRenderer = vi.fn((context: AudioContext, tap: SpatialAudioTap) => {
+      expect(context).toBe(audio.context);
+      expect(tap.output).toMatchObject({ channelCount: 2, channelCountMode: "explicit", channelInterpretation: "discrete" });
+      return { output, dispose, updatePoses };
+    });
+    const sample = async () => ({ ...await audio.sample(), numberOfChannels: 2 }) as AudioBuffer;
+    const graph = applySound(patch, {
+      ...audio, sample, page: true,
+      spatialAudio: new Map([["claw", { createRenderer, readPoses: () => null }]]),
+    });
+    graph.fire("claw", "trigger");
+    await sample(); // Let the pending decode and trigger run.
+    expect(createRenderer).toHaveBeenCalledOnce();
+    expect(updatePoses).toHaveBeenCalledOnce();
+    expect(audio.voices).toHaveLength(1);
+    expect(output.connect).toHaveBeenCalledTimes(2);
+    expect(audio.panners[0].connect).not.toHaveBeenCalled();
+
+    graph.dispose();
+    expect(output.disconnect).toHaveBeenCalledTimes(2);
+    expect(dispose).toHaveBeenCalledOnce();
+    graph.tick(0.1);
+    graph.dispose();
+    expect(updatePoses).toHaveBeenCalledOnce();
+    expect(dispose).toHaveBeenCalledOnce();
+  });
+
+  it("keeps the ordinary outlet wires and ignores an abandoned decode after teardown", async () => {
+    const audio = mockAudio();
+    const ordinary = applySound(patch, { ...audio, page: true });
+    expect(audio.panners[0].connect).toHaveBeenCalledTimes(2);
+    ordinary.dispose();
+
+    const createRenderer = vi.fn();
+    let resolve!: (buffer: AudioBuffer) => void;
+    const pending = new Promise<AudioBuffer>(ready => { resolve = ready; });
+    const spatial = applySound(patch, {
+      ...audio, sample: () => pending, page: true,
+      spatialAudio: new Map([["claw", { createRenderer, readPoses: () => null }]]),
+    });
+    spatial.fire("claw", "trigger");
+    spatial.dispose();
+    resolve(await audio.sample());
+    await pending;
+    expect(createRenderer).not.toHaveBeenCalled();
+    expect(audio.voices).toHaveLength(0);
   });
 });

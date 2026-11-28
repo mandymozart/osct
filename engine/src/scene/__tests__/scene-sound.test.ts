@@ -1,5 +1,24 @@
+import { Group, PerspectiveCamera, Quaternion, Vector3 } from "three";
 import { expect, it, vi } from "vitest";
+import type { SpatialAudioRoute } from "../../audio/spatial-audio";
+import type { EntityData, Target } from "../../types/index";
+import type { ArView } from "../view";
 import { SceneSound } from "../scene-sound";
+
+const { graph } = vi.hoisted(() => ({ graph: vi.fn() }));
+vi.mock("../../audio/context", () => ({
+  acquireAudio: () => ({ graph, running: true, unlock: async () => {}, release: () => {} }),
+}));
+vi.mock("../../content/game-config", async importOriginal => ({
+  ...await importOriginal<typeof import("../../content/game-config")>(),
+  getExperience: () => ({}),
+  getScene: () => ({
+    logic: { sound: { modules: {}, links: [
+      { from: { at: "screen/2", item: "out" }, to: { at: "page", item: "in" } },
+    ] } },
+  }),
+  getPlugins: () => [],
+}));
 
 it("unlocks sound on a click consumed by editor UI and releases all its listeners", () => {
   const target = document.createElement("div");
@@ -21,4 +40,72 @@ it("unlocks sound on a click consumed by editor UI and releases all its listener
   expect(remove.mock.calls).toEqual(add.mock.calls);
   button.click();
   expect(unlock).toHaveBeenCalledOnce();
+});
+
+
+it("supplies the placed Claw and current camera world poses to the selected renderer", async () => {
+  const axis = new Vector3(0, 0, 1);
+  const turn = new Quaternion().setFromAxisAngle(axis, Math.PI / 2);
+  const anchor = new Group();
+  anchor.matrixAutoUpdate = false;
+  anchor.matrix.compose(new Vector3(1, 2, 3), turn, new Vector3(.2, .2, .2));
+  const claw = new Group();
+  claw.position.set(2, 0, 0);
+  claw.quaternion.copy(turn);
+  anchor.add(claw);
+
+  const cameraRig = new Group();
+  cameraRig.position.set(-2, 0, 3);
+  cameraRig.quaternion.copy(turn);
+  const camera = new PerspectiveCamera();
+  camera.position.set(0, 1, 0);
+  cameraRig.add(camera);
+  let view = { camera } as ArView;
+  const target = { id: "screen" } as Target;
+  const sceneId = "the-switch";
+  const found = new Set([target.id]);
+  const dispose = vi.fn();
+  graph.mockReturnValue({ mute: vi.fn(), dispose });
+  const select = vi.fn((scene: string, address: string) =>
+    scene === sceneId && address === "screen/2" ? vi.fn() : undefined);
+  const sound = new SceneSound({
+    content: {
+      sceneId, targets: [target],
+      anchors: [{ group: anchor, target, entity: { object: anchor, type: "group", nodes: { "2": claw } } }],
+    },
+    get view() { return view; },
+    found, clockHeld: false, running: true,
+    container: document.createElement("div"), asset: () => undefined,
+    passesOf: () => [], soundEnabled: () => true,
+    entityOf: () => ({ type: "group", children: [
+      { type: "group" },
+      { type: "group" },
+      { type: "group", components: [{ type: "sound", module: "librarySampler" }] },
+    ] } as EntityData),
+  }, select);
+
+  sound.openSceneSound(sceneId);
+  await sound.unlockSound();
+  expect(select).toHaveBeenCalledExactlyOnceWith(sceneId, "screen/2");
+  const routes = graph.mock.lastCall![1].spatialAudio as ReadonlyMap<string, SpatialAudioRoute>;
+  const readPoses = routes.get("screen/2")!.readPoses;
+  const initial = readPoses()!;
+  expect(new Vector3(...initial.source.positionMetres).distanceTo(new Vector3(1, 2.4, 3))).toBeLessThan(1e-10);
+  expect(new Vector3(...initial.listener.positionMetres).distanceTo(new Vector3(-3, 0, 3))).toBeLessThan(1e-10);
+  expect(new Quaternion(...initial.source.orientation).angleTo(turn.clone().multiply(turn))).toBeCloseTo(0);
+  expect(new Quaternion(...initial.listener.orientation).angleTo(turn)).toBeCloseTo(0);
+
+  const replacement = new PerspectiveCamera();
+  replacement.position.set(0, 4, 5);
+  view = { camera: replacement } as ArView;
+  anchor.matrix.setPosition(2, 0, -1);
+  const moved = readPoses()!;
+  expect(new Vector3(...moved.source.positionMetres).distanceTo(new Vector3(2, .4, -1))).toBeLessThan(1e-10);
+  expect(moved.listener.positionMetres).toEqual([0, 4, 5]);
+  expect(moved.listener.orientation).toEqual([0, 0, 0, 1]);
+  expect(initial.listener.positionMetres[0]).toBeCloseTo(-3);
+  found.clear();
+  expect(readPoses()).toBeNull();
+  sound.closeScene();
+  expect(dispose).toHaveBeenCalledOnce();
 });

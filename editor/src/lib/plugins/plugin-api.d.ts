@@ -7,6 +7,12 @@ import { AnimationClip, Group, Material, Object3D, PerspectiveCamera, Texture, V
 import { Pass } from 'three/examples/jsm/postprocessing/Pass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 
+/** Channel-preserving sampler output after the voices have been summed and before authored pan. */
+export interface SpatialAudioTap {
+	readonly output: AudioNode;
+	/** Original decoded channel count. Two channels are in L/R order. */
+	readonly channelCount: number;
+}
 declare enum EntryCategory {
 	Glossary = "glossary",
 	Video = "video",
@@ -678,6 +684,8 @@ interface SoundLive {
 interface Runtime {
 	input?: AudioNode;
 	output?: AudioNode;
+	/** A sampler can publish its pre-pan tap once its decoded layout is known, before any voice starts. */
+	onSpatialTap?(ready: (tap: SpatialAudioTap) => void): void;
 	tick?(dt: number): void;
 	/** Optional display telemetry, read on demand and separate from the module's wireable ports. */
 	read?(name: string): number | undefined;

@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { Vector2, Vector3 } from "three";
+import { Quaternion, Vector2, Vector3, type Object3D } from "three";
 import type { EntityData, PassData, SceneInspection, Target } from "../types/index";
 import { contentUrl, getExperience, getPlugins, getScene } from "../content/game-config";
 import type { AssetStore } from "./assets";
@@ -13,10 +13,21 @@ import { resolveSoundPort } from "@shared/types/sound";
 import type { SoundParameterBinding } from "../audio/sound";
 import { acquireAudio, type AudioLease } from "../audio/context";
 import type { SoundInstance } from "../audio/sound";
+import type { SpatialAudioPose, SpatialAudioRendererFactory, SpatialAudioRoute } from "../audio/spatial-audio";
 import { soundHoses } from "./sound-hoses";
 import { hitSoundPore, soundNodes, type SoundNode } from "./sound-nodes";
 import { soundModuleSpec, type SoundData, type SoundEvent } from "@shared/types/sound";
 import { createSoundGesture } from "./sound-gesture";
+
+/** Host opt-in for a placed scene sampler address. Undefined keeps the authored dry output. */
+export type SceneSpatialAudio = (sceneId: string, address: string) => SpatialAudioRendererFactory | undefined;
+
+function worldPose(object: Object3D): SpatialAudioPose {
+  const position = new Vector3(), orientation = new Quaternion();
+  object.updateWorldMatrix(true, false);
+  object.matrixWorld.decompose(position, orientation, new Vector3());
+  return { positionMetres: position.toArray(), orientation: orientation.normalize().toArray() };
+}
 
 interface SoundHost {
   readonly content: SceneContent | null;
@@ -33,7 +44,7 @@ interface SoundHost {
 
 /** Owns the sound graphs, stage gestures and visual feedback for one AR session. */
 export class SceneSound {
-  constructor(private readonly host: SoundHost) {}
+  constructor(private readonly host: SoundHost, private readonly spatialAudio?: SceneSpatialAudio) {}
 
   private audio: AudioLease | undefined;
   private sceneSound: SoundInstance | undefined;
@@ -125,6 +136,25 @@ export class SceneSound {
     return bindings;
   }
 
+  private spatialRoutes(sceneId: string): ReadonlyMap<string, SpatialAudioRoute> | undefined {
+    if (!this.spatialAudio) return;
+    const routes = new Map<string, SpatialAudioRoute>();
+    for (const node of this.audioNodes) {
+      const createRenderer = this.spatialAudio(sceneId, node.address);
+      if (!createRenderer) continue;
+      routes.set(node.address, {
+        createRenderer,
+        readPoses: () => {
+          const listener = this.host.view?.camera;
+          const source = this.host.found.has(node.target) && this.soundObject(node);
+          if (!source || !listener) return null;
+          return { source: worldPose(source), listener: worldPose(listener) };
+        },
+      });
+    }
+    return routes;
+  }
+
   private buildSound(): void {
     const audio = this.audio;
     if (!audio?.running) return;
@@ -145,6 +175,7 @@ export class SceneSound {
         const nodes = new Map(this.audioNodes.map(node => [node.address, node.module]));
         this.sceneSound = audio.graph(this.sceneSoundData, {
           sample, listen, nodes, page: true, parameters: this.pluginInputs(this.sceneSoundData),
+          spatialAudio: this.host.content ? this.spatialRoutes(this.host.content.sceneId) : undefined,
           video: id => {
             const node = this.audioNodes.find(node => node.address === id);
             for (const asset of node?.data.assets ?? []) {

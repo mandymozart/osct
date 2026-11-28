@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { SceneSound } from "./scene-sound";
+import { SceneSound, type SceneSpatialAudio } from "./scene-sound";
 import { Box3, Group, type Matrix4, type Object3D, SRGBColorSpace, type Texture, TextureLoader, Vector3 } from "three";
 import {
   type ArError, ArSceneError, type ArSceneEvents, type ArStatus, type EntityData, ErrorCode, type GraphicsSource, type IArScene, type TextureQuality, type MediaQuality, type PassData, type SceneInspection, ArState, type Target,
@@ -77,6 +77,8 @@ export interface ArSceneOptions {
   subtitleLanguage?: () => string;
   /** The app's sound setting: may videos and sounds play with sound (asked at every start); none = with sound (#290) */
   sound?: () => boolean;
+  /** Optional local renderer selection for a placed scene sampler. */
+  spatialAudio?: SceneSpatialAudio;
   /**
    * Where a rule's `goto` goes (content schema 5.0, #334): the address (`scene:<id>`, `shared/types/address.ts`) – the
    * reader opens the scene through its router, the editor's stage switches or logs. None: a goto only logs a note.
@@ -172,7 +174,7 @@ export class ArScene implements IArScene {
       entityOf: target => this.entityOf(target),
       passesOf: id => this.passesOf(id),
       soundEnabled: () => options.sound?.() !== false,
-    });
+    }, options.spatialAudio);
     setProgressReader(options.progress);
     setNavigator(options.navigate);
     setSceneSource(getScene, getScenes);

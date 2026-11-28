@@ -8,6 +8,12 @@ Sections per version: *Added*, *Changed*, *Fixed*, *Removed* (only those that ap
 1.1.2 are in the git history.
 
 
+## Unreleased
+
+### Added
+
+- Local spatial audio renderer hook for the Claw, with a channel-preserving sampler tap and metre-based source and camera poses (#424).
+
 ## 6.28.5 – 2026-11-27
 
 ### Fixed

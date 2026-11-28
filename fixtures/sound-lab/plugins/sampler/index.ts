@@ -1,4 +1,4 @@
-import type { PluginApi, SoundFactory } from "osct-plugin-api";
+import type { PluginApi, SoundFactory, SpatialAudioTap } from "osct-plugin-api";
 
 const slewTime = .02;
 const smooth = (param: AudioParam, value: number, context: AudioContext) => param.setTargetAtTime(value, context.currentTime, slewTime);
@@ -18,6 +18,12 @@ interface Voice {
 
 const sampler: SoundFactory = ({ context, src, settings, live, sample }) => {
   const output = context.createStereoPanner();
+  const voiceSum = context.createGain();
+  voiceSum.channelCount = 1;
+  voiceSum.channelCountMode = "explicit";
+  voiceSum.channelInterpretation = "discrete";
+  voiceSum.connect(output);
+  let tapReady: ((tap: SpatialAudioTap) => void) | undefined;
   const voices = new Set<Voice>();
   let buffer: AudioBuffer | undefined;
   let reversed: AudioBuffer | undefined;
@@ -31,6 +37,10 @@ const sampler: SoundFactory = ({ context, src, settings, live, sample }) => {
     void sample(file).then(decoded => {
       if (disposed) return;
       buffer = decoded;
+      voiceSum.channelCount = decoded.numberOfChannels;
+      const ready = tapReady;
+      tapReady = undefined;
+      ready?.({ output: voiceSum, channelCount: decoded.numberOfChannels });
       if (triggerPending && !held) {
         triggerPending = false;
         trigger();
@@ -71,7 +81,7 @@ const sampler: SoundFactory = ({ context, src, settings, live, sample }) => {
     voice.readAt = context.currentTime;
     node.playbackRate.value = voice.rate;
     node.connect(gain);
-    gain.connect(output);
+    gain.connect(voiceSum);
     node.onended = () => {
       node.disconnect();
       gain.disconnect();
@@ -103,6 +113,11 @@ const sampler: SoundFactory = ({ context, src, settings, live, sample }) => {
   };
   return {
     output,
+    onSpatialTap(ready) {
+      if (disposed) return;
+      if (buffer) ready({ output: voiceSum, channelCount: buffer.numberOfChannels });
+      else tapReady = ready;
+    },
     read(name) {
       if (name === "reversed") return reverse ? 1 : 0;
       if (name !== "playhead") return;
@@ -159,6 +174,7 @@ const sampler: SoundFactory = ({ context, src, settings, live, sample }) => {
     },
     dispose() {
       disposed = true;
+      tapReady = undefined;
       voices.forEach(stop);
       voices.clear();
       for (const [node, gain] of tails) {
@@ -168,6 +184,7 @@ const sampler: SoundFactory = ({ context, src, settings, live, sample }) => {
         gain.disconnect();
       }
       tails.clear();
+      voiceSum.disconnect();
       output.disconnect();
     },
   };
