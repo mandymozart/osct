@@ -149,15 +149,26 @@ const isVarValue = (value: unknown): value is VarValue =>
   typeof value === "string" || typeof value === "boolean" || (typeof value === "number" && Number.isFinite(value));
 
 /** Deliver an event to every listener (a listener that throws is logged, the others still run) */
-const deliver = (event: string, payload: unknown): void => {
+const deliver = (event: string, payload: unknown, covered?: ReadonlySet<(payload: unknown) => void>): void => {
+  const scheduledListeners = covered ? [...listeners] : undefined;
   observers.forEach(observer => observer(event, payload));
-  [...listeners].filter(l => l.event === event).forEach(({ listener, plugin }) => {
+  (scheduledListeners ?? [...listeners]).filter(l => l.event === event).forEach(({ listener, plugin }) => {
     try {
-      listener(payload);
+      if (!covered?.has(listener)) listener(payload);
     } catch (error) {
       console.error(`[plugins] ${plugin}: the listener for "${event}" failed:`, error);
     }
   });
+};
+
+/** Only scheduled sound subscriptions with a receipt are omitted from this bus delivery. */
+export function validatePredictableEvent(event: string): void {
+  if (isCoreEvent(event) || !EVENT_NAME_PATTERN.test(event)) throw new PluginRuntimeError("Invalid predictable event name");
+}
+
+export const deliverSoundOccurrence = (event: string, payload: unknown, covered: ReadonlySet<(payload: unknown) => void>) => {
+  validatePredictableEvent(event);
+  deliver(event, payload, covered);
 };
 
 const experienceVars = () => progress.variables;

@@ -19,6 +19,7 @@ const lfo: Factory = ({ settings, live }) => {
   let random = Math.random() * 2 - 1;
   let cycle = 0;
   return {
+    oscillatorOutlet: "out" as const,
     tick(dt) {
       const values = live.values;
       phase += values.rate * dt;
@@ -37,9 +38,15 @@ const lfo: Factory = ({ settings, live }) => {
 const gain: Factory = ({ context, live }) => {
   const node = context.createGain();
   node.gain.value = live.values.gain;
+  let driven = false;
   return {
     input: node, output: node,
-    tick: () => smooth(node.gain, live.values.gain, context),
+    modulationParam(item) {
+      if (item !== "gain") return;
+      driven = true;
+      return node.gain;
+    },
+    tick: () => { if (!driven) smooth(node.gain, live.values.gain, context); },
     dispose: () => node.disconnect(),
   };
 };

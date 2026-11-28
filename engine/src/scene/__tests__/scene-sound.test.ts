@@ -9,7 +9,7 @@ import type { ArView } from "../view";
 
 const { graph } = vi.hoisted(() => ({ graph: vi.fn() }));
 vi.mock("../../audio/context", () => ({
-  acquireAudio: () => ({ graph, running: true, graphReady: true, unlock: async () => {}, release: () => {} }),
+  acquireAudio: () => ({ graph, context: { sampleRate: 48000, currentTime: 0 }, running: true, graphReady: true, unlock: async () => {}, release: () => {} }),
 }));
 vi.mock("../../content/game-config", async importOriginal => ({
   ...await importOriginal<typeof import("../../content/game-config")>(),
@@ -49,6 +49,7 @@ it("edits the playing scene or experience graph in place and replaces only a str
   const sceneGraph = instance(), experienceGraph = instance(), replacement = instance();
   const graph = vi.fn().mockReturnValueOnce(experienceGraph).mockReturnValueOnce(sceneGraph).mockReturnValue(replacement);
   const lease = vi.spyOn(audio, "acquireAudio").mockReturnValue({
+    context: { sampleRate: 48000, currentTime: 0 } as AudioContext,
     running: true, graphReady: true, time: 1, unlock: vi.fn(), graph, sample: vi.fn(), play: vi.fn(), release: vi.fn(),
   });
   try {
