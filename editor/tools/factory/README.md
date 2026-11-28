@@ -26,3 +26,5 @@ Run `node editor/tools/factory/sama-fx-proof.mjs <local-samarecordings-checkout>
 `GET /editor/experiences/{experience}/factory/osct/documents` lists installed instruments and presets. Each entry supplies `id`, a typed `ref`, `kind`, `label`, `version`, `bundleVersion`, `author`, `sha256` and `requires`. A preset also has a `target` factory reference.
 
 `GET /editor/experiences/{experience}/factory/osct/documents/{item}?version=N` returns the same fields and the pinned `definition`. The preset definition contains `name`, the typed `instrument` reference and sparse numeric `values`. The instrument uses the portable Library definition. These authenticated endpoints serve authoring. Published editions resolve the document and its dependencies from frozen publication data.
+
+`POST /editor/experiences/{experience}/factory/osct/documents/{instrument}/clone` takes `{ "version": N }` for the open original and returns a new project instrument asset. The new definition keeps the factory provider references it still uses.

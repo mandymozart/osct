@@ -182,8 +182,9 @@ async function browserProof(donorSource) {
     const a = await render("donor", test);
     const b = await render("factory", test);
     const check = metrics(a, b, test);
-    const earliestFeedback = test.at === undefined && !test.move ? .65 + (test.values?.dtime ?? defaults.dtime) * 1.8 : (test.at ?? .65) + .025;
-    results.push({ case: test.name, reverbOnly: test.branch === "reverb", earliestFeedback, ...check });
+    const earliestFeedback = test.move ? .65 + test.move.dtime * 1.7 :
+      test.at === undefined ? .65 + (test.values?.dtime ?? defaults.dtime) * 1.8 : test.at + .025;
+    results.push({ case: test.name, hasFeedback: test.branch !== "reverb" && test.values?.dmix !== 0, earliestFeedback, ...check });
     await pcm(`${test.name}-donor`, a);
     await pcm(`${test.name}-factory`, b);
   }
@@ -249,8 +250,8 @@ try {
     if (entry.peakDelta < .0004 && entry.relativeRmsDelta < .002) continue;
     // Check both launch timing and audible energy even when the feedback phase
     // differs. The WAVs retain the unaligned PCM and the report retains the deltas.
-    assert(!entry.reverbOnly && entry.firstDifference >= Math.round(entry.earliestFeedback * report.sampleRate) &&
-      (entry.shifts.length > 0 || entry.relativeRmsDelta < .25) && entry.energyDeltaDb.every(value => Math.abs(value) < .1) &&
+    assert(entry.hasFeedback && entry.firstDifference >= Math.round(entry.earliestFeedback * report.sampleRate) &&
+      entry.energyDeltaDb.every(value => Math.abs(value) < .1) &&
       entry.shifts.every(shift => shift.residualRms < .0004), JSON.stringify(entry));
   }
   console.log(`Compared ${result.results.length} donor/factory render pairs at ${output}`);

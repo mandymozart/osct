@@ -71,6 +71,13 @@ class ProtectionTest(fixture.FactoryFixture):
         self.assertEqual(chime["target"], instrument["ref"])
         self.assertEqual(chime["definition"]["values"]["synth"], 3)
         self.call("GET", base + "/sama-chime?version=2", status=404)
+        self.call("POST", base + "/sama-instrument/clone", {"version": 2}, status=409)
+        clone_a = self.call("POST", base + "/sama-instrument/clone", {"version": 1}, status=201)["asset"]
+        clone_b = self.call("POST", base + "/sama-instrument/clone", {"version": 1}, status=201)["asset"]
+        self.assertNotEqual(clone_a["id"], clone_b["id"])
+        project = self.call("GET", "one/assets/" + clone_a["id"] + "/instrument")
+        self.assertEqual(project["definition"]["name"], instrument["definition"]["name"] + " copy")
+        self.assertEqual(project["definition"]["graph"], instrument["definition"]["graph"])
 
         listed = self.call("GET", "one/plugins")["plugins"]
         original = next(item for item in listed if item["id"] == "sama-delay")

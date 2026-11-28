@@ -703,6 +703,20 @@ export const listPlugins = (experienceId: string) => api<{ plugins: PluginSummar
 export const cloneFactoryPlugin = (experienceId: string, pluginId: string) =>
   api<{ id: string }>("POST", `/editor/experiences/${encodeURIComponent(experienceId)}/plugins/${encodeURIComponent(pluginId)}/clone`);
 
+export const listFactoryDocuments = (experienceId: string) =>
+  api<{ documents: import("@shared/api/editor").FactoryDocumentSummary[] }>("GET", factoryDocumentsPath(experienceId));
+
+export const getFactoryDocument = <T>(experienceId: string, item: string, version?: number) =>
+  api<import("@shared/api/editor").FactoryDocument<T>>("GET",
+    `${factoryDocumentsPath(experienceId)}/${encodeURIComponent(item)}${version === undefined ? "" : `?version=${version}`}`);
+
+export const cloneFactoryInstrument = (experienceId: string, item: string, version: number) =>
+  api<{ asset: Asset; version: number }>("POST",
+    `${factoryDocumentsPath(experienceId)}/${encodeURIComponent(item)}/clone`, { version });
+
+const factoryDocumentsPath = (experienceId: string) =>
+  `/editor/experiences/${encodeURIComponent(experienceId)}/factory/osct/documents`;
+
 export const getPlugin = (experienceId: string, pluginId: string) =>
   api<{ plugin: PluginSource }>("GET", `/editor/experiences/${encodeURIComponent(experienceId)}/plugins/${encodeURIComponent(pluginId)}`);
 

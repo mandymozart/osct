@@ -307,22 +307,36 @@ final class Assets
             }
             Http::json(200, ['asset' => self::summary($same, count(self::usagesOf($experienceId, $same))), 'converted' => $converted]);
         }
+        $row = self::storeNew($experienceId, $name, $extension, $data, $sha, $user);
+        Http::json(201, ['asset' => self::summary($row, 0), 'converted' => $converted]);
+    }
+
+    public static function cloneFactoryInstrument(string $experience, string $name, string $bytes, array $user, callable $verify): array
+    {
+        self::instrumentDocument($bytes);
+        $row = self::storeNew($experience, self::storedName($name, 'instrument'), 'instrument', $bytes, hash('sha256', $bytes), $user, $verify);
+        return self::summary($row, 0);
+    }
+
+    private static function storeNew(string $experience, string $name, string $extension, string $data, string $sha, array $user, ?callable $verify = null): array
+    {
         $id = Db::uuid();
-        $path = self::path($experienceId, $id, 1, $extension);
+        $path = self::path($experience, $id, 1, $extension);
         $store = ContentStore::assets();
-        // The URL before the file: a refusal there (no APP_URL) leaves nothing behind
+        // Resolve the URL first. A configuration refusal leaves no file behind.
         $url = self::url($store, $path);
         [$width, $height, $duration] = self::dimensions($data, $extension);
         $now = Editor::nowMs();
         $row = [
-            'id' => $id, 'experience_id' => $experienceId, 'name' => $name, 'kind' => self::KINDS[$extension], 'mime' => self::MIMES[$extension],
+            'id' => $id, 'experience_id' => $experience, 'name' => $name, 'kind' => self::KINDS[$extension], 'mime' => self::MIMES[$extension],
             'size' => strlen($data), 'sha256' => $sha, 'width' => $width, 'height' => $height, 'duration_ms' => $duration, 'version' => 1,
             'path' => $path, 'url' => $url, 'status' => 'active', 'created_by' => $user['id'], 'created_at' => $now, 'updated_at' => $now,
         ];
         // The file first, then its rows in one transaction; rows that cannot be written take the file with them (no orphan)
         $store->put($path, $data, self::MIMES[$extension]);
         try {
-            Db::transaction(function () use ($row, $user, $now) {
+            Db::transaction(function () use ($row, $user, $now, $verify) {
+                if ($verify) $verify();
                 Db::run('INSERT INTO assets (id, experience_id, name, kind, mime, size, sha256, width, height, duration_ms, version, path, url, status, created_by, created_at, updated_at)
                          VALUES (:id, :experience_id, :name, :kind, :mime, :size, :sha256, :width, :height, :duration_ms, :version, :path, :url, :status, :created_by, :created_at, :updated_at)', $row);
                 Db::run('INSERT INTO asset_versions (id, asset_id, version, path, url, size, sha256, mime, created_by, created_at) VALUES (:id, :asset, 1, :path, :url, :size, :sha, :mime, :by, :at)',
@@ -332,7 +346,7 @@ final class Assets
             self::deleteFile($store, $path);
             throw $error;
         }
-        Http::json(201, ['asset' => self::summary($row, 0), 'converted' => $converted]);
+        return $row;
     }
 
     /**
@@ -447,7 +461,7 @@ final class Assets
         return [$name, $extension, $data];
     }
 
-    private static function instrumentDocument(string $data): stdClass
+    public static function instrumentDocument(string $data): stdClass
     {
         $value = json_decode($data);
         $fail = static fn(string $path, string $message) => throw new ApiError(400, 'invalid-instrument', "instrument.$path: $message");

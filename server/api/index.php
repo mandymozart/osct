@@ -120,7 +120,7 @@ declare(strict_types=1);
  * (ApiTokens). docs/server.md "Sessions, cookies and CSRF".
  */
 
-foreach (['Version', 'Config', 'Paths', 'Db', 'Http', 'Mailer', 'Smtp', 'LoginMail', 'Auth', 'ApiTokens', 'Passwords', 'Users', 'Progress', 'Roles', 'Admin', 'Editor', 'Migration4', 'Migration5', 'Migration6', 'Logic', 'Confirmation', 'Removal', 'Experiences', 'ExperienceTexts', 'Landing', 'ContentVersion', 'ContentStore', 'Assets', 'Subtitles', 'VideoInfo', 'Images', 'Plugins', 'FactoryInstaller', 'FactoryPlugins', 'Scenes', 'AssetNames', 'Reverts', 'SurfaceReferences', 'Arrivals', 'Export', 'ExportArchive', 'PublishJob', 'Deliveries', 'ReaderManifest', 'Versions'] as $class) {
+foreach (['Version', 'Config', 'Paths', 'Db', 'Http', 'Mailer', 'Smtp', 'LoginMail', 'Auth', 'ApiTokens', 'Passwords', 'Users', 'Progress', 'Roles', 'Admin', 'Editor', 'Migration4', 'Migration5', 'Migration6', 'Logic', 'Confirmation', 'Removal', 'Experiences', 'ExperienceTexts', 'Landing', 'ContentVersion', 'ContentStore', 'Assets', 'Subtitles', 'VideoInfo', 'Images', 'Plugins', 'FactoryInstaller', 'FactoryPlugins', 'FactoryDocuments', 'Scenes', 'AssetNames', 'Reverts', 'SurfaceReferences', 'Arrivals', 'Export', 'ExportArchive', 'PublishJob', 'Deliveries', 'ReaderManifest', 'Versions'] as $class) {
     require __DIR__ . "/src/$class.php";
 }
 
@@ -253,6 +253,7 @@ try {
         (bool) preg_match("#^GET /editor/experiences/($id)/plugins$#", $route, $match) => Plugins::list($match[1]),
         (bool) preg_match("#^GET /editor/experiences/($id)/factory/(osct)/documents$#", $route, $match) => FactoryDocuments::list($match[1], $match[2]),
         (bool) preg_match("#^GET /editor/experiences/($id)/factory/(osct)/documents/($id)$#", $route, $match) => FactoryDocuments::get($match[1], $match[2], $match[3]),
+        (bool) preg_match("#^POST /editor/experiences/($id)/factory/(osct)/documents/($id)/clone$#", $route, $match) => FactoryDocuments::cloneInstrument($match[1], $match[2], $match[3]),
         (bool) preg_match("#^POST /editor/experiences/($id)/plugins$#", $route, $match) => Plugins::upload($match[1]),
         (bool) preg_match("#^POST /editor/experiences/($id)/plugins/($id)/clone$#", $route, $match) => FactoryPlugins::makeClone($match[1], $match[2]),
         (bool) preg_match("#^PUT /editor/experiences/($id)/plugins/($id)/file$#", $route, $match) => Plugins::replaceFile($match[1], $match[2]),

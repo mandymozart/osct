@@ -846,6 +846,29 @@ export interface AssetUsages {
   asset: Asset;
 }
 
+export interface FactoryDocumentRef {
+  kind: "factory";
+  bundle: "osct";
+  item: string;
+}
+
+interface FactoryDocumentCommon {
+  id: string;
+  ref: FactoryDocumentRef;
+  label: string;
+  version: number;
+  bundleVersion: string;
+  author: string | null;
+  sha256: string;
+  requires: FactoryDocumentRef[];
+}
+
+export type FactoryDocumentSummary = FactoryDocumentCommon & (
+  { kind: "instrument" } | { kind: "preset"; target: FactoryDocumentRef }
+);
+
+export type FactoryDocument<T> = FactoryDocumentSummary & { definition: T };
+
 // ── Plugin sources (the Code tab) ────────────────────────────────────────────────────────────────────
 
 /** A plugin source in the list (`GET /editor/experiences/{id}/plugins`) */

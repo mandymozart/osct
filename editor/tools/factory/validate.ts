@@ -3,7 +3,8 @@ import { lstat, readFile, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import ts from "typescript";
-import { SOUND_MODULES, soundProblems, soundSpecProblems, withSoundSpecs, type SoundModuleSpec } from "../../../shared/types/sound";
+import { SOUND_MODULES, soundSpecProblems, withSoundSpecs, type SoundModuleSpec } from "../../../shared/types/sound";
+import { instrumentProblems } from "../../../shared/api/instruments";
 import { PLUGIN_ID_PATTERN } from "../../../shared/types/plugins";
 import { transpilePlugin } from "../../src/lib/plugins/compile";
 
@@ -172,7 +173,7 @@ function verifyDocuments(instruments: FactoryDocument[], presets: FactoryDocumen
   if (!object(definition) || definition.name !== instrument.label || !object(definition.graph) ||
       !object(definition.graph.modules) || !object(definition.controls)) throw new Error(`Invalid definition: ${instrument.entry}`);
   const providerSpec = new Map(plugins.map(plugin => [plugin.type, plugin.spec]));
-  const problems = withSoundSpecs(providerSpec, [], () => soundProblems(definition.graph, instrument.entry));
+  const problems = withSoundSpecs(providerSpec, [], () => instrumentProblems(definition, instrument.entry));
   if (problems.length) throw new Error(problems.join("\n"));
   const providerItem = new Map(plugins.map(plugin => [plugin.type, plugin.id]));
   const dependencies = new Set(Object.values(definition.graph.modules).flatMap(module => {

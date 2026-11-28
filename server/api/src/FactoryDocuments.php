@@ -37,6 +37,7 @@ final class FactoryDocuments
                     $references[$reference] = true;
                 }
                 if ($kind === 'instrument') {
+                    Assets::instrumentDocument($bytes);
                     if (!(($value->graph->modules ?? null) instanceof stdClass) || !(($value->controls ?? null) instanceof stdClass)) {
                         throw new RuntimeException("Invalid factory graph in $item->entry.");
                     }
@@ -194,5 +195,40 @@ final class FactoryDocuments
             throw new ApiError(400, 'factory-document-revision', 'Send a positive document version.');
         }
         Http::json(200, self::resolve($experience, $bundle, $id, $revision === null ? null : (int)$revision));
+    }
+
+    public static function instrumentDefinition(string $experience, string $bundle, string $id, int $version): ?stdClass
+    {
+        try {
+            $receipt = self::resolve($experience, $bundle, $id, $version);
+        } catch (ApiError $error) {
+            if ($error->status === 404) return null;
+            throw $error;
+        }
+        return $receipt['kind'] === 'instrument' ? $receipt['definition'] : null;
+    }
+
+    public static function cloneInstrument(string $experience, string $bundle, string $id): never
+    {
+        $user = Editor::user();
+        Experiences::exists($experience);
+        $body = Http::bodyObject();
+        $version = $body->version ?? null;
+        if (!is_int($version) || $version < 1) throw new ApiError(400, 'factory-document-revision', 'Send the instrument version to clone.');
+        $document = self::resolve($experience, $bundle, $id);
+        if ($document['version'] !== $version) throw new ApiError(409, 'factory-document-revision', 'Reopen the changed instrument before cloning.');
+        if ($document['kind'] !== 'instrument') throw new ApiError(409, 'factory-instrument-required', 'Select an instrument to clone.');
+        $definition = $document['definition'];
+        $definition->name = mb_substr($definition->name, 0, 90) . ' copy';
+        $asset = Assets::cloneFactoryInstrument($experience, $definition->name . '.instrument', Editor::encode($definition), $user,
+            static function () use ($experience, $bundle, $id, $version, $document): void {
+                FactoryPlugins::lock($experience);
+                $current = self::resolve($experience, $bundle, $id);
+                if ($current['version'] !== $version || $current['sha256'] !== $document['sha256']) {
+                    throw new ApiError(409, 'factory-document-revision', 'The factory instrument changed.');
+                }
+                Experiences::touchExperience($experience);
+            });
+        Http::json(201, ['asset' => $asset, 'origin' => $document['ref'], 'version' => 1]);
     }
 }
