@@ -14,6 +14,11 @@ Sections per version: *Added*, *Changed*, *Fixed*, *Removed* (only those that ap
 
 - Stick cards in Logic have an XY pad beside the knobs. Drag or tap to set both axes, and follow their effective positions as the patch modulates them (#456).
 
+### Fixed
+
+- Firing a stage event shows its status over the Logic canvas, keeping the graph in place (#454).
+- Delete removes a selected standalone sound card and its incident wires, including a Stick just added to the graph (#455).
+
 ## 6.28.5 – 2026-11-27
 
 ### Fixed
