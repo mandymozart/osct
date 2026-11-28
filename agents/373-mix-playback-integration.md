@@ -128,3 +128,8 @@ Use the [#387 device handoff](https://github.com/mandymozart/osct/issues/387#iss
 | --- | --- | --- | --- |
 | Galaxy S22 | Pending final integrated Tokyo candidate and handset URL | Pending device appointment and printed target | Pending |
 | iPhone Safari | Pending final integrated Tokyo candidate and handset-reachable HTTPS URL | Pending device appointment and printed target | Pending |
+### Combined suite replay
+
+Product merge `9fadae8b` passed reader TypeScript and 1,412 tests, editor Svelte/TypeScript and 1,297 tests, plugin API declaration freshness, and scripts TypeScript and all 238 tests. The scripts replay limited Vitest to three workers. Its earlier 237/238 export-hash result remains recorded above. Logs are under `var/proof-373/` in the integration checkout.
+
+The four original #450 onset PCM files independently matched their recorded SHA-256 and the first/last nonzero frames at a 10⁻⁶ threshold. Both providers were 3073–3727 on the standalone route and 3585–11743 on the wired fallback. Readback and ordinary-delivery logs agree with the source handoff. The combined copy and derived scorer output live under `var/proof-373/450/`. [Integrated verification request](https://github.com/mandymozart/osct/issues/373#issuecomment-7240684809)
