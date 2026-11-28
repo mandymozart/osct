@@ -1,0 +1,192 @@
+import { Quaternion, Vector3 } from "three";
+import type { SpatialAudioPoses, SpatialAudioRendererFactory } from "./spatial-audio";
+
+export type ClawOutputMode = "speakers" | "headphones";
+
+export interface ClawSpatialAudio {
+  readonly createRenderer: SpatialAudioRendererFactory;
+  setWidthMetres(widthMetres: number): void;
+  setMode(mode: ClawOutputMode): void;
+}
+
+const fadeSeconds = .05;
+const refDistance = .25;
+const warmups = new WeakMap<AudioContext, Promise<boolean>>();
+
+function hrtfLatency(sampleRate: number): number {
+  // The native FFT convolver delays by one analysis block. The HRTF's
+  // separate per-ear delays are part of the spatial response.
+  const resampledFrames = 256 * sampleRate / 44100;
+  return 2 ** Math.floor(Math.log2(resampledFrames)) / sampleRate;
+}
+
+function warmHrtf(context: AudioContext): Promise<boolean> {
+  let ready = warmups.get(context);
+  if (!ready) {
+    // Blink shares its HRTF database by sample rate. Offline rendering waits
+    // for the loader, while a live panner can temporarily pass input through.
+    ready = (async () => {
+      const offline = new OfflineAudioContext(2, 128, context.sampleRate);
+      const signal = offline.createConstantSource();
+      const panner = offline.createPanner();
+      panner.panningModel = "HRTF";
+      signal.connect(panner).connect(offline.destination);
+      signal.start();
+      await offline.startRendering();
+      return true;
+    })().catch(error => {
+      console.warn("[sound] Claw headphones unavailable", error);
+      return false;
+    });
+    warmups.set(context, ready);
+  }
+  return ready;
+}
+
+function panner(context: AudioContext, mode: PanningModelType): PannerNode {
+  const node = context.createPanner();
+  node.channelCount = 1;
+  node.channelCountMode = "explicit";
+  node.panningModel = mode;
+  node.distanceModel = "inverse";
+  node.refDistance = refDistance;
+  node.rolloffFactor = 1;
+  return node;
+}
+
+/** Controls a host-selected Claw route without replacing its sampler or audio wires. */
+export function createClawSpatialAudio({
+  widthMetres = 0,
+  mode = "speakers",
+}: { widthMetres?: number; mode?: ClawOutputMode } = {}): ClawSpatialAudio {
+  const renderers = new Set<(change: "width" | "mode") => void>();
+  widthMetres = Number.isFinite(widthMetres) ? Math.max(0, widthMetres) : 0;
+
+  return {
+    setWidthMetres(value) {
+      if (!Number.isFinite(value)) return;
+      const width = Math.max(0, value);
+      if (width === widthMetres) return;
+      widthMetres = width;
+      for (const update of renderers) update("width");
+    },
+    setMode(value) {
+      if (value === mode) return;
+      mode = value;
+      for (const update of renderers) update("mode");
+    },
+    createRenderer(context, tap) {
+      if (tap.channelCount !== 1 && tap.channelCount !== 2) {
+        throw new RangeError("Claw spatial audio requires a mono or stereo sampler tap");
+      }
+
+      const stereo = tap.channelCount === 2;
+      const splitter = stereo ? context.createChannelSplitter(2) : undefined;
+      const speakerDelay = context.createDelay();
+      speakerDelay.delayTime.value = hrtfLatency(context.sampleRate);
+      const speakerReturn = context.createGain();
+      const headphoneReturn = context.createGain();
+      const output = context.createGain();
+      output.gain.value = 0;
+
+      // An offline context waits for HRTF on its render thread.
+      let warmed = "startRendering" in context;
+      let activeMode: ClawOutputMode = warmed ? mode : "speakers";
+      speakerReturn.gain.setValueAtTime(activeMode === "speakers" ? 1 : 0, context.currentTime);
+      headphoneReturn.gain.setValueAtTime(activeMode === "headphones" ? 1 : 0, context.currentTime);
+      speakerDelay.connect(speakerReturn).connect(output);
+      headphoneReturn.connect(output);
+
+      const emitters = Array.from({ length: tap.channelCount }, (_, channel) => {
+        const input = context.createGain();
+        input.channelCount = 1;
+        input.channelCountMode = "explicit";
+        input.channelInterpretation = "discrete";
+        input.gain.value = stereo ? .5 : 1;
+        const speakers = panner(context, "equalpower");
+        const headphones = panner(context, "HRTF");
+        input.connect(speakers).connect(speakerDelay);
+        input.connect(headphones).connect(headphoneReturn);
+        splitter?.connect(input, channel);
+        return { input, speakers, headphones };
+      });
+      const inlet = splitter ?? emitters[0].input;
+      tap.output.connect(inlet);
+
+      let poses: SpatialAudioPoses | null = null;
+      let disposed = false;
+      const listenerSpace = new Quaternion();
+      const sourceRotation = new Quaternion();
+      const centre = new Vector3();
+      const halfWidth = new Vector3();
+      const position = new Vector3();
+
+      function placeEmitters() {
+        if (!poses) return;
+        const { source, listener } = poses;
+        // Use camera-relative coordinates without modifying the shared AudioListener.
+        listenerSpace.fromArray(listener.orientation).invert();
+        centre.fromArray(source.positionMetres).sub(position.fromArray(listener.positionMetres)).applyQuaternion(listenerSpace);
+        sourceRotation.fromArray(source.orientation);
+        halfWidth.set(stereo ? widthMetres / 2 : 0, 0, 0).applyQuaternion(sourceRotation).applyQuaternion(listenerSpace);
+        emitters.forEach(({ speakers, headphones }, channel) => {
+          position.copy(centre).addScaledVector(halfWidth, channel === 0 ? -1 : 1);
+          for (const node of [speakers, headphones]) {
+            node.positionX.value = position.x;
+            node.positionY.value = position.y;
+            node.positionZ.value = position.z;
+          }
+        });
+      }
+
+      function switchMode() {
+        if (!warmed || activeMode === mode) return;
+        activeMode = mode;
+        const now = context.currentTime;
+        const speakerWeight = mode === "speakers" ? 1 : 0;
+        for (const [param, target] of [[speakerReturn.gain, speakerWeight], [headphoneReturn.gain, 1 - speakerWeight]] as const) {
+          param.cancelAndHoldAtTime(now);
+          param.linearRampToValueAtTime(target, now + fadeSeconds);
+        }
+      }
+
+      const update = (change: "width" | "mode") => {
+        if (change === "width") placeEmitters();
+        else switchMode();
+      };
+      renderers.add(update);
+      if (!warmed) void warmHrtf(context).then(ready => {
+        if (disposed) return;
+        warmed = ready;
+        switchMode();
+      });
+
+      return {
+        output,
+        updatePoses(next) {
+          if (disposed) return;
+          const available = poses !== null;
+          poses = next;
+          placeEmitters();
+          if (available !== (next !== null)) output.gain.value = next ? 1 : 0;
+        },
+        dispose() {
+          if (disposed) return;
+          disposed = true;
+          renderers.delete(update);
+          tap.output.disconnect(inlet);
+          splitter?.disconnect();
+          for (const { input, speakers, headphones } of emitters) {
+            input.disconnect();
+            speakers.disconnect();
+            headphones.disconnect();
+          }
+          speakerDelay.disconnect();
+          speakerReturn.disconnect();
+          headphoneReturn.disconnect();
+          output.disconnect();
+        },
+      };
+    },
+  };
+}

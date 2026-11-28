@@ -13,6 +13,7 @@ Sections per version: *Added*, *Changed*, *Fixed*, *Removed* (only those that ap
 ### Added
 
 - Local spatial audio renderer hook for the Claw, with a channel-preserving sampler tap and metre-based source and camera poses (#424).
+- Local Claw speaker and headphone rendering with adjustable stereo Width and a live output-mode crossfade (#425).
 
 ## 6.28.5 – 2026-11-27
 
