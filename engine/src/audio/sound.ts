@@ -4,6 +4,8 @@ import {
 
 import type { Runtime, Factory, Values, SoundLive } from "./runtime";
 import { builtins, masters } from "./modules";
+import type { BusChannel, BusSendTap } from "./bus-channel";
+import { busAddress, resolveBusEligibility, type BusAddress, type BusRoute, type BusScope } from "./bus-routing";
 import { controlMapping, modulatedValue } from "./control-mapping";
 export { inletValue } from "./control-mapping";
 import { smooth } from "./parameters";
@@ -27,6 +29,11 @@ export interface SoundParameterBinding {
   update(values: Record<string, number>): void;
 }
 
+export interface SoundBusSend extends BusRoute {
+  readonly tap: BusSendTap;
+  readonly amount: number;
+}
+
 export interface SoundOptions {
   context: AudioContext;
   parameters?: ReadonlyMap<string, SoundParameterBinding>;
@@ -35,10 +42,14 @@ export interface SoundOptions {
   sample: (url: string) => Promise<AudioBuffer>;
   listen?: (event: SoundEvent, fire: () => void) => () => void;
   page?: boolean;
+  busScope?: BusScope;
+  busSends?: readonly SoundBusSend[];
 }
 
 export interface SoundInstance {
   readonly live: ReadonlyMap<string, SoundLive>;
+  busEligible(address: BusAddress): boolean | undefined;
+  readonly unresolvedBusSends: readonly SoundBusSend[];
   tick(dt: number): void;
   read(at: string, item: string, samples?: Float32Array<ArrayBuffer>): number | undefined;
   base(at: string, item: string): number | undefined;
@@ -54,6 +65,21 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
   const { context } = options;
   const modules = new Map<string, { spec: SoundModuleSpec; runtime: Runtime; settings: Values; live: SoundLive }>();
   const live = new Map<string, SoundLive>();
+  const channels = new Map<BusAddress, { channel: BusChannel; settings: Values }>();
+  const busScope = options.busScope ?? { experienceId: "" };
+  const addressOf = (id: string) => busAddress(busScope, id);
+  const routes: BusRoute[] = [];
+  const unresolvedBusSends: SoundBusSend[] = [];
+  let eligibility: ReadonlyMap<BusAddress, boolean> = new Map();
+  function updateBusEligibility(immediate = false): void {
+    const nodes = Array.from(modules.keys(), id => {
+      const address = addressOf(id);
+      const settings = channels.get(address)?.settings;
+      return { address, solo: settings?.solo === true, mute: settings?.mute === true };
+    });
+    eligibility = resolveBusEligibility(nodes, routes);
+    for (const [address, { channel }] of channels) channel.setEligible(eligibility.get(address) === true, immediate);
+  }
   const cleanup: (() => void)[] = [];
   const inlets = new Map<string, Map<string, { item: InterfaceItem; sum: number }>>();
   const controls: (() => void)[] = [];
@@ -90,6 +116,7 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
     cleanup.reverse().forEach(release => release());
     modules.clear();
     live.clear();
+    channels.clear();
   };
   try {
     const data = new Map([...Object.entries(sound.modules), ...options.nodes ?? []]);
@@ -104,7 +131,11 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
         .filter(([, item]) => item.signal === "control")
         .map(([name, item]) => [name, settings[name] ?? item.default ?? 0])) as Record<string, number>;
       const state = { values, fired: {} };
-      const runtime = factory({ context, id, src: module.src, settings, live: state, sample: options.sample, video: () => options.video?.(id) });
+      const factoryOptions = { context, id, src: module.src, settings, live: state, sample: options.sample,
+        video: () => options.video?.(id) };
+      const channel = factory === builtins.bus ? builtins.bus(factoryOptions) : undefined;
+      const runtime = channel ?? factory(factoryOptions);
+      if (channel) channels.set(addressOf(id), { channel, settings });
       cleanup.push(() => runtime.dispose());
       modules.set(id, { spec, runtime, live: state, settings });
       live.set(id, state);
@@ -135,7 +166,11 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
     sessionOutput.connect(modules.get("master")!.runtime.input!);
     if (!sound.links.some(link => "item" in link.from && link.from.at === "page" &&
       link.from.item === "out" && link.to.at === "master" && link.to.item === "in")) {
-      modules.get("page")?.runtime.output?.connect(sessionOutput);
+      const pageOut = modules.get("page")?.runtime.output;
+      if (pageOut) {
+        pageOut.connect(sessionOutput);
+        routes.push({ from: addressOf("page"), to: addressOf("master") });
+      }
     }
     const occupied = new Set<string>();
     for (const link of sound.links) {
@@ -157,6 +192,7 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
         if (!source || outlet?.direction !== "out" || outlet.signal !== inlet.signal) continue;
         if (inlet.signal === "audio" && source.runtime.output && target.runtime.input) {
           source.runtime.output.connect(to.at === "master" ? sessionOutput : target.runtime.input);
+          routes.push({ from: addressOf(from.at), to: addressOf(to.at) });
         }
         if (inlet.signal === "control") {
           const dest = inlets.get(to.at)!.get(to.item)!;
@@ -166,12 +202,25 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
       }
       occupied.add(key);
     }
+    for (const send of options.busSends ?? []) {
+      const source = channels.get(send.from)?.channel;
+      const target = channels.get(send.to)?.channel;
+      if (!source || !target) {
+        unresolvedBusSends.push(send);
+        continue;
+      }
+      cleanup.push(source.connectSend(send.tap, target.input, send.amount));
+      if (send.amount > 0) routes.push(send);
+    }
+    updateBusEligibility(true);
   } catch (error) {
     dispose();
     throw error;
   }
   return {
     live, hold, resume, fire, dispose,
+    unresolvedBusSends,
+    busEligible: address => channels.has(address) ? eligibility.get(address) : undefined,
     read(at, item, samples) {
       const module = modules.get(at);
       if (!module) return;
@@ -204,8 +253,12 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
     tune(at, values, removed) {
       const module = modules.get(at);
       if (!module) return;
+      const { mute, solo } = module.settings;
       for (const key of removed ?? []) delete module.settings[key];
       Object.assign(module.settings, values);
+      if (module.spec === SOUND_MODULES.bus && (mute !== module.settings.mute || solo !== module.settings.solo)) {
+        updateBusEligibility();
+      }
     },
     mute(next) {
       if (disposed || next === muted) return;

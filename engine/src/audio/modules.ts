@@ -1,6 +1,7 @@
 import type { Factory } from "./runtime";
 import { clamp, smooth } from "./parameters";
 import { sampler } from "./sampler";
+import { createBusChannel } from "./bus-channel";
 
 export function lfoWave(shape: unknown, phase: number, random: number): number {
   const cycle = ((phase % 1) + 1) % 1;
@@ -129,4 +130,6 @@ const stick: Factory = ({ live }) => ({
   dispose() {},
 });
 
-export const builtins = { macro, stick, lfo, sampler, video, follower, vca: gain, bus: gain, master };
+const bus = ({ context, settings, live }: Parameters<Factory>[0]) => createBusChannel(context, settings, live);
+
+export const builtins = { macro, stick, lfo, sampler, video, follower, vca: gain, bus, master };
