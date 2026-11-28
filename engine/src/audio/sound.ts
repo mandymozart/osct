@@ -198,9 +198,10 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
         }
       };
       cleanup.push(release);
-      modules.get(at)!.runtime.onSpatialTap!(tap => {
+      const source = modules.get(at)!.runtime;
+      source.onSpatialTap!(tap => {
         if (disposed || renderer) return;
-        const active = route.createRenderer(context, tap);
+        const active = route.createRenderer(context, tap, source.output!);
         renderer = active;
         const update = () => active.updatePoses(route.readPoses());
         try {

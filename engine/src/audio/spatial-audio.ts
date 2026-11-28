@@ -26,7 +26,8 @@ export interface ISpatialAudioRenderer {
   dispose(): void;
 }
 
-export type SpatialAudioRendererFactory = (context: AudioContext, tap: SpatialAudioTap) => ISpatialAudioRenderer;
+/** The dry output is available to hosts that compare the rendered return with the authored pan. */
+export type SpatialAudioRendererFactory = (context: AudioContext, tap: SpatialAudioTap, dryOutput?: AudioNode) => ISpatialAudioRenderer;
 
 export interface SpatialAudioRoute {
   readonly createRenderer: SpatialAudioRendererFactory;

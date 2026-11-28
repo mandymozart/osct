@@ -1,12 +1,13 @@
 import { Quaternion, Vector3 } from "three";
-import type { SpatialAudioPoses, SpatialAudioRendererFactory } from "./spatial-audio";
+import type { ISpatialAudioRenderer, SpatialAudioPoses, SpatialAudioTap } from "./spatial-audio";
 
 export type ClawOutputMode = "speakers" | "headphones";
 
 export interface ClawSpatialAudio {
-  readonly createRenderer: SpatialAudioRendererFactory;
+  readonly createRenderer: (context: AudioContext, tap: SpatialAudioTap) => ISpatialAudioRenderer;
   setWidthMetres(widthMetres: number): void;
   setMode(mode: ClawOutputMode): void;
+  setDistance(referenceMetres: number, rolloff: number): void;
 }
 
 const fadeSeconds = .05;
@@ -88,7 +89,9 @@ export function createClawSpatialAudio({
   widthMetres = 0,
   mode = "speakers",
 }: { widthMetres?: number; mode?: ClawOutputMode } = {}): ClawSpatialAudio {
-  const renderers = new Set<(change: "width" | "mode") => void>();
+  const renderers = new Set<(change: "width" | "mode" | "distance") => void>();
+  let referenceMetres = refDistance;
+  let rolloff = 1;
   widthMetres = Number.isFinite(widthMetres) ? Math.max(0, widthMetres) : 0;
 
   return {
@@ -103,6 +106,12 @@ export function createClawSpatialAudio({
       if (value === mode) return;
       mode = value;
       for (const update of renderers) update("mode");
+    },
+    setDistance(reference, factor) {
+      if (!Number.isFinite(reference) || reference <= 0 || !Number.isFinite(factor) || factor < 0) return;
+      referenceMetres = reference;
+      rolloff = factor;
+      for (const update of renderers) update("distance");
     },
     createRenderer(context, tap) {
       if (tap.channelCount !== 1 && tap.channelCount !== 2) {
@@ -145,6 +154,15 @@ export function createClawSpatialAudio({
         splitter?.connect(input, channel);
         return { input, speakers, headphones };
       });
+      function updateDistance() {
+        for (const { speakers, headphones } of emitters) {
+          for (const node of [speakers, headphones]) {
+            node.refDistance = referenceMetres;
+            node.rolloffFactor = rolloff;
+          }
+        }
+      }
+      updateDistance();
       const inlet = splitter ?? emitters[0].input;
       tap.output.connect(inlet);
 
@@ -193,9 +211,10 @@ export function createClawSpatialAudio({
         }
       }
 
-      const update = (change: "width" | "mode") => {
+      const update = (change: "width" | "mode" | "distance") => {
         if (change === "width") placeEmitters();
-        else switchMode();
+        else if (change === "mode") switchMode();
+        else updateDistance();
       };
       renderers.add(update);
       if (!offline) void warmHrtf(context).then(ready => {

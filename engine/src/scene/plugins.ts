@@ -941,3 +941,4 @@ export const resetPlugins = (): void => {
   revision += 1;
 };
 export type { SoundFactory } from "../audio/runtime";
+export type { SpatialAudioTap } from "../audio/spatial-audio";

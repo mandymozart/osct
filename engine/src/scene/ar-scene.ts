@@ -773,6 +773,7 @@ export class ArScene implements IArScene {
       nodeTimeline: (targetId, path) => this.content?.anchors.find(a => a.target.id === targetId)?.entity?.timelines?.[path.join(".")] ?? null,
       hitTest: (clientX, clientY) => this.hitTest(clientX, clientY),
       tap: targetId => this.tapTarget(targetId),
+      unlockSound: () => this.sound.unlockSound(),
       fireSound: this.sound.fire,
       soundValue: this.sound.read,
     };

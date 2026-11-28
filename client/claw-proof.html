@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>The switch · Claw proof</title>
+  <script type="module" src="/src/claw-proof/main.ts"></script>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>The switch</h1>
+      <p>Claw spatial audio proof</p>
+    </header>
+    <div id="stage" aria-label="The switch scene"></div>
+    <section class="controls" data-app-ui aria-label="Claw controls">
+      <div class="actions">
+        <button id="start" disabled>Start proof</button>
+        <button id="trigger" disabled>Trigger Claw</button>
+        <button id="video" disabled>Pause / play video</button>
+        <label class="check"><input id="sounds" type="checkbox" checked> Sounds</label>
+      </div>
+      <p id="status" role="status">Loading the local scene…</p>
+      <div class="choices">
+        <label>Cue
+          <select id="source">
+            <option value="mono">Mono</option>
+            <option value="stereo">Stereo · left click / right scrape</option>
+          </select>
+        </label>
+        <label>Playback
+          <select id="route"><option value="spatial">Spatial</option><option value="dry">Dry</option></select>
+        </label>
+        <label>Output
+          <select id="mode"><option value="speakers">Speakers</option><option value="headphones">Headphones</option></select>
+        </label>
+      </div>
+      <div class="knobs">
+        <label>Width <span class="dial"><input id="width" type="range" min="0" max="60" value="20"></span><output for="width"></output></label>
+        <label>Distance <span class="dial"><input id="distance" type="range" min="10" max="100" value="25"></span><output for="distance"></output></label>
+        <label>Rolloff <span class="dial"><input id="rolloff" type="range" min="0" max="3" step="0.1" value="1"></span><output for="rolloff"></output></label>
+        <label>Muffle <span class="dial"><input id="muffle" type="range" min="0" max="100" value="0"></span><output for="muffle"></output></label>
+      </div>
+      <div id="simulation" class="actions">
+        <label>Simulated camera
+          <select id="pose">
+            <option value="centre">Centre · 25 cm</option>
+            <option value="left">Left</option><option value="right">Right</option><option value="far">Centre · 50 cm</option>
+          </select>
+        </label>
+        <label class="check"><input id="tracking" type="checkbox" checked> Target in view</label>
+      </div>
+      <a id="tracker-link" href="?tracking=camera">Use device camera</a>
+    </section>
+  </main>
+</body>
+</html>
