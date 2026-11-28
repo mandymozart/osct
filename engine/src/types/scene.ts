@@ -89,7 +89,7 @@ export interface IArScene {
   readonly status: ArStatus;
   readonly sceneId: string | null;
   /** Build the scene for a scene (camera stays as wanted by `setState`) */
-  load(sceneId: string): Promise<void>;
+  load(sceneId: string, visitGeneration?: number): Promise<void>;
   /** RUNNING = camera + tracking, PAUSED = frozen frame, stream kept, STOPPED = camera released */
   setState(state: ArState): Promise<void>;
   /** Play the discovery animation on a found target's entity (first find = unlock) */

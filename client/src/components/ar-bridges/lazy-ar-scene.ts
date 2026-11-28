@@ -50,6 +50,7 @@ export class LazyArScene implements IArScene {
   private arScene: IArScene | null = null;
   private creating: Promise<IArScene> | null = null;
   private wantedScene: string | null = null;
+  private visitGeneration?: number;
   private wantedState: ArState = ArState.STOPPED;
   private disposed = false;
 
@@ -89,9 +90,10 @@ export class LazyArScene implements IArScene {
     );
   }
 
-  async load(sceneId: string): Promise<void> {
+  async load(sceneId: string, visitGeneration?: number): Promise<void> {
     this.wantedScene = sceneId;
-    if (this.arScene) return this.arScene.load(sceneId);
+    this.visitGeneration = visitGeneration;
+    if (this.arScene) return this.arScene.load(sceneId, visitGeneration);
   }
 
   async setState(state: ArState): Promise<void> {
@@ -102,9 +104,10 @@ export class LazyArScene implements IArScene {
       const arScene = await this.create();
       if (this.disposed) return;
       // Apply the latest requests – they may have changed while the chunk loaded
-      if (this.wantedScene) void arScene.load(this.wantedScene);
+      if (this.wantedScene) void arScene.load(this.wantedScene, this.visitGeneration);
       await arScene.setState(this.wantedState);
     } catch (error) {
+      if (this.disposed) return;
       console.error("[ArScene] AR could not be loaded:", error);
       this.emitter.emit("status", "error", { code: ErrorCode.AR_LOAD_FAILED, message: error instanceof Error ? error.message : String(error) });
     }
@@ -151,6 +154,7 @@ export class LazyArScene implements IArScene {
     if (!this.creating) {
       this.emitter.emit("status", "loading");
       this.creating = loadArModule().then(({ createReaderScene }) => {
+        if (this.disposed) throw new Error("AR bridge was detached");
         const arScene = createReaderScene(this.container, this.navigate);
         // Forward the real scene's events
         AR_EVENTS.forEach(event =>

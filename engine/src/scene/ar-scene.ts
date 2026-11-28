@@ -1,5 +1,6 @@
 import type { SoundData } from "@shared/types/sound";
 import * as THREE from "three";
+import type { ReaderVisits } from "./reader-visits";
 import { SceneSound, sameVisualEntity, type SceneSpatialAudio } from "./scene-sound";
 import { Box3, Group, type Matrix4, type Object3D, SRGBColorSpace, type Texture, TextureLoader, Vector3 } from "three";
 import {
@@ -64,6 +65,7 @@ export interface SceneContent {
 
 /** What the app gives the scene: its tracker, and the graphics options the surroundings follow */
 export interface ArSceneOptions {
+  readerVisits?: ReaderVisits;
   /** The reader: the 8th Wall `ImageTracker`; the editor: its mock tracker over the stage */
   createTracker: (context: TrackerContext) => IImageTracker;
   graphics?: GraphicsSource;
@@ -107,6 +109,8 @@ const TAP_MARGIN_PX = 24;
 export class ArScene implements IArScene {
   private emitter = new Emitter<ArSceneEvents>();
   private queue: Promise<void> = Promise.resolve();
+  private wantedGeneration?: number;
+  private attachedGeneration?: number;
   private wantedScene: string | null = null;
   private wantedState: ArState = ArState.STOPPED;
   /** The current scene's content is stale (the editor saved): the next step builds it again */
@@ -156,6 +160,7 @@ export class ArScene implements IArScene {
   private shading: string | null = null;
   private windowCleanup: (() => void) | null = null;
   /** The open scene's rules (schema 5.0): built with its entities, disposed with them */
+  private detachVisit?: () => void;
   private sceneLogic: LogicInstance | null = null;
   /** The experience's rules (schema 5.0): live from the first scene on, across scene switches, until the stage ends */
   private experienceLogic: LogicInstance | null = null;
@@ -176,9 +181,11 @@ export class ArScene implements IArScene {
       passesOf: id => this.passesOf(id),
       soundEnabled: () => options.sound?.() !== false,
     }, options.spatialAudio);
-    setProgressReader(options.progress);
-    setNavigator(options.navigate);
-    setSceneSource(getScene, getScenes);
+    if (!options.readerVisits) {
+      setProgressReader(options.progress);
+      setNavigator(options.navigate);
+      setSceneSource(getScene, getScenes);
+    }
     setMediaSound(options.sound);
     this.textureQuality = options.graphics?.getSettings().textureQuality;
     this.mediaQuality = options.graphics?.getSettings().mediaQuality;
@@ -196,7 +203,8 @@ export class ArScene implements IArScene {
     return this.emitter.on(event, listener);
   }
 
-  load(sceneId: string): Promise<void> {
+  load(sceneId: string, visitGeneration?: number): Promise<void> {
+    this.wantedGeneration = visitGeneration;
     this.wantedScene = sceneId;
     return this.reconcile();
   }
@@ -503,9 +511,10 @@ export class ArScene implements IArScene {
       this.setStatus("idle");
       return;
     }
-    if (this.wantedScene !== this.sceneId || this.stale) {
+    if (this.wantedScene !== this.sceneId || this.attachedGeneration !== this.wantedGeneration || this.stale) {
       this.stale = false;
       await this.changeScene(this.wantedScene);
+      if (this.options.readerVisits && (!this.content || this.attachedGeneration !== this.wantedGeneration || this.sceneId !== this.wantedScene)) return;
       this.startFailed = false;
     }
     switch (this.wantedState) {
@@ -590,8 +599,15 @@ export class ArScene implements IArScene {
 
   /** Bring the scene to `sceneId`: tracking stops, content is swapped, tracking restarts if it ran */
   private async changeScene(sceneId: string): Promise<void> {
+    const visits = this.options.readerVisits;
+    const visit = visits?.current;
+    const generation = this.wantedGeneration;
+    const staleVisit = () => visits && (!visit || visit.sceneId !== sceneId || visits.current !== visit ||
+      visit.generation !== generation || this.wantedScene !== sceneId);
+    if (staleVisit()) return;
     if (!getScene(sceneId)) throw new Error(`Unknown scene ${sceneId}`);
     const { view, tracker } = await this.ensureView();
+    if (staleVisit()) return;
     const cameraOn = tracker.hasCamera;
     this.setStatus(cameraOn ? "starting" : "loading");
 
@@ -602,21 +618,33 @@ export class ArScene implements IArScene {
     this.started = false;
     this.running = false;
 
-    // 2. Swap the content (assets both scenes use stay loaded); the experience's plugins load with the first scene
+    // 2. Swap the content (assets both scenes use stay loaded); the standalone stage loads its own plugins.
     this.removeContent();
     const assets = getAssets(sceneId);
     this.assets.release(new Set(assets.map(a => a.id)));
-    await Promise.all([this.assets.load(assets), loadPlugins(getPlugins())]);
+    await Promise.all([this.assets.load(assets), visits ? undefined : loadPlugins(getPlugins())]);
+    if (staleVisit()) return;
     const targets = getTargets(sceneId);
     // The content's typed variables (schema 5.0): read again – the content may have changed
     setVariableTypes(getVariableTypes());
     // The scene scope of the plugins' variables ends before the new scene's entities are built
-    sceneChanged(sceneId);
+    if (!visits) sceneChanged(sceneId);
     const anchors = targets.map(target => this.buildAnchor(target));
     anchors.forEach(anchor => view.scene.add(anchor.group));
+    this.attachedGeneration = generation;
     this.content = { sceneId, targets, anchors };
     this.sound.openSceneSound(sceneId);
-    this.openLogic(sceneId);
+    if (visits && visit) {
+      const detach = visits.attach(visit, (id, name) => this.logicNode(id, name), () => {
+        this.loseAll();
+        this.removeContent();
+      });
+      if (staleVisit()) {
+        detach();
+        return;
+      }
+      this.detachVisit = detach;
+    } else this.openLogic(sceneId);
     // The scene's passes (the previous scene's are disposed; none = the scene renders straight to the canvas)
     this.applyPasses(sceneId);
 
@@ -662,6 +690,8 @@ export class ArScene implements IArScene {
 
 
   private removeContent(): void {
+    this.detachVisit?.();
+    this.detachVisit = undefined;
     this.sound.closeScene();
     this.sceneLogic?.dispose();
     this.sceneLogic = null;
@@ -825,7 +855,7 @@ export class ArScene implements IArScene {
     this.experienceLogic?.dispose();
     this.experienceLogic = null;
     this.sound.release();
-    stageEnded();
+    if (!this.options.readerVisits) stageEnded();
     // The editor's hold ends with the scene: the next one starts with its media and buffers free
     releaseMedia();
     holdFeedbacks(false);
@@ -926,11 +956,12 @@ export class ArScene implements IArScene {
   private loseAll(): void {
     this.finishAnimations();
     this.content?.anchors.forEach(a => (a.group.visible = false));
-    this.found.forEach(id => {
+    const lost = [...this.found];
+    this.found.clear();
+    lost.forEach(id => {
       this.emitter.emit("targetLost", id);
       emitCoreEvent("targetLost", { targetId: id });
     });
-    this.found.clear();
     this.sound.pageSound(false);
   }
 }
