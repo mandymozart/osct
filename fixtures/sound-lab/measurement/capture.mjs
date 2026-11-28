@@ -172,12 +172,11 @@ function captureCase(config, recorderCode) {
       playhead: soundValue("screen/2", "playhead"),
     });
     const before = readState();
-    const want = config.mode === "speakers" ? 0 : 1;
-    if (before.routeWeights[want] !== 1 || before.routeWeights[1 - want] !== 0) {
-      throw new Error("Steady return weights invalid: " + JSON.stringify(before));
-    }
+    const steadySchedule = params.map(param => automation.get(param)?.at(-1));
+    let during;
     let switchBefore;
     let switchAfter;
+    let activeTimer;
     let switchTimer;
     let afterTimer;
     const checkpoints = params.map(param => automation.get(param)?.length ?? 0);
@@ -200,6 +199,9 @@ function captureCase(config, recorderCode) {
             return;
           }
           control("trigger");
+          // A silent native branch can report its last rendered AudioParam
+          // value. Observe the value again while the sustain feeds both paths.
+          activeTimer = setTimeout(() => { during = readState(); }, 1200);
           if (config.next) {
             switchTimer = setTimeout(() => {
               switchBefore = readState();
@@ -213,7 +215,8 @@ function captureCase(config, recorderCode) {
       recorder.connect(context.destination);
       const { frame, tracks, missing, silent, unexpected } = await captured;
       return {
-        frame, missing, silent, unexpected, channelCount, before, after: readState(), switchBefore, switchAfter,
+        frame, missing, silent, unexpected, channelCount, steadySchedule, before, during,
+        after: readState(), switchBefore, switchAfter,
         readinessFrame: measureClaw.hrtfReadyFrame,
         schedule: params.map((param, index) => (automation.get(param) ?? []).slice(checkpoints[index])),
         voices: starts.slice(transportCountBefore),
@@ -227,6 +230,7 @@ function captureCase(config, recorderCode) {
         }),
       };
     } finally {
+      clearTimeout(activeTimer);
       clearTimeout(switchTimer);
       clearTimeout(afterTimer);
       points.forEach(node => node.disconnect(recorder));

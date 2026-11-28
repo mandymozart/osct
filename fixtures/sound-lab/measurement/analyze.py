@@ -75,6 +75,9 @@ def analyze(directory):
         before, after = case["before"], case["after"]
         [voice] = case["voices"]
         config = case["config"]
+        steady_weights = [1, 0] if config["mode"] == "speakers" else [0, 1]
+        scheduled = case["steadySchedule"]
+        active = case["during"]
         time, offset, duration = voice["args"]
         quantized_time = round(time * rate)
         channel_count = case["channelCount"]
@@ -91,6 +94,10 @@ def analyze(directory):
             and min(before["duck"], after["duck"], before["page"], after["page"]) >= 0.9999
             and before["emitterGains"] == after["emitterGains"] == [1 / channel_count] * channel_count
             and before["alignmentFrames"] == after["alignmentFrames"] == 256
+            and [entry["value"] for entry in scheduled] == steady_weights
+            and all(entry["time"] * rate <= before["frame"] + 1 for entry in scheduled)
+            and active["routeWeights"] == steady_weights
+            and 49920 < active["frame"] - aligned_frame < 101000
             and np.allclose(before["camera"], after["camera"], rtol=0, atol=1e-6)
             and np.allclose(before["claw"], after["claw"], rtol=0, atol=1e-6)
             and before["speakers"] == after["speakers"]
@@ -120,6 +127,7 @@ def analyze(directory):
             "settled": bool(settled), "pan": [before["pan"], after["pan"]],
             "duck": [before["duck"], after["duck"]], "page": [before["page"], after["page"]],
             "tapDifferencePeak": tap_difference, "inactiveInputFrames": case["silent"],
+            "idleWeights": before["routeWeights"], "activeWeights": active["routeWeights"],
             "sampleStartDelta": aligned_frame - quantized_time,
         })
 
@@ -195,6 +203,10 @@ def analyze(directory):
                 weights = np.arange(end - first)[:, None] / (end - first)
                 expected = initial["claw"][section] * (1 - weights) + final["claw"][section] * weights
                 residual = db(peak(switched["claw"][section] - expected))
+                pre = slice(first - 2048, first - 128)
+                post = slice(end + 128, end + 2048)
+                steady_residual = max(db(peak(switched["claw"][pre] - initial["claw"][pre])),
+                                      db(peak(switched["claw"][post] - final["claw"][post])))
                 steady_peak = max(peak(initial["claw"][section]), peak(final["claw"][section]))
                 overshoot = db(peak(switched["claw"][section]) / steady_peak)
                 headroom = -max(results["captures"][name]["peaksDBFS"][point]
@@ -209,11 +221,13 @@ def analyze(directory):
                     and all([event["name"] for event in events] == ["setValueAtTime", "linearRampToValueAtTime"] for events in steps)
                     and [event["time"] for event in steps[0]] == [event["time"] for event in steps[1]]
                 )
-                check(name, headroom >= 1 and overshoot <= 1 and residual < -40 and end - first == 2400
+                check(name, headroom >= 1 and overshoot <= 1 and residual < -40 and steady_residual < -40
+                      and end - first == 2400
                       and manifest["sustain"][0] + 480 < first < end < 101000
                       and schedule_ok and progress > 0 and tap_residual <= 1e-7,
                       {"sourceFadeFrames": fade, "clawHeadroomDB": headroom, "fadeOvershootDB": overshoot,
                        "residualDBFS": residual, "tapResidualPeak": tap_residual, "playheadAdvance": progress,
+                       "steadyResidualDBFS": steady_residual,
                        "complementary": schedule_ok})
 
     results["failures"] = failures
