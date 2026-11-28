@@ -118,3 +118,13 @@ The capped #452 build gate remains failed on `02ed8c8a`. The combined repair at 
 Reader TypeScript and all 1,412 tests across 147 files passed on `9fadae8b`. Plugin declaration generation check passed. The scripts full run passed 237/238. The demo's second export produced a different hash in that run, then the same case passed in isolation both on archived `344be134` and on the then-current combined tree. Full scripts replay is still pending.
 
 Round 3 live receipt for project osct, #373, worker 01a22269. One cumulative priced entry updated, zero added or stale entries removed, $6.7966 estimated list. The note covers the full 1,290-test editor replay before the preview merge, the #441 delay and Claw fixture, #452 repair and pending native check, the #450 merge and PCM rescore, the 1,412-test combined reader gate, and the Library schema/provider reservations. Attempt `01a22269-f6db-7780-9eb9-91c8a2a29fc1`, OpenAI Codex. Funding and cash charge unknown. Cost-booking revision `a792c6d`.
+### Owner-approved Tokyo handoff
+
+The bundle and every factory item display the exact credit **Mandy Mozart**. Keep per-item source/revision provenance and immutable previous packages. Release coordination owns the #459 implementation and verifies the normal Library, protected originals and clone. [Credit decision](https://github.com/mandymozart/osct/issues/459#issuecomment-7240680657)
+
+Use the [#387 device handoff](https://github.com/mandymozart/osct/issues/387#issuecomment-7240681550) on the exact integrated Tokyo candidate. The [#427 printed target and camera procedure](https://github.com/mandymozart/osct/issues/427#issuecomment-7238416036) specifies the 90 mm print and Android USB reverse path. #458's `docs/spatial-audio.md` specifies a handset-reachable HTTPS reader origin and the prepared content URL. Fill in the tester, device/browser version, exact candidate SHA and build, reachable reader URL, network or USB setup, print/target and speaker/headphone setup before running each device. Capture first gesture/audio unlock, spatial bearing and width, initial headphones switch, speaker/headphone playback, loss and reacquisition, video ducking and scene-switch continuity. Desktop Edge PCM stays as a separate evidence source.
+
+| Physical run | Candidate/build and reachable reader URL | Tester and setup | Result |
+| --- | --- | --- | --- |
+| Galaxy S22 | Pending final integrated Tokyo candidate and handset URL | Pending device appointment and printed target | Pending |
+| iPhone Safari | Pending final integrated Tokyo candidate and handset-reachable HTTPS URL | Pending device appointment and printed target | Pending |
