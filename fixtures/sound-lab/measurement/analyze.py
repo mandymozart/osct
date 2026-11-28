@@ -25,7 +25,9 @@ def analyze(directory):
     rate = manifest["rate"]
     starts = manifest["probeStarts"]
     length = manifest["probeFrames"] + manifest["tailFrames"]
-    results = {"revision": manifest["revision"], "browser": manifest["browser"], "rate": rate,
+    analyzer_digest = sha256(Path(__file__).read_text(encoding="utf-8").encode()).hexdigest()
+    results = {"revision": manifest["revision"], "analyzerSha256": analyzer_digest,
+               "browser": manifest["browser"], "rate": rate,
                "checks": {}, "captures": {}}
     failures = []
     data = {}
@@ -68,8 +70,10 @@ def analyze(directory):
                 for ear in range(2)
             ])
         count = len(pcm["tap"])
-        nonzero = np.flatnonzero(np.any(pcm["tap"] != 0, axis=1))
-        zero = int(nonzero[0]) - starts[0]
+        # Ignore sub-nanolevel interpolation immediately before the first
+        # full probe sample. Validate the resulting offset against the WAV.
+        onset = np.flatnonzero(np.any(np.abs(pcm["tap"]) >= 1e-7, axis=1))
+        zero = int(onset[0]) - starts[0]
         aligned_frame = case["frame"] + zero
         data[name] = {point: samples[zero:] for point, samples in pcm.items()}
         before, after = case["before"], case["after"]
@@ -86,7 +90,7 @@ def analyze(directory):
         known = slice(starts[0], 101000)
         tap_difference = peak(data[name]["tap"][known] - sources[source_layout][known] * 0.7)
         settled = (
-            abs(before["pan"] - config["pan"]) < 0.0001
+            abs(active["pan"] - config["pan"]) < 0.0001
             and abs(after["pan"] - config["pan"]) < 0.0001
             and before["pitch"] == after["pitch"] == 0
             and before["muffle"] == after["muffle"] == 0
@@ -124,7 +128,7 @@ def analyze(directory):
         }
         results["captures"][name] = details
         check(f"{name} capture integrity", valid, {
-            "settled": bool(settled), "pan": [before["pan"], after["pan"]],
+            "settled": bool(settled), "panIdleActiveEnd": [before["pan"], active["pan"], after["pan"]],
             "duck": [before["duck"], after["duck"]], "page": [before["page"], after["page"]],
             "tapDifferencePeak": tap_difference, "inactiveInputFrames": case["silent"],
             "idleWeights": before["routeWeights"], "activeWeights": active["routeWeights"],
@@ -136,6 +140,15 @@ def analyze(directory):
             summed = pair["speaker-return"][section] + pair["headphone-return"][section]
             difference = db(peak(summed - pair["claw"][section]))
             check(f"{name} branch sum", difference < -100, difference)
+        elif source_layout == "mono":
+            # Confirm the measured dry pan with its settled, equal-power
+            # waveform against the same tap and the proof's dry level trim.
+            section = slice(60000, 65000)
+            angle = (config["pan"] + 1) * np.pi / 4
+            trim = before["trim"][config["mode"]]
+            expected_dry = data[name]["tap"][section, :1] * trim * [np.cos(angle), np.sin(angle)]
+            dry_residual = db(rms(data[name]["claw"][section] - expected_dry) / rms(expected_dry))
+            check(f"{name} settled waveform", dry_residual < -40, dry_residual)
 
     for mode in ("speakers", "headphones"):
         centre = f"{mode}-centre-mono"
@@ -152,8 +165,13 @@ def analyze(directory):
                   {"earMargin": margin, "nearDBFS": ears, "farDBFS": [db(v) for v in rms(far, axis=0)],
                    "dropDB": drops})
         for label in ("mono-width", "spatial-pan--1", "spatial-pan-1"):
-            delta = db(rms(signal(f"{mode}-{label}")) / rms(centred))
-            check(f"{mode} {label} invariance", abs(delta) <= 0.1, delta)
+            name = f"{mode}-{label}"
+            delta = db(rms(signal(name)) / rms(centred))
+            reference_position = cases[centre]["before"][mode][0]["xyz"]
+            emitters = cases[name]["before"][mode]
+            position_change = float(np.linalg.norm(np.asarray(emitters[0]["xyz"]) - reference_position))
+            check(f"{mode} {label} invariance", abs(delta) <= 0.1 and len(emitters) == 1 and position_change <= 1e-6,
+                  {"changeDB": delta, "emitterShiftMetres": position_change})
         for side in (-1, 1):
             dry = signal(f"{mode}-dry-pan-{side}")
             ears = [db(value) for value in rms(dry, axis=0)]
