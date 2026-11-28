@@ -130,6 +130,12 @@ def analyze(directory):
             "idleWeights": before["routeWeights"], "activeWeights": active["routeWeights"],
             "sampleStartDelta": aligned_frame - quantized_time,
         })
+        if config["route"] == "spatial":
+            pair = data[name]
+            section = slice(manifest["sustain"][0] + 480, 101000)
+            summed = pair["speaker-return"][section] + pair["headphone-return"][section]
+            difference = db(peak(summed - pair["claw"][section]))
+            check(f"{name} branch sum", difference < -100, difference)
 
     for mode in ("speakers", "headphones"):
         centre = f"{mode}-centre-mono"
@@ -207,6 +213,9 @@ def analyze(directory):
                 post = slice(end + 128, end + 2048)
                 steady_residual = max(db(peak(switched["claw"][pre] - initial["claw"][pre])),
                                       db(peak(switched["claw"][post] - final["claw"][post])))
+                initial_leg, final_leg = ("speaker-return", "headphone-return") if mode == "speakers" else (
+                    "headphone-return", "speaker-return")
+                inactive_peak = max(db(peak(switched[final_leg][pre])), db(peak(switched[initial_leg][post])))
                 steady_peak = max(peak(initial["claw"][section]), peak(final["claw"][section]))
                 overshoot = db(peak(switched["claw"][section]) / steady_peak)
                 headroom = -max(results["captures"][name]["peaksDBFS"][point]
@@ -222,12 +231,14 @@ def analyze(directory):
                     and [event["time"] for event in steps[0]] == [event["time"] for event in steps[1]]
                 )
                 check(name, headroom >= 1 and overshoot <= 1 and residual < -40 and steady_residual < -40
+                      and inactive_peak < -80
                       and end - first == 2400
                       and manifest["sustain"][0] + 480 < first < end < 101000
                       and schedule_ok and progress > 0 and tap_residual <= 1e-7,
                       {"sourceFadeFrames": fade, "clawHeadroomDB": headroom, "fadeOvershootDB": overshoot,
                        "residualDBFS": residual, "tapResidualPeak": tap_residual, "playheadAdvance": progress,
                        "steadyResidualDBFS": steady_residual,
+                       "inactiveReturnPeakDBFS": inactive_peak,
                        "complementary": schedule_ok})
 
     results["failures"] = failures

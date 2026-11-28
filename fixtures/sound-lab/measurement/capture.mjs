@@ -181,7 +181,7 @@ function captureCase(config, recorderCode) {
     let afterTimer;
     const checkpoints = params.map(param => automation.get(param)?.length ?? 0);
     const transportCountBefore = starts.length;
-    const points = [tap, output, master, limiter];
+    const points = [tap, output, master, limiter, speakerReturn, headphoneReturn];
     const recorder = new AudioWorkletNode(context, "claw-recorder", {
       numberOfInputs: points.length, channelCount: 2, channelCountMode: "explicit",
       outputChannelCount: [2], processorOptions: { frames: 119808, points: points.length },
@@ -307,7 +307,7 @@ try {
   for (const [id, value] of Object.entries({ distance: 25, rolloff: 1, muffle: 0 })) await control(id, value);
   const manifest = {
     revision: version, browser, rate, url, coldHeadphones, probeStarts, probeFrames, tailFrames, sustain, sourceFrames,
-    points: ["tap", "claw", "pre-limiter", "final"],
+    points: ["tap", "claw", "pre-limiter", "final", "speaker-return", "headphone-return"],
     sources: Object.fromEntries(Object.entries(files).map(([layout, bytes]) => [layout, {
       sha256: createHash("sha256").update(bytes).digest("hex"), channels: layoutChannels[layout],
     }])),
