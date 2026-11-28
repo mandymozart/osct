@@ -1,4 +1,4 @@
-import type { SoundComponentData } from "@shared/types/sound";
+import { soundDriveClips } from "./sound-nodes";
 import {
   type AnimationAction, AnimationMixer, AnimationUtils, CanvasTexture, DirectionalLight, DoubleSide, Group, type Light, LoopOnce, LoopRepeat, MathUtils, Mesh, MeshBasicMaterial,
   type Object3D, PlaneGeometry, PointLight, ShaderMaterial, SpotLight, SRGBColorSpace, Vector3,
@@ -304,8 +304,8 @@ registerEntity("model", ({ entity, asset }) => {
   };
   const playing = () => !!action && action.isRunning();
 
-  const body = (entity.components?.find(c => c.type === "sound") as SoundComponentData | undefined)?.body;
-  const driveNames = new Set(body?.pores.map(p => p.clip).filter(Boolean));
+  const clipsDriven = soundDriveClips(entity);
+  const driveNames = new Set(clipsDriven);
   const driven = new Map<string, AnimationAction>();
   const driveAction = (name: string) => {
     let result = driven.get(name);
@@ -368,8 +368,7 @@ registerEntity("model", ({ entity, asset }) => {
     onTap: () => { if (animation && animation.playOn === "tap") timeline?.play(); },
     // Other component values apply in place: clip, loop, speed; a component added or removed rebuilds
     tune: tuned => {
-      const tunedBody = (tuned.components?.find(c => c.type === "sound") as SoundComponentData | undefined)?.body;
-      if (JSON.stringify(tunedBody?.pores.map(p => p.clip)) !== JSON.stringify(body?.pores.map(p => p.clip))) return false;
+      if (JSON.stringify(soundDriveClips(tuned)) !== JSON.stringify(clipsDriven)) return false;
       const next = resolveComponent(tuned.components, "animation");
       if (!!next !== !!animation) return false;
       const wasPlaying = playing();

@@ -12,6 +12,12 @@ export interface SoundNode {
   pores: readonly SoundPore[];
 }
 
+/** The clips removed from model autoplay and driven by the sound component's pores. */
+export function soundDriveClips(data: EntityData): (string | undefined)[] | undefined {
+  const component = data.components?.find(part => part.type === "sound") as SoundComponentData | undefined;
+  return component?.body?.pores.map(pore => pore.clip);
+}
+
 export function soundNodes(target: string, data: EntityData, path = ""): SoundNode[] {
   const component = data.components?.find(item => item.type === "sound") as SoundComponentData | undefined;
   const address = path ? `${target}/${path}` : target;

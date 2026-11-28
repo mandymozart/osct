@@ -122,6 +122,21 @@ describe("the editor's autosave (#259)", () => {
     expect(saver.status).toEqual({ state: "saved" });
   });
 
+  it("does not retry an older failed PUT after the replacement is already on the save chain", async () => {
+    const saver = new Autosave(DELAY, RETRY), calls: string[] = [];
+    const first = deferred(calls, "first");
+    saver.queue("shared", first.run);
+    void saver.flush();
+    await vi.advanceTimersByTimeAsync(0);
+    saver.queue("shared", async () => { calls.push("merged"); });
+    const done = saver.flush();
+    first.reject(new Error("offline"));
+    await done;
+    await vi.advanceTimersByTimeAsync(RETRY * 2);
+    expect(calls).toEqual(["first", "merged"]);
+    expect(saver.status).toEqual({ state: "saved" });
+  });
+
   it("tries a save the network failed again by itself, and Retry does it at once", async () => {
     const saver = new Autosave(DELAY, RETRY);
     let tries = 0;

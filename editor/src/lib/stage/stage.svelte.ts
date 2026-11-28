@@ -3,7 +3,8 @@ import { SvelteMap } from "svelte/reactivity";
 import type { SurfacePlace, TargetPlace } from "@shared/types/game-config";
 import type { EnvironmentData } from "@shared/types/environment";
 import type { ExperienceAppearance, Moment } from "@shared/types/appearance";
-import { getPlugins, getTarget } from "@engine/content/game-config";
+import { getEntityRef, getPlugins, getTarget, getTargetsUsingEntity, getVariableTypes } from "@engine/content/game-config";
+import { setVariableTypes } from "@engine/scene/plugin-runtime";
 import { keepPlugin, pluginRegistryRevision, resetPlugins } from "@engine/scene/plugins";
 import type { HandRun, RuleHome, VarScope, VarValue } from "@engine/scene";
 import type { EntityData, NodeTimeline, PassData } from "@engine/types";
@@ -227,6 +228,12 @@ export class Stage {
     this.registryChanged();
   }
 
+  /** The loaded draft's rules can infer an experience-wide type even when their own scene has closed. */
+  async rulesSaved(changedScene?: string): Promise<void> {
+    setVariableTypes(getVariableTypes());
+    if (!changedScene || changedScene === this.sceneId) await this.refresh();
+  }
+
   /** The open scene's surfaces changed in the draft: the stage lays them out again at once */
   relayout(): void {
     this.core.relayout();
@@ -259,9 +266,16 @@ export class Stage {
 
   /** Show a target's entity with other values than the content's (live edit), `null` = the content's again; resolves once the stage built it */
   async override(targetId: string, entity: EntityData | null): Promise<void> {
-    if (entity) this.overrides.set(targetId, entity);
-    else this.overrides.delete(targetId);
-    this.core.override(targetId, entity);
+    // Shared aliases edit one document. Publish the same pending tree to every consumer before the next edit.
+    // Removing the root unlinks only this target. An alias waiting to be unlinked keeps its removal.
+    const ref = entity !== Stage.REMOVED && getEntityRef(targetId);
+    const targets = ref ? getTargetsUsingEntity(ref) : [targetId];
+    for (const id of targets) {
+      if (id !== targetId && this.overrides.get(id) === Stage.REMOVED) continue;
+      if (entity) this.overrides.set(id, entity);
+      else this.overrides.delete(id);
+      this.core.override(id, entity);
+    }
     this.registryChanged();
   }
 
@@ -271,12 +285,11 @@ export class Stage {
    */
   async adopt(targetId: string, saved: EntityData, siblings: readonly string[] = []): Promise<void> {
     if (this.disposed) return;
-    if (this.overrides.get(targetId) === saved) {
-      this.overrides.delete(targetId);
-      this.core.adoptEntity(targetId, true);
-    }
-    for (const sibling of siblings) {
-      if (!this.overrides.has(sibling)) this.core.adoptEntity(sibling, false);
+    for (const id of [targetId, ...siblings]) {
+      const pending = this.overrides.get(id);
+      if (pending && pending !== saved) continue;
+      if (pending) this.overrides.delete(id);
+      this.core.adoptEntity(id, pending === saved);
     }
   }
 

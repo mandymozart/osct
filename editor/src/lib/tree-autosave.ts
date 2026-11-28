@@ -39,26 +39,30 @@ const saveTree = async (stage: TreeStage, experienceId: string, targetId: string
 /**
  * The stage's live trees reach the draft by themselves (#259): every override is an edit the draft does not hold yet –
  * the Inspector's rows, a file picked or uploaded for a node, the tree's moves and removals, a gizmo drag – whichever
- * panel is open. Called whenever the overrides change (`queued` remembers which trees are on their way): a new tree of
- * a target queues its save, replacing the one still waiting; a tree whose behaviour rules are incomplete is held until
+ * panel is open. The queue tracks the document written by the PUT: the shared entity ref or the individual target.
+ * A newer tree for that document replaces its waiting save; a tree whose behaviour rules are incomplete is held until
  * they are; an override that went (saved, or taken back) has nothing left to save.
  */
 export const queueTreeSaves = (stage: TreeStage, experienceId: string, queued: Map<string, EntityData>, saver: Autosave = autosave): void => {
+  const active = new Set<string>();
   for (const [targetId, tree] of stage.overrides) {
-    if (queued.get(targetId) === tree) continue;
-    queued.set(targetId, tree);
-    const key = treeKey(experienceId, targetId);
-    noteBaseline(key, treeContent(getTarget(targetId)?.entity));
+    const targetKey = treeKey(experienceId, targetId);
+    const ref = tree === REMOVED_ENTITY ? undefined : getEntityRef(targetId);
+    const key = ref ? `entity:${experienceId}:${ref}` : targetKey;
+    active.add(key);
+    if (queued.get(key) === tree) continue;
+    if (!queued.has(key)) {
+      const baseline = treeContent(getTarget(targetId)?.entity);
+      for (const id of ref ? getTargetsUsingEntity(ref) : [targetId]) noteBaseline(treeKey(experienceId, id), baseline);
+    }
+    queued.set(key, tree);
     const [issue] = tree === REMOVED_ENTITY ? [] : treeBehaviourIssues(tree);
     if (issue) saver.hold(key, issue);
-    else {
-      const ref = getEntityRef(targetId);
-      saver.queue(key, () => saveTree(stage, experienceId, targetId, tree, ref));
-    }
+    else saver.queue(key, () => saveTree(stage, experienceId, targetId, tree, ref));
   }
-  for (const targetId of [...queued.keys()]) {
-    if (stage.overrides.has(targetId)) continue;
-    queued.delete(targetId);
-    saver.drop(treeKey(experienceId, targetId));
+  for (const key of queued.keys()) {
+    if (active.has(key)) continue;
+    queued.delete(key);
+    saver.drop(key);
   }
 };

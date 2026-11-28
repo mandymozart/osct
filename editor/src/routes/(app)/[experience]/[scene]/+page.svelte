@@ -374,7 +374,7 @@
     if (disposed || id !== experienceId) return;
     await content.load(id);
     // Not awaited: the autosave's chain must not wait for the stage (a stage still building would hold every later save)
-    if (!disposed && id === experienceId && (!changedScene || changedScene === sceneId)) void stage?.refresh().catch(failed);
+    if (!disposed && id === experienceId) void stage?.rulesSaved(changedScene).catch(failed);
   };
   // Preview the current draft immediately, including edits made during a save or while a different scene was open.
   $effect(() => {

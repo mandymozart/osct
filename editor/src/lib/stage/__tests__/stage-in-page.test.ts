@@ -3,6 +3,14 @@ import { componentSpec, type EntityData } from "@engine/types";
 import { installedPlugins, installPlugin, loadPlugins } from "@engine/scene/plugins";
 import { PLUGIN_API_VERSION } from "@engine/types";
 import { plugins } from "../../plugins.svelte";
+import * as config from "@engine/content/game-config";
+import { setVariableTypes, runtimeApi } from "@engine/scene/plugin-runtime";
+import { variableTypes } from "@shared/types/variables";
+import type { SoundModuleData } from "@shared/types/sound";
+import { Autosave } from "../../autosave.svelte";
+import { content } from "../../content.svelte";
+import { library } from "../../library.svelte";
+import { queueTreeSaves } from "../../tree-autosave";
 import type { GizmoPlacement } from "../gizmo";
 import type { StagePick } from "../pick";
 import type { StageCore } from "../stage-core.svelte";
@@ -198,6 +206,104 @@ describe("the stage in the editor's page", () => {
       ["adoptEntity", "door", true], ["adoptEntity", "other", false],
     ]);
     expect(core.calls.filter(c => c[0] === "refresh")).toEqual([]);
+  });
+
+  it.each([false, true])("keeps both aliases' edits through one shared save subject (first PUT in flight: %s)", async inFlight => {
+    const sampler: EntityData = { type: "model", assets: [], components: [{ type: "sound", module: "sampler" }] };
+    let stored = JSON.stringify(sampler), loaded = sampler;
+    vi.spyOn(config, "getEntityRef").mockReturnValue("shared-claw");
+    vi.spyOn(config, "getTargetsUsingEntity").mockReturnValue(["a", "b"]);
+    vi.spyOn(config, "getTarget").mockImplementation(id => ({ id, entryId: id, sceneId: "one", imageSrc: "", entity: loaded }));
+    const writes: EntityData[] = [];
+    let release!: () => void;
+    const request = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      expect(String(input)).toMatch(/\/entities\/shared-claw$/);
+      if (init?.method === "PUT") {
+        writes.push(JSON.parse(String(init.body)));
+        if (inFlight && writes.length === 1) await new Promise<void>(resolve => { release = resolve; });
+        stored = String(init.body);
+      }
+      return new Response(stored, { headers: { "Content-Type": "application/json" } });
+    });
+    content.experienceId = "book";
+    const reload = async () => {
+      loaded = await (await fetch("/editor/experiences/book/entities/shared-claw")).json();
+      return null;
+    };
+    vi.spyOn(content, "load").mockImplementation(reload);
+    vi.spyOn(library, "refresh").mockResolvedValue();
+    const { stage, core } = make();
+    const saver = new Autosave(), queued = new Map<string, EntityData>();
+    const edit = (id: string, item: string, value: number) => {
+      stage.editTree(id, node => ({ ...node, components: node.components!.map(part => ({
+        ...part, values: { ...(part.values as SoundModuleData["values"]), [item]: value },
+      })) }));
+      queueTreeSaves(stage, "book", queued, saver);
+    };
+    edit("a", "pitch", 3);
+    let first: Promise<void> | undefined;
+    if (inFlight) {
+      first = saver.flush();
+      await vi.waitFor(() => expect(release).toBeDefined());
+    }
+    edit("b", "volume", 0.4);
+    const values = (on: Stage, id: string) => on.treeOf(id)?.components?.[0]?.values;
+    expect(stage.treeOf("a")).toBe(stage.treeOf("b"));
+    expect(values(stage, "a")).toEqual({ pitch: 3, volume: 0.4 });
+    if (first) {
+      release();
+      await first;
+      expect(values(stage, "a")).toEqual({ pitch: 3, volume: 0.4 });
+      expect(values(stage, "b")).toEqual({ pitch: 3, volume: 0.4 });
+    }
+    await saver.flush();
+    expect(writes).toHaveLength(inFlight ? 2 : 1);
+    expect(stage.overrides.size).toBe(0);
+    expect(core.calls.filter(c => c[0] === "refresh")).toEqual([]);
+    expect(saver.status.state).toBe("saved");
+    await stage.dispose();
+    await reload();
+    const cold = make().stage;
+    expect(values(cold, "a")).toEqual({ pitch: 3, volume: 0.4 });
+    expect(values(cold, "b")).toEqual({ pitch: 3, volume: 0.4 });
+    expect(request.mock.calls.filter(([, init]) => init?.method === "PUT")).toHaveLength(writes.length);
+  });
+
+  it("keeps a root unlink local to its target while another alias edits the shared tree", () => {
+    vi.spyOn(config, "getEntityRef").mockReturnValue("shared-door");
+    vi.spyOn(config, "getTargetsUsingEntity").mockReturnValue(["a", "b"]);
+    const { stage } = make();
+    void stage.override("a", DOOR);
+    stage.removeNode("a", []);
+    expect(stage.treeOf("b")).toBe(DOOR);
+    const edited = { ...DOOR, name: "other" };
+    void stage.override("b", edited);
+    expect(stage.treeOf("b")).toBe(edited);
+    expect(stage.overrideOf("a")).toBe(Stage.REMOVED);
+  });
+
+  it("applies the type inferred by a saved rule from A after switching to B, without refreshing B", async () => {
+    const { stage, core } = make();
+    await stage.open("a");
+    const previous = config.getVariableTypes();
+    const reloaded = variableTypes(null, [{ path: "scenes[0].logic.rules", rules: [{ on: "tap", when: null, do: [{ action: "set", name: "clawSpeed", value: "4" }] }] }]);
+    expect(reloaded.get("clawSpeed")?.type).toBe("integer");
+    vi.spyOn(config, "getVariableTypes").mockReturnValue(reloaded);
+    await stage.open("b");
+    const plugin = runtimeApi("editing");
+    try {
+      await stage.rulesSaved("a");
+      plugin.vars.set("clawSpeed", 4, "stage");
+      plugin.vars.set("clawSpeed", "fast", "stage");
+      expect(plugin.vars.get("clawSpeed", "stage")).toBe(4);
+      expect(core.calls.filter(c => c[0] === "refresh")).toEqual([]);
+      expect(stage.sceneId).toBe("b");
+      await stage.rulesSaved("b");
+      expect(core.calls.filter(c => c[0] === "refresh")).toHaveLength(1);
+    } finally {
+      plugin.vars.set("clawSpeed", null, "stage");
+      setVariableTypes(previous);
+    }
   });
 
   it("removes an entity as the REMOVED marker, the same object on both sides", () => {

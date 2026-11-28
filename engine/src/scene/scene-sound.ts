@@ -14,7 +14,7 @@ import type { SoundParameterBinding } from "../audio/sound";
 import { acquireAudio, type AudioLease } from "../audio/context";
 import type { SoundInstance } from "../audio/sound";
 import { soundHoses } from "./sound-hoses";
-import { hitSoundPore, soundNodes, type SoundNode } from "./sound-nodes";
+import { hitSoundPore, soundDriveClips, soundNodes, type SoundNode } from "./sound-nodes";
 import { soundModuleSpec, type SoundData, type SoundModuleData, type SoundEvent } from "@shared/types/sound";
 import { createSoundGesture } from "./sound-gesture";
 
@@ -44,6 +44,7 @@ function tuneModule(graph: SoundInstance | undefined, at: string, before: SoundM
 export function sameVisualEntity(a: EntityData, b: EntityData): boolean {
   if (a === b) return true;
   const { components: ac, children: ak, ...av } = a, { components: bc, children: bk, ...bv } = b;
+  if (a.type === "model" && !sameData(soundDriveClips(a), soundDriveClips(b))) return false;
   return sameData(av, bv) && sameData(ac?.filter(part => part.type !== "sound") ?? [], bc?.filter(part => part.type !== "sound") ?? []) &&
     (ak?.length ?? 0) === (bk?.length ?? 0) && (ak ?? []).every((child, i) => sameVisualEntity(child, bk![i]));
 }

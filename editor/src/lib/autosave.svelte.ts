@@ -34,6 +34,7 @@ const isTransient = (error: unknown): boolean => !(error instanceof ApiError) ||
  */
 export class Autosave {
   private readonly pending = new Map<string, { run: Save; due: number }>();
+  private readonly latest = new Map<string, Save>();
   private readonly failures = new Map<string, Save>();
   private readonly holds = new SvelteMap<string, string>();
   private timer: ReturnType<typeof setTimeout> | undefined;
@@ -63,6 +64,7 @@ export class Autosave {
 
   /** Save a subject once it was left alone for a moment; a save of it still waiting, or failed, is replaced */
   queue(key: string, run: Save): void {
+    this.latest.set(key, run);
     this.forgetFailure(key);
     this.holds.delete(key);
     this.pending.delete(key);
@@ -73,6 +75,7 @@ export class Autosave {
 
   /** A subject has nothing to save any more (its edit was taken back before it was written) */
   drop(key: string): void {
+    this.latest.delete(key);
     this.forgetFailure(key);
     this.holds.delete(key);
     if (this.pending.delete(key)) {
@@ -122,10 +125,11 @@ export class Autosave {
       this.chain = this.chain.then(job.run).then(
         () => {
           this.savedOnce = true;
+          if (this.latest.get(key) === job.run) this.latest.delete(key);
         },
         (error: unknown) => {
-          // A newer save of the subject is on its way: it stands for this one
-          if (this.pending.has(key)) return;
+          // A newer save may already be on the serial chain, or the edit may have been withdrawn.
+          if (this.latest.get(key) !== job.run) return;
           this.failures.set(key, job.run);
           this.failure = errorText(error);
           if (isTransient(error)) {
