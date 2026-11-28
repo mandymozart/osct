@@ -51,42 +51,52 @@ export function waveformBars(peaks: Pick<SamplePeaks, "low" | "high">, pixels: n
 type Load = (url: string, signal: AbortSignal) => Promise<SamplePeaks>;
 
 /** One decode for all visible faces. Only the small peak arrays survive a completed request. */
-export function peakCache(load: Load, limit = 24) {
+export function peakCache(load: Load, limit = 24, releaseDelay = 0) {
   const cache = new Map<string, SamplePeaks>();
   const pending = new Map<string, { controller: AbortController; users: number; ready: Promise<SamplePeaks> }>();
-  return (url: string) => {
-    const peaks = cache.get(url);
+  return (url: string, key = url) => {
+    const peaks = cache.get(key);
     if (peaks) {
-      cache.delete(url);
-      cache.set(url, peaks);
+      cache.delete(key);
+      cache.set(key, peaks);
       return { ready: Promise.resolve(peaks), release() {} };
     }
-    let request = pending.get(url);
+    let request = pending.get(key);
     if (!request) {
       const controller = new AbortController();
       const ready = load(url, controller.signal).then(result => {
-        if (!controller.signal.aborted) {
-          cache.set(url, result);
+        if ((pending.get(key)?.users ?? 0) > 0 && !controller.signal.aborted) {
+          cache.set(key, result);
           if (cache.size > limit) cache.delete(cache.keys().next().value!);
         }
         return result;
-      }).finally(() => { if (pending.get(url)?.controller === controller) pending.delete(url); });
+      }).finally(() => { if (pending.get(key)?.controller === controller) pending.delete(key); });
       request = { controller, users: 0, ready };
-      pending.set(url, request);
+      pending.set(key, request);
     }
     const active = request;
     active.users++;
-    return { ready: active.ready, release() {
-      if (--active.users === 0 && pending.get(url) === active) {
-        pending.delete(url);
-        active.controller.abort();
-      }
-    } };
+    let released = false;
+    return {
+      ready: active.ready,
+      release() {
+        if (released) return;
+        released = true;
+        if (--active.users !== 0) return;
+        const abortUnused = () => {
+          if (active.users || pending.get(key) !== active) return;
+          pending.delete(key);
+          active.controller.abort();
+        };
+        if (releaseDelay) setTimeout(abortUnused, releaseDelay);
+        else abortUnused();
+      },
+    };
   };
 }
 
-export const loadSamplePeaks = peakCache(async (url, signal) => {
-  const response = await fetch(url, { signal });
+export async function decodeSamplePeaks(url: string, signal: AbortSignal, cache?: RequestCache) {
+  const response = await fetch(url, { signal, cache });
   if (!response.ok) throw new Error(`Audio returned ${response.status}`);
   const bytes = await response.arrayBuffer();
   signal.throwIfAborted();
@@ -95,7 +105,9 @@ export const loadSamplePeaks = peakCache(async (url, signal) => {
   const buffer = await decoder.decodeAudioData(bytes);
   signal.throwIfAborted();
   return samplePeaks(buffer);
-});
+}
+
+export const loadSamplePeaks = peakCache(decodeSamplePeaks);
 
 interface WindowValues {
   start?: number;

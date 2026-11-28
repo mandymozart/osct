@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tick, untrack } from "svelte";
+  import { setContext, tick, untrack } from "svelte";
   import { goto } from "$app/navigation";
   import { resolve } from "$app/paths";
   import { page } from "$app/state";
@@ -12,6 +12,7 @@
   import { plugins } from "#lib/plugins.svelte.js";
   import { scenes } from "#lib/scenes.svelte.js";
   import { selection } from "#lib/selection.svelte.js";
+  import { session } from "#lib/session.svelte.js";
   import {
     assetLabel, assetPlace, convertedNotice, formatSize, heldNotice, matchesSearch, moreUses, namesPlanLine, readLibraryView, saveLibraryView, type LibraryView,
   } from "#lib/library-place.js";
@@ -29,6 +30,8 @@
   import ToolMenu from "#lib/components/ToolMenu.svelte";
   import ContextMenu, { type MenuItem } from "#lib/components/ContextMenu.svelte";
   import AssetTile from "./AssetTile.svelte";
+  import AssetThumb from "./AssetThumb.svelte";
+  import { createLibraryPreviews, LIBRARY_PREVIEWS, previewRevision } from "./library-preview.js";
   import AssetDetails from "./AssetDetails.svelte";
   import CodeFiles from "./CodeFiles.svelte";
   import LibraryNodes from "./LibraryNodes.svelte";
@@ -153,6 +156,29 @@
   const targetImages = $derived(targetImagesOf(content.scenes));
   /** What belongs together: the levels of a map, a model's parts, a video's subtitles (#331) */
   const sets = $derived(librarySets(library.assets, content.scenes));
+  const previewInventory = $derived.by(() => {
+    const files = library.assets.map(file => [file.url, previewRevision(file)] as const).sort(([a], [b]) => a.localeCompare(b));
+    const sidecars = [...library.modelSidecars].sort();
+    return {
+      urls: new Set([...files.map(([url]) => url), ...sidecars].map(url => new URL(url, document.baseURI).href)),
+      revision: JSON.stringify([library.inventoryRead, files, sidecars]),
+    };
+  });
+  const previews = $derived.by(() => {
+    void experienceId;
+    void session.user;
+    return createLibraryPreviews(() => previewInventory, () => void library.refresh());
+  });
+  setContext(LIBRARY_PREVIEWS, () => previews);
+
+  $effect(() => {
+    const refresh = () => {
+      if (library.experienceId === experienceId) void library.refresh();
+    };
+    window.addEventListener("focus", refresh);
+    return () => window.removeEventListener("focus", refresh);
+  });
+
   const toggleIn = (list: string[], key: string) => (list.includes(key) ? list.filter(k => k !== key) : [...list, key]);
   const levelsBadge = (stack: LibraryStack) => {
     const count = levelCount(stack);
@@ -699,13 +725,14 @@
 
 {#snippet list(assets: Asset[])}
   <table class="list">
-    <thead><tr><th>name</th><th>place</th><th>kind</th><th class="num">size</th><th class="num">uses</th></tr></thead>
+    <thead><tr><th class="list-preview" aria-label="Preview"></th><th>name</th><th>place</th><th>kind</th><th class="num">size</th><th class="num">uses</th></tr></thead>
     <tbody>
       {#each assets as asset (asset.id)}
         {@const place = assetPlace(asset)}
         <tr class:on={isSelected(asset) || (!!pick && pick.current === asset.url)}
           onclick={e => select(asset, { shift: e.shiftKey, toggle: e.ctrlKey || e.metaKey })} ondblclick={() => activate(asset)}
           oncontextmenu={e => { e.preventDefault(); menu = { at: { x: e.clientX, y: e.clientY }, asset }; }}>
+          <td class="list-preview">{#key previewRevision(asset)}<AssetThumb {asset} controls={false} compact />{/key}</td>
           <td class="name" title={asset.url}><button type="button" class="open" onclick={e => { e.stopPropagation(); select(asset, { shift: e.shiftKey, toggle: e.ctrlKey || e.metaKey }); }}>{assetLabel(asset)}</button>{#if moreUses(asset)} <span class="muted">{moreUses(asset)}</span>{/if}{#if asset.version > 1} <span class="muted">v{asset.version}</span>{/if}{#if fresh.includes(asset.id)} <span class="muted">· just uploaded</span>{/if}</td>
           <td class="name place" title={place.place ?? ""}>{place.place ?? "upload"}</td>
           <td class="muted kind">{tileKind(asset, targetImages, surfaceImages)}</td>
@@ -1011,10 +1038,11 @@
   .list { width: 100%; margin-top: .375rem; border-collapse: collapse; table-layout: fixed; }
   .list th { text-align: left; font-weight: normal; color: var(--muted); font-size: var(--text-small); }
   .list th, .list td { padding: .2rem .25rem; border-bottom: 1px solid var(--line); vertical-align: middle; }
-  .list th:nth-child(1), .list th:nth-child(2) { width: 30%; }
-  .list th:nth-child(3) { width: 14%; }
-  .list th:nth-child(4) { width: 16%; }
-  .list th:nth-child(5) { width: 10%; }
+  .list th.list-preview { width: 3.5rem; }
+  .list th:nth-child(3) { width: 28%; }
+  .list th:nth-child(4) { width: 14%; }
+  .list th:nth-child(5) { width: 12%; }
+  .list th:nth-child(6) { width: 10%; }
   .list tbody tr { cursor: pointer; }
   @media (hover: hover) { .list tbody tr:hover { background: var(--hover-background); } }
   .list tr.on { background: var(--selected-background); }
@@ -1027,11 +1055,12 @@
   @container library (max-width: 26rem) {
     .list, .list tbody { display: block; }
     .list thead { display: none; }
-    .list tbody tr { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; grid-template-areas: "name name kind" "place size uses";
-      column-gap: .75rem; row-gap: .125rem; align-items: baseline; min-height: 2.5rem; padding: .3rem .25rem; border-bottom: 1px solid var(--line); box-sizing: border-box; }
+    .list tbody tr { display: grid; grid-template-columns: 3.5rem minmax(0, 1fr) auto auto; grid-template-areas: "preview name name kind" "preview place size uses";
+      column-gap: .4rem; row-gap: .125rem; align-items: baseline; min-height: 2.5rem; padding: .3rem .25rem; border-bottom: 1px solid var(--line); box-sizing: border-box; }
     .list th, .list td { padding: 0; border-bottom: none; }
     .list td { display: block; min-width: 0; }
-    .list td:nth-child(1) { grid-area: name; }
+    .list td.list-preview { grid-area: preview; align-self: center; }
+    .list td:nth-child(2) { grid-area: name; }
     .list td.place { grid-area: place; font-size: var(--text-small); color: var(--muted); }
     .list td.kind { grid-area: kind; text-align: right; }
     .list td.size { grid-area: size; font-size: var(--text-small); }

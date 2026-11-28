@@ -65,14 +65,15 @@ final class Assets
         // Every use of every file, read once (#298, `AssetNames::usesOf` – the one source the delete check and the names share)
         $uses = AssetNames::usesOf($experienceId);
         $assets = array_map(fn(array $row) => self::summary($row, count($uses[(string) $row['url']] ?? [])), $rows);
-        $assets = array_merge($assets, self::imported($experienceId, is_string($kind) && $kind !== '' ? $kind : null, $uses));
+        $sidecars = [];
+        $assets = array_merge($assets, self::imported($experienceId, is_string($kind) && $kind !== '' ? $kind : null, $uses, $sidecars));
         $credits = self::creditsOf($experienceId);
         // Where each file is used first – the Library groups by it (#298): its scene (null: experience-wide), order, more uses
         foreach ($assets as $i => $asset) {
             $assets[$i]['credits'] = $credits[$asset['url']] ?? null;
             $assets[$i]['place'] = AssetNames::place($uses[$asset['url']] ?? []);
         }
-        Http::json(200, ['assets' => $assets]);
+        Http::json(200, ['assets' => $assets, 'modelSidecars' => $sidecars]);
     }
 
     /**
@@ -183,7 +184,7 @@ final class Assets
      * @param ?array<string, list<array<string, mixed>>> $uses
      * @return array<int, array<string, mixed>>
      */
-    private static function imported(string $experienceId, ?string $kind, ?array $uses = null): array
+    private static function imported(string $experienceId, ?string $kind, ?array $uses = null, ?array &$sidecars = null): array
     {
         $experience = Db::one('SELECT files_json, assets_base, updated_at, created_at FROM experiences WHERE id = :id', ['id' => $experienceId]);
         $files = Editor::decode($experience['files_json'] ?? null);
@@ -201,6 +202,7 @@ final class Assets
             $url = (string) $urls[$i];
             $file = $files->{$path};
             $extension = strtolower(pathinfo(parse_url($url, PHP_URL_PATH) ?: $url, PATHINFO_EXTENSION));
+            if ($sidecars !== null && $kind === null && !isset(self::KINDS[$extension])) $sidecars[] = $url;
             if (!isset(self::KINDS[$extension]) || ($kind !== null && self::KINDS[$extension] !== $kind)) continue;
             $result[] = [
                 'id' => 'import-' . substr(sha1($url), 0, 16), 'name' => $names[$url] ?? rawurldecode(basename(parse_url($url, PHP_URL_PATH) ?: $url)),

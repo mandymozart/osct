@@ -784,6 +784,8 @@ export interface Usage {
 /** `GET /editor/experiences/{id}/assets[?kind=]` */
 export interface AssetList {
   assets: Asset[];
+  /** Extra delivery files in the import manifest that the Library does not list as tiles. */
+  modelSidecars?: string[];
 }
 
 /**
