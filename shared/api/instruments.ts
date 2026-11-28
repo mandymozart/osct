@@ -17,7 +17,7 @@ export interface InstrumentDefinition {
   controls: Record<string, InstrumentControl>;
 }
 
-const has = (object: object | undefined, key: string): boolean => !!object && Object.hasOwn(object, key);
+const has = (object: object | undefined, key: string): boolean => !!object && Object.prototype.hasOwnProperty.call(object, key);
 export const instrumentKey = (value: string): boolean => /^[A-Za-z0-9_-]{1,96}$/.test(value)
   && !["master", "page", "constructor", "prototype", "__proto__"].includes(value);
 
