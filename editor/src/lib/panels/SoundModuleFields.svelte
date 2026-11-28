@@ -9,12 +9,13 @@
   import FaceCableDrawer from "#lib/components/faces/FaceCableDrawer.svelte";
   import SampleWaveform from "#lib/components/faces/SampleWaveform.svelte";
   import FaceControl from "#lib/components/faces/FaceControl.svelte";
+  import StickPad from "#lib/components/faces/StickPad.svelte";
   import { soundKnobSetting, withSoundSetting, soundFaceItems, displayBase, waveformSource, type SoundFaceEntry } from "#lib/logic/sound-face.js";
   import { soundRanges } from "#lib/logic/sound-ranges.js";
   import Segmented from "#lib/components/Segmented.svelte";
   import Toggle from "#lib/components/Toggle.svelte";
 
-  let { module, exposed, face, read, at, sound, nodeSources = {}, cardColours = {}, onchange, ontrigger, onlinks, onpickfile, onsrc }: {
+  let { module, exposed, face, read, at, sound, nodeSources = {}, cardColours = {}, stickDisabled = false, onchange, ontrigger, onlinks, onpickfile, onsrc }: {
     module: SoundModuleData;
     onsrc?: (src: string) => void;
     onpickfile?: (pick: Omit<LibraryPick, "oncancel">) => void;
@@ -25,6 +26,7 @@
     sound?: SoundData;
     cardColours?: Record<string, DeckSignal | null>;
     nodeSources?: Record<string, InspectorSoundNode>;
+    stickDisabled?: boolean;
     onlinks?: (links: SoundLink[]) => void;
     ontrigger?: (item: string) => void;
     onchange: (values: NonNullable<SoundModuleData["values"]>) => void;
@@ -46,6 +48,8 @@
     }
     return groups;
   });
+  const stickGroup = $derived(module.module === "stick" ? groups.find(group => group.ports.some(port =>
+    port.face.control === "knob" && (port.name === "x" || port.name === "y"))) : undefined);
   const setting = (name: string, spec: InterfaceItem) => {
     const end = at && resolveSoundPort({ at, item: name }, sound?.compounds);
     const member = end && (sound?.modules[end.at] ?? nodeSources[end.at]);
@@ -146,11 +150,15 @@
       {#each group.ports as port (port.name)}
         {@const {name,spec} = port}
         {@const {value, reset, asset} = setting(name, spec)}
-        <div class="dial"><FaceControl kind="knob" label={name} {spec} {value} {reset} {asset} range={at ? rangeFor(at, name, value) : undefined}
+        <div class="dial" class:stick-axis={module.module === "stick" && (name === "x" || name === "y")}><FaceControl kind="knob" label={name} {spec} {value} {reset} {asset} range={at ? rangeFor(at, name, value) : undefined}
           read={() => read?.(name)} inherit={() => set(name, null)} change={v => set(name, v)} fire={() => ontrigger?.(name)} />
           {@render socket(port)}
         </div>
       {/each}
+      {#if group === stickGroup}
+        <StickPad x={displayBase(module, "x") ?? 0} y={displayBase(module, "y") ?? 0}
+          {read} disabled={stickDisabled} change={point => onchange({ ...module.values, ...point })} />
+      {/if}
     </div>
   {:else if first.face.control !== "none"}
     {@const name = first.name}
@@ -195,6 +203,8 @@
   .sample-file { display: flex; align-items: center; gap: .25rem; }
   .sample-file select { min-width: 0; }
   .dial { display:flex; flex-direction:column; align-items:center; }
+  /* Reserve room for signed six-significant-digit captions so a pad drag keeps the same bounds. */
+  .stick-axis { inline-size: 5.25rem; }
   .socket { display:inline-flex; align-items:center; justify-content:center; gap:.18rem; min-height:1.35rem; width:fit-content;
     background:transparent; color:var(--muted); border:1px solid transparent; font-size:.7rem; padding:0 .2rem; }
   .socket[aria-expanded=true] { border-color:var(--line); }

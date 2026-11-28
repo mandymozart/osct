@@ -13,6 +13,7 @@ Sections per version: *Added*, *Changed*, *Fixed*, *Removed* (only those that ap
 ### Added
 
 - Stick cards in Logic have an XY pad beside the knobs. Drag or tap to set both axes, and follow their effective positions as the patch modulates them (#456).
+- The Inspector shows the same live XY pad for scene, experience, and placed Sticks (#457).
 
 ### Fixed
 

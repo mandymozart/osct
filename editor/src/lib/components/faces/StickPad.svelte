@@ -83,7 +83,7 @@
 
   function keydown(event: KeyboardEvent) {
     if (event.key === "Delete" || event.key === "Backspace") event.stopPropagation();
-    if (event.altKey || event.ctrlKey || event.metaKey) return;
+    if (disabled || event.altKey || event.ctrlKey || event.metaKey) return;
     const step = event.shiftKey ? .01 : .1;
     let point: StickPosition;
     switch (event.key) {

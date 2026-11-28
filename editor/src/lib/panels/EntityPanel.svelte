@@ -296,6 +296,7 @@
   const selectedSound = $derived(selection.sound);
   const graph = $derived(selectedSound ? logicEdit.sound(selectedSound.scene) : undefined);
   const module = $derived(selectedSound ? graph?.modules[selectedSound.at] : undefined);
+  const graphSoundHere = $derived(!!selectedSound && (selectedSound.scene === undefined || selectedSound.scene === sceneId));
   const nodeSoundAddress = $derived(target ? (node.length ? `${target.id}/${node.join(".")}` : target.id) : "");
   const sceneSound = $derived(logicEdit.sound(sceneId));
   const cardContent = logicContent(() => ({ experienceId, sceneId, stage }));
@@ -855,10 +856,13 @@
   <LibraryPanel {experienceId} pick={picking} />
 {:else if selectedSound && module}
   <div class="section"><span class="section-label">{selectedSound.at} · {module.module}</span></div>
-  <SoundModuleFields onpickfile={pickFor} onsrc={src => {
-    if (selectedSound && graph && module) logicEdit.setSound(selectedSound.scene, { ...graph, modules: { ...graph.modules, [selectedSound.at]: { ...module, src } } });
-  }} {module} read={(item,samples)=>stage?.soundValue(selectedSound!.at,item,!selectedSound!.scene,samples)}
-    face={(selectedSound.scene ? logicEdit.sceneCanvas(selectedSound.scene) : logicEdit.experienceCanvasNow())?.faces?.["sound:"+selectedSound.at]?.inspector} at={selectedSound.at} sound={graph} nodeSources={selectedSound.scene ? nodeSources : {}} {cardColours} onlinks={links => setLinks(links, selectedSound?.scene)} onchange={setGraphValues} ontrigger={item => void stage?.fireSound(selectedSound!.at, item, !selectedSound!.scene)} />
+  {#key JSON.stringify([selectedSound.scene, selectedSound.at])}
+    <SoundModuleFields onpickfile={pickFor} onsrc={src => {
+      if (selectedSound && graph && module) logicEdit.setSound(selectedSound.scene, { ...graph, modules: { ...graph.modules, [selectedSound.at]: { ...module, src } } });
+    }} {module} read={(item,samples)=>graphSoundHere ? stage?.soundValue(selectedSound!.at,item,!selectedSound!.scene,samples) : undefined}
+      stickDisabled={!stage || !graphSoundHere}
+      face={(selectedSound.scene ? logicEdit.sceneCanvas(selectedSound.scene) : logicEdit.experienceCanvasNow())?.faces?.["sound:"+selectedSound.at]?.inspector} at={selectedSound.at} sound={graph} nodeSources={selectedSound.scene ? nodeSources : {}} {cardColours} onlinks={links => setLinks(links, selectedSound?.scene)} onchange={setGraphValues} ontrigger={item => void stage?.fireSound(selectedSound!.at, item, !selectedSound!.scene)} />
+  {/key}
 {:else if selectedSound && compound}
   <div class="section"><span class="section-label">{selectedSound.at} · module</span></div>
   <SoundModuleFields module={{module:"compound", values:Object.fromEntries(bindings.flatMap(({alias, member, end}) => {
@@ -1125,9 +1129,11 @@
       <div class="section"><span class="section-label">component · {component.type}{component.type === "sound" ? ` · ${component.module}` : ""}</span>
         <button type="button" class="text-link" onclick={() => current && applyNode(removeComponent(current, i))}>remove</button></div>
       {#if component.type === "sound" && typeof component.module === "string" && hasSoundModule(component.module)}
-        <SoundModuleFields onpickfile={pickFor} read={(item,samples)=>stage?.soundValue(nodeSoundAddress,item,false,samples)} face={logicEdit.sceneCanvas(sceneId)?.faces?.["node:"+target?.id+"/"+node.join(".")]?.inspector} module={component as unknown as SoundComponentData} onchange={values => patchSound(i, { values })} onsrc={src => patchSound(i, { src })}
-          at={nodeSoundAddress} sound={sceneSound} {nodeSources} {cardColours} onlinks={links => setLinks(links, sceneId)}
-          ontrigger={item => void stage?.fireSound(nodeSoundAddress, item)} />
+        {#key JSON.stringify([sceneId, nodeSoundAddress])}
+          <SoundModuleFields onpickfile={pickFor} read={(item,samples)=>stage?.soundValue(nodeSoundAddress,item,false,samples)} face={logicEdit.sceneCanvas(sceneId)?.faces?.["node:"+target?.id+"/"+node.join(".")]?.inspector} module={component as unknown as SoundComponentData} onchange={values => patchSound(i, { values })} onsrc={src => patchSound(i, { src })}
+            stickDisabled={!stage} at={nodeSoundAddress} sound={sceneSound} {nodeSources} {cardColours} onlinks={links => setLinks(links, sceneId)}
+            ontrigger={item => void stage?.fireSound(nodeSoundAddress, item)} />
+        {/key}
         {#if stage && target && current.type === "model"}
           <BodyFace {stage} target={target.id} path={node} module={component as unknown as SoundComponentData}
             onchange={pores => current && applyNode({ ...current, components: current.components?.map((part, j) => j === i ? { ...part, body: { pores } } : part) })} />
