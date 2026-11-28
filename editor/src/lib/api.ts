@@ -512,7 +512,8 @@ export const draftBaseUrl = (experienceId: string): string => `${API_URL}/editor
 
 /** The kinds a node's or a target's file can be (the content contract's asset types): every asset kind but `shader` and `subtitles` */
 export type MediaKind = AssetType;
-export const isMediaAsset = (asset: Asset): asset is Asset & { kind: MediaKind } => asset.kind !== "shader" && asset.kind !== "subtitles" && asset.kind !== "instrument";
+export const isMediaAsset = (asset: Asset): asset is Asset & { kind: MediaKind } =>
+  asset.kind !== "shader" && asset.kind !== "subtitles" && asset.kind !== "instrument" && asset.kind !== "preset";
 
 export const listAssets = (experienceId: string, kind?: string) =>
   api<AssetList>("GET", `/editor/experiences/${encodeURIComponent(experienceId)}/assets${kind ? `?kind=${encodeURIComponent(kind)}` : ""}`);
@@ -540,6 +541,18 @@ export const fitQuery = (use: ImageFit | ImageUse | undefined): string => imageU
 /** The uploaded asset, and whether the image rule converted it (a picture stored as WebP) */
 export const uploadAsset = (experienceId: string, file: File, use?: ImageFit | ImageUse): Promise<AssetUploaded> =>
   sendFile<AssetUploaded>("POST", `/editor/experiences/${encodeURIComponent(experienceId)}/assets${fitQuery(use)}`, file);
+
+export const listProjectPresets = (experienceId: string) =>
+  api<{ documents: import("@shared/types/sound-presets").SoundPresetDocument[] }>(
+    "GET", `/editor/experiences/${encodeURIComponent(experienceId)}/assets/presets`,
+  );
+
+export const getProjectPreset = (experienceId: string, presetId: string, version: number) =>
+  api<import("@shared/types/sound-presets").SoundPresetDocument>("GET",
+    `/editor/experiences/${encodeURIComponent(experienceId)}/assets/${encodeURIComponent(presetId)}/preset?version=${version}`);
+
+export const uploadProjectPreset = (experienceId: string, file: File, instrumentVersion: number) =>
+  sendFile<AssetUploaded>("POST", `/editor/experiences/${encodeURIComponent(experienceId)}/assets?instrumentVersion=${instrumentVersion}`, file);
 
 export const replaceAsset = (experienceId: string, assetId: string, file: File, use?: ImageFit | ImageUse) =>
   sendFile<AssetReplaced>("PUT", `/editor/experiences/${encodeURIComponent(experienceId)}/assets/${encodeURIComponent(assetId)}/file${fitQuery(use)}`, file);
