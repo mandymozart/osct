@@ -37,11 +37,13 @@ export const requireContentDir = (): string => {
    or OSCT_CONTENT_DIR=fixtures/content for the test fixture (docs/content-cdn.md).`);
   process.exit(1);
 };
-export const OUTPUT_FILE = resolve(projectRoot, 'client/src/game.config.json');
+const proofOutput = process.env.OSCT_CLAW_PROOF === '1'
+  ? resolve(projectRoot, 'fixtures/sound-lab/.claw-proof-build.local') : undefined;
+export const OUTPUT_FILE = proofOutput ? resolve(proofOutput, 'game.config.json') : resolve(projectRoot, 'client/src/game.config.json');
 /** The landing's data next to it (#355, shared/api/landing.ts) – the reader's landing reads it for the bundled content, a sync uploads it */
-export const LANDING_OUTPUT_FILE = resolve(projectRoot, 'client/src/game.landing.json');
+export const LANDING_OUTPUT_FILE = proofOutput ? resolve(proofOutput, 'game.landing.json') : resolve(projectRoot, 'client/src/game.landing.json');
 export const SCRIPTS_SRC_DIR = resolve(projectRoot, 'scripts/src');
-export const CLIENT_PUBLIC_ASSETS_DIR = resolve(projectRoot, 'client/public/assets/content');
+export const CLIENT_PUBLIC_ASSETS_DIR = proofOutput ? resolve(proofOutput, 'assets/content') : resolve(projectRoot, 'client/public/assets/content');
 
 export const SOUNDS_DIR = resolve(projectRoot, 'client/public/assets/sounds');
 

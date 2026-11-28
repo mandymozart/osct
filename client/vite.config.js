@@ -441,6 +441,19 @@ function docsIndex() {
 }
 
 export default defineConfig(async ({command,mode})=>{
+  if (command === 'serve' && mode === 'claw-proof') {
+    return {
+      publicDir: resolve(import.meta.dirname, '../fixtures/sound-lab/.claw-proof-build.local'),
+      plugins: [xr8Engine()],
+      define: { __VITE_APP_VERSION__: JSON.stringify(APP_VERSION) },
+      resolve: { tsconfigPaths: true },
+      optimizeDeps: { entries: ['claw-proof.html'] },
+      server: {
+        host: '127.0.0.1', port: 5195, strictPort: true,
+        fs: { allow: [resolve(import.meta.dirname, '..')] },
+      },
+    };
+  }
   const localIP = command === 'serve' ? getLocalIP() : 'localhost';
   // Content CDN of the environment (client/.env.local or the deploy's environment); '' = bundled content
   const viteEnv = loadEnv(mode, import.meta.dirname, 'VITE_');

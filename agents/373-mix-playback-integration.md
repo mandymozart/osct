@@ -1,0 +1,76 @@
+# #373 Mix and playback integration ledger
+
+Initial checkpoint on November 28, 2026. Local branch `feature/373-mix-playback-integration` started at `344be134`. Refreshed `origin/develop` at `5e41b70b` is ancestral (0 remote-only / 110 local commits). The OSCT project board already has #373 in progress. The release coordinator owns the final shared migration and staging gate.
+
+## Candidate disposition
+
+| Issue | Candidate and evidence | Integration decision or next gate |
+| --- | --- | --- |
+| #419–#422, #459 | Inactive factory manifest, installer and protection each passed independent reviews at `f3d0d503`, `2af14ad1`, `cf0c95d9`. #422 has no candidate in the inspected refs. | Release coordinator owns factory activation/expansion and donor assets. #387 proof already carries the first three. |
+| #387 | `4605db9a` fixtures → `27f5710e` candidate → `a9206b4a` dry run → `0b39b074` disposable apply → `3628c90e` historical reader → `07b15a82` release path → `22da8e82` frozen reader. | Held for migration/release path and factory alignment. Exact cumulative tip is a clean textual merge against the start. Rehearsal, rollback, Tokyo devices, and shared migration have separate evidence. |
+| #409, #449 | Recorded audio-clock method and prior cold-reader output measurements. First hit sometimes attenuates at the shared compressor. | Compare listener output on the combined graph and final limiter. |
+| #424–#427 | Accepted spatial stack `03452dc9` → `6d55d88d` → `92abb953` → `7bd1960e`. [Final local PCM PASS](https://github.com/mandymozart/osct/issues/427#issuecomment-7238496588). | Integrate the accepted cumulative spatial changes. Recheck against the combined reader/editor lifecycle. Physical listen remains separate. |
+| #428/#439 | [Shared focused plan PASS](https://github.com/mandymozart/osct/issues/428#issuecomment-7223223954). No implemented branch identified. | Requires accepted #429 ownership and the real cold gesture, fallback and final-mix fixture. |
+| #429 | `6722cc57`; [focused recheck findings](https://github.com/mandymozart/osct/issues/429#issuecomment-7223366609). Active worker `01a2226a`. | Pending in-flight plugin generation fencing, same-visit reattachment state, and reentrant tracking retirement. Verify on the exact successor before #450. |
+| #430–#433 | #430 worktree starts at `344be134`, #433 donor scope includes eight presets. | Release coordinator owns instruments, presets, publication/export and donor port. |
+| #434 | `8663ba35`; resolver, 16 offline cases and render-time stereo peaks. [Peak checkpoint](https://github.com/mandymozart/osct/issues/434#issuecomment-7236442995). Active worker `01a22060`. | Final limiter, persistent identities, shared ownership and teardown gates. Keep preview/worktree with current owner. |
+| #435 | Full Mix, no prior GitHub handoff or existing branch found at intake. | Dispatch after #434 and the required dynamics/playback contracts. Actual graph editing, scoped routing, detach and held peaks. |
+| #436 | `cdae4c78` tested API/MCP candidate with diagnostic fix. | Exact independent follow-up verdict pending in the inspected records. |
+| #437 | `b3f74a29`; [two-route FLAC/WAV browser PASS](https://github.com/mandymozart/osct/issues/437#issuecomment-7233917358). | Needs acceptance/suite readback and rebinding with #438/audio lifetime. |
+| #438 | Consumer path `c458199f` passed 57 focused cases. Test-only `14a2ec0f` demonstrates 20 failing deferred sampler cases. | Pending sampler convergence with #437 and #450. Keep failing tests out of the accepted integration tip until the implementation is ready. |
+| #440 | `881f22d7` cold project-provider and envelope/VCA measurements. | Audio-rate LFO contract blocker remains pending #450 integration. |
+| #441 | `2573070a` passed cold convolver PCM and asset-IR checks. | Scene sound resolver overlap. Align published providers with combined lifecycle and factory manifest owner. |
+| #442 | `1b859a63` cold witnessed video follower and registered-insert PCM. | #434 owns the final shared output integration. Preserve selected placement and separate legacy RMS. |
+| #443 | `ec550f82` local synchronous haptic/validation slice, plan recheck PASS. | Cold reader gesture proof depends on #428 and #429. |
+| #444/#445 | Plan recheck PASS. `6d978350` verified pre-schema UI slice and saw its group clear on reload. | Full persisted route ID, phase/offset, independent destinations and cold reader timing are pending. |
+| #446 | No prior GitHub handoff or existing branch found at intake. | Dispatch after #435, #434 Master, #442 ceiling and spatial Headphones contract. |
+| #447/#448 | Closed as proposal material. | Outside the implementation queue. |
+| #450 | `177293cd`; [focused recheck](https://github.com/mandymozart/osct/issues/450#issuecomment-7221866211) resolved three findings. | After #429, dispatch only if no incumbent. Frame 3073 onset must be readable at frame 3200 before frame 3584 delivery, with no duplicate and no cancelled readback. |
+| #451 | [Amended visual handoff](https://github.com/mandymozart/osct/issues/451#issuecomment-7220343942) has no implementation candidate in the inspected refs. | Dispatch after #450 onset contract and accepted #429 visits. First actual draw correlation and audio continuity remain open. |
+| #452 | `4d4cbaca` has a browser-tested Library preview candidate and an independent plan PASS. | Build review still needs evidence. Preserve its local preview. |
+| #453–#457 | Already in the base. [Final independent #457 PASS](https://github.com/mandymozart/osct/issues/457). | Preserve Stick visibility, authored/live behavior and Logic continuity during conflict resolution. |
+| #458 | `e717710e` directly based on `344be134`. Active owner. | Preserve its worktree and preview. Reconcile implementation with spatial stack after exact handoff. |
+
+## Initial Git ancestry and overlap
+
+Left/right counts are relative to the starting branch. Overlap counts are shared changed paths since the listed merge base. Conflict locations are from an uncommitted `git merge-tree` simulation. A clean text merge does not exercise runtime contracts. Ancestor entries identify other tips in this table.
+
+| Candidate | Merge base | Left / right | Candidate ancestors | Shared paths | Text conflicts |
+| --- | --- | ---: | --- | ---: | --- |
+| `4605db9a` | `a119cdab` | 10 / 7 | `cf0c95d9` | 1 | — |
+| `a9206b4a` | `a119cdab` | 10 / 12 | `4605db9a`, `27f5710e`, `cf0c95d9` | 1 | — |
+| `27f5710e` | `a119cdab` | 10 / 10 | `4605db9a`, `cf0c95d9` | 1 | — |
+| `22da8e82` | `a119cdab` | 10 / 19 | `4605db9a`, `a9206b4a`, `27f5710e`, `0b39b074`, `3628c90e`, `07b15a82`, `cf0c95d9` | 1 | — |
+| `0b39b074` | `a119cdab` | 10 / 14 | `4605db9a`, `a9206b4a`, `27f5710e`, `cf0c95d9` | 1 | — |
+| `3628c90e` | `a119cdab` | 10 / 16 | `4605db9a`, `a9206b4a`, `27f5710e`, `0b39b074`, `cf0c95d9` | 1 | — |
+| `07b15a82` | `a119cdab` | 10 / 17 | `4605db9a`, `a9206b4a`, `27f5710e`, `0b39b074`, `3628c90e`, `cf0c95d9` | 1 | — |
+| `cf0c95d9` | `a119cdab` | 10 / 5 | — | 1 | — |
+| `03452dc9` | `c939fefa` | 9 / 1 | — | 5 | `docs/CHANGELOG.md`, `engine/src/scene/__tests__/scene-sound.test.ts`, `engine/src/scene/ar-scene.ts`, `engine/src/scene/scene-sound.ts` |
+| `6d55d88d` | `c939fefa` | 9 / 6 | `03452dc9` | 5 | `docs/CHANGELOG.md`, `engine/src/scene/__tests__/scene-sound.test.ts`, `engine/src/scene/ar-scene.ts`, `engine/src/scene/scene-sound.ts` |
+| `92abb953` | `c939fefa` | 9 / 8 | `03452dc9`, `6d55d88d` | 5 | `docs/CHANGELOG.md`, `engine/src/scene/__tests__/scene-sound.test.ts`, `engine/src/scene/ar-scene.ts`, `engine/src/scene/scene-sound.ts` |
+| `7bd1960e` | `c939fefa` | 9 / 14 | `03452dc9`, `6d55d88d`, `92abb953` | 5 | `docs/CHANGELOG.md`, `engine/src/scene/__tests__/scene-sound.test.ts`, `engine/src/scene/ar-scene.ts`, `engine/src/scene/scene-sound.ts` |
+| `6722cc57` | `a119cdab` | 10 / 2 | — | 1 | `engine/src/scene/ar-scene.ts` |
+| `8663ba35` | `c939fefa` | 9 / 3 | — | 3 | `engine/src/audio/__tests__/sound.test.ts`, `engine/src/scene/scene-sound.ts` |
+| `cdae4c78` | `a119cdab` | 10 / 3 | — | 1 | `docs/CHANGELOG.md` |
+| `b3f74a29` | `a119cdab` | 10 / 6 | — | 4 | `editor/src/lib/panels/EntityPanel.svelte`, `engine/src/audio/__tests__/sound.test.ts`, `engine/src/scene/scene-sound.ts` |
+| `c458199f` | `a119cdab` | 10 / 4 | — | 2 | `engine/src/scene/ar-scene.ts` |
+| `14a2ec0f` | `a119cdab` | 10 / 5 | `c458199f` | 2 | `engine/src/scene/ar-scene.ts` |
+| `881f22d7` | `a119cdab` | 10 / 3 | — | 1 | — |
+| `2573070a` | `a119cdab` | 10 / 7 | — | 2 | `engine/src/scene/scene-sound.ts` |
+| `1b859a63` | `a119cdab` | 10 / 5 | — | 4 | `editor/src/lib/panels/EntityPanel.svelte`, `editor/src/lib/panels/SoundModuleFields.svelte`, `engine/src/scene/scene-sound.ts` |
+| `ec550f82` | `a119cdab` | 10 / 1 | — | 0 | — |
+| `6d978350` | `a119cdab` | 10 / 3 | — | 3 | `editor/src/lib/panels/LogicPanel.svelte` |
+| `177293cd` | `a119cdab` | 10 / 2 | — | 2 | `engine/src/scene/scene-sound.ts` |
+| `4d4cbaca` | `c939fefa` | 9 / 1 | — | 0 | — |
+| `e717710e` | `344be134` | 0 / 1 | — | 0 | — |
+
+Scene sound is the primary cross-stage seam. The spatial stack and #429 also overlap in AR lifecycle. #437 and #442 both touch the Entity Inspector. #445 overlaps the accepted Logic and Stick work. Integrate successive verified contracts, then exercise owner lifetime, provider resolution, routing and PCM on the combined revision.
+
+## Round handoffs
+
+
+### Round 1 candidate
+
+Integrated the reviewed #424–#427 chain through `7bd1960e`. The merge preserves the live Sound Lab graph edits and adds the spatial renderer hook, pose lookup and proof harness. The combined reader fixture build, TypeScript and all 1,362 reader/engine tests (135 files) passed. Svelte check reported zero errors and warnings. The original Claw PCM evidence remains attached to its reviewed revision.
+
+The #434 worker returned `2c5e8ce6` after 31 focused tests and client type-check. Its [handoff](https://github.com/mandymozart/osct/issues/434#issuecomment-7240261349) confirms that the ready #442 stereo limiter must be provisioned before any graph acquires the shared output. Final PCM and genuine #429 owner turnover are open. #429 remains active. #452 independent reviewer `01a22269-8255` is active. #458 also contains the spatial adapter and renderer with additional distance controls. It will need an explicit reconciliation of shared files with the deeper #425–#427 renderer lineage when the protected owner hands back.

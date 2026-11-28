@@ -68,6 +68,9 @@ spores (one dogma): audio spores and threads on the Logic canvas, instruments wi
 (`registerAudioSpore`), one mixer with video and voice, experience and in-place target sound (stereo / HRTF), knobs and one LFO assigned to many knobs, modules with a face (the inspector) and an inside (a Logic level); nothing across the network yet. Concept
 `agents/research/2026-11-25-sound-design.md` (round 4), drafts `agents/design/sound-design.html`; decisions D1–D16 open.
 
+- [x] #426 Local Claw proof with mono/stereo cues and dry/spatial comparison in The switch.
+- [ ] #427 Instrumented spatial measurements and physical tracking and listening checks.
+
 **The build, in three laps** (2026-11-26, Tilman; concept §14 and **§15 the model**: Interface · node, Inspector and body face · pores; drawings `agents/design/sound-*.html` and `shots/`; built by Codex; the sandbox demo
 `agents/design/claw-faces/` stays the reference):
 - [x] **Lap 1 – the engine and the contract, proven locally**: the Interface, modules as components on model nodes / on the

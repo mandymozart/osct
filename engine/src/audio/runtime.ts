@@ -1,3 +1,4 @@
+import type { SpatialAudioTap } from "./spatial-audio";
 import type { SoundModuleData } from "@shared/types/sound";
 
 export type Values = NonNullable<SoundModuleData["values"]>;
@@ -9,6 +10,8 @@ export interface SoundLive {
 export interface Runtime {
   input?: AudioNode;
   output?: AudioNode;
+  /** A sampler can publish its pre-pan tap once its decoded layout is known, before any voice starts. */
+  onSpatialTap?(ready: (tap: SpatialAudioTap) => void): void;
   tick?(dt: number): void;
   /** Optional display telemetry, read on demand and separate from the module's wireable ports. */
   read?(name: string): number | undefined;
