@@ -1,37 +1,251 @@
 import { installPlugin, uninstallPlugin } from "../../scene/plugins";
 import { describe, expect, it, vi } from "vitest";
 import type { SoundModuleData } from "@shared/types/sound";
+import { busAddress } from "../bus-routing";
 import { controlMapping } from "../control-mapping";
 import { applySound, inletValue, lfoWave } from "../sound";
 import type { SpatialAudioTap } from "../spatial-audio";
 
 function mockAudio() {
   let level = 0;
-  const param = () => ({
-    value: 0,
+  let context: AudioContext;
+  const param = (value = 0) => ({
+    value,
     setValueAtTime: vi.fn(),
     setTargetAtTime: vi.fn(),
   });
-  const node = () => ({ connect: vi.fn(), disconnect: vi.fn() });
-  const gain = () => ({ ...node(), gain: param() });
+  const node = () => ({ get context() { return context; }, connect: vi.fn(), disconnect: vi.fn() });
+  const gain = () => ({ ...node(), gain: param(1) });
+  const panner = () => ({ ...node(), pan: param() });
+  const gains: ReturnType<typeof gain>[] = [];
+  const panners: ReturnType<typeof panner>[] = [];
   const voices: ReturnType<typeof bufferSource>[] = [];
   function bufferSource() {
     return { ...node(), playbackRate: param(), start: vi.fn(), stop: vi.fn(), buffer: null, onended: null };
   }
-  const panners: ReturnType<typeof panner>[] = [];
-  function panner() { return { ...node(), pan: param() }; }
-  const context = {
-    state: "running", currentTime: 0, destination: node(), createGain: gain,
-    createStereoPanner: () => { const output = panner(); panners.push(output); return output; },
+  context = {
+    state: "running", currentTime: 0, destination: node(),
+    createGain: () => { const next = gain(); gains.push(next); return next; },
+    createStereoPanner: () => { const next = panner(); panners.push(next); return next; },
     createAnalyser: () => ({ ...node(), getFloatTimeDomainData: (values: Float32Array) => values.fill(level) }),
     createDynamicsCompressor: () => ({ ...node(), threshold: param(), ratio: param(), knee: param() }),
     createBufferSource: () => { const voice = bufferSource(); voices.push(voice); return voice; },
   } as unknown as AudioContext;
   const sample = async () => ({ duration: 4, sampleRate: 24000, numberOfChannels: 1 }) as AudioBuffer;
-  return { context, sample, voices, panners, signal: (value: number) => { level = value; } };
+  return { context, sample, voices, gains, panners, signal: (value: number) => { level = value; } };
 }
 
 describe("sound graph", () => {
+  it("shares one prepared Master stage, preserves experience control during scene retirement, and releases the final output", () => {
+    const audio = mockAudio();
+    const asNode = () => audio.context.createGain();
+    const limiter = { input: asNode(), output: asNode(), setCeiling: vi.fn(), dispose: vi.fn() };
+    const masterLimiter = vi.fn(() => limiter);
+    const scope = { experienceId: "book" };
+    const build = (gain: number, ceiling: number, options = {}) => applySound({
+      modules: { master: { module: "master", values: { gain, ceiling } } }, links: [],
+    }, { ...audio, ...options });
+    const experience = build(.5, -6, { busScope: scope, masterLimiter });
+    const [,, experienceGate, masterGain] = audio.gains;
+    const sceneFirstGain = audio.gains.length;
+    const scene = build(.75, -12, { busScope: { ...scope, sceneId: "a" }, page: true, masterLimiter });
+    const [sceneGate, sceneLevel] = audio.gains.slice(sceneFirstGain);
+    const preview = build(.2, -3);
+    expect(masterLimiter).toHaveBeenCalledExactlyOnceWith(audio.context);
+    expect(masterGain.connect).toHaveBeenCalledExactlyOnceWith(limiter.input);
+    expect(limiter.output.connect).toHaveBeenCalledExactlyOnceWith(audio.context.destination);
+    expect(experienceGate.connect).toHaveBeenCalledExactlyOnceWith(masterGain);
+    expect(sceneGate.connect).toHaveBeenCalledExactlyOnceWith(sceneLevel);
+    expect(sceneLevel.connect).toHaveBeenCalledExactlyOnceWith(masterGain);
+    expect(sceneLevel.gain.value).toBe(.75);
+    expect(masterGain.gain.value).toBe(.5);
+    expect(limiter.setCeiling).toHaveBeenCalledExactlyOnceWith(-6);
+
+    preview.tick(.01);
+    scene.hold();
+    scene.resume();
+    expect(sceneGate.gain.setTargetAtTime.mock.calls.map(([value]) => value)).toEqual([0, 1]);
+    expect(masterGain.gain.setTargetAtTime).not.toHaveBeenCalled();
+    scene.dispose();
+    const returning = build(.75, -12, { busScope: { ...scope, sceneId: "a" }, page: true });
+    expect(limiter.dispose).not.toHaveBeenCalled();
+    expect(masterGain.gain.setTargetAtTime).not.toHaveBeenCalled();
+    expect(limiter.setCeiling).toHaveBeenCalledExactlyOnceWith(-6);
+
+    experience.tune("master", { mute: true });
+    experience.tick(.01);
+    expect(masterGain.gain.setTargetAtTime).toHaveBeenLastCalledWith(0, 0, .02);
+    experience.tune("master", { mute: false });
+    experience.tick(.01);
+    expect(masterGain.gain.setTargetAtTime).toHaveBeenLastCalledWith(.5, 0, .02);
+    returning.dispose();
+    preview.dispose();
+    expect(limiter.dispose).not.toHaveBeenCalled();
+    experience.dispose();
+    expect(limiter.output.disconnect).toHaveBeenCalledExactlyOnceWith(audio.context.destination);
+    expect(limiter.dispose).toHaveBeenCalledTimes(1);
+    expect(masterGain.disconnect).toHaveBeenCalledTimes(1);
+  });
+
+  it("hands Master authority back to the first standalone graph after the experience retires", () => {
+    const audio = mockAudio();
+    const sound = (gain: number) => ({ modules: { master: { module: "master", values: { gain } } }, links: [] });
+    const fallback = applySound(sound(.25), audio);
+    const [, masterGain] = audio.gains;
+    const experience = applySound(sound(.5), { ...audio, busScope: { experienceId: "book" } });
+    expect(masterGain.gain.setTargetAtTime).toHaveBeenCalledExactlyOnceWith(.5, 0, .02);
+    fallback.tune("master", { gain: .75 });
+    fallback.tick(.01);
+    expect(masterGain.gain.setTargetAtTime).toHaveBeenCalledTimes(1);
+    const lateLimiter = vi.fn(() => { throw new Error("late factory called"); });
+    expect(() => applySound(sound(1), { ...audio, masterLimiter: lateLimiter })).toThrow("before the first graph opens");
+    expect(lateLimiter).not.toHaveBeenCalled();
+    experience.dispose();
+    expect(masterGain.gain.setTargetAtTime).toHaveBeenLastCalledWith(.75, 0, .02);
+    fallback.dispose();
+    expect(masterGain.disconnect).toHaveBeenCalledTimes(1);
+  });
+
+  it("samples post-fader and shared output peaks only on demand and releases both taps with the graph", async () => {
+    const audio = mockAudio();
+    const addModule = vi.fn(async () => {});
+    Object.assign(audio.context, { audioWorklet: { addModule } });
+    const ports = Array.from({ length: 2 }, () => ({ postMessage: vi.fn(), close: vi.fn(),
+      onmessage: undefined as ((message: { data: object }) => void) | undefined }));
+    let installed = 0;
+    vi.stubGlobal("AudioWorkletNode", class { readonly port = ports[installed++]; });
+    const scope = { experienceId: "book" };
+    const graph = applySound({ modules: { bed: { module: "bus", values: { gain: .5 } } }, links: [] }, {
+      ...audio, busScope: scope,
+    });
+    try {
+      const bus = await graph.observeBusPeaks(busAddress(scope, "bed"), 256);
+      const output = await graph.observeOutputPeaks(256);
+      expect(bus).toBeDefined();
+      expect(output).toBeDefined();
+      expect(addModule).toHaveBeenCalledTimes(1);
+      expect(ports[0].postMessage).not.toHaveBeenCalled();
+      expect(ports[1].postMessage).not.toHaveBeenCalled();
+      const read = bus!.read();
+      expect(bus!.read()).toBe(read);
+      expect(ports[0].postMessage).toHaveBeenCalledExactlyOnceWith(1);
+      ports[0].onmessage?.({ data: { id: 1, frameEnd: 256, current: [.2, .1], held: [.3, .3] } });
+      await expect(read).resolves.toEqual({ frameEnd: 256, current: [.2, .1], held: [.3, .3] });
+      bus!.resetHeld();
+      expect(graph.base("bed", "gain")).toBe(.5);
+      expect(ports[0].postMessage).toHaveBeenLastCalledWith("reset");
+      const retiring = output!.read();
+      graph.dispose();
+      await expect(retiring).resolves.toBeUndefined();
+      for (const port of ports) {
+        expect(port.postMessage).toHaveBeenLastCalledWith("close");
+        expect(port.close).toHaveBeenCalledTimes(1);
+      }
+    } finally {
+      graph.dispose();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("uses immutable bus identity across a renamed graph key and refuses a retired destination after recreation", () => {
+    const audio = mockAudio();
+    const experience = { experienceId: "book" };
+    const scene = { ...experience, sceneId: "sound-lab" };
+    const endpoint = busAddress(scene, "witnessed-bed");
+    const send = { from: busAddress(scene, "source"), to: endpoint, tap: "post", amount: 1 } as const;
+    const experienceGraph = applySound({ modules: { bed: { module: "bus" } }, links: [] }, {
+      ...audio, busScope: experience, busIdentities: new Map([["bed", "witnessed-bed"]]),
+    });
+    const buildScene = (localKey: string, identity: string, solo: boolean) => applySound({
+      modules: { source: { module: "bus" }, [localKey]: { module: "bus", values: { solo } } }, links: [],
+    }, { ...audio, busScope: scene, busIdentities: new Map([[localKey, identity]]), busSends: [send] });
+
+    const sceneGraph = buildScene("bed", "witnessed-bed", true);
+    expect(sceneGraph.busAddress("bed")).toBe(endpoint);
+    expect(sceneGraph.busEligible(endpoint)).toBe(true);
+    expect(sceneGraph.unresolvedBusSends).toEqual([]);
+    expect(experienceGraph.busAddress("bed")).toBe(busAddress(experience, "witnessed-bed"));
+    expect(experienceGraph.busEligible(endpoint)).toBeUndefined();
+    const previousVisit = sceneGraph.live.get("bed");
+    sceneGraph.dispose();
+
+    const renamed = buildScene("rest", "witnessed-bed", true);
+    expect(renamed.busAddress("rest")).toBe(endpoint);
+    expect(renamed.busEligible(endpoint)).toBe(true);
+    expect(renamed.unresolvedBusSends).toEqual([]);
+    expect(renamed.live.get("rest")).toBeDefined();
+    expect(renamed.live.get("rest")).not.toBe(previousVisit);
+    renamed.dispose();
+
+    const replacement = buildScene("bed", "new-bed", false);
+    expect(replacement.busAddress("bed")).toBe(busAddress(scene, "new-bed"));
+    expect(replacement.busEligible(endpoint)).toBeUndefined();
+    expect(replacement.unresolvedBusSends).toEqual([send]);
+    expect(experienceGraph.busEligible(busAddress(experience, "witnessed-bed"))).toBe(true);
+    replacement.dispose();
+    experienceGraph.dispose();
+  });
+
+  it("shares bus eligibility with strips and gates the main route and both send taps independently of the fader", () => {
+    const audio = mockAudio();
+    const busScope = { experienceId: "book", sceneId: "sound-lab" };
+    const address = (id: string) => busAddress(busScope, id);
+    const retired = busAddress({ experienceId: "book" }, "pre");
+    const missing = { from: address("keys"), to: retired, tap: "pre", amount: .75 } as const;
+    const graph = applySound({
+      modules: {
+        keys: { module: "bus", values: { gain: .5, pan: -1, solo: true } },
+        pre: { module: "bus" }, post: { module: "bus" }, sibling: { module: "bus" },
+      },
+      links: ["keys", "pre", "post", "sibling"].map(at => ({ from: { at, item: "out" }, to: { at: "master", item: "in" } })),
+    }, {
+      ...audio, busScope,
+      busSends: [
+        { from: address("keys"), to: address("pre"), tap: "pre", amount: .25 },
+        { from: address("keys"), to: address("post"), tap: "post", amount: .75 },
+        missing,
+      ],
+    });
+    // The session output is allocated before the channels, and the sends after the shared Master.
+    const [sessionOutput, keyGate, keyFader, preGate, , postGate, , siblingGate, , , preSend, postSend] = audio.gains;
+    const [keyPan] = audio.panners;
+    try {
+      expect(keyGate.connect).toHaveBeenCalledExactlyOnceWith(keyPan);
+      expect(keyPan.connect.mock.calls).toEqual([[keyFader], [preSend]]);
+      expect(keyFader.connect.mock.calls).toEqual([[sessionOutput], [postSend]]);
+      expect(preSend.connect).toHaveBeenCalledExactlyOnceWith(preGate);
+      expect(postSend.connect).toHaveBeenCalledExactlyOnceWith(postGate);
+      expect([preSend.gain.value, postSend.gain.value]).toEqual([.25, .75]);
+      expect([keyFader.gain.value, keyPan.pan.value, siblingGate.gain.value]).toEqual([.5, -1, 0]);
+      expect(graph.unresolvedBusSends).toEqual([missing]);
+      expect(graph.busEligible(retired)).toBeUndefined();
+      for (const id of ["keys", "pre", "post"]) expect(graph.busEligible(address(id))).toBe(true);
+      expect(graph.busEligible(address("sibling"))).toBe(false);
+
+      graph.tune("keys", { mute: true, pan: 1 });
+      graph.tick(.01);
+      expect(graph.busEligible(address("keys"))).toBe(false);
+      expect(graph.busEligible(address("pre"))).toBe(true);
+      expect(keyGate.gain.setTargetAtTime).toHaveBeenLastCalledWith(0, 0, .02);
+      expect(keyFader.gain.setTargetAtTime).toHaveBeenLastCalledWith(.5, 0, .02);
+      expect(keyPan.pan.setTargetAtTime).toHaveBeenLastCalledWith(1, 0, .02);
+
+      graph.tune("keys", {}, ["solo", "pan"]);
+      expect(graph.busEligible(address("keys"))).toBe(false);
+      expect(graph.busEligible(address("sibling"))).toBe(true);
+      expect(siblingGate.gain.setTargetAtTime).toHaveBeenLastCalledWith(1, 0, .02);
+      graph.tick(.01);
+      expect(keyPan.pan.setTargetAtTime).toHaveBeenLastCalledWith(0, 0, .02);
+      expect(graph.base("keys", "gain")).toBe(.5);
+    } finally {
+      graph.dispose();
+    }
+    expect(keyPan.disconnect.mock.calls).toEqual([[preSend], []]);
+    expect(keyFader.disconnect.mock.calls).toEqual([[postSend], []]);
+    expect(preSend.disconnect).toHaveBeenCalledTimes(1);
+    expect(postSend.disconnect).toHaveBeenCalledTimes(1);
+  });
+
   it("runs the installed book's oscillator and removes its factory on uninstall", () => {
     const render = () => {
       const graph = applySound({ modules: { osc: { module: "portableOsc" } }, links: [] }, mockAudio());

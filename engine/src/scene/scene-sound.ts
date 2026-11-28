@@ -220,14 +220,18 @@ export class SceneSound {
       });
     };
     try {
+      const experienceId = getExperience().id;
       if (!this.experienceSound && this.experienceSoundData) {
-        this.experienceSound = audio.graph(this.experienceSoundData, { sample, listen, parameters: this.pluginInputs(this.experienceSoundData, true) });
+        this.experienceSound = audio.graph(this.experienceSoundData, {
+          sample, listen, busScope: { experienceId }, parameters: this.pluginInputs(this.experienceSoundData, true),
+        });
         if (this.host.clockHeld) this.experienceSound.hold();
       }
       if (!this.sceneSound && this.sceneSoundData) {
         const nodes = new Map(this.audioNodes.map(node => [node.address, node.module]));
         this.sceneSound = audio.graph(this.sceneSoundData, {
           sample, listen, nodes, page: true, parameters: this.pluginInputs(this.sceneSoundData),
+          busScope: { experienceId, sceneId: this.host.content?.sceneId },
           spatialAudio: this.host.content ? this.spatialRoutes(this.host.content.sceneId) : undefined,
           video: id => {
             const node = this.audioNodes.find(node => node.address === id);

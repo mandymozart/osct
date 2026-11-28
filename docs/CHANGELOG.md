@@ -7,6 +7,11 @@ are the same for the app, the content build, the server and the MCP server. What
 Sections per version: *Added*, *Changed*, *Fixed*, *Removed* (only those that apply). Versions before
 1.1.2 are in the git history.
 
+## Unreleased
+
+### Added
+
+- Sound graph buses support stereo pan and pre/post-fader sends. Playback and strip consumers can use the same routing-aware mute and solo result (#434).
 
 ## Unreleased
 

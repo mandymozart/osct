@@ -1,6 +1,8 @@
 import type { Factory } from "./runtime";
 import { clamp, smooth } from "./parameters";
 import { sampler } from "./sampler";
+import { createBusChannel } from "./bus-channel";
+import { acquireMasterOutput, type MasterLimiterFactory } from "./master-output";
 
 export function lfoWave(shape: unknown, phase: number, random: number): number {
   const cycle = ((phase % 1) + 1) % 1;
@@ -95,33 +97,10 @@ const video: Factory = ({ context, video }) => {
   };
 };
 
-export const masters = new WeakMap<AudioContext, { gain: GainNode; limiter: DynamicsCompressorNode; users: number }>();
-const master: Factory = ({ context }) => {
-  let bus = masters.get(context);
-  if (!bus) {
-    const gain = context.createGain();
-    const limiter = context.createDynamicsCompressor();
-    limiter.threshold.value = -1;
-    limiter.knee.value = 0;
-    limiter.ratio.value = 20;
-    gain.connect(limiter);
-    limiter.connect(context.destination);
-    bus = { gain, limiter, users: 0 };
-    masters.set(context, bus);
-  }
-  const shared = bus;
-  shared.users++;
-  return {
-    input: shared.gain,
-
-    dispose() {
-      if (--shared.users) return;
-      shared.gain.disconnect();
-      shared.limiter.disconnect();
-      masters.delete(context);
-    },
-  };
-};
+const master = ({ context, id, settings, live }: Parameters<Factory>[0],
+  output?: { scene: boolean; experience: boolean; limiter?: MasterLimiterFactory }) =>
+  acquireMasterOutput(context, id === "master" && !output?.scene ? { settings, live, experience: !!output?.experience } : undefined,
+    output?.limiter);
 
 const macro: Factory = ({ live }) => ({ tick() { live.values.out = live.values.value; }, dispose() {} });
 const stick: Factory = ({ live }) => ({
@@ -129,4 +108,6 @@ const stick: Factory = ({ live }) => ({
   dispose() {},
 });
 
-export const builtins = { macro, stick, lfo, sampler, video, follower, vca: gain, bus: gain, master };
+const bus = ({ context, settings, live }: Parameters<Factory>[0]) => createBusChannel(context, settings, live);
+
+export const builtins = { macro, stick, lfo, sampler, video, follower, vca: gain, bus, master };
