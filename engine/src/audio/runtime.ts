@@ -9,6 +9,9 @@ export interface SoundLive {
 
 export interface Runtime {
   input?: AudioNode;
+  /** Resolve an additional named audio inlet when a cable is attached. */
+  connectInput?(name: string): AudioNode | undefined;
+  inputs?: Readonly<Record<string, AudioNode>>;
   output?: AudioNode;
   /** A sampler can publish its pre-pan tap once its decoded layout is known, before any voice starts. */
   onSpatialTap?(ready: (tap: SpatialAudioTap) => void): void;

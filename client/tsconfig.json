@@ -23,6 +23,7 @@
       "@shared/*": ["../shared/*"],
       "@engine/*": ["../engine/src/*"],
       "@ui/*": ["../ui/*"],
+      "osct-plugin-api": ["../editor/src/lib/plugins/plugin-api.d.ts"],
       "vitest": ["./node_modules/vitest"]
     }
   },

@@ -164,8 +164,10 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
         const source = modules.get(from.at);
         const outlet = source?.spec.interface[from.item];
         if (!source || outlet?.direction !== "out" || outlet.signal !== inlet.signal) continue;
-        if (inlet.signal === "audio" && source.runtime.output && target.runtime.input) {
-          const destination = to.at === "master" ? sessionOutput : target.runtime.input;
+        if (inlet.signal === "audio" && source.runtime.output) {
+          const destination = to.at === "master" ? sessionOutput :
+            target.runtime.connectInput ? target.runtime.connectInput(to.item) : target.runtime.input;
+          if (!destination) continue;
           if (source.runtime.onSpatialTap && options.spatialAudio?.has(from.at)) {
             const destinations = spatialDestinations.get(from.at) ?? new Set<AudioNode>();
             destinations.add(destination);
@@ -231,7 +233,7 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
       if (spec.signal === "event") return module.live.fired[item] === undefined ? 0 :
         Math.max(0, 1 - (context.currentTime - module.live.fired[item]) * 5);
       if (!samples || spec.signal !== "audio") return module.live.values[item];
-      const node = spec.direction === "out" ? module.runtime.output : module.runtime.input;
+      const node = spec.direction === "out" ? module.runtime.output : module.runtime.inputs?.[item] ?? module.runtime.input;
       if (!node) return;
       let meter = meters.get(node);
       if (!meter) {
