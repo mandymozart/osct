@@ -35,6 +35,7 @@ final class Assets
         // The editor stage's own sky and light (#371) – never content
         'hdr' => 'hdri',
         'instrument' => 'instrument',
+        'preset' => 'preset',
     ];
     public const MIMES = [
         'glb' => 'model/gltf-binary', 'gltf' => 'model/gltf+json',
@@ -45,9 +46,10 @@ final class Assets
         'vtt' => 'text/vtt; charset=utf-8',
         'hdr' => 'image/vnd.radiance',
         'instrument' => 'application/json',
+        'preset' => 'application/json',
     ];
     /** The kinds whose files are text – source code, a video's subtitles (`Subtitles`): checked as text, at most TEXT_MAX_BYTES */
-    public const TEXT_KINDS = ['shader', 'subtitles', 'instrument'];
+    public const TEXT_KINDS = ['shader', 'subtitles', 'instrument', 'preset'];
     /** A source file (a shader, a script) larger than this is refused – a plugin source's limit */
     public const TEXT_MAX_BYTES = Plugins::MAX_SOURCE_BYTES;
     /** The content types a text file may be sent as besides text/* (a browser sends octet-stream for a type it does not know) */
@@ -81,18 +83,79 @@ final class Assets
     public static function instrument(string $experienceId, string $assetId): never
     {
         Editor::user();
+        [$version, $bytes, $sha256] = self::documentBytes($experienceId, $assetId, 'instrument', $_GET['version'] ?? null);
+        Http::json(200, ['id' => $assetId, 'version' => $version, 'sha256' => $sha256, 'definition' => self::instrumentDocument($bytes)]);
+    }
+
+    public static function preset(string $experienceId, string $assetId): never
+    {
+        Editor::user();
+        [$version, $bytes, $sha256] = self::documentBytes($experienceId, $assetId, 'preset', $_GET['version'] ?? null);
+        Http::json(200, ['ref' => ['kind' => 'project', 'id' => $assetId], 'version' => $version, 'sha256' => $sha256, 'definition' => self::presetDocument($bytes)]);
+    }
+
+    public static function presets(string $experienceId): never
+    {
+        Editor::user();
+        Experiences::exists($experienceId);
+        $rows = Db::run("SELECT id, version, path, sha256 FROM assets WHERE experience_id = :experience AND kind = 'preset' AND status = 'active' ORDER BY name, id",
+            ['experience' => $experienceId])->fetchAll();
+        $store = ContentStore::assets();
+        $documents = [];
+        foreach ($rows as $row) {
+            $bytes = $store->get((string) $row['path']);
+            if ($bytes === null || !hash_equals((string) $row['sha256'], hash('sha256', $bytes))) {
+                throw new ApiError(409, 'preset-digest-conflict', "Preset {$row['id']} version {$row['version']} is missing or differs from its stored digest.");
+            }
+            $documents[] = ['ref' => ['kind' => 'project', 'id' => $row['id']], 'version' => (int) $row['version'], 'sha256' => $row['sha256'],
+                'definition' => self::presetDocument($bytes)];
+        }
+        Http::json(200, ['documents' => $documents]);
+    }
+
+    private static function documentBytes(string $experienceId, string $assetId, string $kind, mixed $version): array
+    {
         $asset = self::row($experienceId, $assetId);
-        if ($asset['kind'] !== 'instrument') throw new ApiError(404, 'instrument-not-found', 'This asset is not an instrument.');
-        $version = $_GET['version'] ?? (string) $asset['version'];
+        if ($asset['kind'] !== $kind) throw new ApiError(404, "$kind-not-found", "This asset is not a $kind.");
+        $version ??= (string) $asset['version'];
         if (!is_string($version) || !preg_match('/^[1-9][0-9]{0,9}$/D', $version)) {
-            throw new ApiError(400, 'invalid-version', 'Send a positive instrument version.');
+            throw new ApiError(400, 'invalid-version', "Send a positive $kind version.");
         }
         $stored = Db::one('SELECT path, sha256 FROM asset_versions WHERE asset_id = :id AND version = :version', ['id' => $assetId, 'version' => (int) $version]);
         $bytes = $stored ? ContentStore::assets()->get((string) $stored['path']) : null;
-        if ($bytes === null) throw new ApiError(404, 'instrument-version-not-found', "No instrument version $version.");
+        if ($bytes === null) throw new ApiError(404, "$kind-version-not-found", "No $kind version $version.");
         $sha256 = hash('sha256', $bytes);
-        if (!hash_equals((string) $stored['sha256'], $sha256)) throw new ApiError(409, 'instrument-digest-conflict', "Instrument version $version differs from its stored digest.");
-        Http::json(200, ['id' => $assetId, 'version' => (int) $version, 'sha256' => $sha256, 'definition' => self::instrumentDocument($bytes)]);
+        if (!hash_equals((string) $stored['sha256'], $sha256)) throw new ApiError(409, "$kind-digest-conflict", "$kind version $version differs from its stored digest.");
+        return [(int) $version, $bytes, $sha256];
+    }
+
+    private static function presetDocument(string $bytes): stdClass
+    {
+        $document = json_decode($bytes);
+        Logic::checkPresetDocument($document, 'preset', 'invalid-preset');
+        return $document;
+    }
+
+    private static function checkPresetTarget(string $experienceId, string $bytes): void
+    {
+        $document = self::presetDocument($bytes);
+        $ref = $document->instrument;
+        if ($ref->kind === 'project') {
+            [, $data] = self::documentBytes($experienceId, $ref->id, 'instrument', $_GET['instrumentVersion'] ?? null);
+            $definition = self::instrumentDocument($data);
+        } else {
+            $version = $_GET['instrumentVersion'] ?? null;
+            $definition = is_string($version) && preg_match('/^[1-9][0-9]{0,9}$/D', $version) && method_exists(FactoryDocuments::class, 'instrumentDefinition')
+                ? FactoryDocuments::instrumentDefinition($experienceId, $ref->bundle, $ref->item, (int) $version)
+                : null;
+            if ($definition === null) throw new ApiError(400, 'invalid-preset', 'The factory instrument is not installed.');
+        }
+        foreach ($document->values as $key => $value) {
+            $spec = $definition->controls->$key->spec ?? null;
+            if (!$spec || $value < $spec->min || $value > $spec->max || (($spec->integer ?? false) && floor($value) !== (float) $value)) {
+                throw new ApiError(400, 'invalid-preset', "preset.values.$key: no compatible instrument control.");
+            }
+        }
     }
 
     /**
@@ -300,7 +363,7 @@ final class Assets
         [$name, $extension, $data, $converted] = self::image(...self::file());
         $name = self::useName($experienceId, $name, $extension);
         $sha = hash('sha256', $data);
-        $same = Db::one('SELECT * FROM assets WHERE experience_id = :experience AND sha256 = :sha AND status = :status', ['experience' => $experienceId, 'sha' => $sha, 'status' => 'active']);
+        $same = $extension === 'preset' ? null : Db::one('SELECT * FROM assets WHERE experience_id = :experience AND sha256 = :sha AND status = :status AND kind = :kind', ['experience' => $experienceId, 'sha' => $sha, 'status' => 'active', 'kind' => self::KINDS[$extension]]);
         if ($same) {
             // The file keeps its place and its uses; it is listed under the name it was uploaded with last
             if ($same['name'] !== $name) {
@@ -324,11 +387,16 @@ final class Assets
         // The file first, then its rows in one transaction; rows that cannot be written take the file with them (no orphan)
         $store->put($path, $data, self::MIMES[$extension]);
         try {
-            Db::transaction(function () use ($row, $user, $now) {
+            Db::transaction(function () use ($experienceId, $extension, $data, $row, $user, $now) {
+                if ($extension === 'preset') {
+                    Experiences::experienceRow($experienceId, true);
+                    self::checkPresetTarget($experienceId, $data);
+                }
                 Db::run('INSERT INTO assets (id, experience_id, name, kind, mime, size, sha256, width, height, duration_ms, version, path, url, status, created_by, created_at, updated_at)
                          VALUES (:id, :experience_id, :name, :kind, :mime, :size, :sha256, :width, :height, :duration_ms, :version, :path, :url, :status, :created_by, :created_at, :updated_at)', $row);
                 Db::run('INSERT INTO asset_versions (id, asset_id, version, path, url, size, sha256, mime, created_by, created_at) VALUES (:id, :asset, 1, :path, :url, :size, :sha, :mime, :by, :at)',
                     ['id' => Db::uuid(), 'asset' => $row['id'], 'path' => $row['path'], 'url' => $row['url'], 'size' => $row['size'], 'sha' => $row['sha256'], 'mime' => $row['mime'], 'by' => $user['id'], 'at' => $now]);
+                if ($extension === 'preset') Experiences::touchExperience($experienceId);
             });
         } catch (Throwable $error) {
             self::deleteFile($store, $path);
@@ -359,10 +427,12 @@ final class Assets
         // next number instead of writing the same path. The file goes first; rows that cannot be written take it with them
         // – inside the transaction, while no other replace can have written that path.
         [$url, $relinked] = Db::transaction(function () use ($experienceId, $assetId, $name, $extension, $data, $width, $height, $duration, $now, $user, $store) {
+            if ($extension === 'preset') Experiences::experienceRow($experienceId, true);
             $current = self::row($experienceId, $assetId, true);
-            if ($extension === 'instrument' && (string) $current['version'] !== ($_GET['version'] ?? null)) {
-                throw new ApiError(409, 'instrument-version-conflict', 'The instrument changed. Reopen it before editing.');
+            if (in_array($extension, ['instrument', 'preset'], true) && (string) $current['version'] !== ($_GET['version'] ?? null)) {
+                throw new ApiError(409, "$extension-version-conflict", "The $extension changed. Reopen it before editing.");
             }
+            if ($extension === 'preset') self::checkPresetTarget($experienceId, $data);
             $version = (int) $current['version'] + 1;
             $path = self::path($experienceId, $assetId, $version, $extension);
             $url = self::url($store, $path);
@@ -373,6 +443,7 @@ final class Assets
                      'version' => $version, 'path' => $path, 'url' => $url, 'now' => $now, 'id' => $assetId]);
                 Db::run('INSERT INTO asset_versions (id, asset_id, version, path, url, size, sha256, mime, created_by, created_at) VALUES (:id, :asset, :version, :path, :url, :size, :sha, :mime, :by, :at)',
                     ['id' => Db::uuid(), 'asset' => $assetId, 'version' => $version, 'path' => $path, 'url' => $url, 'size' => strlen($data), 'sha' => hash('sha256', $data), 'mime' => self::MIMES[$extension], 'by' => $user['id'], 'at' => $now]);
+                if ($extension === 'preset') Experiences::touchExperience($experienceId);
                 return [$url, self::relink($experienceId, $current['url'], $url, $user)];
             } catch (Throwable $error) {
                 self::deleteFile($store, $path);
@@ -446,6 +517,7 @@ final class Assets
         $data = self::body($text ? self::TEXT_MAX_BYTES : Config::int('ASSET_MAX_BYTES'), $text ? self::TEXT_MAX_BYTES . ' bytes' : 'ASSET_MAX_BYTES');
         if ($text) self::checkText($name, $extension, $data);
         if ($extension === 'instrument') self::instrumentDocument($data);
+        if ($extension === 'preset') self::presetDocument($data);
         return [$name, $extension, $data];
     }
 
@@ -583,7 +655,7 @@ final class Assets
         // Windows registers .ts as an MPEG transport stream (video/mp2t, video/vnd.dlna.mpeg-tts), so a browser sends that
         // type for a TypeScript file – the bytes decide below
         $stream = $extension === 'ts' && str_starts_with($type, 'video/') && (str_contains($type, 'mp2t') || str_contains($type, 'mpeg-tts'));
-        $textual = str_starts_with($type, 'text/') || in_array($type, self::TEXT_TYPES, true) || $stream || ($extension === 'instrument' && $type === 'application/json');
+        $textual = str_starts_with($type, 'text/') || in_array($type, self::TEXT_TYPES, true) || $stream || (in_array($extension, ['instrument', 'preset'], true) && $type === 'application/json');
         if (!$textual) throw new ApiError(400, 'invalid-file', "\"$name\" was sent as $type – a source file is text.");
         if (str_contains($data, "\0") || !preg_match('//u', $data)) throw new ApiError(400, 'invalid-file', "\"$name\" is no text file (UTF-8 without binary bytes).");
     }

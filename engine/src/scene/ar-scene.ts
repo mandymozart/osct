@@ -639,10 +639,14 @@ export class ArScene implements IArScene {
    */
   private openLogic(sceneId: string): void {
     const node = (targetId: string, name: string) => this.logicNode(targetId, name);
-    this.sceneLogic = applyLogic(logicRules(getScene(sceneId)?.logic), { home: "scene", sceneId, node });
+    this.sceneLogic = applyLogic(logicRules(getScene(sceneId)?.logic), {
+      home: "scene", sceneId, node, recallPreset: (at, preset) => this.sound.recallPreset(false, at, preset),
+    });
     const rules = logicRules(getExperience().logic);
     if (this.experienceLogic) this.experienceLogic.tune(rules);
-    else this.experienceLogic = applyLogic(rules, { home: "experience", node });
+    else this.experienceLogic = applyLogic(rules, {
+      home: "experience", node, recallPreset: (at, preset) => this.sound.recallPreset(true, at, preset),
+    });
     this.experienceLogic.opened();
     this.sceneLogic.opened();
   }

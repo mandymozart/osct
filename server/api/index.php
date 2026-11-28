@@ -243,6 +243,8 @@ try {
         (bool) preg_match("#^POST /editor/experiences/($id)/deliveries$#", $route, $match) => Deliveries::post($match[1]),
         (bool) preg_match("#^GET /editor/experiences/($id)/assets$#", $route, $match) => Assets::list($match[1]),
         (bool) preg_match("#^GET /editor/experiences/($id)/assets/($uuid)/instrument$#", $route, $match) => Assets::instrument($match[1], $match[2]),
+        (bool) preg_match("#^GET /editor/experiences/($id)/assets/($uuid)/preset$#", $route, $match) => Assets::preset($match[1], $match[2]),
+        (bool) preg_match("#^GET /editor/experiences/($id)/assets/presets$#", $route, $match) => Assets::presets($match[1]),
         (bool) preg_match("#^POST /editor/experiences/($id)/assets$#", $route, $match) => Assets::upload($match[1]),
         (bool) preg_match("#^PUT /editor/experiences/($id)/assets/credits$#", $route, $match) => Assets::setCredits($match[1]),
         (bool) preg_match("#^POST /editor/experiences/($id)/assets/names$#", $route, $match) => AssetNames::plan($match[1]),

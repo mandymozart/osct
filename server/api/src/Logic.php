@@ -15,7 +15,7 @@ declare(strict_types=1);
 final class Logic
 {
     /** shared/types/behaviour.ts `BEHAVIOUR_ACTIONS` */
-    public const ACTIONS = ['play', 'pause', 'stop', 'show', 'hide', 'set', 'emit', 'goto'];
+    public const ACTIONS = ['play', 'pause', 'stop', 'show', 'hide', 'set', 'emit', 'goto', '@preset'];
     /** `BEHAVIOUR_NODE_ACTIONS`: the verbs that act on a node */
     public const NODE_ACTIONS = ['play', 'pause', 'stop', 'show', 'hide'];
     /** `BEHAVIOUR_NODE_EVENTS`: a node's own events – a node's rules only */
@@ -29,6 +29,36 @@ final class Logic
     /** shared/types/address.ts: a goto's address, a node's address */
     public const GOTO_ADDRESS = '^scene:[A-Za-z0-9_-]{1,64}$';
     public const NODE_ADDRESS = '^target:[A-Za-z0-9_-]{1,64}(/.*)?$';
+
+    private static function documentRef(mixed $ref): bool
+    {
+        $key = static fn(mixed $value): bool => is_string($value) && (bool) preg_match('/^[A-Za-z0-9_-]{1,96}$/D', $value);
+        if (!$ref instanceof stdClass) return false;
+        return match ($ref->kind ?? null) {
+            'project' => count(get_object_vars($ref)) === 2 && $key($ref->id ?? null),
+            'factory' => count(get_object_vars($ref)) === 3 && $key($ref->bundle ?? null) && $key($ref->item ?? null),
+            default => false,
+        };
+    }
+
+    private static function presetRef(mixed $pin): bool
+    {
+        return $pin instanceof stdClass && self::documentRef($pin->ref ?? null) && is_int($pin->version ?? null) && $pin->version > 0;
+    }
+
+    public static function checkPresetDocument(mixed $doc, string $path, string $code): void
+    {
+        if (!$doc instanceof stdClass || count(get_object_vars($doc)) !== 3 ||
+            !is_string($doc->name ?? null) || trim($doc->name) === '' || mb_strlen($doc->name) > 100 ||
+            !self::documentRef($doc->instrument ?? null) || !($doc->values ?? null) instanceof stdClass) {
+            throw new ApiError(400, $code, "$path: expected a name, a Library instrument reference and values keyed by control ID.");
+        }
+        foreach ($doc->values as $id => $value) {
+            if ((string) $id === '' || (!is_int($value) && !is_float($value)) || !is_finite((float) $value)) {
+                throw new ApiError(400, $code, "$path.values.$id: expected a finite control value.");
+            }
+        }
+    }
 
     /**
      * A scene's or the experience's `logic` → itself; 400 `$code` naming the first problem
@@ -53,6 +83,19 @@ final class Logic
         $port = static fn(mixed $value): bool => $value instanceof stdClass && $text($value->at ?? null) && $text($value->item ?? null);
         if (!$value instanceof stdClass || !($value->modules ?? null) instanceof stdClass || !is_array($value->links ?? null)) {
             $fail("$path must be { modules, links }.");
+        }
+        if (property_exists($value, 'presets')) {
+            if (!is_array($value->presets)) $fail("$path.presets: expected pinned preset documents.");
+            $seen = [];
+            foreach ($value->presets as $i => $document) {
+                if (!self::presetRef($document)) $fail("$path.presets[$i]: expected a preset identity and version.");
+                $ref = $document->ref;
+                $id = $ref->kind === 'project' ? "project:$ref->id" : "factory:$ref->bundle:$ref->item";
+                $key = "$id@$document->version";
+                if (isset($seen[$key])) $fail("$path.presets[$i]: duplicate preset $key.");
+                $seen[$key] = true;
+                self::checkPresetDocument($document->definition ?? null, "$path.presets[$i].definition", $code);
+            }
         }
         foreach (get_object_vars($value->modules) as $id => $module) {
             if ((string) $id === '' || !$module instanceof stdClass || !$text($module->module ?? null) ||
@@ -98,6 +141,18 @@ final class Logic
                         if (!$instrument->values instanceof stdClass) $fail("$at.values: expected control values.");
                         foreach ($instrument->values as $key => $value) {
                             if (!isset($instrument->controls->$key) || !$number($value)) $fail("$at.values.$key: expected a number for a public control.");
+                        }
+                    }
+                    if (property_exists($instrument, 'ref') && !self::documentRef($instrument->ref)) {
+                        $fail("$at.ref: expected a Library instrument reference.");
+                    }
+                    if (property_exists($instrument, 'preset') && !self::presetRef($instrument->preset)) {
+                        $fail("$at.preset: expected a preset identity and version.");
+                    }
+                    if (property_exists($instrument, 'presetChoices')) {
+                        if (!is_array($instrument->presetChoices)) $fail("$at.presetChoices: expected numbered preset slots.");
+                        foreach ($instrument->presetChoices as $i => $pin) {
+                            if ($pin !== null && !self::presetRef($pin)) $fail("$at.presetChoices[$i]: expected a preset identity and version.");
                         }
                     }
                 }
@@ -170,6 +225,14 @@ final class Logic
         if (count($verbs) !== 1) $fail("$at: an action has one of " . implode(', ', self::ACTIONS) . '.');
         $verb = $verbs[0];
         $value = $action->$verb;
+        if ($verb === '@preset') {
+            if ($own || count(get_object_vars($action)) !== 1 || !$value instanceof stdClass ||
+                count(get_object_vars($value)) !== 2 || !is_string($value->at ?? null) || trim($value->at) === '' ||
+                !property_exists($value, 'preset') || ($value->preset !== null && !self::presetRef($value->preset))) {
+                $fail("$at.@preset: a scene or experience rule names a placed instrument and a preset identity and version, or null for own values.");
+            }
+            return;
+        }
         if ($verb === 'set') {
             // A value is an expression (content schema 5.0, B2): its source as text, or a bare number or true / false; null deletes
             if (!$value instanceof stdClass || get_object_vars($value) === []) $fail("$at.set must be { variable: value, … }.");
