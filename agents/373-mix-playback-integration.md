@@ -133,3 +133,17 @@ Use the [#387 device handoff](https://github.com/mandymozart/osct/issues/387#iss
 Product merge `9fadae8b` passed reader TypeScript and 1,412 tests, editor Svelte/TypeScript and 1,297 tests, plugin API declaration freshness, and scripts TypeScript and all 238 tests. The scripts replay limited Vitest to three workers. Its earlier 237/238 export-hash result remains recorded above. Logs are under `var/proof-373/` in the integration checkout.
 
 The four original #450 onset PCM files independently matched their recorded SHA-256 and the first/last nonzero frames at a 10⁻⁶ threshold. Both providers were 3073–3727 on the standalone route and 3585–11743 on the wired fallback. Readback and ordinary-delivery logs agree with the source handoff. The combined copy and derived scorer output live under `var/proof-373/450/`. [Integrated verification request](https://github.com/mandymozart/osct/issues/373#issuecomment-7240684809)
+### Active Mix and Output claims
+
+Release coordination dispatched both workers from `1ff75199`, which contains #434 `2c5e8ce6`.
+
+| Issue | Owner and branch | Shared handoff |
+| --- | --- | --- |
+| #435 | `01a22291-140d-7222-b427-25e6eb803268`, `feature/435-full-mix`, `C:/Development/osct/osct-435-full-mix` | Sole Mix writer. Supply the shared Mix entry and owner-scoped state interface early to #446. Bind editor reads and writes to the same authored graph and meter lifetime. |
+| #446 | `01a22291-58ff-72b3-b4ea-a2e9224d2b47`, `feature/446-experience-output`, `C:/Development/osct/osct-446-experience-output` | Sole Output writer. Use the same Mix entry and state, one Master chain and actual Headphones setting. Start with the independently testable Output projection. |
+
+Persisted scoped identity, routed duck and native stereo meter evidence remain acceptance dependencies. Coordinate the two workers' normal editor evidence and separate browser allocations. Integrate #435 before the dependent #446 acceptance. Route both into the existing combined review.
+
+The factory bundle keeps the existing OSCT `sampler` as its single sampler. The eight sama presets use the sama synth and remain in scope with its voices and FX. “Nested sampler” was a #430 browser fixture. [Owner decision](https://github.com/mandymozart/osct/issues/459#issuecomment-7240722589)
+
+#431 usable tip `331355cc` adds ordinary links to `@preset` and persists `{preset:{at,preset}}`. Preserve that contract across combined changes. The final #431 evidence and release-coordinator review remain pending.
