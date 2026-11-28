@@ -92,8 +92,11 @@ export function createClawSpatialAudio({
       // An offline context waits for HRTF on its render thread.
       let warmed = "startRendering" in context;
       let activeMode: ClawOutputMode = warmed ? mode : "speakers";
-      speakerReturn.gain.setValueAtTime(activeMode === "speakers" ? 1 : 0, context.currentTime);
-      headphoneReturn.gain.setValueAtTime(activeMode === "headphones" ? 1 : 0, context.currentTime);
+      let fadeStart = context.currentTime;
+      let speakerTarget = activeMode === "speakers" ? 1 : 0;
+      let speakerStart = speakerTarget;
+      speakerReturn.gain.setValueAtTime(speakerStart, fadeStart);
+      headphoneReturn.gain.setValueAtTime(1 - speakerStart, fadeStart);
       speakerDelay.connect(speakerReturn).connect(output);
       headphoneReturn.connect(output);
 
@@ -143,9 +146,17 @@ export function createClawSpatialAudio({
         if (!warmed || activeMode === mode) return;
         activeMode = mode;
         const now = context.currentTime;
-        const speakerWeight = mode === "speakers" ? 1 : 0;
-        for (const [param, target] of [[speakerReturn.gain, speakerWeight], [headphoneReturn.gain, 1 - speakerWeight]] as const) {
+        const progress = Math.min(1, (now - fadeStart) / fadeSeconds);
+        speakerStart += progress * (speakerTarget - speakerStart);
+        speakerTarget = mode === "speakers" ? 1 : 0;
+        fadeStart = now;
+        for (const [param, start, target] of [
+          [speakerReturn.gain, speakerStart, speakerTarget],
+          [headphoneReturn.gain, 1 - speakerStart, 1 - speakerTarget],
+        ] as const) {
           param.cancelAndHoldAtTime(now);
+          // Anchor a new ramp even when there was no future automation to hold.
+          param.setValueAtTime(start, now);
           param.linearRampToValueAtTime(target, now + fadeSeconds);
         }
       }
