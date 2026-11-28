@@ -88,6 +88,7 @@ export interface SoundCompound {
 export interface SoundInstrumentBinding {
   id: string;
   revision: number;
+  sha256?: string;
   name: string;
   output: string;
   controls: Record<string, { label: string; default: number }>;
@@ -316,6 +317,9 @@ export function soundProblems(value: unknown, at: string, nodes?: SoundNodes): s
           || !text(binding.name) || !text(binding.output) || !bindings[binding.output] || !isObject(binding.controls)) {
           problems.push(`${where}: expected Library identity, revision, output and controls`);
         } else {
+          if (binding.sha256 !== undefined && (typeof binding.sha256 !== "string" || !/^[0-9a-f]{64}$/.test(binding.sha256))) {
+            problems.push(`${where}.sha256: expected a definition digest`);
+          }
           for (const [key, control] of Object.entries(binding.controls)) {
             if (!bindings[key] || !isObject(control) || !text(control.label) || !finite(control.default)) {
               problems.push(`${where}.controls.${key}: expected an existing public port, label and numeric default`);
@@ -324,7 +328,7 @@ export function soundProblems(value: unknown, at: string, nodes?: SoundNodes): s
           if (binding.values !== undefined) {
             if (!isObject(binding.values)) problems.push(`${where}.values: expected control values`);
             else for (const [key, setting] of Object.entries(binding.values)) {
-              if (!Object.hasOwn(binding.controls, key) || !finite(setting)) problems.push(`${where}.values.${key}: expected a number for a public control`);
+              if (!Object.prototype.hasOwnProperty.call(binding.controls, key) || !finite(setting)) problems.push(`${where}.values.${key}: expected a number for a public control`);
             }
           }
         }

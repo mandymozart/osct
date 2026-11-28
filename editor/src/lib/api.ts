@@ -512,10 +512,14 @@ export const draftBaseUrl = (experienceId: string): string => `${API_URL}/editor
 
 /** The kinds a node's or a target's file can be (the content contract's asset types): every asset kind but `shader` and `subtitles` */
 export type MediaKind = AssetType;
-export const isMediaAsset = (asset: Asset): asset is Asset & { kind: MediaKind } => asset.kind !== "shader" && asset.kind !== "subtitles";
+export const isMediaAsset = (asset: Asset): asset is Asset & { kind: MediaKind } => asset.kind !== "shader" && asset.kind !== "subtitles" && asset.kind !== "instrument";
 
 export const listAssets = (experienceId: string, kind?: string) =>
   api<AssetList>("GET", `/editor/experiences/${encodeURIComponent(experienceId)}/assets${kind ? `?kind=${encodeURIComponent(kind)}` : ""}`);
+
+export const getInstrument = (experienceId: string, assetId: string, version?: number) =>
+  api<{ id: string; version: number; sha256: string; definition: import("@shared/api/instruments").InstrumentDefinition }>("GET",
+    `/editor/experiences/${encodeURIComponent(experienceId)}/assets/${encodeURIComponent(assetId)}/instrument${version === undefined ? "" : `?version=${version}`}`);
 
 /** A code file's name: the browser's type for it says nothing true – Windows calls a `.ts` an MPEG stream */
 const CODE_FILE = /\.(ts|js|glsl|frag|vert|wgsl)$/i;
@@ -539,6 +543,9 @@ export const uploadAsset = (experienceId: string, file: File, use?: ImageFit | I
 
 export const replaceAsset = (experienceId: string, assetId: string, file: File, use?: ImageFit | ImageUse) =>
   sendFile<AssetReplaced>("PUT", `/editor/experiences/${encodeURIComponent(experienceId)}/assets/${encodeURIComponent(assetId)}/file${fitQuery(use)}`, file);
+
+export const replaceInstrument = (experienceId: string, assetId: string, version: number, file: File) =>
+  sendFile<AssetReplaced>("PUT", `/editor/experiences/${encodeURIComponent(experienceId)}/assets/${encodeURIComponent(assetId)}/file?version=${version}`, file);
 
 /** The Library's files named by their use (#298 phase 3): the plan, or – `apply` – the plan written */
 export const planAssetNames = (experienceId: string, apply = false) =>

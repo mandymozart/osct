@@ -1,4 +1,5 @@
-import { deleteAsset, errorText, listAssets, renameAsset, replaceAsset, setAssetCredits, uploadAsset, type Asset } from "./api";
+import { deleteAsset, errorText, getInstrument, listAssets, renameAsset, replaceAsset, replaceInstrument, setAssetCredits, uploadAsset, type Asset } from "./api";
+import { instrumentProblems, type InstrumentDefinition } from "@shared/api/instruments";
 import { CODE_EXTENSIONS } from "./library-code";
 import { acceptOf } from "./library-pick";
 import { ASSET_KINDS } from "@shared/api/rules";
@@ -18,6 +19,8 @@ export interface Conversion {
 /** The files the library accepts: the API's `Assets::KINDS`, scripts (they become plugin sources – #186) and a plugin's zip (#352) */
 export const ACCEPT = [acceptOf(ASSET_KINDS), ...CODE_EXTENSIONS.script, ".zip"].join(",");
 
+export const instrumentName = (asset: Asset): string => asset.name.replace(/\.instrument$/i, "");
+
 /**
  * The experience's library: the files uploaded in the editor (the API's assets – docs/server.md "Assets"), loaded per experience,
  * kept in step after an upload, a replace or a delete. Nodes and targets name an asset by its URL; `byUrl` finds the
@@ -32,17 +35,25 @@ class Library {
   uploading = $state<string[]>([]);
   /** The last upload or replace, when the image rule converted it (null otherwise) – the Library says what became of it */
   converted = $state<Conversion | null>(null);
+  private loadingId: string | null = null;
 
   async load(experienceId: string): Promise<void> {
+    if (this.loadingId === experienceId) return;
+    this.loadingId = experienceId;
     this.loading = true;
     this.error = null;
     try {
-      this.assets = (await listAssets(experienceId)).assets;
+      const result = await listAssets(experienceId);
+      if (this.loadingId !== experienceId) return;
+      this.assets = result.assets;
       this.experienceId = experienceId;
     } catch (e) {
-      this.error = errorText(e);
+      if (this.loadingId === experienceId) this.error = errorText(e);
     } finally {
-      this.loading = false;
+      if (this.loadingId === experienceId) {
+        this.loading = false;
+        this.loadingId = null;
+      }
     }
   }
 
@@ -61,6 +72,27 @@ class Library {
 
   ofKinds(kinds: readonly string[]): Asset[] {
     return this.assets.filter(asset => kinds.includes(asset.kind));
+  }
+
+  async readInstrument(experienceId: string, asset: Asset, version = asset.version) {
+    const result = await getInstrument(experienceId, asset.id, version);
+    if (result.id !== asset.id || result.version !== version || (version === asset.version && result.sha256 !== asset.sha256)) {
+      throw new Error("The Library definition changed. Refresh the Library and choose it again.");
+    }
+    const [problem] = instrumentProblems(result.definition);
+    if (problem) throw new Error(problem);
+    return result;
+  }
+
+  async saveInstrument(experienceId: string, definition: InstrumentDefinition, previous?: { id: string; version: number }): Promise<Asset> {
+    const [problem] = instrumentProblems(definition);
+    if (problem) throw new Error(problem);
+    const name = definition.name.replace(/[/\\\u0000-\u001f]/g, "-");
+    const file = new File([JSON.stringify(definition)], `${name}.instrument`, { type: "application/json" });
+    const { asset } = previous ? await replaceInstrument(experienceId, previous.id, previous.version, file) : await uploadAsset(experienceId, file);
+    if (this.experienceId === experienceId) this.assets = [asset, ...this.assets.filter(item => item.id !== asset.id)];
+    else if (!this.experienceId) await this.load(experienceId);
+    return asset;
   }
 
   /**

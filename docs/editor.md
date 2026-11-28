@@ -1754,6 +1754,8 @@ scope, groups and sort in `library-scope.ts`, #330). From the top:
   remembered per browser), and **⋯**: the origin (**from**: all · uploaded · imported – the editor's uploads apart from the
   files of the content import, #245) and *Name by use…*.
 
+**Instruments** (#430): right-click a woven group on Logic and choose **Save as instrument…**. Give it a name, choose one audio outlet and select the controls to expose. The scene's existing wires stay on the original placement. In **Library → Instruments**, click a name to add it to the open Logic canvas or drag it to a position. The Logic add menu also lists the project's instruments. Wire each placement's audio outlet to its destination. **Edit labels** in the Library updates the definition for future placements. Each placement keeps its installed revision and its own control values.
+
 **Tiles** (`AssetTile.svelte`): a square preview only – an image or a video's first frame contained on the tile's light
 background (a video plays muted while hovered), the type's icon else –, the kind in the top left corner (a target image
 with the target glyph, *surface*, *3D* …), the **use count** in the top right (a dashed *0*: unused), a video's duration

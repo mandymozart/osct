@@ -1272,7 +1272,8 @@ try {
     $documentId = $created['asset']['id'];
     $documentPath = "$soundPath/assets/$documentId";
     [$status, $versionOne] = call($api, 'GET', "$documentPath/instrument?version=1", null, $editor);
-    check($status === 200 && $versionOne['id'] === $documentId && $versionOne['definition'] === $instrument, 'reopen the pinned nested graph and public IDs');
+    check($status === 200 && $versionOne['id'] === $documentId && $versionOne['definition'] === $instrument
+        && $versionOne['sha256'] === $created['asset']['sha256'], 'reopen the pinned nested graph, public IDs and digest');
     $patched = $instrument;
     $patched['controls']['pitch']['label'] = 'Sample pitch';
     [$status, $versionTwo] = upload($api, 'PUT', "$documentPath/file?version=1", json_encode($patched), 'Nested sampler.instrument', $editor);
@@ -1285,7 +1286,7 @@ try {
     check(array_column($instrumentFiles['assets'], 'id') === [$documentId] && $pinned['definition'] === $instrument
         && $latest['definition'] === $patched, 'Library reopens the renamed control while a pinned definition stays intact');
 
-    $placement = ['id' => $documentId, 'revision' => 1, 'name' => 'Nested sampler', 'output' => 'audio',
+    $placement = ['id' => $documentId, 'revision' => 1, 'sha256' => $versionOne['sha256'], 'name' => 'Nested sampler', 'output' => 'audio',
         'controls' => ['pitch' => ['label' => 'Pitch', 'default' => 0]], 'values' => ['pitch' => 3]];
     $previous = $soundBook['scenes'][0]['logic'];
     $placed = ['rules' => [], 'sound' => $instrument['graph']];

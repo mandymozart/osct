@@ -15,11 +15,12 @@
   import Segmented from "#lib/components/Segmented.svelte";
   import Toggle from "#lib/components/Toggle.svelte";
 
-  let { module, exposed, face, read, at, sound, nodeSources = {}, cardColours = {}, stickDisabled = false, onchange, ontrigger, onlinks, onpickfile, onsrc }: {
+  let { module, exposed, controls, face, read, at, sound, nodeSources = {}, cardColours = {}, stickDisabled = false, onchange, ontrigger, onlinks, onpickfile, onsrc }: {
     module: SoundModuleData;
     onsrc?: (src: string) => void;
     onpickfile?: (pick: Omit<LibraryPick, "oncancel">) => void;
     exposed?: Record<string, InterfaceItem>;
+    controls?: Record<string, { label: string; default: number }>;
     face?: FacePatch;
     read?: (item: string, samples?: Float32Array<ArrayBuffer>) => number | undefined;
     at?: string;
@@ -58,7 +59,8 @@
   const setting = (name: string, spec: InterfaceItem) => {
     const end = at && resolveSoundPort({ at, item: name }, sound?.compounds);
     const member = end && (sound?.modules[end.at] ?? nodeSources[end.at]);
-    return end && member && exposed ? soundKnobSetting(member, end.item, spec) : soundKnobSetting(module, name, spec);
+    const base = end && member && exposed ? soundKnobSetting(member, end.item, spec) : soundKnobSetting(module, name, spec);
+    return { ...base, reset: controls?.[name]?.default ?? base.reset };
   };
   const rangeFor = $derived.by(() => { void plugins.version; return soundRanges(sound, nodeSources); });
   const set = (key: string, value: string | number | boolean | null) => onchange(withSoundSetting(module.values, key, value));
@@ -155,7 +157,7 @@
       {#each group.ports as port (port.name)}
         {@const {name,spec} = port}
         {@const {value, reset, asset} = setting(name, spec)}
-        <div class="dial" class:stick-axis={module.module === "stick" && (name === "x" || name === "y")}><FaceControl kind="knob" label={name} {spec} {value} {reset} {asset} range={at ? rangeFor(at, name, value) : undefined}
+        <div class="dial" class:stick-axis={module.module === "stick" && (name === "x" || name === "y")}><FaceControl kind="knob" label={controls?.[name]?.label ?? name} {spec} {value} {reset} {asset} range={at ? rangeFor(at, name, value) : undefined}
           read={() => read?.(name)} inherit={() => set(name, null)} change={v => set(name, v)} fire={() => ontrigger?.(name)} />
           {@render socket(port)}
         </div>
@@ -167,11 +169,11 @@
     </div>
   {:else if first.face.control !== "none"}
     {@const name = first.name}
-    <div class="sound-row"><span>{name}</span>
+    <div class="sound-row"><span>{controls?.[name]?.label ?? name}</span>
       {#if first.spec.signal === "event" && first.spec.direction !== "out" && !face?.[name]?.control}
         {#if ontrigger}<button type="button" class="pill framed" onclick={() => ontrigger?.(name)}>Fire</button>{/if}
       {:else}
-        <FaceControl kind={first.face.control} label={name} spec={first.spec} value={setting(name, first.spec).value}
+        <FaceControl kind={first.face.control} label={controls?.[name]?.label ?? name} spec={first.spec} value={setting(name, first.spec).value}
           read={samples => read?.(name, samples)} change={v => set(name,v)} fire={() => ontrigger?.(name)} />
       {/if}
       {@render socket(first)}

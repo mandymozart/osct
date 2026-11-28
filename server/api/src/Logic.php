@@ -85,6 +85,9 @@ final class Logic
                         || !isset($group->interface->{$instrument->output}) || !($instrument->controls ?? null) instanceof stdClass) {
                         $fail("$at: expected a Library identity, revision, output and controls.");
                     }
+                    if (property_exists($instrument, 'sha256') && (!is_string($instrument->sha256) || !preg_match('/^[0-9a-f]{64}$/D', $instrument->sha256))) {
+                        $fail("$at.sha256: expected a definition digest.");
+                    }
                     $number = static fn(mixed $value): bool => (is_int($value) || is_float($value)) && is_finite((float) $value);
                     foreach ($instrument->controls as $key => $control) {
                         if (!isset($group->interface->$key) || !$control instanceof stdClass || !$text($control->label ?? null) || !$number($control->default ?? null)) {

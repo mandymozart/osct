@@ -3,6 +3,7 @@
   import BodyFace from "./BodyFace.svelte";
   import { withSoundSetting } from "#lib/logic/sound-face.js";
   import SoundModuleFields from "./SoundModuleFields.svelte";
+  import { setInstrumentValue } from "#lib/logic/instruments.js";
   import { soundNodes } from "@engine/scene/sound-nodes";
   import { untrack } from "svelte";
   import { autosave } from "#lib/autosave.svelte.js";
@@ -320,6 +321,16 @@
   }));
   const setCompoundValues = (values: NonNullable<SoundModuleData["values"]>) => {
     if (!graph || !selectedSound) return;
+    if (compound?.instrument) {
+      let updated = graph;
+      for (const { alias, end, member } of bindings) {
+        const value = values[alias];
+        if (!compound.instrument.controls[alias] || value === member.values?.[end.item]) continue;
+        updated = setInstrumentValue(updated, selectedSound.at, alias, typeof value === "number" ? value : null) ?? updated;
+      }
+      if (updated !== graph) logicEdit.setSound(selectedSound.scene, updated);
+      return;
+    }
     for (const { alias, end, member } of bindings) {
       const value = values[alias] ?? null;
       if (value === (member.values?.[end.item] ?? null)) continue;
@@ -864,12 +875,12 @@
       face={(selectedSound.scene ? logicEdit.sceneCanvas(selectedSound.scene) : logicEdit.experienceCanvasNow())?.faces?.["sound:"+selectedSound.at]?.inspector} at={selectedSound.at} sound={graph} nodeSources={selectedSound.scene ? nodeSources : {}} {cardColours} onlinks={links => setLinks(links, selectedSound?.scene)} onchange={setGraphValues} ontrigger={item => void stage?.fireSound(selectedSound!.at, item, !selectedSound!.scene)} />
   {/key}
 {:else if selectedSound && compound}
-  <div class="section"><span class="section-label">{selectedSound.at} · module</span></div>
+  <div class="section"><span class="section-label">{compound.instrument ? `${compound.instrument.name} · instrument` : `${selectedSound.at} · module`}</span></div>
   <SoundModuleFields module={{module:"compound", values:Object.fromEntries(bindings.flatMap(({alias, member, end}) => {
     const authored = member.values?.[end.item];
     return authored === undefined ? [] : [[alias, authored]];
   }))}}
-    exposed={Object.fromEntries(bindings.map(b => [b.alias,b.spec]))}
+    exposed={Object.fromEntries(bindings.map(b => [b.alias,b.spec]))} controls={compound.instrument?.controls}
     face={(selectedSound.scene ? logicEdit.sceneCanvas(selectedSound.scene) : logicEdit.experienceCanvasNow())?.faces?.["compound:"+selectedSound.at]?.inspector}
     at={selectedSound.at} sound={graph} {nodeSources} {cardColours} onchange={setCompoundValues} onlinks={links => setLinks(links, selectedSound?.scene)}
     read={(alias,samples) => { const b = bindings.find(b => b.alias === alias); return b && stage?.soundValue(b.end.at,b.end.item,!selectedSound!.scene,samples); }}

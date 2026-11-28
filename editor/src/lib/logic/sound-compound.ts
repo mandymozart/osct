@@ -74,11 +74,15 @@ export function compoundView(view: View, sound: SoundData, inside?: string): Vie
       const end = resolveSoundPort(port,groups);
       const leaf = end && original.get(end.at);
       const spec = leaf?.soundModule && end && soundModuleSpec(leaf.soundModule.module)?.interface[end.item];
-      if (end && spec && leaf) exposedItems[item] = { spec,port:end,...soundKnobSetting(leaf.soundModule, end.item, spec),pick:leaf.pick };
-      if (member) ports.push({ ...member,id:"sound:"+item,label:item,sound:{at:id,item} });
+      if (end && spec && leaf) {
+        const setting = soundKnobSetting(leaf.soundModule, end.item, spec);
+        const control = group.instrument?.controls[item];
+        exposedItems[item] = { spec, port: end, ...setting, reset: control?.default ?? setting.reset, pick: leaf.pick };
+      }
+      if (member) ports.push({ ...member,id:"sound:"+item,label:group.instrument?.controls[item]?.label ?? item,sound:{at:id,item} });
     }
     ports.push(...pluginPins.get(id) ?? []);
-    cards.push({ id:"compound:"+id,kind:"node",label:id,detail:"module",ports,exposedItems,soundAddress:id,pick:null });
+    cards.push({ id:"compound:"+id,kind:"node",label:group.instrument?.name ?? id,detail:group.instrument ? "instrument" : "module",ports,exposedItems,soundAddress:id,pick:null });
   }
   const visible = cards.filter(n => n.soundAddress ? parent.get(n.soundAddress) === inside : !inside);
   const pins = new Map<string,[string,string]>();

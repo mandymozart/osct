@@ -87,10 +87,12 @@ final class Assets
         if (!is_string($version) || !preg_match('/^[1-9][0-9]{0,9}$/D', $version)) {
             throw new ApiError(400, 'invalid-version', 'Send a positive instrument version.');
         }
-        $path = Db::value('SELECT path FROM asset_versions WHERE asset_id = :id AND version = :version', ['id' => $assetId, 'version' => (int) $version]);
-        $bytes = $path !== null ? ContentStore::assets()->get((string) $path) : null;
+        $stored = Db::one('SELECT path, sha256 FROM asset_versions WHERE asset_id = :id AND version = :version', ['id' => $assetId, 'version' => (int) $version]);
+        $bytes = $stored ? ContentStore::assets()->get((string) $stored['path']) : null;
         if ($bytes === null) throw new ApiError(404, 'instrument-version-not-found', "No instrument version $version.");
-        Http::json(200, ['id' => $assetId, 'version' => (int) $version, 'definition' => self::instrumentDocument($bytes)]);
+        $sha256 = hash('sha256', $bytes);
+        if (!hash_equals((string) $stored['sha256'], $sha256)) throw new ApiError(409, 'instrument-digest-conflict', "Instrument version $version differs from its stored digest.");
+        Http::json(200, ['id' => $assetId, 'version' => (int) $version, 'sha256' => $sha256, 'definition' => self::instrumentDocument($bytes)]);
     }
 
     /**
