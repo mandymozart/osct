@@ -3,6 +3,7 @@ import {
 } from "@shared/types/sound";
 
 import type { ISpatialAudioRenderer, SpatialAudioRoute } from "./spatial-audio";
+import { transportInlet, type Operation, type TransportDeclaration } from "./direct-transport";
 import type { Runtime, Factory, Values, SoundLive } from "./runtime";
 import { builtins } from "./modules";
 import { masterOutputNode, type MasterLimiterFactory } from "./master-output";
@@ -52,6 +53,7 @@ export interface SoundOptions {
   busIdentities?: ReadonlyMap<string, string>;
   busSends?: readonly SoundBusSend[];
   masterLimiter?: MasterLimiterFactory;
+  compoundTransport?: ReadonlyMap<string, TransportDeclaration>;
 }
 
 export interface SoundInstance {
@@ -66,6 +68,7 @@ export interface SoundInstance {
   base(at: string, item: string): number | undefined;
   tune(at: string, values: Values, removed?: string[]): void;
   fire(at: string, item: string): void;
+  direct(at: string, op: Operation, address: string): void;
   hold(): void;
   resume(): void;
   mute(muted: boolean): void;
@@ -117,16 +120,17 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
     for (const update of spatialUpdates.values()) update();
     for (const module of modules.values()) module.runtime.resume?.();
   };
-  const fire = (at: string, item: string) => {
+  const dispatchEvent = (at: string, item: string, whileHeld = false) => {
     if (disposed) return;
     if (at === "page" && item === "hold") { hold(); return; }
     if (at === "page" && item === "resume") { resume(); return; }
     const module = modules.get(at);
-    if (held || module?.spec.interface[item]?.signal !== "event") return;
+    if ((held && !whileHeld) || module?.spec.interface[item]?.signal !== "event") return;
     module.live.fired[item] = context.currentTime;
     spatialUpdates.get(at)?.();
     module.runtime.fire?.(item);
   };
+  const fire = (at: string, item: string) => dispatchEvent(at, item);
   const dispose = () => {
     if (disposed) return;
     disposed = true;
@@ -309,6 +313,17 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
     async observeOutputPeaks(windowFrames) {
       const source = masterOutputNode(context);
       if (source) return observeStereoPeaks(source, windowFrames, meterLifetime.signal);
+    },
+    direct(at, op, address) {
+      if (disposed) throw new Error(`${op} ${address}: graph retired`);
+      const port = transportInlet({
+        provider: id => modules.get(id)?.spec, compounds: sound.compounds, compoundTransport: options.compoundTransport,
+      }, at, op, address);
+      if (!modules.get(port.at)?.runtime.fire) throw new Error(`${op} ${address}: ${port.at} has no runtime event handler`);
+      if (op === "play" && (held || muted || context.state !== "running")) throw new Error(`${op} ${address}: audio unavailable`);
+      if (options.nodes?.has(port.at) && Object.prototype.hasOwnProperty.call(sound.modules, port.at))
+        throw new Error(`${op} ${address}: ambiguous module and placement at ${port.at}`);
+      dispatchEvent(port.at, port.item, op === "stop");
     },
     read(at, item, samples) {
       const module = modules.get(at);

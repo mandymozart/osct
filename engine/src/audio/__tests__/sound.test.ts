@@ -1,8 +1,13 @@
-import { installPlugin, uninstallPlugin } from "../../scene/plugins";
+import { Group } from "three";
+import { applyLogic } from "../../scene/behaviour";
+import { runtimeApi } from "../../scene/plugin-runtime";
+import { applyComponents, installPlugin, uninstallPlugin } from "../../scene/plugins";
 import { describe, expect, it, vi } from "vitest";
 import type { SoundModuleData } from "@shared/types/sound";
 import { busAddress } from "../bus-routing";
 import { controlMapping } from "../control-mapping";
+import { ReaderVisits } from "../../scene/reader-visits";
+import { DirectSoundTransport, scopedSound, transportInlet, type ProviderSpec } from "../direct-transport";
 import { applySound, inletValue, lfoWave } from "../sound";
 import type { SpatialAudioTap } from "../spatial-audio";
 
@@ -506,4 +511,139 @@ describe("sampler spatial routing", () => {
     expect(createRenderer).not.toHaveBeenCalled();
     expect(audio.voices).toHaveLength(0);
   });
+});
+
+it("dispatches direct transport through the mounted provider and visit, including nested placed aliases", () => {
+  const calls: string[] = [];
+  const spec: ProviderSpec = {
+    description: "Direct transport proof", interface: { start: { signal: "event" }, end: { signal: "event" } },
+    transport: { play: "start", stop: "end" },
+  };
+  installPlugin("transportProof", { register(api) {
+    api.registerSoundModule("transportProof", spec, ({ id }) => ({
+      fire(item) { calls.push(id + "." + item); }, dispose() {},
+    }));
+  } });
+  const placement = { module: "transportProof" };
+  const compounds = {
+    inner: { members: ["posterA/0.2"], interface: { onset: { at: "posterA/0.2", item: "start" } } },
+    outer: { members: ["inner"], interface: { go: { at: "inner", item: "onset" } } },
+  };
+  const compoundTransport = new Map([["outer", { play: "go", stop: "go" }]]);
+  const scene = applySound({ modules: { bed: placement }, compounds, links: [] }, {
+    ...mockAudio(), compoundTransport, nodes: new Map([["posterA/0.2", placement], ["posterB/0.2", placement]]),
+  });
+  const experience = applySound({ modules: { bed: placement }, links: [] }, mockAudio());
+  const bus = new DirectSoundTransport();
+  const visits = new ReaderVisits();
+  visits.enter("A");
+  const book = bus.mountExperience(experience);
+  const visit = bus.mountScene(scene, visits);
+  let registered = true;
+  const call = visit.bind(() => registered);
+  try {
+    expect(transportInlet({ compounds, compoundTransport, provider: at => at === "posterA/0.2" ? spec : undefined },
+      "outer", "play", "scene:outer")).toEqual({ at: "posterA/0.2", item: "start" });
+    call("play", "scene:outer");
+    call("stop", "posterB/0.2");
+    call("play", "experience:bed");
+    expect(scene.live.get("bed")!.fired).toEqual({});
+    expect(() => call("stop", "scene:outer")).toThrow(/stop scene:outer.*posterA.*start/);
+    expect(() => call("play", "posterC")).toThrow(/posterC/);
+    expect(() => call("play", "wrong:bed")).toThrow(/invalid sound address/);
+    registered = false;
+    expect(() => call("play", "experience:bed")).toThrow(/retired caller/);
+    registered = true;
+    const next = bus.mountScene(scene, visits);
+    visit.retire();
+    expect(() => call("play", "experience:bed")).toThrow(/retired caller/);
+    next.bind(() => true)("play", "bed");
+    expect(calls).toEqual(["posterA/0.2.start", "posterB/0.2.end", "bed.start", "bed.start"]);
+    next.retire();
+  } finally {
+    visits.dispose();
+    book.retire();
+    scene.dispose();
+    experience.dispose();
+    uninstallPlugin("transportProof");
+  }
+});
+
+it("refuses invalid provider capabilities and broken aliases during author validation", () => {
+  const spec: ProviderSpec = {
+    description: "Test provider", interface: {
+      start: { signal: "event" }, output: { signal: "event", direction: "out" }, rate: { signal: "control" },
+    },
+  };
+  const ports = { provider: (at: string) => at === "leaf" ? spec : undefined };
+  for (const item of [undefined, "missing", "output", "rate"]) {
+    spec.transport = item ? { play: item } : {};
+    expect(() => transportInlet(ports, "leaf", "play", "scene:leaf")).toThrow(/play scene:leaf/);
+  }
+  spec.transport = { play: "start" };
+  const compoundTransport = new Map([["loop", { play: "go" }]]);
+  for (const [members, target] of [[["loop"], "loop"], [[], "leaf"]] as const) {
+    const compounds = { loop: { members: [...members], interface: { go: { at: target, item: "go" } } } };
+    expect(() => transportInlet({ ...ports, compoundTransport, compounds }, "loop", "play", "scene:loop"))
+      .toThrow(/invalid compound alias/);
+  }
+});
+
+it("runs a candidate scene rule and mounted component through the same active graph", () => {
+  const visits = new ReaderVisits();
+  const calls: string[] = [];
+  const spec: ProviderSpec = {
+    description: "One-shot", transport: { play: "strike" }, interface: { strike: { signal: "event" } },
+  };
+  let destination = "scene:first";
+  let componentSound: ReturnType<typeof scopedSound> | undefined;
+  installPlugin("consumerProof", { register(api) {
+    api.registerSoundModule("candidateBell", spec, ({ id }) => ({ fire(item) { calls.push(id + "." + item); }, dispose() {} }));
+    api.registerSoundModule("legacyBell", { description: "Legacy", interface: spec.interface },
+      () => ({ fire() { calls.push("legacy"); }, dispose() {} }));
+    api.registerComponent("bellPlayer", { description: "Fixture callback", params: {} }, context => {
+      componentSound = (context as typeof context & { sound: ReturnType<typeof scopedSound> }).sound;
+      return { onTap() { componentSound!.play(destination); } };
+    });
+  } });
+  visits.enter("A");
+  const graph = applySound({ modules: { first: { module: "candidateBell" }, second: { module: "candidateBell" },
+    old: { module: "legacyBell" } }, links: [] }, mockAudio());
+  const owner = new DirectSoundTransport().mountScene(graph, visits);
+  const object = new Group();
+  const parts = applyComponents({ object, placed: object, children: [], target: {
+    id: "poster", entryId: "entry", sceneId: "A", imageSrc: "",
+  }, node: { type: "group", assets: [], components: [{ type: "bellPlayer" }] } }, owner).parts;
+  const node = vi.fn(() => ({}));
+  const logic = applyLogic([{ on: "audition", when: null, do: [{ action: "sound", address: "scene:first" }] }],
+    { home: "scene", sceneId: "A", node, sound: scopedSound(owner.bind(() => true)) });
+  const events = runtimeApi("fixture").events;
+  const unexpected = vi.fn();
+  const off = events.on("strike", unexpected);
+  const diagnostic = vi.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    events.emit("audition");
+    expect(calls).toEqual(["first.strike"]);
+    parts[0].onTap?.();
+    expect(calls).toEqual(["first.strike", "first.strike"]);
+    expect(node).not.toHaveBeenCalled();
+    expect(unexpected).not.toHaveBeenCalled();
+    destination = "scene:old";
+    expect(() => parts[0].onTap?.()).toThrow(/play scene:old: no declared play inlet/);
+    expect(() => componentSound!.stop("scene:first")).toThrow(/no declared stop inlet/);
+    logic.tune([{ on: "audition", when: null, do: [{ action: "sound", address: destination }] }]);
+    events.emit("audition");
+    expect(String(diagnostic.mock.lastCall?.[1])).toContain("play scene:old");
+    visits.enter("B");
+    visits.enter("A");
+    destination = "scene:first";
+    expect(() => parts[0].onTap?.()).toThrow(/retired caller/);
+    events.emit("audition");
+    expect(String(diagnostic.mock.lastCall?.[1])).toContain("retired caller");
+    expect(calls).toHaveLength(2);
+    expect(graph.live.get("second")!.fired).toEqual({});
+  } finally {
+    diagnostic.mockRestore(); off(); logic.dispose(); parts.forEach(part => part.dispose?.());
+    owner.retire(); visits.dispose(); graph.dispose(); uninstallPlugin("consumerProof");
+  }
 });

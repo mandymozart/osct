@@ -41,6 +41,7 @@ import {
 } from "../types/index";
 import { contentUrl } from "../content/game-config";
 import { type LoadedAsset, loadGltf } from "./assets";
+import { scopedSound, type MountedSoundOwner } from "../audio/direct-transport";
 import { dropPluginListeners, nextRun, type PluginEvents, type PluginProgress, type PluginScene, type PluginVars, runtimeApi } from "./plugin-runtime";
 import { type PassFactory, passRegistration, registeredPassTypes, registerPass, unregisterPassesOf } from "./post/registry";
 import { deleteMaterialRegistration, type MaterialBuild, materialRegistration, setMaterialRegistration } from "./materials";
@@ -311,7 +312,7 @@ export interface PluginModule {
   default?: (api: PluginApi) => void;
 }
 
-interface ComponentRegistration { plugin: string; spec: ComponentSpec; apply: ComponentApply }
+interface ComponentRegistration { plugin: string; registered: () => boolean; spec: ComponentSpec; apply: ComponentApply }
 interface LayerRegistration { plugin: string; spec: ComponentSpec; layer: LayerDefinition }
 interface PassRegistrationStaged { spec: PassSpec; factory: PassFactory }
 interface AppearanceStaged { spec: AppearanceSpec; factory: AppearanceFactory }
@@ -324,6 +325,15 @@ const components = new Map<string, ComponentRegistration>();
 const layers = new Map<string, LayerRegistration>();
 const nodeTypes = new Map<string, NodeTypeRegistration>();
 /** Plugins installed, by id → the component and layer types they registered */
+const registrationRuns = new WeakMap<PluginApi, number>();
+const currentRuns = new Map<string, number>();
+
+/** Capture the registration that supplied the mounted callback, including across failed replacements. */
+export function registrationLifetime(id: string, api: PluginApi): () => boolean {
+  const run = registrationRuns.get(api);
+  return () => run !== undefined && currentRuns.get(id) === run;
+}
+
 const installed = new Map<string, string[]>();
 /** Plugins installed, by id → the node types they registered (a namespace of its own) */
 const installedNodeTypes = new Map<string, string[]>();
@@ -389,6 +399,7 @@ export class PluginError extends Error {
 
 /** Every component, layer and pass type this plugin registered leaves the registries, its listeners with them */
 export const uninstallPlugin = (id: string): void => {
+  currentRuns.delete(id);
   dropPluginListeners(id);
   removeRegistrations(id);
   disposePluginFeedbacks(id);
@@ -471,7 +482,7 @@ export const installPlugin = (id: string, module: PluginModule): void => {
     registerComponent: (type, spec, apply) => {
       check(type, spec);
       if (typeof apply !== "function") throw new PluginError(id, `${id}: ${type} needs an apply(context) function`);
-      staged.components.set(type, { plugin: id, spec, apply: apply as ComponentApply });
+      staged.components.set(type, { plugin: id, registered: registrationLifetime(id, api), spec, apply: apply as ComponentApply });
     },
     registerLayer: (type, spec, layer) => {
       check(type, spec);
@@ -549,6 +560,7 @@ export const installPlugin = (id: string, module: PluginModule): void => {
     shadertoy: source => shadertoyFragment(source),
     log: (...args) => console.info(`[plugin ${id}]`, ...args),
   };
+  registrationRuns.set(api, run);
   try {
     register(api);
   } catch (error) {
@@ -586,6 +598,7 @@ export const installPlugin = (id: string, module: PluginModule): void => {
     setTextureRegistration(type, { plugin: id, spec, draw });
     registerTextureSpec(type, spec);
   });
+  currentRuns.set(id, run);
   installed.set(id, [...staged.components.keys(), ...staged.layers.keys()]);
   installedNodeTypes.set(id, [...staged.nodeTypes.keys()]);
   installedMaterials.set(id, [...staged.materials.keys()]);
@@ -814,16 +827,19 @@ export const unknownComponentTypes = (node: EntityData, builtIn: readonly string
  */
 export const applyComponents = (
   context: Omit<ComponentContext, "params" | "three" | "emit">,
+  candidateSoundOwner?: MountedSoundOwner,
 ): { parts: ComponentInstance[]; types: string[]; tune(node: EntityData): boolean; act(verb: string): boolean } => {
   const applied = pluginComponentsOf(context.node);
   // Texture parameters arrive as three.js textures; each component's go with it
   const resolved = applied.map(({ registration, params, data }) => resolveTextures(registration.spec.params, params, `${data.type} on ${context.target.id}`));
   const parts = applied.map(({ registration, data }, i): ComponentInstance => {
     const textures = resolved[i];
+    let mounted = true;
+    const sound = candidateSoundOwner && scopedSound(candidateSoundOwner.bind(() => mounted && registration.registered()));
     let part: ComponentInstance;
     let feedbacks: OwnedFeedbacks | null = null;
     try {
-      [part, feedbacks] = collectFeedbacks(() => registration.apply({ ...context, params: textures.values, three: THREE, emit: specEmitter(registration.plugin, registration.spec, context.target, data.type) }) ?? {});
+      [part, feedbacks] = collectFeedbacks(() => registration.apply({ ...context, ...(sound && { sound }), params: textures.values, three: THREE, emit: specEmitter(registration.plugin, registration.spec, context.target, data.type) }) ?? {});
       // The component's feedback buffers pause with the node's object and go with it
       feedbacks.own(context.object);
     } catch (error) {
@@ -831,7 +847,7 @@ export const applyComponents = (
       part = {};
     }
     const owned = feedbacks;
-    if (!Object.values(textures.values).some(value => value instanceof THREE.Texture) && !owned?.count) return part;
+    if (!sound && !Object.values(textures.values).some(value => value instanceof THREE.Texture) && !owned?.count) return part;
     return {
       ...part,
       update: delta => {
@@ -839,6 +855,7 @@ export const applyComponents = (
         part.update?.(delta);
       },
       dispose: () => {
+        mounted = false;
         part.dispose?.();
         owned?.dispose();
         textures.dispose();

@@ -80,7 +80,11 @@ export type NodeLookup = {
 } | { missing: string };
 
 /** What a list of rules needs from where it lives */
+type RunnerAction = BehaviourAction | { action: "sound"; address: string };
+type RunnerRule = Omit<BehaviourRule, "do"> & { do: RunnerAction[] };
+
 interface RuleHost {
+  sound?: { play(address: string): void };
   /** Who the warnings and the API's listeners are told under: `key`, `scene cover`, `experience` */
   label: string;
   api: ReturnType<typeof runtimeApi>;
@@ -95,7 +99,7 @@ interface RuleHost {
 }
 
 interface CompiledRule {
-  rule: BehaviourRule;
+  rule: RunnerRule;
   index: number;
   /** The parsed condition; null = always; "bad" = it does not parse (never passes) */
   when: Expr | null | "bad";
@@ -153,7 +157,7 @@ const ruleRunner = (host: RuleHost) => {
     return found;
   };
 
-  const act = (action: BehaviourAction): void => {
+  const act = (action: RunnerAction): void => {
     switch (action.action) {
       case "play": case "pause": case "stop": {
         const found = lookup(action.node, action.action);
@@ -199,6 +203,10 @@ const ruleRunner = (host: RuleHost) => {
         host.api.vars.set(action.name, result.value, scope);
         return;
       }
+      case "sound":
+        if (!host.sound) return warn(`no bound sound owner for ${action.address}`);
+        host.sound.play(action.address);
+        return;
       case "emit":
         host.api.events.emit(action.event, host.payload());
         return;
@@ -235,7 +243,7 @@ const ruleRunner = (host: RuleHost) => {
     depth++;
     try {
       matched.forEach(({ rule, index }) => {
-        host.note(index + 1, event, describeActions(rule.do));
+        host.note(index + 1, event, rule.do.map(a => a.action === "sound" ? `sound ${a.address}` : describeActions([a])).join(" · "));
         rule.do.forEach(action => {
           try {
             act(action);
@@ -254,7 +262,7 @@ const ruleRunner = (host: RuleHost) => {
     unsubscribe = [];
   };
 
-  const setRules = (next: readonly BehaviourRule[]) => {
+  const setRules = (next: readonly RunnerRule[]) => {
     dispose();
     warned.clear();
     rules = next.map((rule, index) => {
@@ -326,6 +334,7 @@ export const applyBehaviour = (context: BehaviourContext): BehaviourInstance | n
 // ── A scene's and the experience's logic (schema 5.0) ─────────────────────────────────────────────
 
 export interface LogicContext {
+  sound?: RuleHost["sound"];
   /** `scene`: live while its scene is open; `experience`: live for the whole session, across scene switches */
   home: "scene" | "experience";
   /** The scene of a scene's rules (the log and the warnings name it) */
@@ -344,16 +353,17 @@ export interface LogicInstance {
    */
   opened(): void;
   /** Other rules in place (the content changed) */
-  tune(rules: readonly BehaviourRule[]): void;
+  tune(rules: readonly RunnerRule[]): void;
   dispose(): void;
 }
 
 /** A scene's or the experience's rules: they listen to the bus and name nodes by address (`target:<targetId>/<node name>`) */
-export const applyLogic = (rules: readonly BehaviourRule[], context: LogicContext): LogicInstance => {
+export const applyLogic = (rules: readonly RunnerRule[], context: LogicContext): LogicInstance => {
   const label = context.home === "scene" ? `scene ${context.sceneId ?? ""}`.trim() : "experience";
   const runner = ruleRunner({
     label,
     api: runtimeApi(`logic:${label}`),
+    sound: context.sound,
     node: address => {
       const at = parseAddress(address);
       if (at?.scheme !== "target") return { missing: `"${address}" is no node's address (target:<targetId>/<node name>)` };
