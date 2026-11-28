@@ -1060,20 +1060,23 @@
       </label>
     </div>
   </div>
-  <div class="legend small" aria-label="Legend: the signals">
-    {#each LEGEND as signal (signal)}
-      <span class="sig" title={SIGNAL_WORDS[signal]}><SignalPin {signal} />{signal}</span>
-    {/each}
-    {#if never}
-      <span class="wire never" data-help-name="Never fires"
-        data-help="An event between two scenes: the engine builds the rules of the open scene only, so an event a rule emits in one scene never reaches another scene's rules. Plugins listen to every scene."><svg viewBox="0 0 24 6" aria-hidden="true"><line x1="0" y1="3" x2="24" y2="3" /></svg>never fires</span>
+  <div class="legend-area">
+    <div class="legend small" aria-label="Legend: the signals">
+      {#each LEGEND as signal (signal)}
+        <span class="sig" title={SIGNAL_WORDS[signal]}><SignalPin {signal} />{signal}</span>
+      {/each}
+      {#if never}
+        <span class="wire never" data-help-name="Never fires"
+          data-help="An event between two scenes: the engine builds the rules of the open scene only, so an event a rule emits in one scene never reaches another scene's rules. Plugins listen to every scene."><svg viewBox="0 0 24 6" aria-hidden="true"><line x1="0" y1="3" x2="24" y2="3" /></svg>never fires</span>
+      {/if}
+    </div>
+    {#if readOnlyHint}
+      <p class="read-only small muted">{readOnlyHint}</p>
     {/if}
+    <p class="status small" role="status" aria-live="polite">
+      {#if status}<span class:danger={status.refused}>{status.text}</span>{/if}
+    </p>
   </div>
-  {#if status}
-    <p class="status small" class:danger={status.refused} role="status" aria-live="polite">{status.text}</p>
-  {:else if readOnlyHint}
-    <p class="status small muted">{readOnlyHint}</p>
-  {/if}
   {#if content.loading && !content.scenes.length}
     <p class="muted small">Loading the draft…</p>
   {:else if !view.nodes.length && !view.stubs.length && !flow.notes.length}
@@ -1159,13 +1162,18 @@
   .hit-label { font-weight: 600; }
   .hit-where { font-size: var(--text-small); color: var(--muted); }
   .none { padding: .25rem .5rem; }
+  .legend-area { position: relative; display: flex; flex-direction: column; gap: .375rem; }
   .legend { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem; color: var(--muted); }
   .sig { display: inline-flex; align-items: center; gap: .1875rem; margin-right: .25rem; }
   .wire { display: inline-flex; align-items: center; gap: .1875rem; margin-left: .25rem; }
   .wire svg { width: 1.5rem; height: .375rem; }
   .wire line { stroke: var(--muted); stroke-width: 1.5; }
   .wire.never line { stroke-dasharray: 1 4; stroke-width: 1; }
-  .status { margin: 0; overflow-wrap: anywhere; }
+  .read-only, .status { margin: 0; overflow-wrap: anywhere; }
+  .status {
+    position: absolute; inset-block-start: calc(100% + .375rem); inset-inline: 0; z-index: 4; pointer-events: none;
+  }
+  .status span { display: block; inline-size: fit-content; padding: .25rem .5rem; border: 1px solid var(--line); background: var(--surface); }
   /* The issues bar: one quiet line under the graph, a list when open; colour only for an error (RULES #38) */
   .issues { display: flex; flex-direction: column; border-top: 1px solid var(--line); margin: 0 -.5rem -.5rem; }
   .issues-line, .issue {
