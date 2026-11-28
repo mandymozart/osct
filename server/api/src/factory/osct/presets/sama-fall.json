@@ -1,0 +1,22 @@
+{
+  "name": "Fall",
+  "instrument": {
+    "kind": "factory",
+    "bundle": "osct",
+    "item": "sama-instrument"
+  },
+  "values": {
+    "synth": 1,
+    "pitch": 520,
+    "len": 0.22,
+    "vol": 0.022,
+    "tone": 0.2,
+    "shape": 0.6,
+    "cut": 7000,
+    "dtime": 0.2,
+    "dfb": 0.15,
+    "dmix": 0.15,
+    "rsize": 1.2,
+    "rmix": 0.6
+  }
+}
