@@ -33,7 +33,7 @@ describe("sound in the Logic canvas", () => {
       ],
     };
     const base = project({ scenes: [{ id: "lab", label: "Lab", sound, targets: [{
-      id: "model", entity: { type: "model", assets: {}, components: [{ type: "sound", module: "macro" }] },
+      id: "model", entity: { type: "model", assets: [], components: [{ type: "sound", module: "macro" }] },
     }] }] }, { level: "scene", scene: "lab" });
     const cards = [...base.nodes, ...compoundView(base, sound).nodes.filter(node => node.id === "compound:outer")];
     const ids = ["sound:stick", "sound:amp", "sound:nested", "node:model/", "sound:page", "sound:master", "compound:outer"];
