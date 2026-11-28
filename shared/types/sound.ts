@@ -1,5 +1,6 @@
 import type { NodeTypeSpec } from "./node-types";
 import { isObject } from "../guards/primitives";
+import { PLUGIN_ID_PATTERN } from "./plugins";
 
 export type SoundSignal = "control" | "audio" | "event";
 export interface InterfaceItem {
@@ -58,9 +59,25 @@ export interface SoundPore {
   clip?: string;
   range?: [number,number];
 }
+/** Provider ownership is independent of the registration name and the executable revision. */
+export type SoundProviderRef =
+  | { kind: "factory"; bundle: "osct"; item: string }
+  | { kind: "project"; id: string };
+
+export function isSoundProviderRef(value: unknown): value is SoundProviderRef {
+  if (!isObject(value)) return false;
+  if (value.kind === "factory") {
+    return Object.keys(value).length === 3 && value.bundle === "osct" &&
+      typeof value.item === "string" && PLUGIN_ID_PATTERN.test(value.item);
+  }
+  return value.kind === "project" && Object.keys(value).length === 2 &&
+    typeof value.id === "string" && PLUGIN_ID_PATTERN.test(value.id);
+}
+
 export interface SoundModuleData {
   src?: string;
   module: string;
+  providerRef?: SoundProviderRef;
   values?: Record<string, number | string | boolean>;
 }
 export interface SoundComponentData extends SoundModuleData {
@@ -212,9 +229,15 @@ const itemSpec = (spec: SoundModuleSpec | undefined, item: string): InterfaceIte
 
 export function soundModuleProblems(value: unknown, at: string, meshes?: ReadonlySet<string>): string[] {
   if (!isObject(value) || !text(value.module)) return [`${at}.module: expected a module type`];
-  const spec = soundModuleSpec(value.module);
-  if (!spec) return pendingSoundTypes.includes(value.module) ? [] : [`${at}.module: unknown sound module "${value.module}"`];
   const problems: string[] = [];
+  if (value.providerRef !== undefined && !isSoundProviderRef(value.providerRef)) {
+    problems.push(`${at}.providerRef: expected a factory item or project plugin identity`);
+  }
+  const spec = soundModuleSpec(value.module);
+  if (!spec) {
+    if (!pendingSoundTypes.includes(value.module)) problems.push(`${at}.module: unknown sound module "${value.module}"`);
+    return problems;
+  }
   if (value.src !== undefined && (spec.src !== "audio" || !text(value.src))) problems.push(`${at}.src: expected an audio file URL`);
   if (value.values !== undefined) {
     if (!isObject(value.values)) problems.push(`${at}.values: expected an object`);

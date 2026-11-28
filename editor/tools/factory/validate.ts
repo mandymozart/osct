@@ -179,6 +179,9 @@ function verifyDocuments(instruments: FactoryDocument[], presets: FactoryDocumen
   const dependencies = new Set(Object.values(definition.graph.modules).flatMap(module => {
     const type = object(module) && typeof module.module === "string" ? module.module : "";
     const item = providerItem.get(type);
+    if (item && (!object(module) || !reference(module.providerRef) || module.providerRef.item !== item)) {
+      throw new Error(`Factory graph provider of ${type} is not bound to osct/${item}`);
+    }
     return item ? [item] : [];
   }));
   if (!isDeepStrictEqual(new Set(instrument.requires.map(ref => ref.item)), dependencies)) {

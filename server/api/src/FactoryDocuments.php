@@ -45,7 +45,7 @@ final class FactoryDocuments
                     foreach ($value->graph->modules as $at => $module) {
                         $type = $module->module ?? '';
                         if (isset($types[$type])) {
-                            if (isset($module->providerRef) && self::ref($module->providerRef) !== $types[$type]) {
+                            if (self::ref($module->providerRef ?? null) !== $types[$type]) {
                                 throw new RuntimeException("Factory provider identity differs at $item->entry.modules.$at.");
                             }
                             $expected[$types[$type]] = true;
@@ -80,10 +80,7 @@ final class FactoryDocuments
 
     private static function ref(mixed $value): ?string
     {
-        if (!$value instanceof stdClass || count(get_object_vars($value)) !== 3 ||
-            ($value->kind ?? null) !== 'factory' || ($value->bundle ?? null) !== 'osct' ||
-            !is_string($value->item ?? null) || !preg_match('/^' . Plugins::ID . '$/D', $value->item)) return null;
-        return $value->item;
+        return Logic::soundProviderRef($value) && $value->kind === 'factory' ? $value->item : null;
     }
 
     private static function documents(stdClass $manifest): array

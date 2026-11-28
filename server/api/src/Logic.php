@@ -59,6 +59,9 @@ final class Logic
                 (property_exists($module, 'values') && !$module->values instanceof stdClass)) {
                 $fail("$path.modules.$id must be { module, values? }.");
             }
+            if (property_exists($module, 'providerRef') && !self::soundProviderRef($module->providerRef)) {
+                $fail("$path.modules.$id.providerRef: expected a factory item or project plugin identity.");
+            }
         }
         if (property_exists($value, 'compounds')) {
             if (!$value->compounds instanceof stdClass) $fail("$path.compounds must contain named modules.");
@@ -127,6 +130,17 @@ final class Logic
                 $fail("$at.depth must be a number from -1 to 1.");
             }
         }
+    }
+
+    public static function soundProviderRef(mixed $value): bool
+    {
+        if (!$value instanceof stdClass) return false;
+        $pluginId = static fn(mixed $id): bool => is_string($id) && preg_match('/^' . Plugins::ID . '$/D', $id) === 1;
+        return match ($value->kind ?? null) {
+            'factory' => count(get_object_vars($value)) === 3 && ($value->bundle ?? null) === 'osct' && $pluginId($value->item ?? null),
+            'project' => count(get_object_vars($value)) === 2 && $pluginId($value->id ?? null),
+            default => false,
+        };
     }
 
     /** A list of rules of a home (`entity`, `scene`, `experience`); 400 `$code` naming the first problem */

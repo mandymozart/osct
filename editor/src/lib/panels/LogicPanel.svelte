@@ -3,7 +3,8 @@
   import { compoundView, wrapSound } from "#lib/logic/sound-compound.js";
   import { connectSound, deleteSoundSelection, editSoundLink, graphSoundCard } from "#lib/logic/sound.js";
   import { plugins as soundPlugins } from "#lib/plugins.svelte.js";
-  import { pluginSoundSpecs, soundModuleSpec, FACE_CONTROLS, type FaceItem, type SoundLink, type SoundData, type SoundModuleData } from "@shared/types/sound";
+  import { pluginSoundFactories } from "@engine/audio/sound";
+  import { pluginSoundSpecs, soundModuleSpec, FACE_CONTROLS, type FaceItem, type SoundLink, type SoundData, type SoundModuleData, type SoundProviderRef } from "@shared/types/sound";
   import { nodeAt, withNode } from "#lib/values.js";
   import { onMount, tick, untrack, type Component } from "svelte";
   import { page } from "$app/state";
@@ -670,7 +671,18 @@
       ...Array.from(pluginSoundSpecs, ([type, spec]) => [type, spec.label ?? type]),
     ];
   });
+  const soundProvider = (type: string): SoundProviderRef | undefined => {
+    const registration = pluginSoundFactories.get(type);
+    const candidates = soundPlugins.stored.filter(source => source.soundModules?.includes(type));
+    const source = candidates.length === 1 && candidates[0].id === registration?.owner ? candidates[0] : undefined;
+    if (!source) return;
+    return source.factory
+      ? { kind: "factory", bundle: "osct", item: source.factory.item }
+      : { kind: "project", id: source.id };
+  };
   const addSound = (type: string, pin?: Pin | null) => {
+    const providerRef = soundProvider(type);
+    const module: SoundModuleData = { module: type, ...(providerRef && { providerRef }) };
     const doc = soundScene();
     const sound = soundData() ?? { modules: {}, links: [] };
     const target = selection.target;
@@ -680,7 +692,7 @@
     const onNode = !pin && !inside && !selection.onTarget && node && ((node.type === "model" && type !== "video") || (node.type === "video" && type === "video"));
     if (onNode && root && target && stage) {
       if (node.components?.some(component => component.type === "sound")) return say("This node already runs a sound module.", true);
-      void stage.override(target, withNode(root, path, { ...node, components: [...node.components ?? [], { type: "sound", module: type }] }));
+      void stage.override(target, withNode(root, path, { ...node, components: [...node.components ?? [], { type: "sound", ...module }] }));
       if (!soundData()) logicEdit.setSound(doc, sound);
       return;
     }
@@ -688,7 +700,7 @@
     let at = type;
     for (let index = 2; sound.modules[at] || sound.compounds?.[at] || view.nodes.some(n => n.soundAddress === at); index++) at = `${type}-${index}`;
     const group = inside && sound.compounds?.[inside];
-    logicEdit.setSound(doc, { ...sound, modules: { ...sound.modules, [at]: { module: type } },
+    logicEdit.setSound(doc, { ...sound, modules: { ...sound.modules, [at]: module },
       ...(inside && group && { compounds: { ...sound.compounds, [inside]: { ...group, members: [...group.members, at] } } })
     });
     if (pin) canvasOp({ edit: "place", positions: { ["sound:" + at]: pin } });
@@ -997,7 +1009,9 @@
       if (!kind.startsWith("sound:")) return openAdd(at, kind);
       const type = kind.slice("sound:".length);
       if (!editable) return say(readOnlyHint ?? "Read-only here.", true);
-      if (!soundModuleSpec(type)) return say("The sound module is unavailable.", true);
+      if (soundProvider(type)?.kind !== "factory") {
+        return say("The factory module is not registered in this draft.", true);
+      }
       const pin = canvasRef?.flowPoint?.(at);
       if (pin) addSound(type, pin);
     };

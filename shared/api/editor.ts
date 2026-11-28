@@ -846,11 +846,7 @@ export interface AssetUsages {
   asset: Asset;
 }
 
-export interface FactoryDocumentRef {
-  kind: "factory";
-  bundle: "osct";
-  item: string;
-}
+export type FactoryDocumentRef = Extract<import("../types/sound").SoundProviderRef, { kind: "factory" }>;
 
 interface FactoryDocumentCommon {
   id: string;
