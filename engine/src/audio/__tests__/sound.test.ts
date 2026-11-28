@@ -1,5 +1,6 @@
 import { installPlugin, uninstallPlugin } from "../../scene/plugins";
 import { describe, expect, it, vi } from "vitest";
+import type { SoundModuleData } from "@shared/types/sound";
 import { controlMapping } from "../control-mapping";
 import { applySound, inletValue, lfoWave } from "../sound";
 
@@ -70,6 +71,34 @@ describe("sound graph", () => {
       graph.dispose();
       uninstallPlugin("readDisplay");
     }
+  });
+
+  it.each(["graph", "placed"])("reads modulated Stick coordinates for a %s module, including a held zero", kind => {
+    const placed = kind === "placed";
+    const at = placed ? "target/0" : "joystick";
+    const stick: SoundModuleData = { module: "stick", values: { x: .5, y: -.25 } };
+    const graph = applySound({
+      modules: { lfo: { module: "lfo", values: { amp: 0, offset: -.5 } }, ...(!placed ? { [at]: stick } : {}) },
+      links: [{ from: { at: "lfo", item: "out" }, to: { at, item: "x" }, depth: 1 }],
+    }, { ...mockAudio(), page: placed, nodes: placed ? new Map([[at, stick]]) : undefined });
+    try {
+      graph.tick(.01);
+      graph.tick(.01);
+      expect(graph.read(at, "x")).toBe(0);
+      expect(graph.read(at, "y")).toBe(-.25);
+      expect(graph.base(at, "x")).toBe(.5);
+
+      graph.hold();
+      graph.tune("lfo", { offset: .25 });
+      graph.tick(.01);
+      expect(graph.read(at, "x")).toBe(0);
+      graph.resume();
+      graph.tick(.01);
+      graph.tick(.01);
+      expect(graph.read(at, "x")).toBe(.75);
+      expect(graph.read(at, "outX")).toBe(.75);
+    } finally { graph.dispose(); }
+    expect(graph.read(at, "x")).toBeUndefined();
   });
 
   it("sums, clamps and limits one-input controls", () => {

@@ -1,5 +1,6 @@
 <script lang="ts" module>
   import type { FlowBox } from "#lib/logic/flow.js";
+  import type { StickPosition } from "#lib/components/faces/StickPad.svelte";
 
   /** What the canvas hands each box (`LogicCanvas.svelte`) */
   export interface LogicBoxData extends Record<string, unknown> {
@@ -26,7 +27,7 @@
     /** An event box the stage can fire now (#334): a ▶ on its head, on devices that hover */
     assign?: (box: FlowBox, item: string) => boolean;
     rangeFor?: (at: string, item: string, base: number) => [number, number] | undefined;
-    onsound?: (box: FlowBox, item: string, value?: number | null) => void;
+    onsound?: (box: FlowBox, item: string | StickPosition, value?: number | null) => void;
     readLevel?: (id: string) => string | undefined;
     readsound?: (box: FlowBox, item: string, samples?: Float32Array<ArrayBuffer>) => number | undefined;
     fire?: boolean;
@@ -39,6 +40,7 @@
   import { soundKnobSetting, waveformSource, displayBase } from "#lib/logic/sound-face.js";
   import SampleWaveform from "#lib/components/faces/SampleWaveform.svelte";
   import FaceControl from "#lib/components/faces/FaceControl.svelte";
+  import StickPad from "#lib/components/faces/StickPad.svelte";
   import { untrack } from "svelte";
   import { Handle, Position, useUpdateNodeInternals, useViewport } from "@xyflow/svelte";
   import { contentUrl } from "@engine/content/game-config";
@@ -93,6 +95,12 @@
     }
   });
   const rowTop = (i: number) => BOX_HEAD + i * PORT_ROW + PORT_ROW / 2 + waveforms.filter(w => w.before <= i).length * WAVEFORM_ROW;
+  const stickTop = $derived.by(() => {
+    if (node?.soundModule?.module !== "stick") return;
+    const x = rows.ins.findIndex(port => port.id === "sound:x");
+    const y = rows.ins.findIndex(port => port.id === "sound:y");
+    if (x >= 0 && y >= 0) return (rowTop(x) + rowTop(y)) / 2;
+  });
   const KIND_WORD: Record<string, string> = {
     event: "event", rule: "rule", variable: "variable", node: "node", plugin: "plugin", scene: "scene", group: "group", entity: "entity", far: "elsewhere",
   };
@@ -222,6 +230,13 @@
     </span>
     {#if f?.port !== false}<Handle type="source" position={Position.Right} id={handleId(p)} class={pinOf(p)} style={pinStyle(p, rowTop(i))} isConnectable={data.editable} title={portTitle(p)} />{/if}
   {/each}
+  {#if labels && stickTop !== undefined && node?.soundModule}
+    <div class="stick-pad" style:top="{stickTop}px">
+      <StickPad x={displayBase(node.soundModule, "x") ?? 0} y={displayBase(node.soundModule, "y") ?? 0}
+        read={axis => data.readsound?.(box, axis)}
+        disabled={!data.editable || !!data.assign} change={point => data.onsound?.(box, point)} />
+    </div>
+  {/if}
   {#each waveforms as wave, i (wave.name)}
     {#if node?.soundModule}
       {@const module = node.soundModule}
@@ -249,6 +264,7 @@
 <style>
   .face-wave { position: absolute; left: .375rem; right: .375rem; padding: 2px 0; box-sizing: border-box; }
   .sound-control { pointer-events: auto; position: relative; z-index: 1; }
+  .stick-pad { position: absolute; left: 50%; transform: translate(-50%, -50%); }
   /* The deck's node card (node_card.rs): radius 0.54rem, the control fill, one 1px border in the kind's colour at 55 %, no shadow */
   .box {
     position: relative; box-sizing: border-box; display: flex; flex-direction: column; border-radius: .54rem;

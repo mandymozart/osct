@@ -3,7 +3,7 @@
   import { compoundView, wrapSound } from "#lib/logic/sound-compound.js";
   import { connectSound, deleteSoundSelection, editSoundLink, graphSoundCard } from "#lib/logic/sound.js";
   import { plugins as soundPlugins } from "#lib/plugins.svelte.js";
-  import { pluginSoundSpecs, soundModuleSpec, FACE_CONTROLS, type FaceItem, type SoundLink, type SoundData } from "@shared/types/sound";
+  import { pluginSoundSpecs, soundModuleSpec, FACE_CONTROLS, type FaceItem, type SoundLink, type SoundData, type SoundModuleData } from "@shared/types/sound";
   import { nodeAt, withNode } from "#lib/values.js";
   import { onMount, tick, untrack, type Component } from "svelte";
   import { page } from "$app/state";
@@ -35,6 +35,7 @@
   import { logicDrag } from "#lib/logic-drag.svelte.js";
   import type { Stage } from "#lib/stage/stage.svelte.js";
   import type { CanvasTarget } from "./LogicCanvas.svelte";
+  import type { StickPosition } from "#lib/components/faces/StickPad.svelte";
   import LogicMenu, { type LogicMenuItem } from "./LogicMenu.svelte";
   import SignalPin from "./SignalPin.svelte";
   import { soundRanges } from "#lib/logic/sound-ranges.js";
@@ -407,24 +408,28 @@
     if (next) logicEdit.setSound(soundScene(),next);
     return !!next;
   };
-  const editFaceValue = (box: FlowBox, item: string, value?: number | null) => {
-    const node = box.node, exposed = node?.exposedItems?.[item];
+  const editFaceValue = (box: FlowBox, item: string | StickPosition, value?: number | null) => {
+    const node = box.node, exposed = typeof item === "string" ? node?.exposedItems?.[item] : undefined;
     const graph = soundData(), at = exposed?.port.at ?? node?.soundAddress;
     if (!editable || !node || !at || !graph) return;
-    if (assigning) {
-      assignFace(box,"sound:"+item);
-      return;
+    let updateValues: (values: SoundModuleData["values"]) => SoundModuleData["values"];
+    if (typeof item === "string") {
+      if (assigning) { assignFace(box,"sound:"+item); return; }
+      const inlet = exposed?.port.item ?? item;
+      if (value === undefined) { void stage?.fireSound(at,inlet,!soundScene()); return; }
+      updateValues = values => withSoundSetting(values, inlet, value);
+    } else {
+      if (assigning || node.soundModule?.module !== "stick") return;
+      updateValues = values => ({ ...values, ...item });
     }
-    item = exposed?.port.item ?? item;
-    if (value === undefined) { void stage?.fireSound(at,item,!soundScene()); return; }
     const pick = exposed?.pick ?? node.pick;
     if (pick?.kind === "node" && stage) {
       const tree = stage.treeOf(pick.target);
       const entity = tree && nodeAt(tree,pick.path);
-      if (tree && entity) void stage.override(pick.target,withNode(tree,pick.path,{ ...entity, components:entity.components?.map(c => c.type === "sound" ? { ...c, values:withSoundSetting(c.values as Record<string,unknown> | undefined, item, value) } : c) }));
+      if (tree && entity) void stage.override(pick.target,withNode(tree,pick.path,{ ...entity, components:entity.components?.map(c => c.type === "sound" ? { ...c, values:updateValues(c.values as SoundModuleData["values"]) } : c) }));
     } else if (graph.modules[at]) {
       const mod = graph.modules[at];
-      logicEdit.setSound(soundScene(),{ ...graph, modules:{ ...graph.modules,[at]:{ ...mod, values:withSoundSetting(mod.values, item, value) } } });
+      logicEdit.setSound(soundScene(),{ ...graph, modules:{ ...graph.modules,[at]:{ ...mod, values:updateValues(mod.values) } } });
     }
   };
   const setFace = (id: string, kind: "node" | "inspector", name: string, patch: Partial<FaceItem>) => {

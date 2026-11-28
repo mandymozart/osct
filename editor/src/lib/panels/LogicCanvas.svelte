@@ -100,7 +100,7 @@
     /** A box's ▶: fire its event on the stage */
     assign?: (box: FlowBox, item: string) => boolean;
     rangeFor?: LogicBoxData["rangeFor"];
-    onsound?: (box: FlowBox, item: string, value?: number | null) => void;
+    onsound?: LogicBoxData["onsound"];
     readLevel?: (id: string) => string | undefined;
     readsound?: (box: FlowBox, item: string, samples?: Float32Array<ArrayBuffer>) => number | undefined;
     onfire?: (box: FlowBox) => void;

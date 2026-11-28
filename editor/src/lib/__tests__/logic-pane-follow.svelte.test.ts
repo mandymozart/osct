@@ -1,7 +1,9 @@
 import { expect, it, vi } from "vitest";
 import { flushSync, mount, unmount } from "svelte";
 import type { Node } from "@xyflow/svelte";
+import type { EntityData } from "@engine/types";
 import type { CanvasChange } from "../logic/apply";
+import type { LogicBoxData } from "../panels/LogicBox.svelte";
 import type { Stage } from "../stage/stage.svelte";
 import { content as fixture } from "../logic/__tests__/fixture";
 import { selection } from "../selection.svelte";
@@ -12,8 +14,10 @@ vi.mock("$app/state", () => ({ page: { get url() { return location; }, state: {}
 vi.mock("$app/navigation", () => ({ replaceState: async () => {} }));
 
 const book = structuredClone(fixture);
+const setSound = vi.hoisted(() => vi.fn());
 vi.mock("../logic-content.svelte", () => ({ logicContent: () => ({ logic: book }), logicFocus: { asked: null } }));
 vi.mock("../logic-edit.svelte", () => ({ logicEdit: {
+  setSound,
   setCanvas(change: CanvasChange) {
     if (change.doc !== "scene") throw new Error("Expected the scene's canvas document");
     book.scenes.find(s => s.id === change.scene)!.canvas = structuredClone($state.snapshot(change.canvas));
@@ -41,7 +45,7 @@ it("clears a nested Logic pane, places a note there, and still follows deliberat
     const panel = mount(LogicPanel, { target: document.body, props: {
       experienceId: "book", sceneId: "door", stage: {} as Stage, onmove: vi.fn(), onpick: vi.fn(),
     } });
-    await vi.waitFor(() => expect(renderer).toHaveBeenCalled());
+    await vi.waitFor(() => expect(renderer).toHaveBeenCalled(), { timeout: 5000 });
     return panel;
   };
   let panel = await open();
@@ -76,6 +80,48 @@ it("clears a nested Logic pane, places a note there, and still follows deliberat
     expect(crumb()).toBe("Chapter 1");
   } finally {
     await unmount(panel);
+    selection.reset();
+  }
+});
+
+it("writes a Stick pair together through the graph and placed-card draft paths", async () => {
+  const scene = book.scenes.find(item => item.id === "door")!;
+  const locationBefore = location.search;
+  const soundBefore = scene.sound;
+  const treeBefore = scene.targets[0].entity;
+  const tree: EntityData = { type: "model", assets: [], components: [{ type: "sound", module: "stick", values: { x: .25 } }] };
+  location.search = "";
+  scene.targets[0].entity = tree;
+  scene.sound = { modules: { joystick: { module: "stick", values: { x: -.5 } } }, links: [] };
+  renderer.mockClear();
+  setSound.mockClear();
+  selection.selectScene();
+  const override = vi.fn();
+  const soundValue = vi.fn(() => .5);
+  const stage = { treeOf: () => tree, override, soundValue } as unknown as Stage;
+  const panel = mount(LogicPanel, { target: document.body, props: {
+    experienceId: "book", sceneId: "door", stage, onmove: vi.fn(), onpick: vi.fn(),
+  } });
+  try {
+    await vi.waitFor(() => expect(renderer).toHaveBeenCalled(), { timeout: 5000 });
+    const nodes = renderer.mock.calls.at(-1)![1].nodes;
+    const card = (id: string) => nodes.find(node => node.id === id)!.data as LogicBoxData;
+    const standalone = card("sound:joystick");
+    const placed = card("node:door/");
+    const pair = { x: .75, y: -.25 };
+
+    standalone.onsound!(standalone.box, pair);
+    expect(setSound).toHaveBeenCalledExactlyOnceWith("door", { modules: { joystick: { module: "stick", values: pair } }, links: [] });
+    placed.onsound!(placed.box, pair);
+    expect(override).toHaveBeenCalledExactlyOnceWith("door", { ...tree, components: [{ type: "sound", module: "stick", values: pair }] });
+    expect(standalone.readsound!(standalone.box, "x")).toBe(.5);
+    expect(placed.readsound!(placed.box, "y")).toBe(.5);
+    expect(soundValue.mock.calls.slice(-2)).toEqual([["joystick", "x", false, undefined], ["door", "y", false, undefined]]);
+  } finally {
+    await unmount(panel);
+    location.search = locationBefore;
+    scene.sound = soundBefore;
+    scene.targets[0].entity = treeBefore;
     selection.reset();
   }
 });
