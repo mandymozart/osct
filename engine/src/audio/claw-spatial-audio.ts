@@ -83,15 +83,18 @@ export function createClawSpatialAudio({
       const stereo = tap.channelCount === 2;
       const splitter = stereo ? context.createChannelSplitter(2) : undefined;
       const speakerDelay = context.createDelay();
-      speakerDelay.delayTime.value = hrtfLatency(context.sampleRate);
+      const alignmentDelay = hrtfLatency(context.sampleRate);
+      speakerDelay.delayTime.value = alignmentDelay;
       const speakerReturn = context.createGain();
       const headphoneReturn = context.createGain();
       const output = context.createGain();
       output.gain.value = 0;
 
       // An offline context waits for HRTF on its render thread.
-      let warmed = "startRendering" in context;
-      let activeMode: ClawOutputMode = warmed ? mode : "speakers";
+      const offline = "startRendering" in context;
+      const schedulingLead = offline ? 0 : 256 / context.sampleRate;
+      let headphonesReadyAt = offline ? 0 : Infinity;
+      let activeMode: ClawOutputMode = offline ? mode : "speakers";
       let fadeStart = context.currentTime;
       let speakerTarget = activeMode === "speakers" ? 1 : 0;
       let speakerStart = speakerTarget;
@@ -143,21 +146,21 @@ export function createClawSpatialAudio({
       }
 
       function switchMode() {
-        if (!warmed || activeMode === mode) return;
+        if (!Number.isFinite(headphonesReadyAt) || activeMode === mode) return;
         activeMode = mode;
-        const now = context.currentTime;
-        const progress = Math.min(1, (now - fadeStart) / fadeSeconds);
+        const startTime = Math.max(context.currentTime + schedulingLead, headphonesReadyAt);
+        const progress = Math.max(0, Math.min(1, (startTime - fadeStart) / fadeSeconds));
         speakerStart += progress * (speakerTarget - speakerStart);
         speakerTarget = mode === "speakers" ? 1 : 0;
-        fadeStart = now;
+        fadeStart = startTime;
         for (const [param, start, target] of [
           [speakerReturn.gain, speakerStart, speakerTarget],
           [headphoneReturn.gain, 1 - speakerStart, 1 - speakerTarget],
         ] as const) {
-          param.cancelAndHoldAtTime(now);
+          param.cancelAndHoldAtTime(startTime);
           // Anchor a new ramp even when there was no future automation to hold.
-          param.setValueAtTime(start, now);
-          param.linearRampToValueAtTime(target, now + fadeSeconds);
+          param.setValueAtTime(start, startTime);
+          param.linearRampToValueAtTime(target, startTime + fadeSeconds);
         }
       }
 
@@ -166,9 +169,10 @@ export function createClawSpatialAudio({
         else switchMode();
       };
       renderers.add(update);
-      if (!warmed) void warmHrtf(context).then(ready => {
-        if (disposed) return;
-        warmed = ready;
+      if (!offline) void warmHrtf(context).then(ready => {
+        if (disposed || !ready) return;
+        // The live panners need fresh input to fill their convolution and ear delays.
+        headphonesReadyAt = context.currentTime + alignmentDelay + .01;
         switchMode();
       });
 
