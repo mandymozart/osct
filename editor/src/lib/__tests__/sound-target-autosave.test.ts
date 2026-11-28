@@ -27,11 +27,12 @@ it("round-trips sound components at every depth when a target edit is autosaved"
   });
   vi.spyOn(library, "refresh").mockResolvedValue(undefined);
   const stage = { overrides: new SvelteMap([["screen", entity]]), adopt: vi.fn(), refresh: vi.fn() };
+  content.experienceId = "book";
   const saver = new Autosave();
   try {
     queueTreeSaves(stage, "book", new Map(), saver);
     await saver.flush();
-    expect(stage.adopt).toHaveBeenCalledWith("screen", entity);
+    expect(stage.adopt).toHaveBeenCalledWith("screen", entity, []);
     expect(reloaded).toEqual(entity);
   } finally {
     vi.unstubAllGlobals();

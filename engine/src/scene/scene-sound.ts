@@ -15,8 +15,40 @@ import { acquireAudio, type AudioLease } from "../audio/context";
 import type { SoundInstance } from "../audio/sound";
 import { soundHoses } from "./sound-hoses";
 import { hitSoundPore, soundNodes, type SoundNode } from "./sound-nodes";
-import { soundModuleSpec, type SoundData, type SoundEvent } from "@shared/types/sound";
+import { soundModuleSpec, type SoundData, type SoundModuleData, type SoundEvent } from "@shared/types/sound";
 import { createSoundGesture } from "./sound-gesture";
+
+/** Content objects may be parsed again after a PUT. Member order does not affect a link or a compound. */
+function sameData(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (!a || !b || typeof a !== "object" || typeof b !== "object" || Array.isArray(a) !== Array.isArray(b)) return false;
+  const left = a as Record<string, unknown>, right = b as Record<string, unknown>;
+  const keys = Object.keys(left);
+  return keys.length === Object.keys(right).length && keys.every(key => Object.prototype.hasOwnProperty.call(right, key) && sameData(left[key], right[key]));
+}
+
+function sameSource(before: SoundModuleData, after: SoundModuleData): boolean {
+  return before.module === after.module && before.src === after.src && before.values?.sample === after.values?.sample &&
+    Object.entries(soundModuleSpec(after.module)?.fields ?? {}).every(([name, field]) =>
+      field.kind !== "audio" || before.values?.[name] === after.values?.[name]);
+}
+
+function tuneModule(graph: SoundInstance | undefined, at: string, before: SoundModuleData, after: SoundModuleData): void {
+  if (!graph || before.values === after.values) return;
+  const values = Object.fromEntries(Object.entries(after.values ?? {}).filter(([key, value]) => before.values?.[key] !== value));
+  const removed = Object.keys(before.values ?? {}).filter(key => !Object.prototype.hasOwnProperty.call(after.values ?? {}, key));
+  if (Object.keys(values).length || removed.length) graph.tune(at, values, removed);
+}
+
+/** A placed sound edit leaves the playing 3D entity, its video and its tracking lifecycle alone. */
+export function sameVisualEntity(a: EntityData, b: EntityData): boolean {
+  if (a === b) return true;
+  const { components: ac, children: ak, ...av } = a, { components: bc, children: bk, ...bv } = b;
+  return sameData(av, bv) && sameData(ac?.filter(part => part.type !== "sound") ?? [], bc?.filter(part => part.type !== "sound") ?? []) &&
+    (ak?.length ?? 0) === (bk?.length ?? 0) && (ak ?? []).every((child, i) => sameVisualEntity(child, bk![i]));
+}
+
+const emptyGraph: SoundData = { modules: {}, links: [] };
 
 interface SoundHost {
   readonly content: SceneContent | null;
@@ -67,16 +99,35 @@ export class SceneSound {
       const entity = this.host.entityOf(anchor.target);
       return entity ? soundNodes(anchor.target.id, entity) : [];
     });
-    this.sceneSoundData = getScene(sceneId)?.logic?.sound ??
-      (this.audioNodes.length ? { modules: {}, links: [] } : undefined);
-    this.resetHoses();
-    const experienceSound = getExperience().logic?.sound;
-    if (experienceSound !== this.experienceSoundData) {
-      this.experienceSound?.dispose();
-      this.experienceSound = undefined;
-      this.experienceSoundData = experienceSound;
-    }
+    this.syncSound(sceneId, getScene(sceneId)?.logic?.sound, getExperience().logic?.sound);
+  }
+
+  /** Reconcile the active document. An unopened graph also takes the latest settings for its first unlock. */
+  syncSound(sceneId: string, scene: SoundData | undefined, experience: SoundData | undefined): void {
+    if (this.host.content?.sceneId !== sceneId) return;
+    this.syncGraph(scene ?? (this.audioNodes.length ? emptyGraph : undefined), false);
+    this.syncGraph(experience, true);
     this.buildSound();
+  }
+
+  private syncGraph(next: SoundData | undefined, experience: boolean): void {
+    const previous = experience ? this.experienceSoundData : this.sceneSoundData;
+    if (previous === next) return;
+    const graph = experience ? this.experienceSound : this.sceneSound;
+    if (experience) this.experienceSoundData = next;
+    else this.sceneSoundData = next;
+    if (previous && next && sameData(previous.links, next.links) && sameData(previous.compounds, next.compounds) &&
+        Object.keys(previous.modules).length === Object.keys(next.modules).length &&
+        Object.entries(next.modules).every(([at, mod]) => Object.prototype.hasOwnProperty.call(previous.modules, at) && sameSource(previous.modules[at], mod))) {
+      for (const [at, mod] of Object.entries(next.modules)) tuneModule(graph, at, previous.modules[at], mod);
+      return;
+    }
+    graph?.dispose();
+    if (experience) this.experienceSound = undefined;
+    else {
+      this.sceneSound = undefined;
+      this.resetHoses();
+    }
   }
 
   async unlockSound(): Promise<void> {
@@ -140,6 +191,7 @@ export class SceneSound {
     try {
       if (!this.experienceSound && this.experienceSoundData) {
         this.experienceSound = audio.graph(this.experienceSoundData, { sample, listen, parameters: this.pluginInputs(this.experienceSoundData, true) });
+        if (this.host.clockHeld) this.experienceSound.hold();
       }
       if (!this.sceneSound && this.sceneSoundData) {
         const nodes = new Map(this.audioNodes.map(node => [node.address, node.module]));
@@ -308,28 +360,28 @@ export class SceneSound {
     else void this.unlockSound().then(() => this.sceneSound?.fire(hit.at, hit.item));
     return true;
   }
-  override(targetId: string, target: Target, entity: EntityData | null): void {
-    if (this.host.content && (this.sceneSoundData || entity?.components?.some(component => component.type === "sound"))) {
-      const before = this.audioNodes.filter(node => node.target === targetId);
-      const data = this.host.entityOf(target);
-      const after = data ? soundNodes(targetId, data) : [];
-      const sameGraph = before.length === after.length && after.every((node, i) =>
-        node.address === before[i].address && node.module.module === before[i].module.module &&
-        node.module.src === before[i].module.src && node.module.values?.sample === before[i].module.values?.sample);
-      if (sameGraph) {
-        this.audioNodes = [...this.audioNodes.filter(node => node.target !== targetId), ...after];
-        this.resetHoses();
-        after.forEach((node, i) => {
-          const values = node.module.values ?? {};
-          const removed = Object.keys(before[i].module.values ?? {}).filter(key => !Object.prototype.hasOwnProperty.call(values, key));
-          this.sceneSound?.tune(node.address, values, removed);
-        });
-      } else {
-        this.sceneSound?.dispose();
-        this.sceneSound = undefined;
-        this.openSceneSound(this.host.content.sceneId);
-      }
+  override(targetId: string, target: Target): void {
+    if (!this.host.content) return;
+    const before = this.audioNodes.filter(node => node.target === targetId);
+    const data = this.host.entityOf(target);
+    const after = data ? soundNodes(targetId, data) : [];
+    if (!before.length && !after.length) return;
+    const sameGraph = before.length === after.length && after.every((node, i) =>
+      node.address === before[i].address && sameSource(before[i].module, node.module));
+    // Pore identity remembers the last event sent to a clip. A settings-only edit must not replay it.
+    const samePores = sameGraph && after.every((node, i) => sameData(node.pores, before[i].pores));
+    if (samePores) after.forEach((node, i) => { node.pores = before[i].pores; });
+    this.audioNodes = [...this.audioNodes.filter(node => node.target !== targetId), ...after];
+    if (sameGraph) {
+      after.forEach((node, i) => tuneModule(this.sceneSound, node.address, before[i].module, node.module));
+    } else {
+      this.sceneSound?.dispose();
+      this.sceneSound = undefined;
+      if (this.audioNodes.length) this.sceneSoundData ??= emptyGraph;
+      else if (this.sceneSoundData === emptyGraph) this.sceneSoundData = undefined;
     }
+    if (!samePores) this.resetHoses();
+    if (!sameGraph) this.buildSound();
   }
 
   holdClock(held: boolean): void {

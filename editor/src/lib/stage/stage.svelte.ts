@@ -1,3 +1,4 @@
+import type { SoundData } from "@shared/types/sound";
 import { SvelteMap } from "svelte/reactivity";
 import type { SurfacePlace, TargetPlace } from "@shared/types/game-config";
 import type { EnvironmentData } from "@shared/types/environment";
@@ -268,8 +269,15 @@ export class Stage {
    * The draft holds a target's live tree now (its save ran): the stage keeps showing the tree – no rebuild, clips and
    * videos play on – and the tree is no override any more. A tree edited again meanwhile stays one.
    */
-  async adopt(targetId: string, saved: EntityData): Promise<void> {
-    if (this.overrides.get(targetId) === saved) this.overrides.delete(targetId);
+  async adopt(targetId: string, saved: EntityData, siblings: readonly string[] = []): Promise<void> {
+    if (this.disposed) return;
+    if (this.overrides.get(targetId) === saved) {
+      this.overrides.delete(targetId);
+      this.core.adoptEntity(targetId, true);
+    }
+    for (const sibling of siblings) {
+      if (!this.overrides.has(sibling)) this.core.adoptEntity(sibling, false);
+    }
   }
 
   /** Show the scene with these post-processing passes instead of the draft's (live edit), `null` = the draft's again */
@@ -485,6 +493,10 @@ export class Stage {
   /** Tap a found target's entity without aiming at it – the reader's tap; false when nothing was tapped */
   async tap(targetId: string): Promise<boolean> {
     return this.core.tap(targetId);
+  }
+
+  syncSound(sceneId: string, scene: SoundData | undefined, experience: SoundData | undefined): void {
+    this.core.syncSound(sceneId, scene, experience);
   }
 
   fireSound(at: string, item: string, experience?: boolean): Promise<void> | undefined {

@@ -1,4 +1,4 @@
-import { getExperience as getConfigExperience, getConfigVersion, getGroups, getPlugins, getSkippedFeatures, getScenes, loadGameConfiguration, type SkippedFeature } from "@engine/content/game-config";
+import { getExperience as getConfigExperience, getConfigVersion, getGroups, getPlugins, getSkippedFeatures, getScene, getScenes, loadGameConfiguration, type SkippedFeature } from "@engine/content/game-config";
 import type { ExperienceAppearance, ErrorInfo, GroupData, LogicData, PassData, Scene, VariableDeclaration } from "@engine/types";
 import { authFetch, draftBaseUrl, getExperience, listPlugins } from "./api";
 import { adoptRecordedSpecs } from "#lib/plugins/recorded.js";
@@ -67,6 +67,18 @@ class Content {
       return error;
     } finally {
       this.loading = false;
+    }
+  }
+
+  /** Adopt an acknowledged authoring edit in both the workbench and the configuration used on the next scene open. */
+  adoptLogic(sceneId: string | undefined, logic: LogicData | undefined): void {
+    if (sceneId) {
+      const loaded = getScene(sceneId);
+      if (loaded) loaded.logic = logic;
+      this.scenes = this.scenes.map(scene => scene.id === sceneId ? { ...scene, logic } : scene);
+    } else {
+      getConfigExperience().logic = logic;
+      this.experienceLogic = logic ?? null;
     }
   }
 

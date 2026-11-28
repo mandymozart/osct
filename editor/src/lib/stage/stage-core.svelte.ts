@@ -1,3 +1,4 @@
+import type { SoundData } from "@shared/types/sound";
 import { asset } from "$app/paths";
 import type { AssetPath } from "$app/types";
 import { Box3, type BufferAttribute, type BufferGeometry, type Camera, Group, type Intersection, type Object3D, Quaternion, Raycaster, Vector2, Vector3 } from "three";
@@ -467,6 +468,12 @@ export class StageCore {
     this.shade();
     this.gizmo?.select(this.visibleSelection());
     if (this.lightHelpers) this.lightHelpers.selection = this.visibleSelection();
+  }
+
+  adoptEntity(targetId: string, alreadyShown: boolean): void {
+    this.overrides.delete(targetId);
+    this.arScene.adoptEntity(targetId, alreadyShown);
+    if (!alreadyShown) this.shade();
   }
 
   /** Show the scene with these post-processing passes instead of the draft's (live edit), `null` = the draft's again */
@@ -1102,6 +1109,10 @@ export class StageCore {
   /** Tap a found target's entity without aiming at it – the reader's tap (`onTap`, `targetTapped`); false when nothing was tapped */
   tap(targetId: string): boolean {
     return this.arScene.inspect()?.tap(targetId) ?? false;
+  }
+
+  syncSound(sceneId: string, scene: SoundData | undefined, experience: SoundData | undefined): void {
+    this.arScene.syncSound(sceneId, scene, experience);
   }
 
   fireSound(at: string, item: string, experience?: boolean): Promise<void> | undefined {

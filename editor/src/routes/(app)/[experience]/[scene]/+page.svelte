@@ -370,12 +370,20 @@
   // content follows, and the stage builds the open scene again (the engine reads a scene's and the experience's rules when
   // the scene opens) ──
   $effect(() => logicEdit.enter(experienceId));
-  logicEdit.onsaved = async id => {
-    if (id !== experienceId) return;
+  logicEdit.onsaved = async (id, changedScene) => {
+    if (disposed || id !== experienceId) return;
     await content.load(id);
     // Not awaited: the autosave's chain must not wait for the stage (a stage still building would hold every later save)
-    void stage?.refresh().catch(() => {});
+    if (!disposed && id === experienceId && (!changedScene || changedScene === sceneId)) void stage?.refresh().catch(failed);
   };
+  // Preview the current draft immediately, including edits made during a save or while a different scene was open.
+  $effect(() => {
+    const current = stage;
+    if (!current || current.sceneId !== sceneId || content.experienceId !== experienceId ||
+        !["running", "ready", "paused"].includes(current.status)) return;
+    const scene = logicEdit.sound(sceneId), experience = logicEdit.sound();
+    untrack(() => current.syncSound(sceneId, scene, experience));
+  });
   $effect(() => {
     if (!environmentShown) environmentEdit.picking = null;
   });

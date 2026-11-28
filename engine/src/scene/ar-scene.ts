@@ -1,11 +1,12 @@
+import type { SoundData } from "@shared/types/sound";
 import * as THREE from "three";
-import { SceneSound } from "./scene-sound";
+import { SceneSound, sameVisualEntity } from "./scene-sound";
 import { Box3, Group, type Matrix4, type Object3D, SRGBColorSpace, type Texture, TextureLoader, Vector3 } from "three";
 import {
   type ArError, ArSceneError, type ArSceneEvents, type ArStatus, type EntityData, ErrorCode, type GraphicsSource, type IArScene, type TextureQuality, type MediaQuality, type PassData, type SceneInspection, ArState, type Target,
 } from "../types/index";
 import { type AppearanceData, type ExperienceAppearance, entityMomentAppearance, type Moment, nodeMomentLook } from "@shared/types/appearance";
-import { contentUrl, entityAssets, getAssets, getExperience, getVariableTypes, getPasses, getPlugins, getScene, getScenes, getTargets } from "../content/game-config";
+import { contentUrl, entityAssets, getAssets, getExperience, getVariableTypes, getPasses, getPlugins, getScene, getScenes, getTarget, getTargets } from "../content/game-config";
 import { type EnvironmentData, environmentOf } from "@shared/types/environment";
 import { focusAtTap } from "../utils/camera-request";
 import { Emitter } from "../utils/emitter";
@@ -297,19 +298,40 @@ export class ArScene implements IArScene {
     return this.view?.sample(x, y) ?? null;
   }
 
-  overrideEntity(targetId: string, entity: EntityData | null): void {
+  syncSound(sceneId: string, scene: SoundData | undefined, experience: SoundData | undefined): void {
+    this.sound.syncSound(sceneId, scene, experience);
+  }
+
+  /** A tree PUT was read back. The edited anchor already shows it, shared siblings take the new draft in place. */
+  adoptEntity(targetId: string, alreadyShown: boolean): void {
+    const anchor = this.content?.anchors.find(a => a.target.id === targetId);
+    const target = getTarget(targetId);
+    const previous = anchor && this.entityOf(anchor.target);
+    this.overrides.delete(targetId);
+    if (!anchor || !target) return;
+    anchor.target = target;
+    if (alreadyShown) return;
+    if (!previous || !target.entity || !sameVisualEntity(previous, target.entity)) {
+      // Use the regular override path so a newly referenced asset is loaded.
+      this.overrideEntity(targetId, null, true);
+    } else this.sound.override(targetId, target);
+  }
+
+  overrideEntity(targetId: string, entity: EntityData | null, force = false): void {
+    const anchor = this.content?.anchors.find(a => a.target.id === targetId);
+    const previous = anchor && this.entityOf(anchor.target);
     if (entity) this.overrides.set(targetId, entity);
     else this.overrides.delete(targetId);
-    const anchor = this.content?.anchors.find(a => a.target.id === targetId);
     if (!anchor) return;
-    this.rebuildOverride(anchor, targetId);
-    this.sound.override(targetId, anchor.target, entity);
+    const next = this.entityOf(anchor.target);
+    if (force || !previous || !next || !sameVisualEntity(previous, next)) this.rebuildOverride(anchor, targetId);
+    this.sound.override(targetId, anchor.target);
     // A file the scene's content does not have (the editor's library, a new node): the entity shows at once as far
     // as it can (a placeholder for a model), the file loads, then the entity is built again with it
-    const missing = entityAssets(entity ?? undefined).filter(asset => !this.assets.knows(asset.id));
+    const missing = entityAssets(next).filter(asset => !this.assets.knows(asset.id));
     if (missing.length) {
       void this.assets.load(missing).then(() => {
-        if (this.overrides.get(targetId) === entity) this.rebuildOverride(anchor, targetId, true);
+        if (this.content?.anchors.includes(anchor) && (!this.overrides.has(targetId) || this.overrides.get(targetId) === entity)) this.rebuildOverride(anchor, targetId, true);
       });
     }
   }

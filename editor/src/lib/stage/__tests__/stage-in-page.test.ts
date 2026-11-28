@@ -41,6 +41,7 @@ class FakeCore {
   private record(name: string, ...args: unknown[]) { this.calls.push([name, ...args]); }
   async open(sceneId: string) { this.record("open", sceneId); this.sceneId = sceneId; }
   async refresh() { this.record("refresh"); }
+  adoptEntity(targetId: string, alreadyShown: boolean) { this.record("adoptEntity", targetId, alreadyShown); }
   override(targetId: string, entity: EntityData | null) { this.record("override", targetId, entity); }
   selectNode(targetId: string | null, path: number[]) { this.record("selectNode", targetId, path); }
   setSurfaceGizmo(surfaceId: string | null, mode: string) { this.record("setSurfaceGizmo", surfaceId, mode); }
@@ -186,6 +187,17 @@ describe("the stage in the editor's page", () => {
     void stage.override("door", edited);
     await stage.adopt("door", DOOR);
     expect(stage.overrideOf("door")).toBe(edited);
+  });
+
+  it("updates shared siblings in place and preserves a sibling's pending local edit", async () => {
+    const { stage, core } = make();
+    void stage.override("door", DOOR);
+    void stage.override("edited", { ...DOOR, name: "pending" });
+    await stage.adopt("door", DOOR, ["other", "edited"]);
+    expect(core.calls.filter(c => c[0] === "adoptEntity")).toEqual([
+      ["adoptEntity", "door", true], ["adoptEntity", "other", false],
+    ]);
+    expect(core.calls.filter(c => c[0] === "refresh")).toEqual([]);
   });
 
   it("removes an entity as the REMOVED marker, the same object on both sides", () => {
