@@ -19,3 +19,16 @@ it.each([44100, 0])("decodes the complete mono recording with STREAMINFO total %
   expect(Buffer.compare(original, before)).toBe(0);
   await expect(decodeLosslessSample(original.slice(0, -16).buffer)).rejects.toThrow();
 });
+
+it("rejects an unfinished unknown-total frame even after a valid 41,472-frame prefix", async () => {
+  const bytes = Uint8Array.from(readFileSync("src/lib/__tests__/fixtures/mono-44100.flac"));
+  expect(new DataView(bytes.buffer).getUint32(22)).toBe(0);
+  // FFprobe reports the last packet at byte 17,295, with a 13-byte frame.
+  const prefix = await decodeLosslessSample(bytes.slice(0, 17295).buffer);
+  expect(prefix.channels[0]).toHaveLength(41472);
+  await expect(decodeLosslessSample(bytes.slice(0, -1).buffer)).rejects.toThrow(/FLAC frame/);
+  const damaged = bytes.slice();
+  damaged[damaged.length - 1] ^= 1;
+  await expect(decodeLosslessSample(damaged.buffer)).rejects.toThrow(/FLAC frame/);
+  await expect(decodeLosslessSample(new Uint8Array([...bytes, 0]).buffer)).rejects.toThrow();
+});

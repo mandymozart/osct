@@ -537,6 +537,16 @@ export const fitQuery = (use: ImageFit | ImageUse | undefined): string => imageU
 export const sendSamplePart = (path: string, bytes: Blob, signal?: AbortSignal) =>
   request("PUT", path, { body: bytes, signal, headers: { "Content-Type": "application/octet-stream" } });
 
+export async function encodeSampleOnServer(path: string, pcm: Blob, rate: number, channels: number, signal?: AbortSignal) {
+  const response = await request("POST", path + "?rate=" + rate + "&channels=" + channels, {
+    body: pcm, signal, headers: { "Content-Type": "application/octet-stream" },
+  });
+  const { levels } = await response.json() as { levels: { level: number; bytes: string }[] };
+  return levels.map(({ level, bytes }) => ({
+    level, file: new Blob([Uint8Array.from(atob(bytes), c => c.charCodeAt(0))], { type: "audio/mpeg" }),
+  }));
+}
+
 export async function getSampleOriginal(experience: string, asset: Asset): Promise<File> {
   const path = `/editor/experiences/${encodeURIComponent(experience)}/assets/${encodeURIComponent(asset.id)}/versions/${asset.version}/original`;
   const response = await request("GET", path, { cache: "no-store" });

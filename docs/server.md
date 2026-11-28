@@ -1224,10 +1224,10 @@ endpoint, `SMTP_USER` / `SMTP_PASS` are SES SMTP credentials, `MAIL_FROM` at the
 `kamal app exec … 'php /opt/osct/mail-test.php <address>'`). Errors go to the container log (`OSCT_LOG_PATH=/dev/stderr`), read with
 `kamal app logs -d staging`.
 
-### FLAC originals on the upload host (#437)
+### Library FLAC validation (#437)
 
-Before enabling Library sample import on a release host, provision Python 3.11+ and a supported, patched native libFLAC on that same host. Set `OSCT_FLAC_PYTHON` and `OSCT_FLAC_LIBRARY` to their administrator-owned absolute file paths. The PHP worker needs permission to execute its local helper and a private temporary directory shared by that installation's PHP workers. Keep the helper, interpreter and library outside uploaders' write access. Set a worker memory limit on the host (the Linux helper also caps its address space at 256 MiB).
+The Library worker validates contiguous FLAC frames, checks the decoded clock, channel count, bit depth and duration, and consumes the complete original before encoding delivery levels. Import and regeneration use the same worker.
 
-The worker checks the original's declared size and SHA-256 before decoding. The helper discards PCM, verifies the FLAC profile and complete frame boundaries, and returns a versioned result bound to the original bytes. Each host allows two decodes concurrently and each invocation has a 15-second deadline. A busy or unavailable validator returns HTTP 503. Retry the same attempt after recovery.
+The upload API checks editor authorization, part sizes and SHA-256 digests, FLAC metadata boundaries and first frame sync, mono/stereo and 16/24-bit profile, and agreement with any declared sample total. It verifies the MP3 delivery clocks and retains the exact private original. A direct API client supplies the measured frame count when STREAMINFO omits it. The server does not independently decode the FLAC audio, verify every frame CRC or attest that its PCM matches the submitted renditions. Publication includes only the delivery levels.
 
-For the #387 rollout gate, run `python server/tests/sample-originals.py --flac` with the configured interpreter and library in a disposable environment matching each upload host. The test also needs PHP with SQLite, FFmpeg and FFprobe to generate and inspect its test recordings. Record versions and results before activation.
+After validation, the editor queries the experience's authenticated `sample-encoder` capability. A host with an administrator-configured `OSCT_SAMPLE_FFMPEG` executable can encode the worker's interleaved float PCM into the three MP3 levels. The default is browser encoding. The worker also handles PCM above the host's advertised size limit or an encoder that becomes unavailable. Both routes enter the same digest-bound import and finalization flow. A direct encoding request is stateless and creates no Library revision.

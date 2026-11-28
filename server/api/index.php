@@ -119,7 +119,7 @@ declare(strict_types=1);
  * (ApiTokens). docs/server.md "Sessions, cookies and CSRF".
  */
 
-foreach (['Version', 'Config', 'Paths', 'Db', 'Http', 'Mailer', 'Smtp', 'LoginMail', 'Auth', 'ApiTokens', 'Passwords', 'Users', 'Progress', 'Roles', 'Admin', 'Editor', 'Migration4', 'Migration5', 'Migration6', 'Logic', 'Confirmation', 'Removal', 'Experiences', 'ExperienceTexts', 'Landing', 'ContentVersion', 'ContentStore', 'Assets', 'SampleOriginals', 'FlacOriginal', 'SampleDelivery', 'SampleImports', 'Subtitles', 'VideoInfo', 'Images', 'Plugins', 'Scenes', 'AssetNames', 'Reverts', 'SurfaceReferences', 'Arrivals', 'Export', 'ExportArchive', 'PublishJob', 'Deliveries', 'ReaderManifest', 'Versions'] as $class) {
+foreach (['Version', 'Config', 'Paths', 'Db', 'Http', 'Mailer', 'Smtp', 'LoginMail', 'Auth', 'ApiTokens', 'Passwords', 'Users', 'Progress', 'Roles', 'Admin', 'Editor', 'Migration4', 'Migration5', 'Migration6', 'Logic', 'Confirmation', 'Removal', 'Experiences', 'ExperienceTexts', 'Landing', 'ContentVersion', 'ContentStore', 'Assets', 'SampleOriginals', 'SampleDelivery', 'SampleEncoder', 'SampleImports', 'Subtitles', 'VideoInfo', 'Images', 'Plugins', 'Scenes', 'AssetNames', 'Reverts', 'SurfaceReferences', 'Arrivals', 'Export', 'ExportArchive', 'PublishJob', 'Deliveries', 'ReaderManifest', 'Versions'] as $class) {
     require __DIR__ . "/src/$class.php";
 }
 
@@ -246,6 +246,7 @@ try {
         (bool) preg_match("#^POST /editor/experiences/($id)/assets/names$#", $route, $match) => AssetNames::plan($match[1]),
         (bool) preg_match("#^PUT /editor/experiences/($id)/assets/($uuid)/file$#", $route, $match) => Assets::replace($match[1], $match[2]),
         (bool) preg_match("#^PUT /editor/experiences/($id)/assets/($uuid|import-[0-9a-f]{16})$#", $route, $match) => AssetNames::rename($match[1], $match[2]),
+        (bool) preg_match("#^(GET|POST) /editor/experiences/($id)/sample-encoder$#", $route, $match) => SampleEncoder::handle($match[2], $match[1] === 'POST'),
         (bool) preg_match("#^POST /editor/experiences/($id)/sample-imports$#", $route, $match) => SampleImports::begin($match[1]),
         (bool) preg_match("#^PUT /editor/experiences/($id)/sample-imports/($uuid)/(original|64|128|192)$#", $route, $match) => SampleImports::part($match[1], $match[2], $match[3]),
         (bool) preg_match("#^POST /editor/experiences/($id)/sample-imports/($uuid)/finish$#", $route, $match) => SampleImports::finish($match[1], $match[2]),

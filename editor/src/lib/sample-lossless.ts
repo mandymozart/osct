@@ -1,3 +1,4 @@
+import { checkFlacFrameSize } from "./sample-flac-frame";
 import { checkSampleFrames, decodePcmContainer, type SamplePcm } from "./sample-pcm";
 
 /** STREAMINFO describes the source clock, channel count, bit depth and 36-bit total sample count. */
@@ -44,6 +45,7 @@ async function decodeFlac(bytes: Uint8Array): Promise<SamplePcm> {
         const { data, samples } = next.value;
         if (data.length > bytes.length - consumed || !data.every((v, i) => v === bytes[consumed + i]))
           throw new Error("Corrupt or skipped FLAC frame.");
+        checkFlacFrameSize(data, samples, bits, count);
         const result = await decoder.decodeFrames([data]);
         if (result.samplesDecoded !== samples) throw new Error("Incomplete FLAC frame.");
         append(result);

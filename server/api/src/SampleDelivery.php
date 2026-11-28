@@ -20,8 +20,15 @@ final class SampleDelivery
             $depth = (($clock >> 4) & 31) + 1;
             if (!in_array($depth, [16, 24], true) || ($frames && $frames !== (int)$attempt['source_frames'])) throw $invalid;
             $frames = (int)$attempt['source_frames'];
-            if ($rate != $attempt['source_rate'] || $channels != $attempt['channels']) throw $invalid;
-            FlacOriginal::check($bytes, $rate, $channels, $depth, $frames);
+            $offset = 4;
+            do {
+                if ($offset + 4 > strlen($bytes)) throw $invalid;
+                $header = ord($bytes[$offset]);
+                $length = unpack('N', chr(0) . substr($bytes, $offset + 1, 3))[1];
+                $offset += 4 + $length;
+            } while (($header & 128) === 0);
+            if ($offset + 2 > strlen($bytes) || ord($bytes[$offset]) !== 255 ||
+                (ord($bytes[$offset + 1]) & 254) !== 248) throw $invalid;
         } else {
             $wave = $ext === 'wav';
             if (strlen($bytes) < 12 || substr($bytes, 0, 4) !== ($wave ? 'RIFF' : 'FORM') ||

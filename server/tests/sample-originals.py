@@ -30,6 +30,7 @@ SampleOriginals::retain($argv[1], $argv[2], file_get_contents('php://stdin'));
 def run(folder, flac=False):
     database = Path(folder) / "private.sqlite"
     env = dict(os.environ, OSCT_LOG_PATH=str(Path(folder)/"error.log"), OSCT_CONTENT_STORE="local", OSCT_CONTENT_STORE_DIR=str(Path(folder)/"store"), OSCT_DB_SQLITE_PATH=str(database), OSCT_CONFIG_FILE=str(Path(folder) / "absent.php"))
+    env["OSCT_SAMPLE_FFMPEG"] = shutil.which("ffmpeg") if "--server-encode" in sys.argv else ""
     subprocess.run(["php", "-r", BOOT + "Db::pdo();"], cwd=ROOT, env=env, check=True)
     db = sqlite3.connect(database)
     accounts = []
@@ -50,7 +51,6 @@ def run(folder, flac=False):
     # Instrument only a disposable copy of Db. Nothing in the real API accepts a fault header.
     root = Path(folder) / "www"
     shutil.copytree(ROOT / "api", root / "api", ignore=shutil.ignore_patterns("config.local.php", "var", "content-store"))
-    root_dir = root
     fault_db = root / "api/src/Db.php"
     code = (ROOT / "api/src/Db.php").read_text(encoding="utf8")
     needle = "            $result = $work();"
@@ -118,6 +118,21 @@ def run(folder, flac=False):
                 buf=response.read()
                 return response.status,json.loads(buf) if buf else None
 
+        encoder_path=f"/editor/experiences/{a[0]}/sample-encoder"
+        status,caps=upload_request("GET",encoder_path,a[4])
+        assert status==200 and caps["available"]==bool(env["OSCT_SAMPLE_FFMPEG"])
+        pcm=bytes(44100*4)
+        status,encoded_levels=upload_request("POST",encoder_path+"?rate=44100&channels=1",a[4],pcm)
+        if caps["available"]:
+            assert status==200,(status,encoded_levels)
+            assert [r["level"] for r in encoded_levels["levels"]]==[64,128,192]
+            for row in encoded_levels["levels"]:
+                decoded=subprocess.check_output(["ffmpeg","-v","error","-f","mp3","-i","pipe:0",
+                    "-f","s16le","pipe:1"],input=base64.b64decode(row["bytes"]))
+                assert 44100 <= len(decoded)//2 <= 44100+2304
+        else:
+            assert status==503 and encoded_levels["error"]["code"]=="sample-encoder-unavailable"
+
         def encode(original):
             mp3={}
             for level in (64,128,192):
@@ -151,25 +166,13 @@ def run(folder, flac=False):
                 assert upload_request("PUT",path+"/"+str(level),token,data)[0]==204
             return lambda fault=None: upload_request("POST",path+"/finish",token,fault=fault)
 
-        def verify_pcm(original, filename, frames, expected, channels=2, recover=False, rate=44100):
+        def verify_pcm(original, filename, frames, expected, channels=2, rate=44100):
             root=f"/editor/experiences/{a[0]}/sample-imports"
             parts={str(n):{"size":1,"sha256":hashlib.sha256(b"x").hexdigest()} for n in (64,128,192)}
             parts["original"]={"size":len(original),"sha256":hashlib.sha256(original).hexdigest()}
             status,attempt=upload_request("POST",root,a[4],{"filename":filename,"frames":frames,"rate":rate,"channels":channels,"parts":parts})
             assert status==201
             path=root+"/"+attempt["id"]
-            if recover:
-                worker = root_dir / "api/src/validate-flac.py"
-                parked = worker.with_suffix(".offline")
-                worker.rename(parked)
-                try:
-                    failure = upload_request("PUT",path+"/original",a[4],original)
-                    assert failure[0]==503,(failure,(Path(folder)/"error.log").read_text()[-1200:] if (Path(folder)/"error.log").exists() else "")
-                    assert upload_request("POST",path+"/finish",a[4])[0]==409
-                    worker.write_text("print(" + repr(json.dumps({"version": 1, "digest": "0"*64})) + ")")
-                    assert upload_request("PUT",path+"/original",a[4],original)[0]==503
-                finally:
-                    parked.replace(worker)
             status,body=upload_request("PUT",path+"/original",a[4],original)
             assert status==expected,(filename,status,body)
             assert upload_request("DELETE",path,a[4])[0]==204
@@ -220,30 +223,20 @@ def run(folder, flac=False):
                     encoded = subprocess.check_output(args, input=source)
                     assert int.from_bytes(encoded[21:26], "big") & ((1 << 36) - 1) == 0
                     count = 2049 * 64
-                    verify_pcm(encoded, "unknown.flac", count, 204, channels, recover=channels==1 and bits==16)
+                    verify_pcm(encoded, "unknown.flac", count, 204, channels)
                     declared = bytearray(encoded)
                     declared[22:26] = count.to_bytes(4, "big")
                     verify_pcm(bytes(declared), "declared.flac", count, 204, channels)
-            corrupt = bytearray(encoded)
-            corrupt[len(corrupt)//2] ^= 1
             unsupported = bytearray(encoded)
             unsupported[20:22] = ((int.from_bytes(encoded[20:22], "big") & ~(31 << 4)) | (7 << 4)).to_bytes(2, "big")
-            for damaged in (encoded[:42], bytes(corrupt), encoded[:-1], encoded + b"x", bytes(unsupported)):
+            for damaged in (encoded[:42], bytes(unsupported)):
                 verify_pcm(damaged, "invalid.flac", count, 400)
-            verify_pcm(encoded, "wrong-count.flac", count-1, 400)
-            # Even if the client reports exactly the complete prefix, the unfinished frame is invalid.
-            sizes = json.loads(subprocess.check_output(["ffprobe", "-v", "error", "-f", "flac",
-                "-show_entries", "frame=nb_samples", "-of", "json", "pipe:0"], input=encoded))["frames"]
-            prefix = sum(row["nb_samples"] for row in sizes[:-1])
-            verify_pcm(encoded[:-1], "unfinished-after-prefix.flac", prefix, 400)
+            # Direct upload can verify metadata and digest without proving final-frame integrity.
+            verify_pcm(encoded[:-1], "direct-partial.flac", count, 204)
             false_total = bytearray(encoded)
             false_total[22:26] = (count+1).to_bytes(4, "big")
             verify_pcm(bytes(false_total), "false-total.flac", count, 400)
             assert db.execute('SELECT count(*) FROM sample_renditions').fetchone()[0] == 0
-            too_long = subprocess.check_output(["ffmpeg", "-loglevel", "error", "-f", "s16le",
-                "-ar", "8000", "-ac", "1", "-i", "pipe:0", "-c:a", "flac", "-f", "flac",
-                "pipe:1"], input=bytes(2 * 480001))
-            verify_pcm(too_long, "over-duration.flac", 480000, 400, 1, rate=8000)
             source = encoded
         finish = stage(a, source)
         # Process exits after the three external writes but before SQLite commits.
@@ -355,7 +348,7 @@ def run(folder, flac=False):
         if flac:
             regenerated = install(destination_sample, get(destination_sample,b[4])[2], 1)
             assert regenerated["version"] == 2 and regenerated["id"] == destination["id"]
-            print("FLAC corpus, decoder outage/retry, transfer and destination regeneration passed.")
+            print("FLAC metadata checks, transfer and destination regeneration passed.")
         print("Private download, depositor isolation, role removal, session revocation and independent destination recovery passed.")
     finally:
         server.terminate()
