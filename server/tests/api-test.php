@@ -2528,6 +2528,7 @@ try {
         'no landing.json without texts, a shop or a pick with its hero');
 
     echo "editor: a target's own find cue in a publish (#439)\n";
+    require_once "$root/api/src/Http.php";
     require_once "$root/api/src/Experiences.php";
     $marked = static fn(string $replaces = 'found') => (object) ['type' => 'group', 'components' => [(object) ['type' => 'sound', 'module' => 'sampler', 'replaces' => $replaces]]];
     $findBook = static fn(array $children) => (object) ['entities' => (object) ['poster' => (object) ['type' => 'group', 'children' => $children]],
