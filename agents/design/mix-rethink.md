@@ -1,7 +1,8 @@
 # Mix – rethink (#435)
 
 2026-11-29. Design only. Drawings: `agents/design/mix.html` (views `#compare #a #b #c #empty #phone`, `?mono` without D4
-colour). Ticket draft: `agents/design/mix-ticket-draft.md`. Tilman's brief: *"something simplistic built on what we
+colour). Second round, the face: `agents/design/mix-face.html` (views `#fader #panner #strip #tray #narrow #map`, `?night`,
+`?mono`, `?plain`; decisions M13–M15 and the last section). Ticket draft: `agents/design/mix-ticket-draft.md`. Tilman's brief: *"something simplistic built on what we
 already got but modular enough to last"*.
 
 ## What Mix is for
@@ -106,3 +107,83 @@ strips by hand. Boost above 0 dB.
 | M10 | Pan and spatial | the bus control as *pan* · as *balance*, locked where the bus carries spatial sources | **balance, not pan** (C; the value stays the bus's `pan`). A *3D* marker on the strip head of a bus with spatial sources (A) and on each such source in the in-list (B), with the hint *Spatial sources are placed by the scene*. A source's own pan stays in the Inspector, never in Mix. Master shows the output mode (Headphones / Speaker) read-only; setting it is #446 |
 | M11 | Solo | Reaper's rule as the deck's `solo.rs` · exclusive solo · solo-safe flags | **Reaper's rule**, already in `engine/src/audio/bus-routing.ts`: with no solo every unmuted bus is heard; with solos a bus is heard if it is soloed, feeds a soloed bus, or is fed by one (`heard = !any_solo || own || upstream || downstream`). In OSCT's links: *downstream* follows every audio link out of the bus, its out and its sends, so soloing Sama keeps Space (its send target), the scene's bus and Master; *upstream* follows the links into it, so soloing a bus that others run into (a folder, or a group's own bus) keeps its feeders and the buses inside the group. Siblings that only share a destination are not heard. Several solos add up, Mute still wins, loops are walked once. No solo-safe |
 | M12 | A bus whose gain a wire owns | hide the fader (the deck's `fixed`) · keep it read-only · keep it editable and show the live value | **keep it and show both**: the cap is the authored gain, a second cap and bar follow where the wire has it now, with a *now* readout. It is the knob's modulation arc on a fader (`faces/Knob.svelte`), and the duck's reduction comes for free |
+| M13 | The fader's shape (Tilman, 2026-11-29: *"like in ableton with a triangle"*) | a · a triangle on a thin track beside the meter · b · a triangle on the meter itself, no track (Ableton's exact form) · c · today's block cap | **a**: a 2px track from the 0 dB line down, an 11 × 12px triangle pointing at the value, the meter beside it on the one dB scale. The track is kept because a bus cannot boost: it shows where the fader ends while the meter runs on to +3, and it carries M12's bar. M12's live value is a second, hollow triangle in the control green. Only the shape changes; value, range, drag, keys, the gain field and *now* stay as slice 2 built them |
+| M14 | The balance control (Tilman: *"the panner like in rme total mix"*) | a · a thin horizontal bar with a centre notch and a readout (L20 / `<C>` / R35) · b · a number field alone · c · a knob | **a**, in its own section directly above the meter: the bar fills from the centre to the handle, sideways drag (Shift fine), double click centres, the readout can be typed. The word under it is *balance* (M10); the letters are TotalMix's. On a bus with spatial sources it is dashed, at centre, with the *3D* marker and the hint, and takes no input. It belongs to C, as M10 said; it can be built on its own before the rest of C |
+| M15 | A map of the spatial mix (Tilman: *"show a map of where each sound source is sitting in the spatial mix"*) | where: a pane of the Mix tray behind a *Map* switch · a floating panel of its own · only in the Inspector of a Spatial Source. Colour: a number per bus alone (monochrome) · number and one colour per bus (extends D4) | **A pane of the tray**, between the strips and Master, read-only: the listener in the middle facing up, a dot per spatial source at its bearing and ground distance, its Width as the line between its two emitters and as the arc that takes up for the listener, rings for the renderer's distance law, the rest listed as *direct* and *no place right now*. A click selects the Spatial Source; position and Width are edited on the stage and in the Inspector. **Number and colour**: the number on the strip head is the key and works alone (`?mono`); the colour makes six dots readable at a glance but is a new use of colour (RULES #38), so it is Tilman's call. It waits for #458 and a pose read (below) |
+
+## Second round: the face (M13–M15)
+
+Tilman, 2026-11-29: *"only change i want now is the shape of the volume slider and the stereo panner. the slider should
+be like in ableton with a triangle ... the panner like in rme total mix. … i need the face to have all the features we
+designed somewhat compressed in a user interface. and for this bus ui. and if possible show a map of where each sound
+source is sitting in the spatial mix."* Drawn in `mix-face.html`, day scheme (what is built) with `?night`.
+
+**The compressed strip.** One 6.5rem strip (Master 7rem), 422px high with everything on, a stack of sections of fixed
+height so they line up across the tray: head (number, name, *3D*, group ›) · *in* (one line) · *effects* (two rows, the
+small switch is bypass) · *sends* (two rows, the line under a row is its amount) · *balance* (M14) · meter and fader
+(M13) · *max* · *gain* · one reserved line for *now* with the duck's reduction (Master: the limiter's) · Mute and Solo in
+one row · *out*. Master: in, the Limiter, the ceiling as a field and a dashed line, the reduction as a hatched bar and a
+number, the output mode, *Output ›* (#446). A *Sections* menu in the Mix head switches in, effects, sends and balance for
+all strips; with the four off the strip is what slices 1–2 built, 276px high. In a panel of 32rem or less the routing
+sections and balance fold into one line per strip (*2 in · 2 fx · 1 send ›*) that opens that one strip, and the Map is a
+second tab.
+
+One thing in it is new and needs a yes: **the switch in a small size** (1.25 × .75rem, same track and knob) for Mute
+and Solo side by side and for bypass, an addition to DESIGN §9. Master gets no fader: the build has none and no
+decision asks for one.
+
+**What the engine has for the map, and what it lacks.**
+
+| For the map | Has today | Missing |
+|---|---|---|
+| Which sources are spatial, and their bus | `SceneSound.spatialSources()` (`soundSpatialSources`), `spatialBuses()` in `editor/src/lib/logic/mix.ts` | No host supplies spatial routes on `feature/435-full-mix` (slice 1 stubbed them); the real source is #458's Spatial Source, not merged here. `spatialBuses` gives the buses, not source → bus |
+| Poses | Computed per frame in `SceneSound.spatialRoutes().readPoses`: world position and orientation of the source and of `view.camera`; null while the target is not found | They reach the renderer only; no inspection read. In the editor the listener is the stage's orbit camera, not a reader's phone, and no nominal reader position exists |
+| Width | #458 only: `spatialAudio.widthMetres` on the Spatial Source (a group inside a sampler); the renderer puts an L and an R emitter at ± half along its local X | Not on this branch. Mono or stereo (`channelCount`) is known only after decoding, inside the tap |
+| Distance | #458 only, constants in `engine/src/audio/claw-spatial-audio.ts`: inverse model, `refDistance` 0.25m, rolloff 1 | No distance control exists, nothing is authored, the constants are not exported |
+| Output mode | Here: one host-wide `soundOutputMode()`. #458: `mode` per Spatial Source | The two disagree (#446 decides) |
+| Level per source | Meters per bus and for the output | None per source: the map shows place, the strips show level |
+
+Without a live pose the map can still draw the draft's positions around the target (entity transforms), without
+listener, arcs or distances; that fallback needs no engine work.
+
+### What the build needs to change
+
+**M13 · fader shape** (small, inside the candidate):
+- `editor/src/lib/panels/mix/StripFader.svelte`: the markup and styles only. `.cap` becomes an inline SVG triangle,
+  `.cap.live` the hollow one, `.rail` a 2px track at the meter's side with a tick at 0 dB; width 1.5rem → 1.375rem
+  (coarse: 2.75rem, triangle 16 × 18px); hover and drag states; the focus ring moves to the triangle. No change to the
+  pointer or key logic.
+- `editor/src/lib/panels/mix/StripMeter.svelte`: bars 4px → 5px (Master 7px), the fader slot directly beside them.
+- The fader's `data-help` text ("cap" → "triangle"), and any test or proof script that queries `.cap`.
+
+**M14 · balance bar** (one slice, the first piece of C):
+- New `editor/src/lib/panels/mix/StripBalance.svelte`: `role="slider"`, −100 … 100, the fader's drag pattern turned
+  sideways, double click and Home centre, typed readout (`L20`, `R35`, `C`); `locked` draws the dashed form.
+- `editor/src/lib/panels/mix/MixStrip.svelte`: the section above `StripMeter`; `onvalue` gains the key `"pan"`.
+- `editor/src/lib/logic/mix.ts`: `MixStripValues` carries `pan`; `withBusValue` already writes any key. Locked = the
+  strip's `spatial` flag.
+- `shared/types/sound.ts` (`SOUND_MODULES.bus`): `pan` is not declared there today (its fields are `mute` and `solo`,
+  its interface has no `pan`), though the engine reads it (`engine/src/audio/bus-channel.ts`). It needs the same
+  declaration `mute` and `solo` got, and with it a schema step after 7.0.
+
+**The compressed strip** (with B and C; the layout part can go first):
+- `editor/src/lib/panels/mix/MixStrip.svelte`: Mute and Solo in one row, readouts at 1rem, the reserved *now* line;
+  later the *in*, *effects* and *sends* sections as their own components beside `StripMeter`.
+- `editor/src/lib/components/Toggle.svelte`: a `small` size; `agents/DESIGN.md` §9 gets the sentence.
+- `editor/src/lib/panels/mix/MixTray.svelte`: the *Sections* menu and its per-person setting; the fold in the narrow
+  form (the `@container logic (max-width: 32rem)` rule in `editor/src/lib/panels/LogicPanel.svelte`).
+
+**M15 · spatial map** (its own ticket, after #458 is merged into the line #435 is on):
+- `engine/src/scene/scene-sound.ts`: an inspection read beside `spatialSources()`, e.g. `spatialPlacements()` → per
+  address the source pose, the listener pose (or null), `widthMetres`, the channel count once known, and whether the
+  target is found; passed through `SceneInspection` in `engine/src/scene/ar-scene.ts`.
+- `engine/src/audio/claw-spatial-audio.ts`: export the distance constants (or a `distanceGain(d)`), so the rings are
+  the renderer's and not a copy.
+- `editor/src/lib/stage/stage-core.svelte.ts`: `soundSpatialPlacements()` beside `soundSpatialSources()`.
+- `editor/src/lib/logic/mix.ts`: `spatialBuses` also returns source → first bus; a pure `mapPlacement(source,
+  listener)` → bearing, ground distance, the two emitters' bearings (unit-tested).
+- New `editor/src/lib/panels/mix/MixMap.svelte`; `MixTray.svelte` gets the *Map* switch and the pane; the bus number
+  (and colour, if taken) on `MixStrip.svelte`'s head; tokens `--bus-1…` in `editor/src/app.css` and the sentence in
+  RULES #38 if colour is taken.
+- Decide first: one output mode or one per source (#446 against #458), and whether a nominal reader position is wanted
+  for a map that does not depend on where the editor's camera happens to be.
