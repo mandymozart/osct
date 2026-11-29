@@ -26,7 +26,7 @@ describe("sound content", () => {
     expect(soundProblems({ modules: { a: { module: "bus", id: "bus-same" }, b: { module: "bus", id: "bus-same" } }, links: [] }, "sound"))
       .toEqual(['sound.modules.b.id: another bus of this graph has the identity "bus-same"']);
   });
-  it("accepts a bus's mute and solo switches (6.19, #435) and refuses a number for them or the values on another module", () => {
+  it("accepts a bus's mute and solo switches (7.0, #435) and refuses a number for them or the values on another module", () => {
     expect(soundModuleProblems({ module: "bus", values: { gain: .5, mute: true, solo: false } }, "m")).toEqual([]);
     expect(soundModuleProblems({ module: "bus", values: { mute: 1 } }, "m")).toEqual(["m.values.mute: unknown setting"]);
     expect(soundModuleProblems({ module: "vca", values: { solo: true } }, "m")).toEqual(["m.values.solo: unknown setting"]);

@@ -776,7 +776,7 @@ try {
     echo "editor: draft\n";
     [$status, $manifest, $headers] = call($api, 'GET', '/editor/experiences/osct/draft/latest.json?t=1', null, $editor);
     check($status === 200 && preg_match('/^[0-9a-f]{12}$/', $manifest['build']) === 1 && strlen($manifest['hash']) === 64 && str_starts_with($manifest['hash'], $manifest['build'])
-        && $manifest['schema'] === '6.0' && $manifest['version'] === $appVersion && isset($manifest['activatedAt']), 'draft latest.json is a content manifest');
+        && $manifest['schema'] === current_schema() && $manifest['version'] === $appVersion && isset($manifest['activatedAt']), 'draft latest.json is a content manifest – the 6.0 import stored as the current schema (7.0 reads 6.x as it is, #435)');
     check(in_array('Cache-Control: no-store', $headers, true), 'the draft is never cached');
     $withToken = stream_context_create(['http' => ['header' => "Authorization: Bearer $editor"]]);
     $rawDraft = (string) file_get_contents("$api/editor/experiences/osct/draft/{$manifest['build']}/game.config.json", false, $withToken);
@@ -897,7 +897,7 @@ try {
     check($status === 200 && $first['env'] === 'local' && preg_match('/^[0-9a-f]{12}$/', $first['build']) === 1 && str_starts_with($first['hash'], $first['build']) && isset($first['publishedAt']), 'publish → env, build, hash');
     check(is_file("$storeDir/local/osct/{$first['build']}/game.config.json") && is_file("$storeDir/local/osct/{$first['build']}/files.json") && is_file("$storeDir/local/osct/latest.json") && is_file("$storeDir/local/osct/versions.json"), 'the version folder, versions.json and latest.json are in the store dir');
     [$status, $landing] = call($api, 'GET', "/content/local/osct/{$first['build']}/landing.json");
-    check($status === 200 && $landing['format'] === 2 && $landing['schema'] === '6.0' && $landing['experience'] === 'osct' && $landing['title'] === 'Test Experience'
+    check($status === 200 && $landing['format'] === 2 && $landing['schema'] === current_schema() && $landing['experience'] === 'osct' && $landing['title'] === 'Test Experience'
         && $landing['author'] === 'Someone' && $landing['publisher'] === 'Building Fictions' && $landing['cover'] === '/assets/content/layout/sheets/cover.jpg'
         && $landing['images'] === ['/assets/content/entries/racoon/img.jpg', '/assets/content/entries/castle/img.jpg'] && $landing['hero']['pages'] === [1, 2]
         && $landing['hero']['plugins'] === [['id' => 'tint', 'src' => '/assets/content/plugins/tint/plugin.js', 'api' => '1.0']] && !isset($landing['hero']['appearance']),
@@ -908,7 +908,7 @@ try {
     check(($published['experience']['landing']['texts']['de']['intro'] ?? null) === "Zu {title}\nvon {author}" && ($published['experience']['landing']['scene'] ?? null) === 's1',
         '#365: the readers\' configuration keeps a landing with its pick (texts and shop with it)');
     [$status, $data, $headers] = call($api, 'GET', '/content/local/osct/latest.json');
-    check($status === 200 && $data['build'] === $first['build'] && $data['hash'] === $first['hash'] && $data['schema'] === '6.0' && $data['version'] === $appVersion && isset($data['activatedAt']), 'GET /content/local/latest.json serves the manifest (no token needed)');
+    check($status === 200 && $data['build'] === $first['build'] && $data['hash'] === $first['hash'] && $data['schema'] === current_schema() && $data['version'] === $appVersion && isset($data['activatedAt']), 'GET /content/local/latest.json serves the manifest (no token needed)');
     check(in_array('Cache-Control: no-cache', $headers, true), 'latest.json is revalidated');
     [$status, $data, $headers] = call($api, 'GET', "/content/local/osct/{$first['build']}/game.config.json");
     check($status === 200 && $data['version']['hash'] === $first['hash'] && $data['entities']['castle']['params']['scale'] === 2, 'the published game.config.json is the draft');
@@ -1059,7 +1059,7 @@ try {
     [, $draftManifest] = call($api, 'GET', '/editor/experiences/osct/draft/latest.json', null, $editor);
     $byUrl = array_column($export['files'] ?? [], null, 'url');
     check($status === 200 && $export['experience'] === 'osct' && $export['source'] === ['kind' => 'draft'] && $export['build'] === $draftManifest['build'] && $export['hash'] === $draftManifest['hash']
-        && $export['schema'] === '6.0' && $export['appVersion'] === $appVersion && $export['configuration']['experience']['id'] === 'osct' && $export['configuration']['version']['hash'] === $export['hash'],
+        && $export['schema'] === current_schema() && $export['appVersion'] === $appVersion && $export['configuration']['experience']['id'] === 'osct' && $export['configuration']['version']['hash'] === $export['hash'],
         'export: the draft\'s configuration with its build and hash, as the draft endpoints assemble it');
     check(($byUrl['/assets/content/entries/racoon/racoon.glb'] ?? null) === ['url' => '/assets/content/entries/racoon/racoon.glb', 'path' => '/assets/content/entries/racoon/racoon.glb', 'origin' => 'import', 'size' => 1234, 'sha256' => null, 'v' => 'abcdef012345'],
         'export: a file of the import with its size and v from files.json (no full sha256 recorded)');
@@ -4010,6 +4010,9 @@ try {
     $v5Db->exec("INSERT INTO experiences (id, title, experience_json, initial_scene, files_json, content_schema, plugins_json, created_at, updated_at)
         VALUES ('five', 'Five', " . $j(['id' => 'five', 'title' => 'Five']) . ", 's1', '{}', '5.2', " . $j([['id' => 'audio', 'src' => '/a.js', 'api' => '3.1', 'registered' => ['components' => ['hum' => $hum]]]]) . ", '2026-01-01 00:00:00', '2026-01-01 00:00:00')");
     $v5Db->exec("INSERT INTO plugins (experience_id, id, source, created_at, updated_at) VALUES ('five', 'audio', " . $v5Db->quote('export const register = api => api.registerComponent("hum", { uses: { hears: ["doorOpened"] } }, () => {});') . ", 1, 1)");
+    // Content schema 7.0 (#435): a 6.x experience is marked 7.0, nothing rewritten
+    $v5Db->exec("INSERT INTO experiences (id, title, experience_json, initial_scene, files_json, content_schema, created_at, updated_at)
+        VALUES ('six', 'Six', " . $j(['id' => 'six', 'title' => 'Six']) . ", 's1', '{}', '6.18', '2026-01-01 00:00:00', '2026-01-01 00:00:00')");
     $v5Db = null;
     $snapshot5 = static function () use ($mysql): array {
         $db = connect('v5');
@@ -4049,6 +4052,10 @@ try {
     $five = $byId5['five'];
     check($five['content_schema'] === current_schema() && json_decode((string) $five['plugins_json'], true)[0]['registered']['components']['hum']['uses'] === ['listens' => ['doorOpened'], 'sets' => ['hummed']],
         'a 5.x experience is of the current schema, the recorded uses.hears of its declared plugin is uses.listens (#341)');
+    $six = $byId5['six'];
+    $sixBefore = array_column($before5['experiences'], null, 'id')['six'];
+    check($six['content_schema'] === current_schema() && $six['experience_json'] === $sixBefore['experience_json'] && $six['updated_at'] === $sixBefore['updated_at'],
+        'a 6.x experience is of the current schema, nothing else of it changed (Migration7, #435)');
     check(json_decode((string) $byId5['four']['experience_json'], true)['variables'] === ['mood' => ['type' => 'string', 'scope' => 'stage'], 'tries' => ['type' => 'number']],
         'its variables declared from their sets: a type, the scope when every set names the same one; a conflict not declared');
     $changes5 = array_column($first5['changes'], null, 'id');

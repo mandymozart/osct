@@ -55,8 +55,8 @@ describe("the card look: how the marginalia card is picked up (content schema 6.
   });
 
   it("an app of 6.2 drops `card`; this app keeps a known one and drops a card look nobody provides", () => {
-    const config = (card: unknown) => ({ version: { schema: "6.9" }, experience: { appearance: { found: { type: "fade" }, card } } });
-    const older = { ...currentFeatures(), schema: "6.2", cardLooks: undefined, pluginKinds: currentFeatures().pluginKinds.filter(kind => kind !== "cardLooks") };
+    const config = (card: unknown) => ({ version: { schema: "7.9" }, experience: { appearance: { found: { type: "fade" }, card } } });
+    const older = { ...currentFeatures(), schema: "7.2", cardLooks: undefined, pluginKinds: currentFeatures().pluginKinds.filter(kind => kind !== "cardLooks") };
     const asOlder = skipUnknownFeatures(config({ type: "cardFlight" }), older);
     expect((asOlder.config as { experience: { appearance: object } }).experience.appearance).toEqual({ found: { type: "fade" } });
     expect(asOlder.skipped).toEqual([{ path: "experience.appearance.card", kind: "field", name: "card" }]);

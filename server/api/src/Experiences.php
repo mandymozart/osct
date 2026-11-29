@@ -323,7 +323,8 @@ final class Experiences
         $params = [
             'id' => $experienceId, 'title' => $experience->title, 'experience' => Editor::encode($experience),
             'initial' => $parts['initialScene'], 'base' => $assetsBase,
-            'files' => Editor::encode($files), 'schema' => $parts['schema'], 'hash' => $parts['hash'], 'now' => $now,
+            // A configuration of an older readable MAJOR (6.x, #435) is the current schema once stored – nothing to rewrite
+            'files' => Editor::encode($files), 'schema' => Editor::isCurrentSchema($parts['schema']) ? $parts['schema'] : Editor::CONTENT_SCHEMA, 'hash' => $parts['hash'], 'now' => $now,
             'plugins' => Editor::encode($parts['plugins']), 'imported' => $imported, 'groups' => Editor::encode(array_values($parts['groups'])),
         ];
         if (Db::value('SELECT id FROM experiences WHERE id = :id', ['id' => $experienceId]) !== null) {
@@ -1658,7 +1659,7 @@ final class Experiences
     {
         $row = Db::one('SELECT * FROM experiences WHERE id = :id' . ($lock ? Db::forUpdate() : ''), ['id' => $experienceId]);
         if (!$row) throw new ApiError(404, 'not-found', 'No such experience – import a configuration first.');
-        // An experience of an older content schema MAJOR is not read or written (Db::migrate turns every 4.x and 5.x one into 6.0, Migration5 and Migration6)
+        // An experience of an older content schema MAJOR is not read or written (Db::migrate turns every 4.x, 5.x and 6.x one into the current schema, Migration5 to Migration7)
         if (!$anySchema && !Editor::isCurrentSchema((string) $row['content_schema'])) {
             throw new ApiError(409, 'old-schema', "The experience is of content schema {$row['content_schema']} – the editor reads " . Editor::CONTENT_SCHEMA . ': import a ' . Editor::CONTENT_SCHEMA_MAJOR . '.x configuration of it.', ['schema' => $row['content_schema']]);
         }
@@ -1721,7 +1722,8 @@ final class Experiences
     }
 
     /**
-     * Checks what the rows need of a configuration (content schema 5.x – an older one is refused: convert its source with
+     * Checks what the rows need of a configuration (content schema 6.x or 7.x – a 6.x one is read as it is and stored as
+     * the current schema, #435; an older one is refused: a 5.x source needs `osct plugins listen --dir`, a 4.x one
      * `npm run convert:5` in scripts/) and splits it into rows-to-be;
      * every other field stays inside the objects (data_json). Every entry names a scene of the configuration, its surface
      * and its target's place one of that scene's surfaces. The experience needs an id and a title; its printed book
@@ -1734,7 +1736,7 @@ final class Experiences
         $fail = static fn(string $message) => throw new ApiError(400, 'invalid-configuration', $message);
         $version = $c->version ?? null;
         if (!$version instanceof stdClass || !is_string($version->schema ?? null) || !preg_match('/^\d+\.\d+$/', $version->schema)) $fail('version.schema must be "MAJOR.MINOR".');
-        if (!Editor::isCurrentSchema($version->schema)) $fail("The configuration is of content schema {$version->schema} – the editor reads " . Editor::CONTENT_SCHEMA_MAJOR . '.x (a 5.x source: osct plugins listen --dir <folder>, then build it again; a 4.x one: npm run convert:5 first).');
+        if (!Editor::isReadableSchema($version->schema)) $fail("The configuration is of content schema {$version->schema} – the editor reads " . Editor::OLDEST_READABLE_SCHEMA_MAJOR . '.x to ' . Editor::CONTENT_SCHEMA_MAJOR . '.x (a 5.x source: osct plugins listen --dir <folder>, then build it again; a 4.x one: npm run convert:5 first).');
         $experience = $c->experience ?? null;
         if (!$experience instanceof stdClass || !is_string($experience->id ?? null) || !is_string($experience->title ?? null)) $fail('experience needs id and title.');
         foreach (['author', 'publisher', 'sourceOfTruth'] as $key) {

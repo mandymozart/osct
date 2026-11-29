@@ -101,7 +101,7 @@ function readPhp(): Record<string, unknown> {
       'PLUGIN_NODE_TYPE' => Editor::PLUGIN_NODE_TYPE,
       'MATERIAL_TYPE' => Editor::MATERIAL_TYPE,
       'ENTRY_CATEGORIES' => Editor::ENTRY_CATEGORIES,
-      'CONTENT_SCHEMA' => [Editor::CONTENT_SCHEMA, Editor::CONTENT_SCHEMA_MAJOR],
+      'CONTENT_SCHEMA' => [Editor::CONTENT_SCHEMA, Editor::CONTENT_SCHEMA_MAJOR, Editor::OLDEST_READABLE_SCHEMA_MAJOR],
       'TEXTS' => ['text' => ExperienceTexts::TEXT_MAX_LENGTH, 'body' => ExperienceTexts::BODY_MAX_LENGTH, 'tags' => ExperienceTexts::TAGS_MAX, 'tag' => ExperienceTexts::TAG_MAX_LENGTH],
       'links' => array_map(static fn(string $url): bool => ExperienceTexts::isLinkUrl($url), $input['links']),
       'MAX_NODE_DEPTH' => Editor::MAX_NODE_DEPTH,
@@ -171,9 +171,8 @@ describe.skipIf(!hasPhp)("the PHP API's copies of shared/ rules", () => {
     expect(php.conditions).toEqual(CONDITIONS.map(([, expected]) => expected));
   });
 
-  it("the content schema the editor reads and the draft writes (Editor::CONTENT_SCHEMA, #319)", () => {
-    expect(php.CONTENT_SCHEMA).toEqual([CONTENT_SCHEMA_VERSION, OLDEST_READABLE_SCHEMA_MAJOR]);
-    expect(Number(CONTENT_SCHEMA_VERSION.split(".")[0])).toBe(OLDEST_READABLE_SCHEMA_MAJOR);
+  it("the content schema the editor reads and the draft writes, and the oldest MAJOR it imports (Editor::CONTENT_SCHEMA, #319, #435)", () => {
+    expect(php.CONTENT_SCHEMA).toEqual([CONTENT_SCHEMA_VERSION, Number(CONTENT_SCHEMA_VERSION.split(".")[0]), OLDEST_READABLE_SCHEMA_MAJOR]);
   });
 
   it("the patterns: ids, a plugin's node type and material, a plugin id, a build, an environment's name", () => {

@@ -27,16 +27,22 @@ final class Editor
     public const ENTRY_CATEGORIES = ['glossary', 'video', 'text', 'link'];
     /**
      * The content schema the editor reads and the draft writes (shared/types/game-config.ts `CONTENT_SCHEMA_VERSION`): an
-     * experience of an older MAJOR is refused (`Db::migrate` turns every stored 4.x experience into 6.0 – `Migration5`, #334 –
-     * and every 5.x one – `Migration6`, #341)
+     * experience of an older MAJOR is refused (`Db::migrate` turns every stored 4.x experience into the current schema –
+     * `Migration5`, #334 –, every 5.x one – `Migration6`, #341 – and every 6.x one – `Migration7`, #435)
      */
-    public const CONTENT_SCHEMA = '6.19';
+    public const CONTENT_SCHEMA = '7.0';
     /**
      * The levels a picture, video or sound may hold (shared/types/media-levels.ts `MEDIA_LEVELS`, schema 4.3, #331): image
      * px (longest side), video height, audio kbps
      */
     public const MEDIA_LEVELS = ['image' => [512, 1024, 2048], 'video' => [480, 720, 1080], 'audio' => [64, 128, 192]];
-    public const CONTENT_SCHEMA_MAJOR = 6;
+    public const CONTENT_SCHEMA_MAJOR = 7;
+    /**
+     * The oldest MAJOR a configuration may be imported from (shared/types/game-config.ts `OLDEST_READABLE_SCHEMA_MAJOR`):
+     * 7.0 only added a bus's optional `mute` and `solo` (#435), so a 6.x configuration is read as it is and stored as
+     * `CONTENT_SCHEMA`
+     */
+    public const OLDEST_READABLE_SCHEMA_MAJOR = 6;
 
     /**
      * A medium's `levels` (#331, shared/types/media-levels.ts `mediaLevelProblems`): a list of at least one `{ level, src }`,
@@ -65,6 +71,13 @@ final class Editor
     public static function isCurrentSchema(string $schema): bool
     {
         return (int) explode('.', $schema)[0] === self::CONTENT_SCHEMA_MAJOR;
+    }
+
+    /** Whether a configuration of content schema `MAJOR.MINOR` can be imported: a MAJOR from `OLDEST_READABLE_SCHEMA_MAJOR` to the editor's */
+    public static function isReadableSchema(string $schema): bool
+    {
+        $major = (int) explode('.', $schema)[0];
+        return $major >= self::OLDEST_READABLE_SCHEMA_MAJOR && $major <= self::CONTENT_SCHEMA_MAJOR;
     }
     /** How deep an entity's node tree may nest (shared/guards: MAX_NODE_DEPTH) */
     public const MAX_NODE_DEPTH = 8;

@@ -42,8 +42,9 @@ final class Versions
         }
         $version = $configuration->version ?? null;
         $schema = $version instanceof stdClass && is_string($version->schema ?? null) ? $version->schema : '';
-        if (!Editor::isCurrentSchema($schema)) {
-            throw new ApiError(409, 'unreadable-schema', "Version $build is of content schema " . ($schema ?: 'unknown') . ' – today\'s reader reads ' . Editor::CONTENT_SCHEMA_MAJOR . '.x only.', ['schema' => $schema]);
+        // Today's reader reads every MAJOR down to OLDEST_READABLE_SCHEMA_MAJOR (a 6.x version under 7.0, #435)
+        if (!Editor::isReadableSchema($schema)) {
+            throw new ApiError(409, 'unreadable-schema', "Version $build is of content schema " . ($schema ?: 'unknown') . ' – today\'s reader reads ' . Editor::OLDEST_READABLE_SCHEMA_MAJOR . '.x to ' . Editor::CONTENT_SCHEMA_MAJOR . '.x.', ['schema' => $schema]);
         }
         $hash = $version instanceof stdClass && is_string($version->hash ?? null) ? $version->hash : (string) $row['hash'];
 

@@ -965,6 +965,13 @@ prints `schema` (experiences going to 6.0), `uses` (experience → specs renamed
 source still says "hear"). Declared modules were built against plugin API 3.x – a 6.0 app does not load them – and a 6.0
 app refuses a 5.x version: every experience is published again after the migration.
 
+**Content schema 7.0 (#435): a bus's mute and solo**, on the next deploy (`Db::migrate` runs `Migration7.php` after
+`Migration6`). A MAJOR only because a 6.x reader's guard refuses the new values; nothing was renamed or removed, so no JSON
+is rewritten: a 6.x experience's `content_schema` becomes 7.0 and that is all. Idempotent. An import of a 6.x configuration
+is read as it is and stored as 7.0 (`Editor::isReadableSchema`, down to `OLDEST_READABLE_SCHEMA_MAJOR` 6), and *make live*
+takes a 6.x version too – a 7.0 reader reads 6.x. A 6.x app refuses a 7.0 version, so readers need a 7.0 app before the
+first 7.0 publish reaches them.
+
 #### Ids without leading zeros (#63)
 
 The delivery import wrote zero-padded ids (`s004-005`, `p004-1`); since #63 it writes `s4-5`, `s4`, `p4-1`. The

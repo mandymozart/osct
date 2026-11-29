@@ -73,7 +73,7 @@ describe("plugins in the configuration", () => {
         'entities.fx.type: "sparkel" is not a node type – neither built in (group, model, video, image, text, light) nor registered by a plugin of the experience (sparkle)',
       ]);
       // A later MINOR may add a built-in node type this app does not know: it renders nothing, the content loads
-      expect(problemsOf(withNode({ type: "hologram" }, [recorded], "6.99"))).toEqual([]);
+      expect(problemsOf(withNode({ type: "hologram" }, [recorded], "7.99"))).toEqual([]);
     });
 
     it("lets an unknown type pass while a declared plugin recorded nothing (an older build) – what the others recorded is still checked", () => {

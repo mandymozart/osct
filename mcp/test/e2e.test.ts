@@ -12,6 +12,7 @@ import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { ROOT } from "../src/config.ts";
 import { assertGameConfiguration } from "../../shared/guards/game-config";
+import { CONTENT_SCHEMA_VERSION } from "../../shared/types/game-config";
 
 const php = spawnSync("php", ["--version"], { encoding: "utf8" });
 const hasPhp = php.status === 0;
@@ -324,7 +325,8 @@ describe.skipIf(!hasPhp)("end to end: the MCP server over stdio against the PHP 
     const readerReads = async () => {
       const draft = (await call("get_draft", { experience: "osct" })).data.configuration;
       expect(() => assertGameConfiguration(draft, { unknownComponentTypes: "allow" }), JSON.stringify(draft.scenes)).not.toThrow();
-      expect(draft.version.schema).toMatch(/^6./);
+      // The 6.0 import is stored as the current schema (7.0 reads 6.x as it is, #435)
+      expect(draft.version.schema).toBe(CONTENT_SCHEMA_VERSION);
       return draft;
     };
     await readerReads();

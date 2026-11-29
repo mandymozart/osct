@@ -149,9 +149,18 @@ export type AssetType = (typeof ASSET_TYPES)[number];
 /** 6.5 (#379): optional logic.sound and node sound components.
  * 6.6 (#386): compound interfaces, control mappings, body gestures and editable faces.
  * 6.18 (#435, reserved with #387): a `bus` module's stable `id`, the address its Mix strip and the host's bus identities use.
- * 6.19 (#435): a `bus` module's `mute` and `solo` values (toggles), the Mix's switches. */
-export const CONTENT_SCHEMA_VERSION = "6.19";
-/** The oldest content schema MAJOR this contract reads – 6: no 5.x content is read (6.0 renamed a spec's `uses.hears` to `uses.listens`) */
+ *
+ * **7.0** (#435 – Tilman, 2026-11-29: "major bump please. of course."): a `bus` module's `mute` and `solo` values
+ * (toggles), the Mix's switches. Planned as 6.19, but a 6.18 reader's guard refuses them as unknown settings (it has no
+ * skip for a sound module's values), so a MAJOR (RULES #10): a 6.x app refuses 7.0 at startup. Nothing was renamed or
+ * removed – the change only adds optional values – so a 7.0 app reads 6.x content as it is (`OLDEST_READABLE_SCHEMA_MAJOR`
+ * stays 6) and no content needs rewriting: the server's `Migration7.php` only marks its 6.x experiences 7.0, an import
+ * of a 6.x configuration is stored as 7.0, and a published 6.x version stays readable by a 7.0 app. */
+export const CONTENT_SCHEMA_VERSION = "7.0";
+/**
+ * The oldest content schema MAJOR this contract reads – 6: no 5.x content is read (6.0 renamed a spec's `uses.hears` to
+ * `uses.listens`). 7.0 only added a bus's optional `mute` and `solo`, so 6.x content is read unchanged.
+ */
 export const OLDEST_READABLE_SCHEMA_MAJOR = 6;
 
 export interface ContentSchema {

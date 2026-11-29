@@ -857,7 +857,7 @@ save for a whole drag), and Undo, the History and the reader see an ordinary gra
   value, an outlined cap and a bar follow where the wire has it now (the engine's live value, `stage.soundValue`), and
   *now* reads it. A scene held in the preview (its page not found) does not move its wires, so *now* reads the authored
   value there.
-- **Mute** and **Solo** are the editor's switch (M4) and write the bus's `mute` and `solo` values (schema 6.19; the
+- **Mute** and **Solo** are the editor's switch (M4) and write the bus's `mute` and `solo` values (schema 7.0; the
   Inspector shows them as switches as well). Solo follows Reaper's rule (M11, `engine/src/audio/bus-routing.ts`): a bus is
   heard if it is soloed, feeds a soloed bus or is fed by one – so soloing a bus keeps its send targets, the scene's bus and
   Master. A strip the engine does not hear (`busEligible`, read ten times a second while the tray is shown) dims; its
