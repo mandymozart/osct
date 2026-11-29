@@ -135,6 +135,21 @@ final class FactoryPlugins
         throw new ApiError(409, 'factory-provider-binding', "Factory provider $bundle/$itemId is not installed.");
     }
 
+    /**
+     * Installed originals whose type is a built-in sound module (the 1.0.0 `lfo` and `sampler`, kept byte-for-byte in the
+     * package): they only name the built-in – #459 "the factory bundle ships a single sampler, the existing OSCT `sampler`".
+     * Never an executable provider: the stage does not run them, a publish does not carry them, a closure never roots them.
+     * @return array<string, true> plugin id → true
+     */
+    public static function builtInOriginals(string $experience): array
+    {
+        $result = [];
+        foreach (self::originals($experience) as $id => [$item]) {
+            if (in_array($item->type, Editor::SOUND_MODULE_TYPES, true)) $result[$id] = true;
+        }
+        return $result;
+    }
+
     public static function checkReport(string $experience, array $row, stdClass $body): bool
     {
         $id = $row['id'];
@@ -158,13 +173,16 @@ final class FactoryPlugins
         return false;
     }
 
-    public static function checkPublish(string $experience, string $id, string $code, stdClass $plugin): void
+    /** False for a built-in-typed original (`builtInOriginals`): the publish leaves it out instead of carrying it. */
+    public static function checkPublish(string $experience, string $id, string $code, stdClass $plugin): bool
     {
+        if (isset(self::builtInOriginals($experience)[$id])) return false;
         $row = Db::one('SELECT * FROM plugins WHERE experience_id=:e AND id=:p', ['e'=>$experience,'p'=>$id]);
         self::checkReport($experience, $row, (object) [
             'sourceRevision'=>$plugin->registrationRevision ?? null, 'codeHash'=>hash('sha256', $code),
             'soundModules'=>$plugin->registered->soundModules ?? new stdClass(),
         ]);
+        return true;
     }
 
     private static function lineages(string $experience): array

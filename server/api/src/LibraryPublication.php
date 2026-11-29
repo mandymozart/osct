@@ -35,8 +35,10 @@ final class LibraryPublication
     {
         $row = Experiences::experienceRow($experience, true);
         $version = ContentVersion::assemble($experience, true);
-        $sources = array_column(Plugins::sources($experience), null, 'id');
-        $texts = Plugins::texts($experience);
+        // #459: a factory original of a built-in type is no executable – not compiled, carried or bound
+        $builtIn = FactoryPlugins::builtInOriginals($experience);
+        $sources = array_diff_key(array_column(Plugins::sources($experience), null, 'id'), $builtIn);
+        $texts = array_diff_key(Plugins::texts($experience), $builtIn);
         $closure = new LibraryClosure($experience);
         $library = $closure->close($version['configuration']);
         $managed = (bool) $library['documents'] || LibraryRelease::row($experience, $env) !== null;

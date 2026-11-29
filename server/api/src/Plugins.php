@@ -60,7 +60,7 @@ final class Plugins
                 ...($row['factory_lineage_json'] !== null ? ['sourceRevision' => self::revision($row)] : []),
                 ...($factory[$row['id']] ?? []),
                 'soundModules' => $current ? $registers['soundModules'] : [],
-                'hasSoundRecord' => $row['sound_record_json'] !== null,
+                'hasSoundRecord' => self::hasSound($row), 'soundRecordCurrent' => $current !== null,
                 'updatedAt' => Editor::iso((int) $row['updated_at']), 'updatedBy' => $row['email'],
             ];
         }
@@ -214,7 +214,9 @@ final class Plugins
                     throw new ApiError(400, 'invalid-registration', 'Invalid recorded sound Interface.');
                 }
             }
-            $record = get_object_vars($body->soundModules) === [] ? null : Editor::encode((object) [
+            // A run that registered no sound is a record too (verified empty, #387): distinct from no run at all, so a
+            // visual-only plugin does not keep the factory installer waiting for a registration that never comes
+            $record = Editor::encode((object) [
                 'sourceRevision' => $revision, 'codeHash' => $body->codeHash, 'soundModules' => $body->soundModules,
             ]);
             if (FactoryPlugins::checkReport($experienceId, $row, $body)) return $row;
@@ -245,6 +247,13 @@ final class Plugins
     {
         $record = json_decode((string) ($row['sound_record_json'] ?? ''));
         return $record && $record->sourceRevision === self::revision($row) ? $record : null;
+    }
+
+    /** Whether the last recorded run registered a sound type (an empty record is a run that registered none) */
+    private static function hasSound(array $row): bool
+    {
+        $record = json_decode((string) ($row['sound_record_json'] ?? ''));
+        return ($record->soundModules ?? null) instanceof stdClass && get_object_vars($record->soundModules) !== [];
     }
 
     /** The Library checks live draft references against the last successful run, including while an edit awaits Run. */
@@ -629,7 +638,7 @@ final class Plugins
     {
         $files = self::filesOf($row);
         return [
-            'id' => $row['id'], 'sourceRevision' => self::revision($row), 'hasSoundRecord' => $row['sound_record_json'] !== null, 'files' => $files, 'size' => self::bytes($files),
+            'id' => $row['id'], 'sourceRevision' => self::revision($row), 'hasSoundRecord' => self::hasSound($row), 'soundRecordCurrent' => self::currentRecord($row) !== null, 'files' => $files, 'size' => self::bytes($files),
             'updatedAt' => Editor::iso((int) $row['updated_at']), 'updatedBy' => $row['email'] ?? null, 'origin' => self::originOf($row),
             ...(!empty($row['factory_lineage_json']) ? ['lineage' => Editor::decode($row['factory_lineage_json'])] : []),
         ];

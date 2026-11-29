@@ -240,8 +240,11 @@ final class LibraryClosure
         $originals = FactoryPlugins::verifiedOriginals($this->experience, Db::run('SELECT * FROM plugins WHERE experience_id = :experience',
             ['experience' => $this->experience])->fetchAll());
         foreach ($this->modules as $module) $types[$module->module] = true;
+        // #459: an original of a built-in type (lfo, sampler) only names the built-in – never a root or a binding
+        $builtIn = FactoryPlugins::builtInOriginals($this->experience);
         foreach ($sources as $source) {
             $id = $source['id'];
+            if (isset($builtIn[$id])) continue;
             $record = Plugins::soundRecord($this->experience, $id);
             $registrations = Plugins::registers($texts[$id]);
             $sound = get_object_vars($record->soundModules ?? new stdClass());

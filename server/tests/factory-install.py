@@ -161,6 +161,19 @@ class InstallerTest(FactoryFixture):
         self.worker(expected=9)
         self.assertEqual(before, self.snapshot())
 
+    def test_visual_only_project_installs_once_its_empty_run_is_recorded(self):
+        # #387 (staging's books: 37 visual-only plugins): a run that registered no sound is a verified-empty record
+        visual = "export const register = api => api.registerComponent('glow', {description: 'Glows.', params: {}}, () => ({}));"
+        self.project_source("aquarium", visual, None)
+        before = self.snapshot()
+        self.worker(expected=9)
+        self.assertEqual(before, self.snapshot())
+        self.db.execute("DELETE FROM plugins WHERE id='aquarium'")
+        self.project_source("aquarium", visual, {})
+        self.worker()
+        self.assertEqual(len(self.rows("factory_originals")), 3)
+        self.assertEqual(json.loads(self.db.execute("SELECT sound_record_json FROM plugins WHERE id='aquarium'").fetchone()[0])["soundModules"], {})
+
     def test_same_version_verifies_each_original(self):
         self.worker()
         initial = self.snapshot()

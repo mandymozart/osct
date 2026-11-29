@@ -879,6 +879,8 @@ export interface PluginSummary {
   sourceRevision?: string;
   /** A previous saved run provided sound types, including while an edit awaits its next run. */
   hasSoundRecord?: boolean;
+  /** The saved files' run is recorded – with sound types or verified empty (#387); false while no run of them is. */
+  soundRecordCurrent?: boolean;
   /** Sound types a saved source will register when the stage runs it. */
   soundModules?: string[];
   id: string;
@@ -899,6 +901,8 @@ export interface PluginSource {
   lineage?: PluginLineage;
   /** A previous saved run provided sound types, including while an edit awaits its next run. */
   hasSoundRecord?: boolean;
+  /** The saved files' run is recorded – with sound types or verified empty (#387); false while no run of them is. */
+  soundRecordCurrent?: boolean;
   /** Digest of the complete set of saved files. */
   sourceRevision?: string;
   id: string;

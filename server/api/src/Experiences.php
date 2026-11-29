@@ -1389,12 +1389,15 @@ final class Experiences
         if ($raw === null) return [];
         if (!is_array($raw)) throw new ApiError(400, 'invalid-plugins', 'plugins must be a list of { id, code, api, registered? }.');
         $injected = [];
+        $builtIn = FactoryPlugins::builtInOriginals($experienceId);
         foreach ($raw as $i => $plugin) {
             $at = "plugins[$i]";
             if (!$plugin instanceof stdClass) throw new ApiError(400, 'invalid-plugins', "$at must be an object { id, code, api, registered? }.");
             $id = $plugin->id ?? null;
             if (!is_string($id) || !preg_match('/^' . Plugins::ID . '$/', $id)) throw new ApiError(400, 'invalid-plugins', "$at.id must be a plugin id (letters, digits, -).");
             if (isset($injected[$id])) throw new ApiError(400, 'invalid-plugins', "$at.id: \"$id\" is there twice.");
+            // A factory original of a built-in type (lfo, sampler) only names the built-in: an older editor still sends it
+            if (isset($builtIn[$id])) continue;
             if (!isset($sources[$id])) throw new ApiError(400, 'invalid-plugins', "$at.id: the experience has no saved source \"$id\" – save it in the Code tab first.");
             $code = $plugin->code ?? null;
             if (!is_string($code) || trim($code) === '') throw new ApiError(400, 'invalid-plugins', "$at.code must be the transpiled module.");
@@ -1408,7 +1411,9 @@ final class Experiences
                 if ($problem !== null) throw new ApiError(400, 'invalid-plugins', "$at.registered $problem");
                 $soundTypes = array_keys(get_object_vars($plugin->registered->soundModules ?? new stdClass()));
                 $record = Plugins::soundRecord($experienceId, $id);
-                if ($record || $soundTypes || isset($plugin->registrationRevision)) {
+                // A verified-empty record (a run that registered no sound) asks for no receipt
+                $sounding = $record && get_object_vars($record->soundModules);
+                if ($sounding || $soundTypes || isset($plugin->registrationRevision)) {
                     if (!$record || $record->sourceRevision !== ($plugin->registrationRevision ?? null)
                         || $record->codeHash !== hash('sha256', $code)
                         || !self::sameInterface($record->soundModules, $plugin->registered->soundModules ?? null)) {
@@ -1420,7 +1425,7 @@ final class Experiences
                 // type, so the plugin is declared without them (its types are known when it loads)
                 if (self::sameTypes($plugin->registered, $registers)) $declaration->registered = $plugin->registered;
             }
-            FactoryPlugins::checkPublish($experienceId, $id, $code, $plugin);
+            if (!FactoryPlugins::checkPublish($experienceId, $id, $code, $plugin)) continue;
             $injected[$id] = ['declaration' => $declaration, 'code' => $code, 'registers' => $registers];
         }
         return $injected;

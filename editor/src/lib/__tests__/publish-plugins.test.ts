@@ -56,6 +56,23 @@ describe("the plugins a publish carries", () => {
     expect(result).toMatchObject({ plugins: [{ registrationRevision: "current", registered: { soundModules: registry.plugins.tint.soundModules } }] });
   });
 
+  it("leaves out a factory original of a built-in type: not type-checked, built or carried (#459, the 1.0.0 lfo and sampler)", async () => {
+    const LFO = `export const register = (api: any) => api.registerSoundModule("lfo", { description: "x", interface: {} }, () => ({}));
+`;
+    const transpile = vi.fn(build);
+    const checked = vi.fn(async (_: readonly unknown[]) => []);
+    const result = await carriedPlugins([
+      { id: "lfo", files: [{ name: "index.ts", text: LFO }], factory: { type: "lfo" } },
+      { id: "sampler", files: [{ name: "index.ts", text: LFO }], factory: { type: "sampler" } },
+      { id: "sama-lfo", files: [{ name: "index.ts", text: SPIN }], factory: { type: "samaLfo" } },
+      { id: "spin", files: [{ name: "index.ts", text: SPIN }] },
+    ], transpile, null, checked);
+    if ("error" in result) throw new Error(result.error);
+    expect(result.plugins.map(p => p.id)).toEqual(["sama-lfo", "spin"]);
+    expect(transpile.mock.calls.map(([, name]) => name)).toEqual(["sama-lfo", "spin"]);
+    expect((checked.mock.calls[0][0] as { id: string }[]).map(s => s.id)).toEqual(["sama-lfo", "spin"]);
+  });
+
   it("stops at the first source that does not compile, naming it and its line", async () => {
     const transpile = vi.fn(build);
     const result = await carriedPlugins([{ id: "broken", files: [{ name: "index.ts", text: "export const register = () => {};\nconst c = ;\n" }] },{ id: "spin", files: [{ name: "index.ts", text: SPIN }] }], transpile, null);

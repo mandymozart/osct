@@ -46,6 +46,7 @@ Sections per version: *Added*, *Changed*, *Fixed*, *Removed* (only those that ap
 - In the reader, a scene or experience rule's `@preset` reaches the open scene's sound graph. A scene rule that fires before the camera attaches waits for its visit (#373).
 - Firing a stage event shows its status over the Logic canvas, keeping the graph in place (#454).
 - Delete removes a selected standalone sound card and its incident wires, including a Stick just added to the graph (#455).
+- An experience with the OSCT factory installed publishes again (#459, #432): the factory's `lfo` and `sampler` originals only name the built-in modules, so the stage never runs them, the publish's prepare and the Publish dialog leave them out, the API skips them in an older editor's body and the Library closure never makes them providers â€“ also with a built-in sampler in the graph. A plugin whose saved run registered no sound is recorded as verified empty (not as no run), so the factory bundle installs onto a book of visual-only plugins (#387).
 
 ## 6.28.5 – 2026-11-27
 

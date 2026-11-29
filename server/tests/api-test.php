@@ -1476,6 +1476,23 @@ try {
     [$status] = call($api, 'DELETE', "$soundPath/plugins/sample", null, $editor);
     check($status === 204, 'removing the final use releases the plugin');
 
+    // #387: a run that registered no sound is recorded as verified empty – distinct from no run (the factory installer
+    // waits for every project plugin's record; a visual-only plugin must be able to give one)
+    $visualCode = 'export const register = api => api.registerComponent("glow", { description: "Glows.", params: {} }, () => ({}));';
+    call($api, 'PUT', "$soundPath/plugins/visual", ['source' => $visualCode], $editor);
+    [, $visual] = call($api, 'GET', "$soundPath/plugins/visual", null, $editor);
+    check(($visual['plugin']['hasSoundRecord'] ?? null) === false && ($visual['plugin']['soundRecordCurrent'] ?? null) === false, 'a visual-only plugin before its first run has no record');
+    $emptyRecord = ['sourceRevision' => $visual['plugin']['sourceRevision'], 'codeHash' => hash('sha256', $visualCode), 'soundModules' => new stdClass()];
+    [$status] = call($api, 'PUT', "$soundPath/plugins/visual/registration", $emptyRecord, $editor);
+    [, $list] = call($api, 'GET', "$soundPath/plugins", null, $editor);
+    $row = array_values(array_filter($list['plugins'], static fn(array $p): bool => $p['id'] === 'visual'))[0] ?? [];
+    check($status === 200 && ($row['hasSoundRecord'] ?? null) === false && ($row['soundRecordCurrent'] ?? null) === true && ($row['soundModules'] ?? null) === [],
+        'an empty run is stored as a verified-empty record, not as none');
+    call($api, 'PUT', "$soundPath/plugins/visual", ['source' => $visualCode . ' // edited'], $editor);
+    [, $visual] = call($api, 'GET', "$soundPath/plugins/visual", null, $editor);
+    check(($visual['plugin']['soundRecordCurrent'] ?? null) === false, 'saving new files leaves the empty record behind like any other');
+    call($api, 'DELETE', "$soundPath/plugins/visual", null, $editor);
+
     // #432: a Library edition carries exactly the closure its saved draft reaches – verified once, revision-checked,
     // committed in one DB activation record and frozen after later Library edits.
     $libBook = [

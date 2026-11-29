@@ -233,6 +233,7 @@
     sourceCount = saved.length;
     const sources = saved.map(({ id, files, sourceRevision }) => ({
       id, files, registrationRevision: plugins.ranFrom(id, files) ? sourceRevision : undefined,
+      factory: plugins.stored.find(row => row.id === id)?.factory,
     }));
     const typeCheck = async (saved: readonly PluginSources[]) => (await import("#lib/plugins/monaco.js")).typeCheckPlugins(saved);
     const result = await carriedPlugins(sources, buildPlugin, pluginRegistrySnapshot(), typeCheck);

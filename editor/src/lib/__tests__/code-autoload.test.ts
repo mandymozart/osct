@@ -17,12 +17,17 @@ const SOURCES: Record<string, string> = {
 };
 
 const recordSound = vi.hoisted(() => vi.fn(async () => ({ usages: 0 })));
+/** What the fake API saved, by experience and id (a Save is read back by the next read) */
+const saved = new Map<string, Array<{ name: string; text: string }>>();
 vi.mock("../api", async original => ({
   ...(await original<typeof import("../api")>()),
   recordPluginSound: recordSound,
   listPlugins: async () => ({ plugins: Object.keys(SOURCES).sort().map(id => ({ id, size: 1, fileCount: 1, origin: null, usages: 0, updatedAt: "", updatedBy: null })) }),
-  getPlugin: async (_experience: string, id: string) => ({ plugin: { id, files: [{ name: "index.ts", text: SOURCES[id] }], sourceRevision: "saved", size: 1, updatedAt: "", updatedBy: null, origin: null } }),
-  putPlugin: async (_experience: string, id: string, files: Array<{ name: string; text: string }>) => ({ plugin: { id, files, size: 1, updatedAt: "", updatedBy: null, origin: null } }),
+  getPlugin: async (experience: string, id: string) => ({ plugin: { id, files: saved.get(`${experience}/${id}`) ?? [{ name: "index.ts", text: SOURCES[id] }], sourceRevision: "saved", size: 1, updatedAt: "", updatedBy: null, origin: null } }),
+  putPlugin: async (experience: string, id: string, files: Array<{ name: string; text: string }>) => {
+    saved.set(`${experience}/${id}`, files);
+    return { plugin: { id, files, size: 1, updatedAt: "", updatedBy: null, origin: null } };
+  },
 }));
 
 const { plugins, AUTO_LOAD_TIMEOUT_MS } = await import("../plugins.svelte");
@@ -91,6 +96,32 @@ describe("the saved sources load by themselves when the stage starts", () => {
     await plugins.autoLoad(id, new FakeStage());
     expect(recordSound).toHaveBeenCalledWith(id, "reveal", "saved", expect.stringMatching(/^[a-f0-9]{64}$/), {});
     expect(plugins.stored.find(row => row.id === "reveal")?.hasSoundRecord).toBe(false);
+  });
+
+  it("records a visual-only saved run as verified empty once, so the factory installer need not wait for it (#387)", async () => {
+    const id = nextExperience();
+    await plugins.load(id);
+    await plugins.autoLoad(id, new FakeStage());
+    expect(recordSound.mock.calls.filter(([experience]) => experience === id).map(([, plugin, , , modules]) => [plugin, modules]))
+      .toEqual([["lifts", {}], ["reveal", {}]]);
+    expect(plugins.stored.find(row => row.id === "lifts")).toMatchObject({ hasSoundRecord: false, soundRecordCurrent: true });
+    recordSound.mockClear();
+    await plugins.autoLoad(id, new FakeStage());
+    expect(recordSound).not.toHaveBeenCalled();
+  });
+
+  it("never runs a factory original of a built-in type on the stage – it only names the built-in (#459)", async () => {
+    const id = nextExperience();
+    await plugins.load(id);
+    plugins.stored = plugins.stored.map(p => p.id === "reveal" ? { ...p, factory: { bundle: "osct", version: "1.0.0", author: null, item: "sampler", label: "Sampler", type: "sampler" } } : p);
+    const stage = new FakeStage();
+    await plugins.autoLoad(id, stage);
+    expect(stage.runs).toEqual(["lifts"]);
+    expect(plugins.status.has("reveal")).toBe(false);
+    expect(plugins.failed().map(f => f.id)).toEqual(["broken"]);
+    expect(await plugins.run("reveal", await plugins.files(id, "reveal"), stage)).toBe(false);
+    expect(plugins.runError?.message).toContain("sampler is built in");
+    expect(stage.runs).toEqual(["lifts"]);
   });
 
   it("a source the guard kept off (#340: Don't run) is not run and says why", async () => {

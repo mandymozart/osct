@@ -3,6 +3,7 @@ import type { PluginRegistrySnapshot } from "@engine/scene/plugins";
 import { PLUGIN_BUNDLE_WARN_BYTES, PLUGIN_ENTRY, type PluginFile } from "@shared/types/plugins";
 import type { PluginSources, PluginTypeProblem } from "@shared/plugins/type-check";
 import type { CompileResult } from "#lib/plugins/compile.js";
+import { SOUND_MODULES } from "@shared/types/sound";
 
 /**
  * What a publish carries of the Code tab (#78): every saved plugin of the experience, its files bundled as **Run** bundles
@@ -33,6 +34,14 @@ export type CarriedPlugins = { plugins: PublishedPlugin[]; warnings: string[] } 
 type SnapshotEntry = PluginRegistrySnapshot["plugins"][string];
 
 /**
+ * A factory original whose type is a built-in sound module (the 1.0.0 `lfo` and `sampler`): it only names the built-in
+ * (#459 – "the factory bundle ships a single sampler, the existing OSCT `sampler`"). The stage never runs it and a
+ * publish never carries it; the server leaves it out of the prepared sources too.
+ */
+export const shadowsBuiltInSound = (factory: { type: string } | undefined): boolean =>
+  !!factory && Object.prototype.hasOwnProperty.call(SOUND_MODULES, factory.type);
+
+/**
  * A stage run's registrations as the content declares them: its material layers among its components, its looks only
  * when it has some (as the content build writes them)
  */
@@ -60,11 +69,12 @@ export const typeProblemText = (problems: readonly PluginTypeProblem[]): string 
  * what to fix in the Code tab.
  */
 export const carriedPlugins = async (
-  sources: readonly (PluginSources & { registrationRevision?: string })[],
+  given: readonly (PluginSources & { registrationRevision?: string; factory?: { type: string } })[],
   build: (files: readonly PluginFile[], name: string) => Promise<CompileResult>,
   registry: PluginRegistrySnapshot | null,
   typeCheck?: (sources: readonly PluginSources[]) => Promise<PluginTypeProblem[]>,
 ): Promise<CarriedPlugins> => {
+  const sources = given.filter(source => !shadowsBuiltInSound(source.factory));
   if (typeCheck && sources.length) {
     const problems = await typeCheck(sources);
     if (problems.length) return { error: typeProblemText(problems), problems };

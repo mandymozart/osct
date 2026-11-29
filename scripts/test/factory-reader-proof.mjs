@@ -6,7 +6,7 @@ import { promisify } from "node:util";
 
 const [phase, input] = process.argv.slice(2);
 const root = path.resolve(import.meta.dirname,"../..");
-const {origin,plugins} = JSON.parse(await readFile(input,"utf8"));
+const {origin,plugins,config} = JSON.parse(await readFile(input,"utf8"));
 // Exercise the same prompt state and saved-source compiler as the editor, in a fresh browser profile.
 const guard = `
 import { pluginGuard } from "/editor/src/lib/plugin-guard.svelte.ts";
@@ -72,7 +72,16 @@ const server=await createServer({configFile:false,cacheDir:path.join(path.dirnam
     else next();
   })},resolveId(id){if(id==="/reader-proof.js")return id},load(id){if(id==="/reader-proof.js")return phase==="skip" || phase==="run" ? guard : reader}}]});
 try{
-  if(phase==="compile"){
+  if(phase==="guard"){
+    // The reader's guard on a published game.config.json (#459): the strict check, then the reader's own load
+    const raw=JSON.parse(await readFile(config,"utf8"));
+    const {assertGameConfiguration}=await server.ssrLoadModule("/shared/guards/game-config.ts");
+    assertGameConfiguration(structuredClone(raw));
+    const reader=await server.ssrLoadModule("/engine/src/content/game-config.ts");
+    const error=await reader.loadGameConfiguration({bundled:async()=>structuredClone(raw)});
+    if(error || reader.getSkippedFeatures().length)throw Error(JSON.stringify({error,skipped:reader.getSkippedFeatures()}));
+    console.log(JSON.stringify({guard:"pass",plugins:(raw.plugins??[]).map(p=>p.id)}));
+  }else if(phase==="compile"){
     const {transpilePlugin}=await server.ssrLoadModule("/editor/src/lib/plugins/compile.ts");
     for(const plugin of plugins){
       const result=await transpilePlugin(plugin.files[0].text,plugin.id);

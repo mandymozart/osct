@@ -432,6 +432,88 @@ class ProtectionTest(fixture.FactoryFixture):
         # The frozen edition stays served as published
         self.assertEqual(self.content(f"local/one/{published['build']}/game.config.json")[1],raw)
 
+    def compiled(self, book, ids):
+        """The saved sources as the editor's Publish compiles them (Node, the same transpilePlugin), with the stage's specs."""
+        plugins=[]
+        for id in ids:
+            saved=self.call("GET",f"{book}/plugins/{id}")["plugin"]
+            plugins.append({"id":id,"files":saved["files"],"api":"4.4","registrationRevision":saved["sourceRevision"]})
+        proof=self.root/f"compile-{book}.json"
+        proof.write_text(json.dumps(dict(origin=self.base,plugins=plugins)),encoding="utf8")
+        run=subprocess.run(["node",str(fixture.API.parents[1]/"scripts/test/factory-reader-proof.mjs"),"compile",str(proof)],capture_output=True,text=True,timeout=120)
+        self.assertEqual(run.returncode,0,run.stderr[-2500:])
+        plugins=json.loads(proof.read_bytes())["plugins"]
+        for p in plugins: p.pop("files")
+        return plugins
+
+    def reader_guard(self, book, build):
+        """The published game.config.json through the reader's strict guard and its load (#459)."""
+        status,raw=self.content(f"local/{book}/{build}/game.config.json")
+        self.assertEqual(status,200,raw[:300])
+        config=self.root/f"published-{book}.json"
+        config.write_bytes(raw)
+        proof=self.root/f"guard-{book}.json"
+        proof.write_text(json.dumps(dict(origin=self.base,plugins=[],config=str(config))),encoding="utf8")
+        run=subprocess.run(["node",str(fixture.API.parents[1]/"scripts/test/factory-reader-proof.mjs"),"guard",str(proof)],capture_output=True,text=True,timeout=120)
+        self.assertEqual(run.returncode,0,(run.stdout+run.stderr)[-2500:])
+        return json.loads(raw)
+
+    def test_builtin_typed_originals_never_executable_providers(self):
+        """#459 review finding 1: the factory's lfo and sampler originals only name the built-ins. Factory install → the
+        Publish dialog's prepare and compiled body (unmanaged, and managed with a built-in sampler in the graph) → the
+        published configuration passes the reader's guard."""
+        self.manifest.write_bytes(self.product_manifest)
+        scene=lambda logic:{"id":"stage","label":"Stage","surfaces":[{"id":"wall","widthMm":460,"heightMm":320,"place":dict.fromkeys(["x","y","z","rx","ry","rz"],0)}],"logic":logic}
+        for book in ("one","two"):
+            self.db.execute("UPDATE experiences SET title=?,experience_json=?,initial_scene='stage',content_schema=? WHERE id=?",(book,json.dumps({"id":book,"title":book}),fixture.CONTENT_SCHEMA,book))
+            self.db.execute("INSERT INTO scenes(experience_id,id,position,label,data_json) VALUES(?,'stage',0,'Stage',?)",(book,json.dumps(scene({"rules":[]}))))
+        self.db.commit()
+        # Book two: a visual-only project plugin, run once (a verified-empty record, #387), then the factory installed
+        visual="export const register = api => api.registerComponent('glow', {description: 'Glows.', params: {}}, () => ({}));"
+        saved=self.call("PUT","two/plugins/glow",{"source":visual})["plugin"]
+        self.call("PUT","two/plugins/glow/registration",{"sourceRevision":saved["sourceRevision"],"codeHash":hashlib.sha256(visual.encode()).hexdigest(),"soundModules":{}})
+        self.worker("two")
+        builtin={"rules":[],"sound":{"modules":{"bell":{"module":"sampler","values":{"volume":.5}},"wobble":{"module":"lfo"}},"links":[]}}
+        self.call("PUT","two/scenes/stage",{"logic":builtin})
+        prepared=self.call("GET","two/publish/prepare")
+        self.assertFalse(prepared["closure"]["managed"])
+        ids=[s["id"] for s in prepared["sources"]]
+        self.assertNotIn("lfo",ids)
+        self.assertNotIn("sampler",ids)
+        self.assertIn("glow",ids)
+        listed={p["id"]:p for p in self.call("GET","two/plugins")["plugins"]}
+        self.assertEqual((listed["glow"]["hasSoundRecord"],listed["glow"]["soundRecordCurrent"]),(False,True))
+        plugins=self.compiled("two",[i for i in ids if i!="glow"])
+        plugins.append({"id":"glow","api":"4.4","code":visual,"registered":{"components":{"glow":{"description":"Glows.","params":{}}}}})
+        # An older editor's body still names the two originals, unregistered (what the review's dialog sent): left out
+        for id in ("lfo","sampler"):
+            code=self.call("GET",f"two/plugins/{id}")["plugin"]["files"][0]["text"]
+            plugins.append({"id":id,"api":"4.4","code":code})
+        published=self.call("POST","two/publish",{"env":"local","plugins":plugins,"receipt":prepared["receipt"]})
+        config=self.reader_guard("two",published["build"])
+        carried=sorted(p["id"] for p in config["plugins"])
+        self.assertNotIn("lfo",carried)
+        self.assertNotIn("sampler",carried)
+        self.assertIn("glow",carried)
+        self.assertEqual(config["scenes"][0]["logic"]["sound"]["modules"]["bell"]["module"],"sampler")
+        # Book one (1.0.0 installed by setUp, updated): the factory Sama placed beside a built-in sampler – managed
+        self.worker(update=True)
+        logic=self.factory_scene()
+        logic["sound"]["modules"]["bell"]={"module":"sampler","values":{"volume":.5}}
+        self.call("PUT","one/scenes/stage",{"logic":logic})
+        prepared=self.call("GET","one/publish/prepare")
+        self.assertTrue(prepared["closure"]["managed"])
+        owners={p["owner"]["item"] for p in prepared["closure"]["providers"].values()}
+        self.assertEqual(owners,{"sama-voice","sama-drive","sama-filter","sama-delay","sama-reverb","sama-lfo"})
+        ids=[s["id"] for s in prepared["sources"]]
+        self.assertNotIn("sampler",ids)
+        self.assertNotIn("lfo",ids)
+        plugins=self.compiled("one",ids)
+        published=self.call("POST","one/publish",{"env":"local","plugins":plugins,"receipt":prepared["receipt"]})
+        config=self.reader_guard("one",published["build"])
+        self.assertEqual(sorted(p["id"] for p in config["plugins"]),sorted(ids))
+        self.assertEqual(config["scenes"][0]["logic"]["sound"]["modules"]["bell"]["module"],"sampler")
+
     def references(self, item):
         """FactoryDocuments::references, read through the disposable API copy."""
         script=("spl_autoload_register(function ($c) {require getenv('FACTORY_TEST_SRC') . \"/$c.php\";});"

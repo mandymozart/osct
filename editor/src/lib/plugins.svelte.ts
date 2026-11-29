@@ -16,6 +16,7 @@ import { nodeAt, withNode } from "./values";
 import { autosave } from "./autosave.svelte";
 import { verifiedRepair, type VerifiedRepair } from "@shared/plugins/repairs";
 import type { PluginSources, PluginTypeProblem } from "@shared/plugins/type-check";
+import { shadowsBuiltInSound } from "#lib/publish-plugins.js";
 
 /** A node made code whose new type has not built yet: it shows as it was until its plugin's code builds it (#199) */
 export interface PendingSwitch {
@@ -321,15 +322,17 @@ class Plugins {
   private async recordRun(experienceId: string, id: string, files: readonly PluginFile[], code: string, ran: Extract<RunResult, { ok: true }>): Promise<void> {
     const names = Object.keys(ran.soundModules ?? {});
     if (this.stateOf(id, files).state !== "saved") return;
-    // A saved run that drops the last sound type retires the Library's previous record.
-    if (!names.length && !this.stored.find(plugin => plugin.id === id)?.hasSoundRecord) return;
+    // A saved run that registers no sound is recorded too (verified empty, #387) – it also retires a previous record with
+    // sound types; only a run the server already recorded empty for these files is not sent again
+    const row = this.stored.find(plugin => plugin.id === id);
+    if (!names.length && row?.soundRecordCurrent && !row.hasSoundRecord) return;
     const saved = await this.readStored(experienceId, id);
     if (filesKey(saved.files) !== filesKey(files)) return;
     if (!saved.sourceRevision) throw new Error("The server cannot record sound Interfaces for these files.");
     const hash = await executableHash(code);
     const { usages } = await recordPluginSound(experienceId, id, saved.sourceRevision, hash, ran.soundModules ?? {});
     if (this.experienceId === experienceId) {
-      this.stored = this.stored.map(row => row.id === id ? { ...row, usages, soundModules: names, hasSoundRecord: names.length > 0 } : row);
+      this.stored = this.stored.map(row => row.id === id ? { ...row, usages, soundModules: names, hasSoundRecord: names.length > 0, soundRecordCurrent: true } : row);
     }
   }
 
@@ -378,7 +381,9 @@ class Plugins {
       let loaded = 0;
       /** The source the stage stopped answering at: the rest wait (the stage is likely still in it) */
       let stuck: string | null = null;
-      for (const { id, factoryCodeHash } of this.stored) {
+      for (const { id, factoryCodeHash, factory } of this.stored) {
+        // A factory original of a built-in type only names the built-in (#459): nothing to run
+        if (shadowsBuiltInSound(factory)) continue;
         if (stuck) {
           this.status.set(id, { state: "failed", error: `not loaded – the stage stopped answering at ${stuck}` });
           continue;
@@ -537,6 +542,7 @@ class Plugins {
         this.status.set(id, { state: "skipped", error: skipped });
         continue;
       }
+      if (shadowsBuiltInSound(this.stored.find(row => row.id === id)?.factory)) continue;
       const result = await buildPlugin(files, id);
       if ("error" in result) {
         this.status.set(id, { state: "failed", error: buildErrorText(result.error) });
@@ -679,7 +685,7 @@ class Plugins {
     const usages = this.stored.find(p => p.id === plugin.id)?.usages ?? 0;
     const summary: PluginSummary = {
       id: plugin.id, size: plugin.size, fileCount: plugin.files.length, origin: plugin.origin ?? null, usages, hasSoundRecord: plugin.hasSoundRecord,
-      updatedAt: plugin.updatedAt, updatedBy: plugin.updatedBy,
+      soundRecordCurrent: plugin.soundRecordCurrent, updatedAt: plugin.updatedAt, updatedBy: plugin.updatedBy,
     };
     this.stored = [...this.stored.filter(p => p.id !== plugin.id), summary].sort((a, b) => a.id.localeCompare(b.id));
     void library.refresh();
@@ -696,6 +702,11 @@ class Plugins {
     this.runError = null;
     this.logs = [];
     try {
+      const factory = this.stored.find(row => row.id === id)?.factory;
+      if (shadowsBuiltInSound(factory)) {
+        this.runError = { plugin: id, message: `${factory?.type} is built in – this factory original only names it, there is nothing to run`, line: null };
+        return false;
+      }
       const result = await buildPlugin(files, id);
       if ("error" in result) {
         this.runError = { ...result.error, plugin: id };
