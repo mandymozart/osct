@@ -4,7 +4,9 @@
 </script>
 
 <script lang="ts">
-  import { onDestroy, untrack } from "svelte";
+  import { onDestroy, untrack, type Snippet } from "svelte";
+  import Toggle from "#lib/components/Toggle.svelte";
+  import Segmented from "#lib/components/Segmented.svelte";
   import type { MixOut, MixStrip as StripModel, MixStripValues } from "#lib/logic/mix.js";
   import { MixMeters, type MeterTarget, type OpenMeter } from "#lib/logic/mix-meters.svelte.js";
   import MixStrip from "./MixStrip.svelte";
@@ -18,7 +20,7 @@
    * `onvalue`, `onout`, `onadd`. While shown it also reads, ten times a second, what the engine has now: whether each bus
    * is heard (the solo rule – a strip not heard dims) and where a wire has a driven gain (M12).
    */
-  let { strips, colours = {}, masterColour, levels, scope, experience, selected, values, editable, notice, ceiling, outputMode, open, probe, range, onselect, onenter, onvalue, onout, onadd, onoutput }: {
+  let { strips, colours = {}, masterColour, levels, scope, experience, selected, values, editable, notice, ceiling, outputMode, open, probe, range, map, onselect, onenter, onvalue, onout, onadd, onoutput }: {
     strips: StripModel[];
     /** Each strip's colour by bus key – its card's on the Logic canvas (`stripColour`) */
     colours?: Record<string, string | undefined>;
@@ -47,14 +49,40 @@
     onvalue: (strip: StripModel, key: "gain" | "mute" | "solo" | "pan", value: number | boolean | null) => void;
     onout: (strip: StripModel, choice: MixOut) => void;
     onadd: () => void;
+    /**
+     * The spatial map (#474), drawn by the panel (`MixMap`): a pane between the strips and Master behind the *Map* switch,
+     * the second tab in a narrow panel. Mounted only while it is in view – its pose reader lives and dies with it
+     */
+    map?: Snippet<[{ size: number; wide: boolean }]>;
   } = $props();
+
+  // ── The Map (#474): one setting per person, like the panel itself; a narrow panel (32rem or less) makes it a tab ──
+  const MAP_KEY = "osct-editor-mix-map";
+  let mapOn = $state(untrack(() => { try { return localStorage.getItem(MAP_KEY) === "1"; } catch { return false; } }));
+  const setMap = (next: boolean) => {
+    mapOn = next;
+    try { localStorage.setItem(MAP_KEY, next ? "1" : "0"); } catch { /* a private window: kept for this page only */ }
+  };
+  let section = $state<HTMLElement>();
+  let width = $state(0);
+  $effect(() => {
+    if (!section || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(([entry]) => (width = entry.contentRect.width));
+    observer.observe(section);
+    return () => observer.disconnect();
+  });
+  const rem = () => typeof document === "undefined" ? 16 : parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+  const narrow = $derived(width > 0 && width <= 32 * rem());
+  const showMap = $derived(!!map && mapOn);
+  /** The strips (and their meters) are off screen while a narrow panel shows its Map tab */
+  const stripsShown = $derived(!(narrow && showMap));
 
   const meters = new MixMeters((at, exp, frames) => open(at, exp, frames));
   const keyOf = (bus: string) => `${scope}|${bus}`;
   /** Master's meter is the scope's too: another scene closes it with the others and opens it again */
   const MASTER = $derived(`${scope}|master`);
   let hidden = $state(typeof document !== "undefined" && document.visibilityState === "hidden");
-  const targets = $derived<MeterTarget[]>(hidden ? [] : [
+  const targets = $derived<MeterTarget[]>(hidden || !stripsShown ? [] : [
     ...strips.map(strip => ({ key: keyOf(strip.bus), at: strip.bus, experience })),
     { key: MASTER, at: null, experience },
   ]);
@@ -67,7 +95,7 @@
   const PROBE_MS = 100;
   let now = $state.raw<Record<string, { heard?: boolean; live?: number }>>({});
   $effect(() => {
-    if (hidden) return;
+    if (hidden || !stripsShown) return;
     const read = () => {
       const next: Record<string, { heard?: boolean; live?: number }> = {};
       for (const strip of strips) next[strip.bus] = probe(strip.bus, experience, !!values[strip.bus]?.driven);
@@ -100,7 +128,7 @@
 
 <svelte:document onvisibilitychange={() => (hidden = document.visibilityState === "hidden")} />
 
-<section class="mix" aria-label="Mix">
+<section class="mix" aria-label="Mix" bind:this={section}>
   <div class="head">
     <nav class="levels" aria-label="Mix levels" data-help-name="Mix levels"
       data-help="The Mix's open level and the ones above it: the experience, a group of scenes, a scene, and the sound groups entered. A tab opens its level in the Mix – and in Logic while the Logic panel is open (the two follow each other). A group strip's › enters the group.">
@@ -113,13 +141,24 @@
       {/each}
     </nav>
     <span class="space"></span>
-    {#if !empty}
+    {#if map}
+      {#if narrow}
+        <Segmented options={["strips", "map"] as const} value={showMap ? "map" : "strips"} labels={{ strips: "Strips", map: "Map" }} label="Mix view"
+          onchange={view => setMap(view === "map")} />
+      {:else}
+        <span class="switch-row" data-help-name="Map"
+          data-help="Shows the spatial map beside the strips: the open scene's spatial sources seen from above, the listener (the stage's camera) in the middle. Read-only – a dot selects its Spatial Source."><span class="small muted">Map</span><Toggle
+          on={showMap} label="Map" onchange={setMap} /></span>
+      {/if}
+    {/if}
+    {#if !empty && stripsShown}
       <button type="button" class="add" disabled={!editable} onclick={onadd} data-help-name="+ Bus"
         data-help="Adds a bus to this level, wired to the level's end (the group's own bus, the scene's bus, or Master on the experience), and selects it. Wire sounds into it on the canvas.">+ Bus</button>
     {/if}
   </div>
   {#if notice}<p class="notice small muted" role="status">{notice}</p>{/if}
-  <div class="strips" bind:this={scroller} onscroll={edges}>
+  {#if stripsShown}
+  <div class="strips" bind:this={scroller} onscroll={edges} style:--pinned={showMap ? "calc(6.5rem + 224px)" : undefined}>
     <i class="fade left" class:on={fade.left} aria-hidden="true"></i>
     {#each strips as strip (strip.bus)}
       {@const v = values[strip.bus]}
@@ -140,8 +179,20 @@
       {/if}
     </div>
     <i class="fade right" class:on={fade.right} aria-hidden="true"></i>
+    {#if showMap && map}
+      <aside class="mappane" aria-label="Spatial map">
+        <div class="mh"><b>Map</b><span class="small muted">{outputMode === "headphones" ? "Headphones" : "Speakers"}</span></div>
+        {@render map({ size: 224, wide: false })}
+      </aside>
+    {/if}
     <MixStrip label="Master" master colour={masterColour} selectable={false} reading={meters.readings[MASTER]} {ceiling} {outputMode} {onoutput} onclear={() => meters.clear(MASTER)} />
   </div>
+  {:else if map}
+    <div class="maptab" aria-label="Spatial map" role="region">
+      <div class="mh"><b>Map</b><span class="small muted">{outputMode === "headphones" ? "Headphones" : "Speakers"} · from the stage's camera</span></div>
+      {@render map({ size: Math.max(200, Math.min(320, Math.floor(width) - 16)), wide: false })}
+    </div>
+  {/if}
 </section>
 
 <style>
@@ -160,12 +211,20 @@
   .fade.on { opacity: 1; }
   .fade.left { left: 0; margin-right: -1rem; background: linear-gradient(90deg, var(--surface), transparent); }
   /* just left of the pinned Master (6.5rem) */
-  .fade.right { right: 6.5rem; margin-left: -1rem; background: linear-gradient(270deg, var(--surface), transparent); }
+  .fade.right { right: var(--pinned, 6.5rem); margin-left: -1rem; background: linear-gradient(270deg, var(--surface), transparent); }
   @media (prefers-reduced-motion: reduce) { .fade { transition: none; } }
   .gap { flex: 1; min-width: .75rem; display: flex; align-items: center; justify-content: center; padding: .5rem; }
   .empty { display: flex; flex-direction: column; align-items: center; gap: .625rem; text-align: center; }
   .empty p { margin: 0; }
   .space { flex: 1; }
+  .switch-row { display: inline-flex; align-items: center; gap: .25rem; }
+  /* the Map pane: pinned left of Master like it, the strips scroll under it (design M15) */
+  .mappane { flex: none; width: 224px; position: sticky; right: 6.5rem; z-index: 5; align-self: stretch; display: flex; flex-direction: column;
+    background: var(--surface); border-left: 1px solid var(--line); overflow-y: auto; }
+  .mh { height: 1.5rem; flex: none; display: flex; align-items: center; gap: .375rem; padding: 0 .5rem; background: var(--surface-head); border-bottom: 1px solid var(--line); white-space: nowrap; }
+  .mh b { font-weight: 600; }
+  .maptab { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; }
+  .maptab :global(.map) { align-items: stretch; }
   .add { height: 1.25rem; padding: 0 .5rem; border: 0; background: none; color: var(--muted); font: inherit; cursor: pointer; white-space: nowrap; }
   .empty .add { height: 1.75rem; padding: 0 .625rem; background: var(--control-background); color: var(--text); }
   @media (hover: hover) { .add:not(:disabled):hover { color: var(--text); background: var(--hover-background); } }

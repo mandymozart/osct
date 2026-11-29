@@ -85,7 +85,27 @@ export interface SpatialSourcePose {
   /** "content": a placed Spatial Source (#458); "host": the host's opt-in renderer (the Claw proof) */
   readonly origin: "content" | "host";
   readonly widthMetres: number;
-  readonly relative: { readonly positionMetres: readonly [number, number, number]; readonly distanceMetres: number; readonly bearingRadians: number } | null;
+  /** The target it is placed on, and the path of the node whose place it is (the Spatial Source group; a host's: the sampler) */
+  readonly target: string;
+  readonly sourcePath: readonly number[];
+  /**
+   * `axisRadians`: where the source's own X axis (its Width's L → R) points seen from above, 0 to the listener's right,
+   * positive towards the front
+   */
+  readonly relative: {
+    readonly positionMetres: readonly [number, number, number]; readonly distanceMetres: number; readonly bearingRadians: number;
+    readonly axisRadians: number;
+  } | null;
+  /**
+   * While `relative` is null: where the draft places it on its target, in target widths (`x` right, `y` towards the top
+   * of the page, `z` out of it) and its X axis seen from above the page (0 to the right, positive towards the top); null
+   * when the object is not built
+   */
+  readonly authored: {
+    readonly positionTargetWidths: readonly [number, number, number]; readonly axisRadians: number;
+    /** How many metres one target width is on the stage (the target's scale): the Width drawn to the same scale */
+    readonly metresPerTargetWidth: number;
+  } | null;
 }
 
 function worldPose(object: Object3D): SpatialAudioPose {
@@ -657,18 +677,39 @@ export class SceneSound {
    */
   readonly spatialPoses = (): SpatialSourcePose[] => this.spatialNodes().map(({ node, origin }) => {
     const poses = origin === "host" ? this.hostedPoses(node) : this.contentPoses(node.address)?.poses ?? null;
-    const widthMetres = origin === "content" ? spatialSourceOf(node.data)?.settings.widthMetres ?? 0 : 0;
-    if (!poses) return { address: node.address, origin, widthMetres, relative: null };
+    const marker = origin === "content" ? spatialSourceOf(node.data) : undefined;
+    const widthMetres = marker?.settings.widthMetres ?? 0;
+    const nodePath = node.path ? node.path.split(".").map(Number) : [];
+    const sourcePath = marker ? [...nodePath, marker.index] : nodePath;
+    const base = { address: node.address, origin, widthMetres, target: node.target, sourcePath };
+    if (!poses) return { ...base, relative: null, authored: this.authoredPose(node.target, sourcePath) };
     const { source, listener } = poses;
-    const position = new Vector3(...source.positionMetres).sub(new Vector3(...listener.positionMetres))
-      .applyQuaternion(new Quaternion(...listener.orientation).invert());
-    return { address: node.address, origin, widthMetres, relative: {
+    const toListener = new Quaternion(...listener.orientation).invert();
+    const position = new Vector3(...source.positionMetres).sub(new Vector3(...listener.positionMetres)).applyQuaternion(toListener);
+    const axis = new Vector3(1, 0, 0).applyQuaternion(new Quaternion(...source.orientation)).applyQuaternion(toListener);
+    return { ...base, authored: null, relative: {
       positionMetres: [position.x, position.y, position.z],
       distanceMetres: position.length(),
       // 0 straight ahead, positive to the right (clockwise seen from above)
       bearingRadians: Math.atan2(position.x, -position.z),
+      axisRadians: Math.atan2(-axis.z, axis.x),
     } };
   });
+
+  /** The draft's place of a source on its target (the map's fallback without a live pose): read from the built objects */
+  private authoredPose(target: string, path: readonly number[]): SpatialSourcePose["authored"] {
+    const root = this.objectAt(target, "");
+    const object = path.length ? this.objectAt(target, path.join(".")) : root;
+    if (!root || !object) return null;
+    const pose = worldPose(object);
+    root.updateWorldMatrix(true, false);
+    const position = root.worldToLocal(new Vector3(...pose.positionMetres));
+    const rootOrientation = new Quaternion(), rootScale = new Vector3();
+    root.matrixWorld.decompose(new Vector3(), rootOrientation, rootScale);
+    const axis = new Vector3(1, 0, 0).applyQuaternion(new Quaternion(...pose.orientation)).applyQuaternion(rootOrientation.invert());
+    return { positionTargetWidths: [position.x, position.y, position.z], axisRadians: Math.atan2(axis.y, axis.x),
+      metresPerTargetWidth: Math.abs(rootScale.x) || 1 };
+  }
 
   /** The renderer's distance model (#474: the map's rings and loss) – fixed constants, the same for every source */
   readonly spatialDistanceModel = () => CLAW_DISTANCE_MODEL;

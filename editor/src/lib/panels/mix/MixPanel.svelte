@@ -20,6 +20,9 @@
   import { OUTPUT } from "#lib/logic/output.js";
   import { getPreview, subscribePreview } from "#lib/stage/preview.js";
   import MixTray, { type MixLevel } from "./MixTray.svelte";
+  import MixMap from "./MixMap.svelte";
+  import { isSoundSource, sourceRoute, type MapSource } from "#lib/logic/mix-map.js";
+  import type { SpatialSourcePose } from "@engine/scene/scene-sound";
 
   /**
    * The **Mix** panel (#435 slice 4 – M2 changed, Tilman 2026-11-29: *"i always considered the mixer its own panel"* /
@@ -177,6 +180,37 @@
     selection.selectSound(strip.select, soundScene());
     onpick?.();
   };
+  // ── The spatial map (#474): the stage's open scene, whatever level the strips show ──
+  const sceneLevel = $derived<Context>({ level: "scene", scene: sceneId });
+  const sceneProjected = $derived.by(() => { void soundPlugins.version; return project(logic, sceneLevel); });
+  const sceneFlow = $derived(flowOf(sceneProjected, logic.scenes.find(s => s.id === sceneId)?.canvas));
+  const sceneSound = $derived(logic.scenes.find(item => item.id === sceneId)?.sound);
+  const sourceName = (address: string) => sceneProjected.nodes.find(node => node.soundAddress === address)?.label ?? address;
+  const describeSource = (address: string): Omit<MapSource, "number" | "address" | "pose"> => ({
+    name: sourceName(address), route: sourceRoute(sceneSound, address), colour: stripColour(sceneFlow.boxes, address),
+  });
+  /** Sources not placed in the room: every module that makes sound and is not rendered spatially */
+  const directSources = $derived.by((): Omit<MapSource, "number">[] => {
+    const spatial = new Set(spatialSources);
+    return sceneProjected.nodes.flatMap(node => node.soundAddress && !spatial.has(node.soundAddress) && isSoundSource(node.soundModule?.module)
+      ? [{ address: node.soundAddress, ...describeSource(node.soundAddress) }] : []);
+  });
+  const samplerPath = (address: string) => {
+    const at = address.indexOf("/");
+    return at < 0 ? [] : address.slice(at + 1).split(".").map(Number);
+  };
+  /** A source is selected as its Spatial Source, its sampler node, or its card (Logic, the strips' sound selection) */
+  const chosenSource = (pose: SpatialSourcePose): boolean => {
+    if (selection.sound) return selection.sound.scene === sceneId && selection.sound.at === pose.address;
+    if (selection.target !== pose.target || selection.onTarget) return false;
+    const path = selection.node.join(".");
+    return path === pose.sourcePath.join(".") || path === samplerPath(pose.address).join(".");
+  };
+  const pickSource = (pose: SpatialSourcePose) => {
+    selection.selectNode(pose.target, [...pose.sourcePath]);
+    onpick?.();
+  };
+
   /** The meters' scope: the open scene's graph or the experience's – another one closes every meter of the last */
   const scope = $derived(soundScene() ?? "experience");
 </script>
@@ -185,4 +219,11 @@
   {probe} range={(bus, gain) => rangeFor(bus, "gain", gain)} onvalue={setValue} onout={setOut} onadd={add}
   ceiling={masterCeiling(logic.sound, soundScene() ? soundData() : undefined)} {outputMode} onoutput={() => move({ level: "experience" }, OUTPUT)}
   open={(at, experience, frames) => stage ? stage.soundMeter(at, experience, frames) : Promise.resolve(undefined)}
-  onselect={select} onenter={group => move(context, group)} />
+  onselect={select} onenter={group => move(context, group)}>
+  {#snippet map({ size, wide })}
+    {#key sceneId}
+      <MixMap {size} {wide} read={() => stage?.soundSpatialPoses?.() ?? []} model={stage?.soundSpatialDistanceModel?.() ?? null}
+        describe={describeSource} direct={directSources} {outputMode} chosen={chosenSource} onselect={pickSource} />
+    {/key}
+  {/snippet}
+</MixTray>

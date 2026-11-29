@@ -854,6 +854,33 @@ hidden or shrunk by it. It is a view of the `bus` modules of its open level and 
 - A new bus gets a stable `id` when it is made (schema 6.18); renaming it keeps the id, and the preview and the reader
   address the bus by it.
 
+**The Map** (#474, design M15 – `agents/design/mix-face.html#map`): the *Map* switch in the Mix head (kept per person)
+shows a read-only pane between the strips and Master – the open scene's spatial mix seen from above
+(`panels/mix/MixMap.svelte`, geometry in `logic/mix-map.ts`). In a panel of 32rem or less it is the second tab beside
+*Strips*; the strips and their meters stop while the Map tab is in front.
+
+- **The listener** sits in the middle facing up, with its view wedge – in the editor it is the stage's orbit camera, so
+  turning or moving the camera moves every dot. The rings are 0.25, 0.5 and 1 m (doubled outwards while a source lies
+  further), each labelled with the level the renderer's distance law leaves there (`soundSpatialDistanceModel()`:
+  inverse, 0 dB inside 0.25 m, −6 dB per doubling).
+- **Each spatial source** is a numbered dot at its bearing and ground distance (`soundSpatialPoses()`), its distance and
+  loss and the bus it reaches first beside it. Its Width is the line between its L and R emitters (along the source's
+  own X axis) and the arc that width takes up for the listener. The number is the identity (it also numbers the rows
+  below); the dot's ring takes its card's colour (`stripColour` → `boxColour`, the node type's), never a bus colour. A
+  dashed bearing line (the reference-line style) joins it to the listener.
+- **Lists**: *direct – not placed in the room* (every source the scene does not render spatially, with the bus it feeds)
+  and *spatial – no place right now* (a spatial source whose target is not found). With no live pose at all (every
+  target lost) the map draws the draft's places around the target instead, marked as authored.
+- **Speakers** (the preview's output setting) greys the back half: the renderer pans left–right only, behind sounds as in
+  front. Headphones draws it plain.
+- **Selection both ways**: a click on a dot (or Enter on a focused one – the dots are in tab order, each named with its
+  distance) selects that Spatial Source; the Inspector shows its Width, the stage and the Tree select it, and Logic marks
+  the sampler's card. Selecting the source, its sampler or its card elsewhere rings the dot.
+- **Reading**: the map's own pose reader (`logic/mix-map-reader.svelte.ts`) reads the poses once per animation frame
+  while the map is on screen, and redraws only when something moved (1 mm, 0.1°). The Map switched off, the Strips tab,
+  the panel closed or folded, a hidden page or another scene stop it; nothing polls afterwards. The poses are pure reads
+  of the stage's objects, so drawing has no effect on the sound.
+
 The strips edit the graph (slice 2). Every control writes the bus module through Logic's own path (`logicEdit.setSound`,
 the same as a knob on the card): the preview tunes the bus at once, the draft saves a moment after the last change (one
 save for a whole drag), and Undo, the History and the reader see an ordinary graph edit. The Mix keeps no second state.

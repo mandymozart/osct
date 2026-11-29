@@ -545,6 +545,10 @@ export class Stage {
     return this.core.soundSpatialPoses();
   }
 
+  soundSpatialDistanceModel() {
+    return this.core.soundSpatialDistanceModel();
+  }
+
   /** Empty the timeline (variables and progress stay) */
   clearEvents(): void {
     this.core.clearEvents();

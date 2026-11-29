@@ -209,6 +209,11 @@ it("renders a placed Spatial Source at its group's pose with its Width and the e
     expect(pose.widthMetres).toBe(.2);
     expect(pose.relative!.positionMetres.map(v => +v.toFixed(6))).toEqual([1.25, 2, -1]);
     expect(pose.relative!.bearingRadians).toBeCloseTo(Math.atan2(1.25, 1));
+    // the Width's axis points to the listener's right; the place on the target is the Spatial Source group
+    expect(pose.relative!.axisRadians).toBeCloseTo(0);
+    expect(pose.target).toBe("screen");
+    expect(pose.sourcePath).toEqual([2, 0]);
+    expect(pose.authored).toBeNull();
     expect(sound.spatialDistanceModel()).toEqual({ model: "inverse", refDistanceMetres: .25, rolloff: 1, fadeSeconds: .05 });
 
     // A Width edit tunes the playing renderer; the output mode is the experience's, never the source's
@@ -227,6 +232,10 @@ it("renders a placed Spatial Source at its group's pose with its Width and the e
     found.clear();
     expect(route.readPoses()).toBeNull();
     expect(sound.spatialPoses()[0].relative).toBeNull();
+    // no live pose: the draft's place on the target (target widths) – the group's offset, its X axis to the right
+    const authored = sound.spatialPoses()[0].authored!;
+    expect(authored.positionTargetWidths.map(v => +v.toFixed(6))).toEqual([.5, 0, 0]);
+    expect(authored.axisRadians).toBeCloseTo(0);
     sound.closeScene();
     expect(dispose).toHaveBeenCalledOnce();
   } finally {

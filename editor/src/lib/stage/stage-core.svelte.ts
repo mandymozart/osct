@@ -1,5 +1,7 @@
 import type { PeakMeter } from "@engine/audio/peak-meter";
 import type { SpatialSourcePose } from "@engine/scene/scene-sound";
+import type { CLAW_DISTANCE_MODEL } from "@engine/audio/claw-spatial-audio";
+type SpatialDistanceModel = typeof CLAW_DISTANCE_MODEL;
 import type { SoundData } from "@shared/types/sound";
 import { asset } from "$app/paths";
 import type { AssetPath } from "$app/types";
@@ -1149,6 +1151,11 @@ export class StageCore {
   /** Each spatial source's pose relative to the stage's orbit camera, read on demand (#474) */
   soundSpatialPoses(): SpatialSourcePose[] {
     return this.arScene.inspect()?.soundSpatialPoses?.() ?? [];
+  }
+
+  /** The spatial renderer's distance model (#474: the map's rings), null while no scene is open */
+  soundSpatialDistanceModel(): SpatialDistanceModel | null {
+    return this.arScene.inspect()?.soundSpatialDistanceModel?.() ?? null;
   }
 
   /** Milliseconds since the scene on the stage opened (or the game was reset) – the timeline's clock */
