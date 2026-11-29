@@ -1,5 +1,17 @@
 # Handoff – where the OSCT orchestrator left off
 
+## #373 Claude orchestrator checkpoint · 2026-11-29 (evening)
+
+Orchestrator: Claude session "#373 Epic: Orchestrator" (Opus; models.json says Sonnet – start the next one on Sonnet). Workers were Agent-tool subagents (opus/fable), one build worker at a time; MariaDB run by the orchestrator per candidate (logs `%LOCALAPPDATA%/osct-workflow/373-mariadb/`). Queue kept by hand in `%LOCALAPPDATA%/osct-workflow/373-cue.db` (cue.py; the Claude adapter does not exist yet).
+
+**Release candidate:** `origin/feature/373-release-candidate` (worktree `osct-373-rc`), app version still 6.28.5, content schema **7.0 (MAJOR, unreleased)**, plugin API 4.6. Lineage: integration a60009c6 → Library #430–#432/#459 → #472 → Mix #435 (own panel) → #458 → #446 → #474 → review fixes 828b3081 → round 7 (develop 2b99974b, #436, #437 with strict FLAC on the upload host, #441, #442) 9d9e1f98 → #452 25cf3e09 → #439 (running at this checkpoint).
+**Reviews:** combined independent build review on eabd3e00 FAILED with 6 findings (#373 comment 7260273800); all fixed at 828b3081; focused recheck **PASS** (#373 comment 7260946419). Items added after 828b3081 (round 7, #452, #439, and what follows) need the second review.
+**Owner decisions today** are in `agents/MEMORY.md` (2026-11-29 entries): no per-preset lanes, tweens after Tokyo (#473), binaural later, 7.0 MAJOR, Mix = option A as its own panel, Ableton triangle fader on the meter, TotalMix balance, lettered M/S, strip colour = node colour via one function, one experience-wide output mode, Headphones = listener setting.
+
+**Still to do, in order:** #444/#445 Assign persistence and reader timing · #440 (audio-rate LFO contract) · #443 haptics (cold proof needs #428 parts) · #438 (new work: per-request sampler queue, quality reselection vs #450, direct stop, authority token – the 20 cases on test/438-sampler-integration) · #475 all-or-none batch (strong reasoning) · #476 publish-dialog race · second independent review → fixes → one recheck → merge into develop with the version bump (MAJOR content schema → MINOR app bump per RULES #23?) → close passed tickets with comments (+ close lap tickets #379–#386 after checking) → #387.
+**#387 inventory (read-only):** `%LOCALAPPDATA%/osct-workflow/387-inventory/inventory.md`. Staging 6.27.1, two books (osct, demo) at 6.0, no sound content; Migration7 dry run only relabels. Blocker for OSCT's publish: Kévin's `osct/blowup` index.ts:47 (`params.keep3D !== "false"`). Staging dump kept at `server/db-dumps/staging-20261129-172946-387.sql` (real accounts, git-ignored) until the migration is verified.
+**Waiting for Tilman:** the five migration questions (freeze window with Kévin/Rudy and the blowup fix; factory bundle on staging's books; numbering – applied as recommended; republish both books after deploy; dump retention); the #437 FLAC staging test after deploy; devices (S22, iPhone).
+
 **Current takeover, 28 November 2026.** Codex is parked. Start with the [Claude handoff for epic #373](373-claude-handoff.md) for the pushed feature branches, confirmed checks and next assignments.
 
 A fresh orchestrator session starts here (`C:\Development\ORCHESTRATION.md` §1, "Fresh sessions"). The previous one
