@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import sqlite3
 import subprocess
@@ -11,6 +12,9 @@ import tempfile
 import unittest
 
 API = Path(__file__).resolve().parents[1] / "api"
+# Rows inserted here sit behind the migrations (Db::pdo() ran them at init): they carry the schema the editor reads now
+# (`Editor::CONTENT_SCHEMA`), as Migration7 leaves every stored 6.x experience (#435).
+CONTENT_SCHEMA = re.search(r"CONTENT_SCHEMA = '([0-9]+\.[0-9]+)'", (API / "src/Editor.php").read_text(encoding="utf-8")).group(1)
 WORKER = """
 spl_autoload_register(function ($class) {require getenv('FACTORY_TEST_SRC') . "/$class.php";});
 if ($argv[1] === 'init') { Db::pdo(); exit; }
@@ -41,7 +45,7 @@ class FactoryFixture(unittest.TestCase):
             self.db.execute("INSERT INTO user_roles(user_id,role_id,granted_at) VALUES(?,2,CURRENT_TIMESTAMP)", (actor,))
             self.db.execute("INSERT INTO sessions(id,user_id,token_hash,created_at,last_used_at) VALUES(?,?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)", (actor,actor,hashlib.sha256(("test-session-factory-install-"+actor).encode()).hexdigest()))
         for book in ("one", "two"):
-            self.db.execute("INSERT INTO experiences(id,title,experience_json,initial_scene,files_json,content_schema,created_at,updated_at) VALUES(?,?,'{}','','[]','6.6',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)", (book,book))
+            self.db.execute("INSERT INTO experiences(id,title,experience_json,initial_scene,files_json,content_schema,created_at,updated_at) VALUES(?,?,'{}','','[]',?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)", (book,book,CONTENT_SCHEMA))
         self.db.commit()
         self.manifest = self.src / "factory/osct/manifest.json"
         self.product_manifest = self.manifest.read_bytes()
