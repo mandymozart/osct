@@ -166,7 +166,7 @@
   const spatialSources = $derived.by(() => {
     void stage?.status;
     void stage?.sceneId;
-    return stage ? stage.soundSpatialSources() : [];
+    return stage?.soundSpatialSources?.() ?? [];
   });
   const projected = $derived.by(() => { void soundPlugins.version; return project(logic, context); });
   const rangeFor = $derived(soundRanges(soundData(), Object.fromEntries(projected.nodes.flatMap(node =>
@@ -1270,7 +1270,7 @@
   {/if}
   {#if mixOn}
     <MixTray {strips} levels={mixLevels} scope={soundScene() ?? "experience"} experience={!soundScene()} selected={mixSelected} gains={mixGains}
-      ceiling={masterCeiling(logic.sound, soundScene() ? soundData() : undefined)} outputMode={stage?.soundOutputMode() ?? "speakers"}
+      ceiling={masterCeiling(logic.sound, soundScene() ? soundData() : undefined)} outputMode={stage?.soundOutputMode?.() ?? "speakers"}
       open={(at, experience, frames) => stage ? stage.soundMeter(at, experience, frames) : Promise.resolve(undefined)}
       onselect={selectStrip} onenter={group => (inside = group)} />
   {/if}

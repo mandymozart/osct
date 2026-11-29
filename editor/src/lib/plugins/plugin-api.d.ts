@@ -676,6 +676,12 @@ type SoundProviderRef = {
 	id: string;
 };
 interface SoundModuleData {
+	/**
+	 * A `bus` module's stable identity (schema 6.18, #435, reserved with #387): written once when the bus is made, kept when
+	 * the module's key (its name) changes, never reused. The host addresses the bus by it (`soundBusIdentities`); a bus
+	 * without one is addressed by its key, as before.
+	 */
+	id?: string;
 	src?: string;
 	module: string;
 	providerRef?: SoundProviderRef;
