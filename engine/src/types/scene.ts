@@ -1,3 +1,4 @@
+import type { PeakMeter } from "../audio/peak-meter";
 import type { Camera, Object3D, Scene } from "three";
 import type { EntityData, PassData } from "./content";
 import type { ArError } from "./errors";
@@ -81,6 +82,16 @@ export interface SceneInspection {
   unlockSound?(): Promise<void>;
   fireSound?(at: string, item: string, experience?: boolean): Promise<void>;
   soundValue?(at: string, item: string, experience?: boolean, samples?: Float32Array<ArrayBuffer>): number | undefined;
+  /**
+   * A peak meter (#435, the Mix): on the bus at `at` of the scene's (or the experience's) graph, after its fader, or with
+   * `at` null on the output after the limiter. Undefined while that graph is not built (sound locked, no such bus); a graph
+   * rebuilt closes it (its `read` then gives undefined).
+   */
+  soundMeter?(at: string | null, experience: boolean, windowFrames: number): Promise<PeakMeter | undefined>;
+  /** The placed sources of the open scene the host renders spatially */
+  soundSpatialSources?(): string[];
+  /** The output setting the preview renders with */
+  soundOutputMode?(): "speakers" | "headphones";
   /** The timeline of a model node (its clips), null for other nodes or before it is built */
   nodeTimeline(targetId: string, path: number[]): NodeTimeline | null;
 }

@@ -834,6 +834,9 @@ export class ArScene implements IArScene {
       unlockSound: () => this.sound.unlockSound(),
       fireSound: this.sound.fire,
       soundValue: this.sound.read,
+      soundMeter: this.sound.meter,
+      soundSpatialSources: () => this.sound.spatialSources(),
+      soundOutputMode: this.sound.outputMode,
     };
   }
 

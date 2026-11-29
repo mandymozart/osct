@@ -816,6 +816,34 @@ grouping as in the SCUTOONS deck, with the deck's node styles and colouring):
   (`logicEdit.setCanvas`), so History lists it and Undo takes it back. A box's right-click menu has *Fold to its head*,
   *Group this box* (or the selection), *Add note* and, while it is pinned, *Tidy the level*.
 
+#### The Mix (#435, slice 1)
+
+The **Mix** switch in Logic's bar opens a tray under the canvas (kept in this browser, `osct-editor-logic-mix`). It is a
+view of the `bus` modules of the open Logic level and keeps nothing of its own (`logic/mix.ts`, `panels/mix/`):
+
+- **One strip per bus** in the canvas's order, left to right; a group with a bus of its own is one strip (its name opens
+  the group, *group* beside it); the level's own bus comes last – the scene's bus as *Scene*, inside a group the group's
+  own bus (*bus*). **Master** stays pinned at the right for any number of buses; the strips scroll sideways. A level
+  without buses shows *No buses. All sound goes direct to Master.*
+- **The head's tabs** are Logic's levels and the groups entered; a tab moves Logic there, so the Mix always shows the
+  level Logic shows.
+- **The meter** is the SCUTOONS deck's (`engine/src/audio/meters.ts`, the constants of `deck/core/src/meters.rs`): −48 to
+  +3 dB, linear in dB, measured after the bus's fader (on Master: L and R after the limiter, the ceiling as a dashed line),
+  green below −12, amber to −3, red above, silence at the floor. A peak line falls back by 63 % in 0.25 s. **max** is the
+  highest level since it was cleared; it turns red once above 0 dBFS and the lamp above the meter lights; a click clears
+  it and nothing else. *gain* shows the bus's gain in dB (gain 0.5 is −6.0 dB); it is set on the card or in the Inspector.
+- **3D**: a bus that a placed source with a spatial route runs into first (directly, through effects or a group) shows *3D*
+  on its head, and the source's card shows it too, with the hint *Spatial sources are placed by the scene*. The Mix has
+  no pan control. Master shows the preview's output setting, *Headphones* or *Speaker*, read-only.
+- **Selection** is Logic's: a click on a strip selects its card (`selection.selectSound`), a card selected on the canvas
+  or elsewhere marks its strip, and the Inspector shows that module.
+- **One meter reader**, owned by the visible tray (`logic/mix-meters.svelte.ts`): a peak meter per strip through the
+  stage (`observeBusPeaks`, `observeOutputPeaks`), read once per frame. The meters tap the buses without a destination, so
+  the sound is the same with the tray open or closed. Closing the tray, hiding Logic or a hidden page closes them all and
+  nothing polls afterwards; a graph rebuilt (an edit, another scene) closes its own, and the tray opens them again.
+- A new bus gets a stable `id` when it is made (schema 6.18); renaming it keeps the id, and the preview and the reader
+  address the bus by it. The fader, Mute, Solo, *out* and *+ Bus* come with slice 2.
+
 ### The experience search
 
 The top bar's search (#237, `ExperienceSearch.svelte`, the logic in `experience-search.ts`) finds in the whole experience while an experience is

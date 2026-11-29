@@ -175,6 +175,9 @@
       <span class="kind-icon"><Icon name={icon as never} /></span>
     {/if}
     <span class="label">{label}</span>
+    {#if node?.spatial}
+      <span class="s3d" title="Spatial sources are placed by the scene" data-help-name="3D" data-help="Spatial sources are placed by the scene: this source has a spatial route, so the preview places it from the target's and the listener's poses. The Mix marks the bus it runs into.">3D</span>
+    {/if}
     {#if data.live?.value !== undefined}
       <span class="live-value" title="its new value">= {data.live.value}</span>
     {:else}
@@ -284,6 +287,7 @@
   .kind-icon { flex: none; display: grid; place-items: center; color: var(--kind); font-size: .8125rem; }
   .preview { flex: none; width: 1.25rem; height: 1.25rem; object-fit: cover; border-radius: .2rem; background: var(--surface); }
   .label { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .s3d { flex: none; font: 600 .5625rem/1 var(--font); padding: 2px 3px; border: 1px solid var(--muted); color: var(--text); letter-spacing: .02em; cursor: help; }
   .word { flex: none; max-width: 40%; font-size: .625rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   /* A pin's label: small, the text at 80 %; hidden when zoomed out (the deck's 0.55) */
   .pin-label {

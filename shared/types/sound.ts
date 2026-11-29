@@ -81,6 +81,12 @@ export function isSoundProviderRef(value: unknown): value is SoundProviderRef {
 }
 
 export interface SoundModuleData {
+  /**
+   * A `bus` module's stable identity (schema 6.18, #435, reserved with #387): written once when the bus is made, kept when
+   * the module's key (its name) changes, never reused. The host addresses the bus by it (`soundBusIdentities`); a bus
+   * without one is addressed by its key, as before.
+   */
+  id?: string;
   src?: string;
   module: string;
   providerRef?: SoundProviderRef;
@@ -254,9 +260,30 @@ const vector = (value: unknown): boolean => Array.isArray(value) && value.length
 const itemSpec = (spec: SoundModuleSpec | undefined, item: string): InterfaceItem | undefined =>
   spec && Object.prototype.hasOwnProperty.call(spec.interface, item) ? spec.interface[item] : undefined;
 
+/** A bus id: a letter, then up to 63 letters, digits, `_` or `-` (`newBusId` writes `bus-` and 12 random characters). */
+export const BUS_ID_PATTERN = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
+
+/** A fresh bus identity: never derived from the module's name, so a namesake gets its own. */
+export function newBusId(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(12));
+  return "bus-" + Array.from(bytes, byte => "abcdefghijklmnopqrstuvwxyz0123456789"[byte % 36]).join("");
+}
+
+/** The authored identities of a graph's buses by module key (`SoundOptions.busIdentities`); a bus without an id is left out. */
+export function soundBusIdentities(sound: SoundData | undefined): Map<string, string> {
+  const identities = new Map<string, string>();
+  for (const [key, module] of Object.entries(sound?.modules ?? {})) {
+    if (module.module === "bus" && typeof module.id === "string" && BUS_ID_PATTERN.test(module.id)) identities.set(key, module.id);
+  }
+  return identities;
+}
+
 export function soundModuleProblems(value: unknown, at: string, meshes?: ReadonlySet<string>): string[] {
   if (!isObject(value) || !text(value.module)) return [`${at}.module: expected a module type`];
   const problems: string[] = [];
+  if (value.id !== undefined && (value.module !== "bus" || typeof value.id !== "string" || !BUS_ID_PATTERN.test(value.id))) {
+    problems.push(`${at}.id: expected a bus identity (a bus module only)`);
+  }
   if (value.providerRef !== undefined && !isSoundProviderRef(value.providerRef)) {
     problems.push(`${at}.providerRef: expected a factory item or project plugin identity`);
   }
@@ -333,11 +360,16 @@ export function soundProblems(value: unknown, at: string, nodes?: SoundNodes): s
   const modules = new Map(nodes?.modules);
   modules.set("master", "master");
   modules.set("page", "bus");
+  const busIds = new Set<string>();
   if (!isObject(value.modules)) problems.push(`${at}.modules: expected an object`);
   else for (const [id, module] of Object.entries(value.modules)) {
     const path = `${at}.modules.${id}`;
     if (!id || modules.has(id) || nodes?.addresses.has(id)) problems.push(`${path}: duplicate or reserved module address`);
     else if (isObject(module) && text(module.module)) modules.set(id, module.module);
+    if (isObject(module) && typeof module.id === "string") {
+      if (busIds.has(module.id)) problems.push(`${path}.id: another bus of this graph has the identity "${module.id}"`);
+      busIds.add(module.id);
+    }
     problems.push(...soundModuleProblems(module, path));
   }
   if (!Array.isArray(value.links)) return [...problems, `${at}.links: expected a list`];

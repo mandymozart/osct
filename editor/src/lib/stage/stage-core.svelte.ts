@@ -1,3 +1,4 @@
+import type { PeakMeter } from "@engine/audio/peak-meter";
 import type { SoundData } from "@shared/types/sound";
 import { asset } from "$app/paths";
 import type { AssetPath } from "$app/types";
@@ -1121,6 +1122,21 @@ export class StageCore {
 
   soundValue(at: string, item: string, experience?: boolean, samples?: Float32Array<ArrayBuffer>): number | undefined {
     return this.arScene.inspect()?.soundValue?.(at, item, experience, samples);
+  }
+
+  /** A peak meter on a bus of the open graph or (`at` null) on the output after the limiter – the Mix's (#435) */
+  soundMeter(at: string | null, experience: boolean, windowFrames: number): Promise<PeakMeter | undefined> {
+    return this.arScene.inspect()?.soundMeter?.(at, experience, windowFrames) ?? Promise.resolve(undefined);
+  }
+
+  /** The placed sources of the open scene the preview renders spatially */
+  soundSpatialSources(): string[] {
+    return this.arScene.inspect()?.soundSpatialSources?.() ?? [];
+  }
+
+  /** The output setting the preview renders with (Headphones / Speaker) */
+  soundOutputMode(): "speakers" | "headphones" {
+    return this.arScene.inspect()?.soundOutputMode?.() ?? "speakers";
   }
 
   /** Milliseconds since the scene on the stage opened (or the game was reset) – the timeline's clock */

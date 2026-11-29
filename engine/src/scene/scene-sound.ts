@@ -17,7 +17,8 @@ import type { SoundInstance } from "../audio/sound";
 import type { SpatialAudioPose, SpatialAudioRendererFactory, SpatialAudioRoute } from "../audio/spatial-audio";
 import { soundHoses } from "./sound-hoses";
 import { hitSoundPore, soundDriveClips, soundNodes, type SoundNode } from "./sound-nodes";
-import { soundModuleSpec, type SoundData, type SoundModuleData, type SoundEvent } from "@shared/types/sound";
+import { soundBusIdentities, soundModuleSpec, type SoundData, type SoundModuleData, type SoundEvent } from "@shared/types/sound";
+import type { PeakMeter } from "../audio/peak-meter";
 import { createSoundGesture } from "./sound-gesture";
 import { selectSoundPreset } from "@shared/types/resolve-sound-preset";
 import type { SoundPresetRef } from "@shared/types/sound-presets";
@@ -32,7 +33,7 @@ function sameData(a: unknown, b: unknown): boolean {
 }
 
 function sameSource(before: SoundModuleData, after: SoundModuleData): boolean {
-  return before.module === after.module && before.src === after.src && before.values?.sample === after.values?.sample &&
+  return before.module === after.module && before.id === after.id && before.src === after.src && before.values?.sample === after.values?.sample &&
     Object.entries(soundModuleSpec(after.module)?.fields ?? {}).every(([name, field]) =>
       field.kind !== "audio" || before.values?.[name] === after.values?.[name]);
 }
@@ -65,7 +66,10 @@ export function sameVisualEntity(a: EntityData, b: EntityData): boolean {
 const emptyGraph: SoundData = { modules: {}, links: [] };
 
 /** Host opt-in for a placed scene sampler address. Undefined keeps the authored dry output. */
-export type SceneSpatialAudio = (sceneId: string, address: string) => SpatialAudioRendererFactory | undefined;
+/** The host's spatial renderers by placed source; `mode` is its output setting (the renderer's default: speakers). */
+export type SceneSpatialAudio = ((sceneId: string, address: string) => SpatialAudioRendererFactory | undefined) & {
+  mode?: () => "speakers" | "headphones";
+};
 
 function worldPose(object: Object3D): SpatialAudioPose {
   const position = new Vector3(), orientation = new Quaternion();
@@ -279,6 +283,7 @@ export class SceneSound {
       if (!this.experienceSound && this.experienceSoundData) {
         this.experienceSound = audio.graph(this.experienceSoundData, {
           sample, listen, scheduleEvent, busScope: { experienceId }, parameters: this.pluginInputs(this.experienceSoundData, true),
+          busIdentities: soundBusIdentities(this.experienceSoundData),
           presetDiagnostic: message => this.reportSound(message),
         });
         this.experienceSound.mute(this.host.soundEnabled() === false);
@@ -288,7 +293,7 @@ export class SceneSound {
         const nodes = new Map(this.audioNodes.map(node => [node.address, node.module]));
         this.sceneSound = audio.graph(this.sceneSoundData, {
           sample, listen, scheduleEvent, nodes, page: true, parameters: this.pluginInputs(this.sceneSoundData),
-          busScope: { experienceId, sceneId: this.host.content?.sceneId },
+          busScope: { experienceId, sceneId: this.host.content?.sceneId }, busIdentities: soundBusIdentities(this.sceneSoundData),
           spatialAudio: this.host.content ? this.spatialRoutes(this.host.content.sceneId) : undefined,
           presets: this.experienceSoundData?.presets, presetDiagnostic: message => this.reportSound(message),
           video: id => {
@@ -563,4 +568,21 @@ export class SceneSound {
 
   readonly read: SceneInspection["soundValue"] = (at, item, experience, samples) =>
     (experience ? this.experienceSound : this.sceneSound)?.read(at, item, samples);
+  /** A meter on a bus of the open graph (after its fader) or, with no bus, on the output after the limiter (#435) */
+  readonly meter: SceneInspection["soundMeter"] = async (at, experience, windowFrames) => {
+    if (at === null) return (this.experienceSound ?? this.sceneSound)?.observeOutputPeaks(windowFrames);
+    const graph = experience ? this.experienceSound : this.sceneSound;
+    const address = graph?.busAddress(at);
+    return address === undefined ? undefined : graph!.observeBusPeaks(address, windowFrames);
+  };
+
+  /** The placed sources of the open scene the host renders spatially (#435: the Mix's 3D marker) */
+  spatialSources(): string[] {
+    const sceneId = this.host.content?.sceneId;
+    if (!this.spatialAudio || !sceneId) return [];
+    return this.audioNodes.filter(node => !!this.spatialAudio!(sceneId, node.address)).map(node => node.address);
+  }
+
+  /** The output setting the preview renders with: the host's, else the renderer's default */
+  readonly outputMode: SceneInspection["soundOutputMode"] = () => this.spatialAudio?.mode?.() ?? "speakers";
 }

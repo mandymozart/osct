@@ -145,6 +145,7 @@ final class Logic
                 self::checkPresetDocument($document->definition ?? null, "$path.presets[$i].definition", $code);
             }
         }
+        $busIds = [];
         foreach (get_object_vars($value->modules) as $id => $module) {
             if ((string) $id === '' || !$module instanceof stdClass || !$text($module->module ?? null) ||
                 (property_exists($module, 'values') && !$module->values instanceof stdClass)) {
@@ -152,6 +153,14 @@ final class Logic
             }
             if (property_exists($module, 'providerRef') && !self::soundProviderRef($module->providerRef)) {
                 $fail("$path.modules.$id.providerRef: expected a factory item or project plugin identity.");
+            }
+            // A bus's stable identity (schema 6.18, #435): a bus module only, unique within the graph
+            if (property_exists($module, 'id')) {
+                if (($module->module ?? null) !== 'bus' || !is_string($module->id) || !preg_match('/^[A-Za-z][A-Za-z0-9_-]{0,63}$/', $module->id)) {
+                    $fail("$path.modules.$id.id: expected a bus identity (a bus module only).");
+                }
+                if (isset($busIds[$module->id])) $fail("$path.modules.$id.id: another bus of this graph has the identity \"{$module->id}\".");
+                $busIds[$module->id] = true;
             }
         }
         if (property_exists($value, 'compounds')) {

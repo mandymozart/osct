@@ -1,6 +1,6 @@
 import { instrumentProblems } from "@shared/api/instruments";
 import type { InstrumentDefinition } from "@shared/api/instruments";
-import { resolveSoundPort, soundModuleSpec } from "@shared/types/sound";
+import { newBusId, resolveSoundPort, soundModuleSpec } from "@shared/types/sound";
 import type { SoundCompound, SoundData, SoundInstrumentBinding, SoundLink, SoundPort } from "@shared/types/sound";
 import { soundSetting } from "./sound-face";
 import type { LibraryDocumentRef } from "@shared/types/sound-presets";
@@ -150,6 +150,8 @@ export function placeInstrument(sound: SoundData, ref: InstrumentRef, definition
   const translated = remapGraph(definition.graph, id => id === definition.root ? root : `${root}~${id}`);
   const compounds = { ...sound.compounds, ...translated.compounds };
   compounds[root].instrument = binding(ref, definition, id => id === definition.root ? root : `${root}~${id}`);
+  // Every placement's buses are buses of their own (#435): a fresh identity each, never the definition's
+  for (const module of Object.values(translated.modules)) if (module.module === "bus" && module.id !== undefined) module.id = newBusId();
   for (const control of Object.values(definition.controls)) {
     const module = translated.modules[`${root}~${control.target.at}`];
     module.values = { ...module.values, [control.target.item]: control.spec.default };

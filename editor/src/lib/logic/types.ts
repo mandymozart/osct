@@ -122,6 +122,8 @@ export interface GraphNode {
   problem?: string;
   /** How bad its problem is: an error (a broken name, a refused type) or a warning (nothing listens to, sets or emits it) */
   problemSeverity?: Severity;
+  /** A placed sound source the scene renders in 3D (#435: the *3D* marker) */
+  spatial?: boolean;
   /** It stands for something outside this level */
   far?: boolean;
   /** The id of the group node it sits in (a frame) */

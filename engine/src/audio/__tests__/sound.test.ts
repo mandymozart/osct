@@ -5,6 +5,7 @@ import { runtimeApi } from "../../scene/plugin-runtime";
 import { applyComponents, installPlugin, uninstallPlugin } from "../../scene/plugins";
 import { describe, expect, it, vi } from "vitest";
 import type { SoundData, SoundModuleData } from "@shared/types/sound";
+import { BUS_ID_PATTERN, newBusId, soundBusIdentities } from "@shared/types/sound";
 import type { LibraryDocumentRef, SoundPresetDocument, SoundPresetRef } from "@shared/types/sound-presets";
 import { rulesData, readRules } from "@shared/types/behaviour";
 import { selectSoundPreset } from "@shared/types/resolve-sound-preset";
@@ -196,6 +197,54 @@ describe("sound graph", () => {
     expect(replacement.unresolvedBusSends).toEqual([send]);
     expect(experienceGraph.busEligible(busAddress(experience, "witnessed-bed"))).toBe(true);
     replacement.dispose();
+    experienceGraph.dispose();
+  });
+
+  it("addresses authored buses by their stored id: same name and key in both scopes, rename, namesake recreation (#434 amendment, #435)", () => {
+    const audio = mockAudio();
+    const experience = { experienceId: "book" };
+    const scene = { ...experience, sceneId: "sound-lab" };
+    const experienceSound: SoundData = { modules: { Bed: { module: "bus", id: "bus-bedexperience" } }, links: [] };
+    const sceneSound = (key: string, id: string, solo: boolean): SoundData => ({
+      modules: { source: { module: "bus", id: "bus-source" }, [key]: { module: "bus", id, values: { solo } } }, links: [],
+    });
+    const endpoint = busAddress(scene, "bus-bedscene");
+    const send = { from: busAddress(scene, "bus-source"), to: endpoint, tap: "post", amount: 1 } as const;
+    const build = (sound: SoundData) => applySound(sound, { ...audio, busScope: scene, busIdentities: soundBusIdentities(sound), busSends: [send] });
+
+    const experienceGraph = applySound(experienceSound, { ...audio, busScope: experience, busIdentities: soundBusIdentities(experienceSound) });
+    const authored = sceneSound("Bed", "bus-bedscene", true);
+    const sceneGraph = build(authored);
+    // Same label, same local key: each owner addresses its own bus
+    expect(sceneGraph.busAddress("Bed")).toBe(endpoint);
+    expect(experienceGraph.busAddress("Bed")).toBe(busAddress(experience, "bus-bedexperience"));
+    expect(sceneGraph.busEligible(endpoint)).toBe(true);
+    expect(sceneGraph.unresolvedBusSends).toEqual([]);
+    sceneGraph.dispose();
+
+    // Rename: the key changes, the stored id goes with the module
+    const { Bed, ...rest } = authored.modules;
+    const renamed = build({ ...authored, modules: { ...rest, Rest: Bed } });
+    expect(renamed.busAddress("Rest")).toBe(endpoint);
+    expect(renamed.busEligible(endpoint)).toBe(true);
+    expect(renamed.unresolvedBusSends).toEqual([]);
+    renamed.dispose();
+
+    // Deleted and made again under the old name: a fresh id, so the old send finds nothing and nothing inherits the solo
+    const fresh = newBusId();
+    expect(fresh).toMatch(BUS_ID_PATTERN);
+    expect(fresh).not.toBe("bus-bedscene");
+    const recreated = build(sceneSound("Bed", fresh, false));
+    expect(recreated.busAddress("Bed")).toBe(busAddress(scene, fresh));
+    expect(recreated.busEligible(endpoint)).toBeUndefined();
+    expect(recreated.unresolvedBusSends).toEqual([send]);
+    expect(experienceGraph.busEligible(busAddress(experience, "bus-bedexperience"))).toBe(true);
+    recreated.dispose();
+
+    // A draft without ids behaves as before: the key is the address
+    const legacy = applySound({ modules: { Bed: { module: "bus" } }, links: [] }, { ...audio, busScope: scene, busIdentities: soundBusIdentities({ modules: { Bed: { module: "bus" } }, links: [] }) });
+    expect(legacy.busAddress("Bed")).toBe(busAddress(scene, "Bed"));
+    legacy.dispose();
     experienceGraph.dispose();
   });
 

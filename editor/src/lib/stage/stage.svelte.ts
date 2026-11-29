@@ -1,3 +1,4 @@
+import type { PeakMeter } from "@engine/audio/peak-meter";
 import type { SoundData } from "@shared/types/sound";
 import { SvelteMap } from "svelte/reactivity";
 import type { SurfacePlace, TargetPlace } from "@shared/types/game-config";
@@ -518,6 +519,19 @@ export class Stage {
 
   soundValue(at: string, item: string, experience?: boolean, samples?: Float32Array<ArrayBuffer>): number | undefined {
     return this.core.soundValue(at, item, experience, samples);
+  }
+
+  /** The Mix's meters and readouts (#435) – see `StageCore.soundMeter` */
+  soundMeter(at: string | null, experience: boolean, windowFrames: number): Promise<PeakMeter | undefined> {
+    return this.core.soundMeter(at, experience, windowFrames);
+  }
+
+  soundSpatialSources(): string[] {
+    return this.core.soundSpatialSources();
+  }
+
+  soundOutputMode(): "speakers" | "headphones" {
+    return this.core.soundOutputMode();
   }
 
   /** Empty the timeline (variables and progress stay) */

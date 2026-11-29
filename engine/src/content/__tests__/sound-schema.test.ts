@@ -19,6 +19,13 @@ const weave = {
 };
 
 describe("sound content", () => {
+  it("accepts a bus's stable id (6.18, #435) and refuses one on another module, a malformed one or a repeated one", () => {
+    expect(soundProblems({ modules: { bed: { module: "bus", id: "bus-bed1" }, rest: { module: "bus" } }, links: [] }, "sound")).toEqual([]);
+    expect(soundModuleProblems({ module: "vca", id: "bus-x" }, "m")).toEqual(["m.id: expected a bus identity (a bus module only)"]);
+    expect(soundModuleProblems({ module: "bus", id: "9 lives" }, "m")).toEqual(["m.id: expected a bus identity (a bus module only)"]);
+    expect(soundProblems({ modules: { a: { module: "bus", id: "bus-same" }, b: { module: "bus", id: "bus-same" } }, links: [] }, "sound"))
+      .toEqual(['sound.modules.b.id: another bus of this graph has the identity "bus-same"']);
+  });
   it("checks the proof weave with addressed nodes, events, a page bus, and several inputs", () => {
     expect(soundProblems(weave, "sound", nodes)).toEqual([]);
   });
