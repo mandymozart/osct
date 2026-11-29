@@ -1,4 +1,5 @@
 import { enableModulation } from "./modulation";
+import { impulseLoader } from "./impulse-loader";
 import { applySound, type SoundOptions } from "./sound";
 import { prepareMasterLimiter } from "./prepare-master-limiter";
 import type { MasterLimiterFactory } from "./master-output";
@@ -20,6 +21,11 @@ export function acquireAudio() {
   let released = false;
   let graphReady = false;
   let masterLimiter: MasterLimiterFactory | undefined;
+  const loadImpulse = impulseLoader(context, async url => {
+    const response = await fetch(url);
+    if (!response.ok) throw new Error(`IR request failed (${response.status}): ${url}`);
+    return response.arrayBuffer();
+  });
   const sample = (url: string) => {
     let pending = buffers.get(url);
     if (!pending) {
@@ -50,7 +56,7 @@ export function acquireAudio() {
     },
     graph(sound: SoundData, options: Omit<SoundOptions, "context">) {
       if (!graphReady || released) throw new Error("The audio lease must be unlocked before opening a graph");
-      return applySound(sound, { ...options, masterLimiter: options.masterLimiter ?? masterLimiter, context });
+      return applySound(sound, { loadImpulse, ...options, masterLimiter: options.masterLimiter ?? masterLimiter, context });
     },
     async play(url: string, volume: number) {
       if (context.state !== "running" || released) return;

@@ -703,6 +703,12 @@ export interface SoundModuleSpec extends Pick<NodeTypeSpec, "src"> {
 		kind: "audio" | "toggle" | "choice";
 		label: string;
 		options?: string[];
+	} | {
+		kind: "number";
+		label: string;
+		min: number;
+		max: number;
+		default: number;
 	}>;
 	interface: Record<string, InterfaceItem>;
 }
@@ -831,6 +837,8 @@ interface ModuleOptions {
 	settings: Values;
 	live: SoundLive;
 	video?: () => HTMLVideoElement | undefined;
+	/** Resolve this placement's exact, digest-verified impulse response independently of sample quality. */
+	impulse?: (lengthSeconds: number) => Promise<AudioBuffer>;
 	sample: (url: string) => Promise<AudioBuffer>;
 }
 export type SoundFactory = (options: ModuleOptions) => Runtime;

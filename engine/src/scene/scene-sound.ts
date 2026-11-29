@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { Quaternion, Vector2, Vector3, type Object3D } from "three";
 import type { EntityData, PassData, SceneInspection, Target } from "../types/index";
-import { contentUrl, getExperience, getPlugins, getScene } from "../content/game-config";
+import { contentUrl, getImpulsePins, getExperience, getPlugins, getScene } from "../content/game-config";
 import type { AssetStore } from "./assets";
 import type { EntityInstance } from "./entities";
 import type { SceneContent } from "./ar-scene";
@@ -317,6 +317,7 @@ export class SceneSound {
   private buildSound(): void {
     const audio = this.audio;
     if (!audio?.running || !audio.graphReady) return;
+    const impulsePins = getImpulsePins();
     const sample = (src: string) => audio.sample(contentUrl(src));
     const transport = this.transport ??= new SoundTransport(audio.context, (occurrence, covered, eligible) => {
       const listeners = new Set<(payload: unknown) => void>();
@@ -355,7 +356,7 @@ export class SceneSound {
       const experienceId = getExperience().id;
       if (!this.experienceSound && this.experienceSoundData) {
         this.experienceSound = audio.graph(this.experienceSoundData, {
-          sample, selectSample: this.host.selectSample, listen, scheduleEvent, busScope: { experienceId }, parameters: this.pluginInputs(this.experienceSoundData, true),
+          sample, selectSample: this.host.selectSample, listen, impulsePins, scheduleEvent, busScope: { experienceId }, parameters: this.pluginInputs(this.experienceSoundData, true),
           busIdentities: soundBusIdentities(this.experienceSoundData),
           presetDiagnostic: message => this.reportSound(message),
         });
@@ -365,7 +366,7 @@ export class SceneSound {
       if (!this.sceneSound && this.sceneSoundData) {
         const nodes = new Map(this.audioNodes.map(node => [node.address, node.module]));
         this.sceneSound = audio.graph(this.sceneSoundData, {
-          sample, selectSample: this.host.selectSample, listen, scheduleEvent, nodes, page: true, parameters: this.pluginInputs(this.sceneSoundData),
+          sample, selectSample: this.host.selectSample, listen, impulsePins, scheduleEvent, nodes, page: true, parameters: this.pluginInputs(this.sceneSoundData),
           busScope: { experienceId, sceneId: this.host.content?.sceneId }, busIdentities: soundBusIdentities(this.sceneSoundData),
           spatialAudio: this.host.content ? this.spatialRoutes(this.host.content.sceneId) : undefined,
           presets: this.experienceSoundData?.presets, presetDiagnostic: message => this.reportSound(message),

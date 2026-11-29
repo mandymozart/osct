@@ -141,6 +141,8 @@ final class SoundAuthoring
                 $field = $spec->fields->{$key} ?? null;
                 if ((($key === 'sample' && ($spec->src ?? '') === 'audio') || ($field->kind ?? '') === 'audio') && is_string($value) && $value !== '') continue;
                 if (($field->kind ?? '') === 'toggle' && is_bool($value)) continue;
+                // A numeric field (#441: a convolver's IR length, a reverb's size) within its declared range
+                if (($field->kind ?? '') === 'number' && (is_int($value) || is_float($value)) && $value >= ($field->min ?? INF) && $value <= ($field->max ?? -INF)) continue;
                 if (($field->kind ?? '') === 'choice' && in_array($value, $field->options ?? [], true)) continue;
                 if (($item->signal ?? '') !== 'control' || ($item->direction ?? 'in') !== 'in' || !(is_int($value) || is_float($value))
                     || $value < ($item->min ?? -INF) || $value > ($item->max ?? INF)) self::invalid("$path.values.$key", 'Unknown setting or value outside its saved Interface.');

@@ -13,6 +13,7 @@
   import { soundKnobSetting, withSoundSetting, soundFaceItems, displayBase, waveformSource, type SoundFaceEntry } from "#lib/logic/sound-face.js";
   import { soundRanges } from "#lib/logic/sound-ranges.js";
   import Segmented from "#lib/components/Segmented.svelte";
+  import Knob from "#lib/components/faces/Knob.svelte";
   import Toggle from "#lib/components/Toggle.svelte";
 
   let { module, exposed, controls, face, read, at, sound, nodeSources = {}, cardColours = {}, stickDisabled = false, onchange, ontrigger, onlinks, onpickfile, onsrc }: {
@@ -142,6 +143,8 @@
       </div>
     {:else if field.kind === "choice" && field.options}
       <Segmented options={field.options} value={String(value ?? field.options[0])} onchange={v => set(key, v)} />
+    {:else if field.kind === "number"}
+      <Knob label={field.label} showLabel={false} value={typeof value === "number" ? value : field.default} min={field.min} max={field.max} reset={field.default} onchange={v => set(key, v)} />
     {:else if field.kind === "toggle"}
       <Toggle label={field.label} on={value === true} onchange={v => set(key, v)} />
     {/if}
