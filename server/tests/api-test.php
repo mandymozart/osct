@@ -4062,7 +4062,11 @@ try {
         $tables = array_map('strval', $db->query($mysql ? 'SHOW TABLES' : "SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")->fetchAll(PDO::FETCH_COLUMN));
         sort($tables);
         $rows = [];
-        foreach ($tables as $table) $rows[$table] = $db->query("SELECT * FROM $table ORDER BY 1, 2")->fetchAll(PDO::FETCH_ASSOC);
+        foreach ($tables as $table) {
+            // A one-column table (published_sample_paths, #437) orders by its column
+            $order = $db->query("SELECT * FROM $table LIMIT 0")->columnCount() > 1 ? '1, 2' : '1';
+            $rows[$table] = $db->query("SELECT * FROM $table ORDER BY $order")->fetchAll(PDO::FETCH_ASSOC);
+        }
         return $rows;
     };
     $first = $snapshot($v3Db);

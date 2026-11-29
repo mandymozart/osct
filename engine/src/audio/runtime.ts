@@ -38,6 +38,12 @@ export type ScheduledBeat = ((effectiveFrame?: number) => void) & {
 interface ModuleOptions {
   scheduleEvent?: (event: string, frame: number, payload?: unknown) => ScheduledBeat | undefined;
   src?: string;
+  /**
+   * The delivery URL for a levelled sample, chosen by the reader's quality policy (#437). The built-in and the fixture
+   * sampler read it once, when they are built.
+   * @since 4.6
+   */
+  sampleSource?: () => string;
   context: AudioContext;
   id: string;
   settings: Values;

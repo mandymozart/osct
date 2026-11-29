@@ -22,7 +22,7 @@ interface Voice {
   gain?: GainNode;
 }
 
-const sampler: SoundFactory = ({ context, src, settings, live, sample }) => {
+const sampler: SoundFactory = ({ context, src, sampleSource, settings, live, sample }) => {
   const output = context.createStereoPanner();
   const voiceSum = context.createGain();
   voiceSum.channelCount = 1;
@@ -39,7 +39,8 @@ const sampler: SoundFactory = ({ context, src, settings, live, sample }) => {
   let disposed = false;
   let triggerPending = false;
   const tails = new Map<AudioBufferSourceNode, GainNode>();
-  const file = src ?? settings.sample;
+  // The quality level is chosen when the sampler is built (#437); per-trigger reselection is the #438 convergence
+  const file = sampleSource?.() ?? src ?? settings.sample;
   if (typeof file === "string") {
     void sample(file).then(decoded => {
       if (disposed) return;

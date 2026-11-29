@@ -1,3 +1,4 @@
+import { mediaLevelProblems, type MediaLevelData } from "./media-levels";
 import type { NodeTypeSpec } from "./node-types";
 import { isObject } from "../guards/primitives";
 import { instrumentPresetProblems, isLibraryDocumentRef, isSoundPresetRef, PRESET_INLET, soundPresetKey } from "./sound-presets";
@@ -87,6 +88,7 @@ export interface SoundModuleData {
    * without one is addressed by its key, as before.
    */
   id?: string;
+  levels?: MediaLevelData[];
   src?: string;
   module: string;
   providerRef?: SoundProviderRef;
@@ -296,6 +298,12 @@ export function soundModuleProblems(value: unknown, at: string, meshes?: Readonl
   if (!spec) {
     if (!pendingSoundTypes.includes(value.module)) problems.push(`${at}.module: unknown sound module "${value.module}"`);
     return problems;
+  }
+  if (value.levels !== undefined) {
+    const canonical = spec.src === "audio" && text(value.src);
+    const legacy = spec.fields?.sample?.kind === "audio" && isObject(value.values) && text(value.values.sample);
+    if (!canonical && !legacy) problems.push(`${at}.levels: expected a declared audio source and fallback src`);
+    problems.push(...mediaLevelProblems(value.levels, "audio").map(problem => `${at}.levels${problem}`));
   }
   if (value.src !== undefined && (spec.src !== "audio" || !text(value.src))) problems.push(`${at}.src: expected an audio file URL`);
   if (value.values !== undefined) {

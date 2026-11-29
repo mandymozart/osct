@@ -64,6 +64,14 @@ final class PublishJob
         $stored = $row ? Editor::decode((string) $row['experience_json']) : null;
         $landing = Landing::file($version['configuration'], (string) ($row['assets_base'] ?? ''), $stored instanceof stdClass ? ($stored->landing ?? null) : null);
         if ($landing !== null) $folder[] = [Landing::FILE, $landing, 'application/json'];
+        $rows = Db::run('SELECT r.path,r.url FROM sample_renditions r JOIN asset_versions v ON r.revision_id=v.id
+            JOIN assets a ON a.id=v.asset_id WHERE a.experience_id=?', [$experienceId])->fetchAll();
+        foreach ($rows as $r) {
+            if (isset($version['files']->{$r['url']})) {
+                try { Db::run('INSERT INTO published_sample_paths (path) VALUES (?)', [$r['path']]); }
+                catch (PDOException $error) { if (!Db::isDuplicate($error)) throw $error; }
+            }
+        }
         $folder[] = ['files.json', Editor::encode($version['files']), 'application/json'];
         $folder[] = ['game.config.json', Editor::encode($version['configuration']), 'application/json'];
         // The export archive of the build (#322): planned now, written after the switch – a failure is reported, not a failed publish

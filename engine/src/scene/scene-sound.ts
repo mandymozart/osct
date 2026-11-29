@@ -125,6 +125,7 @@ interface SoundHost {
   asset: AssetStore["get"];
   entityOf(target: Target): EntityData | undefined;
   passesOf(scene: string): readonly PassData[];
+  selectSample?: (src: string, levels: SoundModuleData["levels"]) => string;
   soundEnabled(): boolean;
 }
 
@@ -354,7 +355,7 @@ export class SceneSound {
       const experienceId = getExperience().id;
       if (!this.experienceSound && this.experienceSoundData) {
         this.experienceSound = audio.graph(this.experienceSoundData, {
-          sample, listen, scheduleEvent, busScope: { experienceId }, parameters: this.pluginInputs(this.experienceSoundData, true),
+          sample, selectSample: this.host.selectSample, listen, scheduleEvent, busScope: { experienceId }, parameters: this.pluginInputs(this.experienceSoundData, true),
           busIdentities: soundBusIdentities(this.experienceSoundData),
           presetDiagnostic: message => this.reportSound(message),
         });
@@ -364,7 +365,7 @@ export class SceneSound {
       if (!this.sceneSound && this.sceneSoundData) {
         const nodes = new Map(this.audioNodes.map(node => [node.address, node.module]));
         this.sceneSound = audio.graph(this.sceneSoundData, {
-          sample, listen, scheduleEvent, nodes, page: true, parameters: this.pluginInputs(this.sceneSoundData),
+          sample, selectSample: this.host.selectSample, listen, scheduleEvent, nodes, page: true, parameters: this.pluginInputs(this.sceneSoundData),
           busScope: { experienceId, sceneId: this.host.content?.sceneId }, busIdentities: soundBusIdentities(this.sceneSoundData),
           spatialAudio: this.host.content ? this.spatialRoutes(this.host.content.sceneId) : undefined,
           presets: this.experienceSoundData?.presets, presetDiagnostic: message => this.reportSound(message),

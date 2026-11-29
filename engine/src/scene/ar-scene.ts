@@ -179,6 +179,7 @@ export class ArScene implements IArScene {
       asset: id => this.assets.get(id),
       entityOf: target => this.entityOf(target),
       passesOf: id => this.passesOf(id),
+      selectSample: (src, levels) => chooseMediaSrc("audio", src, levels, options.graphics?.getSettings().mediaQuality, mediaHints()),
       soundEnabled: () => options.sound?.() !== false,
     }, options.spatialAudio);
     if (!options.readerVisits) {

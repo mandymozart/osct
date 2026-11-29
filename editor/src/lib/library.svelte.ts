@@ -1,6 +1,7 @@
 import { cloneFactoryInstrument, deleteAsset, errorText, getFactoryDocument, getInstrument, listAssets, renameAsset, replaceAsset, replaceInstrument, setAssetCredits, uploadAsset, type Asset } from "./api";
 import { instrumentProblems, type InstrumentDefinition } from "@shared/api/instruments";
 import type { FactoryDocumentRef, FactoryDocumentSummary } from "@shared/api/editor";
+import { importSample, losslessSample } from "./sample-import";
 import { CODE_EXTENSIONS } from "./library-code";
 import { acceptOf } from "./library-pick";
 import { ASSET_KINDS } from "@shared/api/rules";
@@ -125,12 +126,12 @@ class Library {
    * is known (`target`: cut to 1200 px – the image rule, #298). A picture becomes WebP in the browser first
    * (browser-webp.ts); the API converts what still comes unconverted.
    */
-  async upload(experienceId: string, file: File, fit?: ImageFit | ImageUse): Promise<Asset> {
+  async upload(experienceId: string, file: File, fit?: ImageFit | ImageUse, sampleSignal?: AbortSignal): Promise<Asset> {
     this.uploading = [...this.uploading, file.name];
     this.error = null;
     try {
       const sent = await toWebp(file, fitOf(fit));
-      const { asset, converted } = await uploadAsset(experienceId, sent.file, fit);
+      const { asset, converted } = sampleSignal && losslessSample(file) ? await importSample(experienceId, file, undefined, sampleSignal) : await uploadAsset(experienceId, sent.file, fit);
       this.converted = converted || sent.converted ?{ assetId: asset.id, name: file.name, size: file.size } : null;
       this.assets = [asset, ...this.assets.filter(a => a.id !== asset.id)];
       return asset;
@@ -143,12 +144,14 @@ class Library {
   }
 
   /** A new version of an asset; every use in the experience now names it (the draft changed: reload the content) */
-  async replace(experienceId: string, assetId: string, file: File, fit?: ImageFit | ImageUse): Promise<Asset> {
+  async replace(experienceId: string, assetId: string, file: File, fit?: ImageFit | ImageUse, sampleSignal?: AbortSignal, selectedRevision?: Asset): Promise<Asset> {
     this.uploading = [...this.uploading, file.name];
     this.error = null;
     try {
       const sent = await toWebp(file, fitOf(fit));
-      const { asset, converted } = await replaceAsset(experienceId, assetId, sent.file, fit);
+      const prior = selectedRevision ?? this.assets.find(a => a.id === assetId);
+      if (sampleSignal && losslessSample(file) && !prior) throw new Error("Reload the Library before replacing this sample.");
+      const { asset, converted } = (sampleSignal || prior?.levels) && losslessSample(file) ? await importSample(experienceId, file, prior, sampleSignal) : await replaceAsset(experienceId, assetId, sent.file, fit);
       this.converted = converted || sent.converted ?{ assetId: asset.id, name: file.name, size: file.size } : null;
       this.assets = this.assets.map(a => (a.id === asset.id ? asset : a));
       return asset;

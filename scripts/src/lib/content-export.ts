@@ -212,7 +212,8 @@ export function planExport(data: ExperienceExport): ExportPlan {
   // experience.yaml – every field of the experience as it is (the build keeps the ones it does not know), the
   // environment's world and sky as files of the folder
   const experience: Record<string, unknown> = { id: config.experience.id, title: config.experience.title };
-  for (const [key, value] of Object.entries(config.experience)) {
+  for (const [key, original] of Object.entries(config.experience)) {
+    const value = key === "logic" && config.experience.logic?.sound ? { ...config.experience.logic, sound: addresses(config.experience.logic.sound, "sound") } : original;
     if (key === 'id' || key === 'title') continue;
     if (key === 'environment' && isObject(value)) {
       experience.environment = Object.fromEntries(Object.entries(value).map(([field, src]) =>
@@ -248,7 +249,7 @@ export function planExport(data: ExperienceExport): ExportPlan {
       ...(scene.group !== undefined ? { group: scene.group } : {}),
       surfaces,
       ...(scene.passes !== undefined ? { passes: scene.passes } : {}),
-      ...(scene.logic !== undefined ? { logic: scene.logic } : {}),
+      ...(scene.logic !== undefined ? { logic: scene.logic.sound ? { ...scene.logic, sound: addresses(scene.logic.sound, "sound") } : scene.logic } : {}),
     }));
   });
   if (config.groups?.length) texts.set(GROUPS_FILE, toYaml(config.groups.map(group => ({ id: group.id, label: group.label }))));

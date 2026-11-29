@@ -7,6 +7,7 @@ import type { SoundData } from "@shared/types/sound";
 /** One browser audio context per document. Each scene or UI sound service owns one lease. */
 let current: AudioContext | undefined;
 let owners = 0;
+const buffersByContext = new WeakMap<AudioContext, Map<string, Promise<AudioBuffer>>>();
 
 export function acquireAudio() {
   if (typeof window === "undefined") return;
@@ -14,7 +15,8 @@ export function acquireAudio() {
   if (!Context) return;
   const context = current ??= new Context();
   owners++;
-  const buffers = new Map<string, Promise<AudioBuffer>>();
+  const buffers = buffersByContext.get(context) ?? new Map<string, Promise<AudioBuffer>>();
+  buffersByContext.set(context, buffers);
   let released = false;
   let graphReady = false;
   let masterLimiter: MasterLimiterFactory | undefined;
@@ -65,8 +67,9 @@ export function acquireAudio() {
     release() {
       if (released) return;
       released = true;
-      buffers.clear();
       if (--owners === 0) {
+        buffersByContext.delete(context);
+        buffers.clear();
         current = undefined;
         void context.close().catch(error => console.warn("[sound]", error));
       }

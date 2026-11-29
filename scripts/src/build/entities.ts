@@ -195,12 +195,13 @@ export function buildNode(
               buildErrors.push(...soundModuleProblems(sound, at, meshes));
             }
           }
-          if (sound.src && !/^(?:https?:\/\/|\/assets\/content\/)/.test(sound.src)) return { ...component, src: file(sound.src) };
+          const local = (src: string) => /^(?:https?:\/\/|\/assets\/content\/)/.test(src) ? src : file(src);
           const sample = sound.values?.sample;
-          if (typeof sample === 'string' && !(/^(?:https?:\/\/|\/assets\/content\/)/.test(sample))) {
-            return { ...component, values: { ...sound.values, sample: file(sample) } };
-          }
-          return component;
+          return { ...component,
+            ...(sound.src ? { src: local(sound.src) } : {}),
+            ...(typeof sample === 'string' ? { values: { ...sound.values, sample: local(sample) } } : {}),
+            ...(sound.levels ? { levels: sound.levels.map(({ level, src }) => ({ level, src: local(src) })) } : {}),
+          };
         }
         const spec = componentSpec(component.type);
         return spec ? { ...component, ...resolveFileParams(spec.params, component, `${label}: components[${i}]`, file) } as ComponentData : component;

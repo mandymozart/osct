@@ -11,7 +11,7 @@ const KIND_MIMES: Partial<Record<AssetKind, readonly string[]>> = { glb: ["model
 
 /** A file input's `accept` for these kinds */
 export const acceptOf = (kinds: readonly AssetKind[]): string =>
-  kinds.flatMap(kind => [...ASSET_KIND_EXTENSIONS[kind], ...(KIND_MIMES[kind] ?? [])]).join(",");
+  kinds.flatMap(kind => [...ASSET_KIND_EXTENSIONS[kind], ...(kind === "audio" ? [".aif", ".aiff", ".aifc", ".flac"] : []), ...(KIND_MIMES[kind] ?? [])]).join(",");
 
 /**
  * The file kinds a node type takes – a built-in one's, or what a plugin's node type declares as its `src` (#77), from

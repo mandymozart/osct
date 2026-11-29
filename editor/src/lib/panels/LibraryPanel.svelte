@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { losslessSample } from "../sample-import";
+  import { getSampleOriginal } from "../api";
   import { setContext, tick, untrack } from "svelte";
   import { goto } from "$app/navigation";
   import { resolve } from "$app/paths";
@@ -127,6 +129,7 @@
   let folds = $state<Record<string, boolean>>({});
 
   let fileInput = $state<HTMLInputElement>();
+  let sampleImport = $state<AbortController | null>(null);
   let replaceInput = $state<HTMLInputElement>();
   let expandButton = $state<HTMLButtonElement>();
   let browserBox = $state<HTMLElement>();
@@ -452,7 +455,9 @@
       }
       try {
         const names = new Map(library.assets.map(a => [a.id, a.name]));
-        const asset = await library.upload(experienceId, file, pick ? pickFit(pick.subject) : undefined);
+        const controller = losslessSample(file) ? new AbortController() : null;
+        sampleImport = controller;
+        const asset = await library.upload(experienceId, file, pick ? pickFit(pick.subject) : undefined, controller?.signal);
         // Picking: the first upload that fits is the pick
         if (pick) {
           if (pickFits(pick.subject, asset)) return choose(asset);
@@ -493,7 +498,9 @@
     replacing = null;
     if (!asset) return;
     try {
-      const next = await library.replace(experienceId, asset.id, file);
+      const controller = losslessSample(file) ? new AbortController() : null;
+      sampleImport = controller;
+      const next = await library.replace(experienceId, asset.id, file, undefined, controller?.signal, asset);
       const conversion = library.converted?.assetId === next.id ? library.converted : null;
       notice = `${next.name} is version ${next.version}; ${next.usages} use${next.usages === 1 ? "" : "s"} relinked${conversion ? ` · ${convertedNotice(next, conversion)}` : ""}`;
       await onchanged?.();
@@ -550,6 +557,22 @@
     }
   };
   /** The file to the person's downloads (its bytes – the Library's media allow any origin); a refused fetch opens it instead */
+  const original = async (asset: Asset, regenerate: boolean) => {
+    try {
+      const file = await getSampleOriginal(experienceId, asset);
+      if (regenerate) {
+        replacing = asset;
+        await doReplace(file);
+      } else {
+        const url = URL.createObjectURL(file);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = file.name;
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }
+    } catch (error) { library.error = errorText(error); }
+  };
   const download = async (asset: Asset) => {
     try {
       const response = await fetch(asset.url);
@@ -634,6 +657,10 @@
     ...(!pick && asset.kind === "image" && targetId && onusetarget ? [{ label: "Set as target image", select: () => void onusetarget(asset) }] : []),
     ...(!pick ? [{ label: "Details", select: () => select(asset, { shift: false, toggle: false }) }] : []),
     ...(!pick ? [{ label: "Rename…", keys: "F2", select: () => startRename(asset) }] : []),
+    ...(!pick && asset.canDownloadOriginal ? [
+      { label: "Download original…", select: () => void original(asset, false) },
+      { label: "Regenerate sample levels", select: () => void original(asset, true) },
+    ] : []),
     ...(!pick && !asset.imported ? [{ label: "Replace…", select: () => startReplace(asset) }] : []),
     { label: "Download", icon: "download" as const, select: () => void download(asset) },
     ...(!pick && !asset.imported ? [{ label: "Delete", icon: "trash" as const, danger: true, select: () => void remove(asset, false) }] : []),
@@ -662,6 +689,10 @@
     {#if asset.kind === "image" && targetId && onusetarget}
       <button type="button" class="pill" title="Becomes the printed image of the target {targetId}" onclick={() => void onusetarget(asset)}>Set as target image</button>
     {/if}
+    {#if asset.canDownloadOriginal}
+      <button type="button" class="pill" onclick={() => void original(asset, false)}>Download original</button>
+      <button type="button" class="pill" onclick={() => void original(asset, true)}>Regenerate sample levels</button>
+    {/if}
     {#if !asset.imported}<button type="button" class="pill" title="A new version – every use relinked" onclick={() => startReplace(asset)}>Replace…</button>{/if}
     <button type="button" class="pill" onclick={() => void download(asset)}>Download</button>
     {#if asset.imported}
@@ -681,7 +712,16 @@
   <AssetDetails {asset} label={assetLabel(asset)} kind={isTargetImage(asset, targetImages) ? "target image" : tileKind(asset, targetImages, surfaceImages)}
     uses={useItems} {wide} {onclose} bind:renaming onrename={pick ? undefined : name => rename(asset, name)}>
     {#snippet actions()}{@render detailActions(asset)}{/snippet}
-    {#snippet extra()}{#if stack}{@render levelsBlock(stack, asset)}{/if}{/snippet}
+    {#snippet extra()}
+      {#if asset.levels?.length}
+        <div class="levels-block small">
+          <div class="muted">Audio delivery</div>
+          {#each asset.levels as level (level.level)}
+            <div>{level.level} kbps{level.src === asset.url ? " · fallback" : ""}</div>
+          {/each}
+        </div>
+      {:else if stack}{@render levelsBlock(stack, asset)}{/if}
+    {/snippet}
   </AssetDetails>
 {/snippet}
 
@@ -915,6 +955,9 @@
 
 <svelte:window onkeydown={onKey} />
 
+{#if sampleImport && library.uploading.length}
+  <button type="button" class="pill" onclick={() => sampleImport?.abort()}>Cancel sample import</button>
+{/if}
 <input bind:this={fileInput} type="file" accept={pick ? pickAccept(pick.subject) : ACCEPT} multiple={!pick} hidden onchange={e => { const f = (e.currentTarget as HTMLInputElement).files; if (f?.length) void uploadFiles(f); (e.currentTarget as HTMLInputElement).value = ""; }} />
 <input bind:this={replaceInput} type="file" accept={ACCEPT} hidden onchange={e => { const f = (e.currentTarget as HTMLInputElement).files?.[0]; if (f) void doReplace(f); (e.currentTarget as HTMLInputElement).value = ""; }} />
 

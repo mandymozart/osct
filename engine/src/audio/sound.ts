@@ -52,6 +52,7 @@ export interface SoundOptions {
   parameters?: ReadonlyMap<string, SoundParameterBinding>;
   nodes?: ReadonlyMap<string, SoundModuleData>;
   video?: (id: string) => HTMLVideoElement | undefined;
+  selectSample?: (src: string, levels: SoundModuleData["levels"]) => string;
   sample: (url: string) => Promise<AudioBuffer>;
   listen?: (event: SoundEvent, fire: () => void, prepare?: Runtime["prepareTrigger"], sounded?: (frame: number) => void) => WireListener;
   page?: boolean;
@@ -357,7 +358,12 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
         .filter(([, item]) => item.signal === "control")
         .map(([name, item]) => [name, settings[name] ?? item.default ?? 0])) as Record<string, number>;
       const state = { values, fired: {} };
-      const factoryOptions = { context, id, scheduleEvent, src: module.src, settings, live: state, sample: options.sample,
+      const file = module.src ?? settings.sample;
+      const sampleSource = module.levels?.length && typeof file === "string"
+        ? () => options.selectSample?.(file, module.levels) ?? file : undefined;
+      // Older providers ask for their authored URL. Resolve their request with the same quality policy.
+      const sample = (url: string) => options.sample(url === file && sampleSource ? sampleSource() : url);
+      const factoryOptions = { context, id, scheduleEvent, src: module.src, sampleSource, settings, live: state, sample,
         video: () => options.video?.(id) };
       const channel = factory === builtins.bus ? builtins.bus(factoryOptions) : undefined;
       const runtime = channel ?? (factory === builtins.master ? builtins.master(factoryOptions, {

@@ -13,6 +13,10 @@ export interface SpatialAudioTap {
 	/** Original decoded channel count. Two channels are in L/R order. */
 	readonly channelCount: number;
 }
+interface MediaLevelData {
+	level: number;
+	src: string;
+}
 declare enum EntryCategory {
 	Glossary = "glossary",
 	Video = "video",
@@ -235,10 +239,6 @@ interface TextureSetData {
 	material?: string;
 	/** At least one, each size once, smallest first */
 	sizes: TextureSizeData[];
-}
-interface MediaLevelData {
-	level: number;
-	src: string;
 }
 /** Schema 5.1: `actions`, `events`, `uses` (`SpecLogic`) as a component's @since 1.1 */
 export interface PassSpec extends SpecLogic {
@@ -721,6 +721,7 @@ interface SoundModuleData {
 	 * without one is addressed by its key, as before.
 	 */
 	id?: string;
+	levels?: MediaLevelData[];
 	src?: string;
 	module: string;
 	providerRef?: SoundProviderRef;
@@ -819,6 +820,12 @@ type ScheduledBeat = ((effectiveFrame?: number) => void) & {
 interface ModuleOptions {
 	scheduleEvent?: (event: string, frame: number, payload?: unknown) => ScheduledBeat | undefined;
 	src?: string;
+	/**
+	 * The delivery URL for a levelled sample, chosen by the reader's quality policy (#437). The built-in and the fixture
+	 * sampler read it once, when they are built.
+	 * @since 4.6
+	 */
+	sampleSource?: () => string;
 	context: AudioContext;
 	id: string;
 	settings: Values;

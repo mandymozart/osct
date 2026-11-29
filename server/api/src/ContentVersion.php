@@ -114,6 +114,20 @@ final class ContentVersion
         $credits = self::credits(Assets::creditsOf($experienceId), $configuration);
         if ($credits) $configuration->credits = (object) $credits;
 
+        // Only published sample renditions belong to the reader inventory. Unused Library revisions stay out.
+        $renditions = Db::run('SELECT r.url,r.size,r.sha256 FROM sample_renditions r JOIN asset_versions v ON v.id=r.revision_id
+            JOIN assets a ON a.id=v.asset_id WHERE a.experience_id=?', [$experienceId])->fetchAll(PDO::FETCH_UNIQUE);
+        if ($renditions) {
+            $walk = static function (mixed $value) use (&$walk, $files, $renditions): void {
+                if (is_string($value) && isset($renditions[$value])) {
+                    $row = $renditions[$value];
+                    $files->{$value} = (object)['size' => (int)$row['size'], 'v' => substr($row['sha256'], 0, 12)];
+                } elseif ($value instanceof stdClass || is_array($value)) {
+                    foreach ($value as $child) $walk($child);
+                }
+            };
+            $walk($configuration);
+        }
         $hash = hash('sha256', Editor::encode($configuration));
         $configuration->version = (object) ['version' => Version::APP, 'timestamp' => Editor::iso(), 'hash' => $hash, 'schema' => $schema];
         return ['configuration' => $configuration, 'files' => $files, 'hash' => $hash, 'build' => substr($hash, 0, 12), 'schema' => $schema];

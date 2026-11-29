@@ -116,6 +116,6 @@ describe("a pick", () => {
   it("uploads only its kinds", () => {
     expect(pickAccept(targetImage)).toBe(".jpg,.jpeg,.png,.webp");
     expect(pickAccept(videoNode)).toBe(".mp4,.webm,.mov");
-    expect(acceptOf(["image", "audio"])).toBe(".jpg,.jpeg,.png,.webp,.mp3,.m4a,.ogg,.wav");
+    expect(acceptOf(["image", "audio"])).toBe(".jpg,.jpeg,.png,.webp,.mp3,.m4a,.ogg,.wav,.aif,.aiff,.aifc,.flac");
   });
 });

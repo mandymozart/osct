@@ -386,6 +386,60 @@ final class Assets
         return $files instanceof stdClass && property_exists($files, $url) && (self::KINDS[$extension] ?? null) === 'image';
     }
 
+    public static function checkSampleDestination(string $experience, string $asset, int $version, bool $lock = false): array
+    {
+        $row = self::row($experience, $asset, $lock);
+        if ($row['kind'] !== 'audio' || (int)$row['version'] !== $version) {
+            throw new ApiError(409, 'sample-version-conflict', 'The destination sample has changed. Reload it before replacing.');
+        }
+        return $row;
+    }
+
+    /** Install only from a locked, complete attempt. Unique storage keys also isolate rollback cleanup. */
+    public static function installSample(array $a, array $parts, ContentStore $store, ?array $receipt = null): array
+    {
+        $experience = $a['experience_id'];
+        $id = $a['asset_id'];
+        $version = (int)$a['expected_version'] + 1;
+        $prior = $version > 1 ? self::checkSampleDestination($experience, $id, $version - 1, true) : null;
+        $revision = $a['id'];
+        $user = Editor::user();
+        $now = Editor::nowMs();
+        $levels = [];
+        foreach ([64,128,192] as $level) {
+            $data = $parts[$level];
+            $path = "$experience/$id/$revision/$level.mp3";
+            $store->put($path, $data, 'audio/mpeg');
+            $levels[$level] = [$path,self::url($store, $path),strlen($data),hash('sha256', $data)];
+        }
+        [$path,$url,$size,$sha] = $levels[128];
+        $name = self::useName($experience, pathinfo($a['filename'], PATHINFO_FILENAME) . '.mp3', 'mp3');
+        $duration = (int)round(1000 * $a['source_frames'] / $a['source_rate']);
+        if ($prior) {
+            Db::run("UPDATE assets SET name=?,mime='audio/mpeg',size=?,sha256=?,duration_ms=?,version=?,path=?,url=?,updated_at=? WHERE id=?",
+                [$name,$size,$sha,$duration,$version,$path,$url,$now,$id]);
+        } else {
+            Db::run("INSERT INTO assets (id,experience_id,name,kind,mime,size,sha256,duration_ms,version,path,url,status,created_by,created_at,updated_at)
+                VALUES (?,?,?,'audio','audio/mpeg',?,?,?,?,?,?,'active',?,?,?)",
+                [$id,$experience,$name,$size,$sha,$duration,$version,$path,$url,$user['id'],$now,$now]);
+        }
+        Db::run("INSERT INTO asset_versions (id,asset_id,version,path,url,size,sha256,mime,created_by,created_at) VALUES (?,?,?,?,?,?,?,'audio/mpeg',?,?)",
+            [$revision,$id,$version,$path,$url,$size,$sha,$user['id'],$now]);
+        foreach ($levels as $level => $file) {
+            Db::run('INSERT INTO sample_renditions (revision_id,level,path,url,size,sha256) VALUES (?,?,?,?,?,?)', [$revision,$level,...$file]);
+        }
+        SampleOriginals::retain($revision,$a['filename'],$parts['original'],$receipt);
+        $changed = $prior ? self::relink($experience,$prior['url'],$url,$user) : 0;
+        return ['asset' => self::summary(self::row($experience,$id),count(self::usagesOf($experience,['url'=>$url,'id'=>$id]))),
+            'relinked'=>$changed,'converted'=>false];
+    }
+
+    public static function sampleLevels(string $url): array
+    {
+        return array_map(static fn($r) => ['level'=>(int)$r['level'],'src'=>$r['url']],
+            Db::run('SELECT r.level,r.url FROM sample_renditions r JOIN asset_versions v ON v.id=r.revision_id WHERE v.url=? ORDER BY r.level', [$url])->fetchAll());
+    }
+
     /**
      * Stores bytes the server made itself (the 3.0 migration's combined reference images, #319) as a Library file of the
      * experience, as an upload stores them: the same bytes are the asset they already are. Inside the caller's transaction for
@@ -564,13 +618,14 @@ final class Assets
         $paths = Db::transaction(static function () use ($experienceId, $assetId, $user): array {
             $asset = self::row($experienceId, $assetId, true);
             $versions = Db::run('SELECT version, path, url FROM asset_versions WHERE asset_id = :id ORDER BY version', ['id' => $assetId])->fetchAll();
+            $renditionPaths = Db::run('SELECT r.path FROM sample_renditions r JOIN asset_versions v ON v.id=r.revision_id WHERE v.asset_id=?', [$assetId])->fetchAll(PDO::FETCH_COLUMN);
             Db::run('DELETE FROM asset_versions WHERE asset_id = :id', ['id' => $assetId]);
             Db::run('DELETE FROM assets WHERE id = :id', ['id' => $assetId]);
             // A forced delete takes the surface reference images that showed it (#314) – a change each
             SurfaceReferences::dropUrl($experienceId, (string) $asset['url'], $user);
             Experiences::recordChange($experienceId, $user, 'asset', $assetId, Editor::encode(self::before($asset, $versions)), 'null');
             Experiences::touchExperience($experienceId);
-            return array_column($versions, 'path');
+            return array_values(array_unique([...array_column($versions, 'path'), ...$renditionPaths]));
         });
         Removal::deleteStoredFiles($paths);
         Http::json(204, null);
@@ -850,31 +905,72 @@ final class Assets
     }
 
     /** Standalone sound modules take their file in src; older samplers keep it in values.sample. */
-    private static function relinkSound(stdClass $document, string $from, string $to): bool
+    private static function relinkModule(stdClass $module, string $from, string $to, array $levels, array $oldLevels): bool
+    {
+        $direct = ($module->src ?? null) === $from;
+        $legacy = ($module->values->sample ?? null) === $from;
+        if (!$direct && !$legacy) return false;
+        if ($legacy) $module->values->sample = $to;
+        if ($direct) $module->src = $to;
+        // Retain an explicitly authored manual stack. Replace only levels supplied by this Library revision.
+        if (!isset($module->levels)) {
+            if ($levels) $module->levels = $levels;
+        } else {
+            $previous = array_column($oldLevels, 'src', 'level');
+            $next = array_column($levels, 'src', 'level');
+            $remaining = [];
+            foreach ($module->levels as $entry) {
+                $level = $entry->level ?? 0;
+                if (isset($previous[$level]) && ($entry->src ?? null) === $previous[$level]) {
+                    if (!isset($next[$level])) continue;
+                    $entry->src = $next[$level];
+                }
+                $remaining[] = $entry;
+            }
+            if ($remaining) $module->levels = $remaining;
+            else unset($module->levels);
+        }
+        return true;
+    }
+
+    private static function relinkSound(stdClass $document, string $from, string $to, array $levels, array $oldLevels): bool
     {
         $changed = false;
         foreach ($document->logic->sound->modules ?? [] as $module) {
-            if (($module->src ?? null) === $from) {
-                $module->src = $to;
-                $changed = true;
-            }
-            if (($module->values->sample ?? null) === $from) {
-                $module->values->sample = $to;
-                $changed = true;
-            }
+            $changed = self::relinkModule($module, $from, $to, $levels, $oldLevels) || $changed;
         }
         return $changed;
+    }
+
+    private static function relinkComponents(mixed $value, string $from, string $to, array $levels, array $oldLevels): void
+    {
+        if (!$value instanceof stdClass && !is_array($value)) return;
+        if ($value instanceof stdClass && ($value->type ?? null) === 'sound' && isset($value->module)) {
+            self::relinkModule($value, $from, $to, $levels, $oldLevels);
+            return;
+        }
+        foreach ($value as $child) self::relinkComponents($child, $from, $to, $levels, $oldLevels);
     }
 
     /** Every row naming `$from` now names `$to` (a change per row); returns how many rows changed */
     private static function relink(string $experienceId, string $from, string $to, array $user): int
     {
         $count = 0;
-        $swap = static fn(string $json): string => str_replace(Editor::encode($from), Editor::encode($to), $json);
+        $levels = self::sampleLevels($to);
+        $oldLevels = self::sampleLevels($from);
+        $swap = static function (string $json) use ($from, $to, $levels, $oldLevels): string {
+            if (!str_contains($json, Editor::encode($from))) return $json;
+            if ($levels || $oldLevels) {
+                $document = Editor::decode($json);
+                self::relinkComponents($document, $from, $to, $levels, $oldLevels);
+                $json = Editor::encode($document);
+            }
+            return str_replace(Editor::encode($from), Editor::encode($to), $json);
+        };
         $experience = Db::one('SELECT experience_json FROM experiences WHERE id = :id' . Db::forUpdate(), ['id' => $experienceId]);
         $decoded = Editor::decode($experience['experience_json'] ?? null);
         if ($decoded instanceof stdClass) {
-            $sound = self::relinkSound($decoded, $from, $to);
+            $sound = self::relinkSound($decoded, $from, $to, $levels, $oldLevels);
             $environment = false;
             foreach (['worldSrc', 'skySrc'] as $key) {
                 if (($decoded->environment->{$key} ?? null) !== $from) continue;
@@ -891,7 +987,7 @@ final class Assets
         }
         foreach (Scenes::rows($experienceId, true) as $row) {
             $scene = Editor::decode($row['data_json']);
-            if (!$scene instanceof stdClass || !self::relinkSound($scene, $from, $to)) continue;
+            if (!$scene instanceof stdClass || !self::relinkSound($scene, $from, $to, $levels, $oldLevels)) continue;
             $json = Editor::encode($scene);
             Db::run('UPDATE scenes SET data_json = :data WHERE experience_id = :experience AND id = :id', ['data' => $json, 'experience' => $experienceId, 'id' => $row['id']]);
             Experiences::recordChange($experienceId, $user, Scenes::KIND, $row['id'], $row['data_json'], $json);
@@ -937,7 +1033,11 @@ final class Assets
     /** @param array<string, mixed> $row */
     private static function summary(array $row, int $usages): array
     {
+        $levels = $row['kind'] === 'audio' ? self::sampleLevels($row['url']) : [];
         return [
+            ...($levels ? ['levels' => $levels, 'canDownloadOriginal' => Auth::token() === null &&
+                Db::value('SELECT o.depositor_id FROM sample_originals o JOIN asset_versions v ON v.id=o.revision_id WHERE v.asset_id=? AND v.version=?',
+                    [$row['id'], $row['version']]) === Editor::user()['id']] : []),
             'id' => $row['id'], 'name' => $row['name'], 'kind' => $row['kind'], 'mime' => $row['mime'], 'size' => (int) $row['size'],
             'width' => $row['width'] === null ? null : (int) $row['width'], 'height' => $row['height'] === null ? null : (int) $row['height'],
             'durationMs' => ($row['duration_ms'] ?? null) === null ? null : (int) $row['duration_ms'],
