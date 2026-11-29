@@ -47,16 +47,24 @@ a rename changes the key and keeps the address. The host fills `busIdentities` f
 links; a draft without ids behaves as today (the engine falls back to the key). This is the "persisted routes" gap
 named in `agents/373-mix-playback-integration.md` and needs the schema reservation with #387.
 
+**Where spatial sits.** Spatial is per source, in front of the bus: a placed source with a spatial route gets its own
+renderer (the spatial taps in `engine/src/audio/sound.ts`, #424–#427), which places it from the target's and the
+listener's poses and connects into whatever the source is wired to. So the chain is source (with the instrument's own
+`pan` in its voice) → spatial renderer → bus (mute gate → `pan` → fader, `engine/src/audio/bus-channel.ts`) → scene bus
+→ Master → limiter → output. A bus receives a finished stereo image. Its `pan` is a StereoPanner on stereo input, which
+turns one side down and does not move the sound: it is a balance. Headphones or Speaker is the renderer's
+experience-wide output setting and belongs to the Output (#446).
+
 Modular means: a strip is a stack of sections, each reading the same module (name, in, effects, sends, meter and fader,
 Mute and Solo, out). The three options in `mix.html` are the same strip with more sections switched on.
 
 ## Tokyo and later
 
 **Tokyo (option A):** the Mix as a tray under the Logic canvas; one strip per bus of the open level, the scene's own
-bus last, Master at the right; meter with held peak and reset; fader with the 0 dB mark; Mute, Solo; out; + Bus; the
-empty state; selection shared with Logic; the bus `id`.
+bus last, Master at the right; meter with held peak and reset; fader with the 0 dB mark; Mute, Solo; out; the *3D* marker on a bus
+that carries spatial sources; the output mode read-only on Master; + Bus; the empty state; selection shared with Logic; the bus `id`.
 
-**Later, each its own ticket:** in-list and sends on the strip (B). Effects in order with bypass, pan, the duck's
+**Later, each its own ticket:** in-list and sends on the strip (B). Effects in order with bypass, balance, the duck's
 reduction, the limiter's ceiling and reduction on Master (C). Entering the Output (#446). Pre-fader sends. Reordering
 strips by hand. Boost above 0 dB.
 
@@ -73,3 +81,4 @@ strips by hand. Boost above 0 dB.
 | M7 | Sends (from B) | a link with an amount · an own `sends` field on the bus | **a link**: it is already drawn, connected and deleted on the canvas |
 | M8 | What a level's Mix shows | the buses of the open Logic level plus Master · always the whole experience | **the open level**: it is what the canvas shows; Master is always there |
 | M9 | The scene's own bus | a fixed last strip called *Scene* · hidden | **shown**: it is the one that holds while the page is lost, and every scene bus runs into it |
+| M10 | Pan and spatial | the bus control as *pan* · as *balance*, locked where the bus carries spatial sources | **balance, not pan** (C; the value stays the bus's `pan`). A *3D* marker on the strip head of a bus with spatial sources (A) and on each such source in the in-list (B), with the hint *Spatial sources are placed by the scene*. A source's own pan stays in the Inspector, never in Mix. Master shows the output mode (Headphones / Speaker) read-only; setting it is #446 |

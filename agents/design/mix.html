@@ -137,6 +137,9 @@
   .out span { flex: 1; overflow: hidden; text-overflow: ellipsis; } .out i { font-style: normal; color: var(--muted); }
   .out.fixed { background: transparent; color: var(--muted); padding: 0; }
   .strip .d4 { position: absolute; z-index: 3; }
+  .s3d { flex: none; font: 600 .5625rem/1 var(--font); font-style: normal; padding: 2px 3px; border: 1px solid var(--muted); color: var(--text) !important; letter-spacing: .02em; }
+  .tip { position: absolute; z-index: 5; left: 6px; width: 9.5rem; padding: 5px 7px; background: var(--surface-head); border: 1px solid var(--muted); font-size: .6875rem; line-height: 1.3; white-space: normal; box-shadow: 0 2px 6px rgba(0,0,0,.5); }
+  .sec .num.lock { color: var(--muted); background: transparent; border: 1px dashed var(--line); }
   .gap { flex: 1; min-width: 12px; display: flex; align-items: flex-start; padding: 8px; }
   .empty { margin: auto; display: flex; flex-direction: column; align-items: center; gap: 10px; color: var(--muted); }
   .empty b { color: var(--text); font-weight: 400; }
@@ -178,13 +181,13 @@ if (query.has("mono")) { document.body.classList.add("mono"); const l = document
 /* One model for every option: buses are modules of the open level's sound graph, the rest is read from its links. */
 const SCENE = "5–6 The switch";
 const buses = [
-  { id: "sama", name: "Sama", gain: -6, level: -15, peak: -9.1, ins: ["Chime", "Thud"], fx: [["Sama Filter", 1], ["Sama Drive", 0]], sends: [["Space", .2]], pan: "C", duck: -6, out: "Scene" },
-  { id: "claw", name: "Claw", gain: -3, level: null, peak: null, mute: true, ins: ["claw"], fx: [], sends: [["Space", .35]], pan: "L 20", out: "Scene" },
+  { id: "sama", name: "Sama", gain: -6, level: -15, peak: -9.1, ins: ["Chime", "Thud"], fx: [["Sama Filter", 1], ["Sama Drive", 0]], sends: [["Space", .2]], pan: "L 20", duck: -6, out: "Scene" },
+  { id: "claw", name: "Claw", gain: -3, level: -18, peak: -11.4, spatial: ["claw"], ins: ["claw"], fx: [], sends: [["Space", .35]], pan: "C", out: "Scene" },
   { id: "screen", name: "Screen", gain: 0, level: -9, peak: -2.1, ins: ["screen"], fx: [["Sama Filter", 1]], sends: [], pan: "C", out: "Scene" },
-  { id: "space", name: "Space", gain: -9, level: -27, peak: -19.5, ins: ["Sama 20 %", "Claw 35 %"], fx: [["Sama Reverb", 1], ["Sama Delay", 1]], sends: [], pan: "C", out: "Scene", group: true },
+  { id: "space", name: "Space", gain: -9, level: null, peak: null, mute: true, ins: ["Sama 20 %", "Claw 35 %"], fx: [["Sama Reverb", 1], ["Sama Delay", 1]], sends: [], pan: "C", out: "Scene", group: true },
   { id: "page", name: "Scene", word: "bus", gain: 0, level: -8, peak: -1.8, ins: ["Sama", "Claw", "Screen", "Space"], fx: [], sends: [], pan: "C", out: "Master", fixed: true },
 ];
-const master = { id: "master", name: "Master", master: true, gain: 0, level: [-7, -8.5], peak: [-1.2, -1.6], ceiling: -1, reduction: -2.3, ins: [SCENE, "Sound lab"] };
+const master = { id: "master", name: "Master", master: true, mode: "Headphones", gain: 0, level: [-7, -8.5], peak: [-1.2, -1.6], ceiling: -1, reduction: -2.3, ins: [SCENE, "Sound lab"] };
 const widths = { a: ["6rem", "6.5rem"], b: ["6.5rem", "7rem"], c: ["7rem", "8rem"] };
 
 const pct = db => db == null ? 100 : Math.min(100, -Math.max(db, -48) / 48 * 100);
@@ -201,14 +204,16 @@ function strip(bus, opt, state = {}) {
   const dim = state.solo && !state.heard.includes(bus.id), solo = state.solo === bus.id;
   const level = bus.mute || dim ? null : bus.level;
   let html = `<div class="strip${isMaster ? " master" : ""}${state.sel === bus.id ? " sel" : ""}${dim || bus.mute ? " dim" : ""}" style="--w:${isMaster ? wm : w}">`;
-  html += `<div class="sh"><b>${bus.name}</b>${bus.word && !isMaster ? `<small>${bus.word}</small>` : ""}${full && bus.group ? "<small>›</small>" : ""}</div>`;
+  html += `<div class="sh"><b>${bus.name}</b>${bus.word && !isMaster ? `<small>${bus.word}</small>` : ""}${bus.spatial ? `<i class="s3d">3D</i>` : ""}${full && bus.group ? "<small>›</small>" : ""}</div>`;
+  if (state.tip === bus.id && !full) html += `<div class="tip" style="top:30px">Spatial sources are placed by the scene</div>`;
   if (state.d4 === bus.id) html += `<i class="d4" style="top:7px;right:4px">D4</i>`;
-  if (rich) html += `<div class="sec" style="height:74px"><small>in</small>${bus.ins.slice(0, bus.ins.length > 3 ? 2 : 3).map(n => `<div class="r">${n}</div>`).join("")}${bus.ins.length > 3 ? `<div class="r add">+ ${bus.ins.length - 2}</div>` : ""}</div>`;
+  if (rich) html += `<div class="sec" style="height:74px"><small>in</small>${bus.ins.slice(0, bus.ins.length > 3 ? 2 : 3).map(n => `<div class="r"><span style="overflow:hidden;text-overflow:ellipsis">${n}</span>${(bus.spatial || []).includes(n) ? `<i class="s3d" style="margin-left:auto">3D</i>` : ""}</div>`).join("")}${bus.ins.length > 3 ? `<div class="r add">+ ${bus.ins.length - 2}</div>` : ""}</div>`;
   if (full) html += `<div class="sec" style="height:98px"><small>effects</small>${isMaster ? `<div class="r t"><span>Limiter</span>${tog(1)}</div>` : bus.fixed ? "" : bus.fx.map(([n, on]) => `<div class="r t${on ? "" : " off"}"><span>${n}</span>${tog(on)}</div>`).join("") + `<div class="r t add">+ effect</div>`}</div>`;
   if (rich) html += `<div class="sec" style="height:${full ? 94 : 70}px"><small>${isMaster ? (full ? "ceiling" : "") : "sends"}</small>${
     isMaster ? (full ? `<div class="num"><span>ceiling</span>${dB(bus.ceiling)} dB</div><div class="r" style="margin-top:6px">limiter<em>${dB(bus.reduction)} dB</em></div>` : "")
     : bus.sends.map(([n, t]) => `<div class="r t">${knob(t)}<span style="flex:1">${n}</span><em>${Math.round(t * 100)} %</em></div>`).join("") + (bus.fixed ? "" : `<div class="r t add">+ send</div>`)}${
-    !isMaster && full ? `<div class="num" style="margin-top:auto"><span>pan</span>${bus.pan}</div>` : ""}</div>`;
+    !isMaster && full ? (bus.spatial ? `<div class="num lock" style="margin-top:auto"><span>balance</span>centre</div>` : `<div class="num" style="margin-top:auto"><span>balance</span>${bus.pan}</div>`) : ""}</div>`;
+  if (state.tip === bus.id && full) html += `<div class="tip" style="top:${28 + 74 + 98 + 96}px">Spatial sources are placed by the scene</div>`;
   html += `<div class="fm">${scale()}`;
   if (isMaster) {
     const ceil = `<i class="ceil" style="top:${pct(bus.ceiling)}%"></i>`;
@@ -220,8 +225,8 @@ function strip(bus, opt, state = {}) {
   html += `<div class="ro gain"><span>gain</span>${dB(bus.gain)} dB</div>`;
   html += `<div class="ro"><span>peak</span>${state.d4 === bus.id ? `<i class="d4" style="position:static">D4</i>` : ""}<b class="${peak == null || bus.mute ? "" : zone(peak) === "ok" ? "" : zone(peak)}" style="font-weight:400">${bus.mute ? "−∞" : dB(peak)}</b></div>`;
   if (full) html += `<div class="ro"><span>${isMaster ? "limiter" : "duck"}</span>${isMaster ? dB(bus.reduction) : bus.duck ? dB(bus.duck) : "–"}</div>`;
-  html += `<div class="tg"><span>Mute</span>${tog(bus.mute)}</div><div class="tg${isMaster ? " none" : ""}"><span>Solo</span>${tog(solo)}</div>`;
-  html += isMaster ? `<div class="out fixed"><span>${full ? "Output ›" : "→ speaker"}</span></div>` : `<div class="out"><span>→ ${bus.out}</span><i>▾</i></div>`;
+  html += `<div class="tg"><span>Mute</span>${tog(bus.mute)}</div>${isMaster ? `<div class="tg"><span style="color:var(--muted)">${bus.mode}</span></div>` : `<div class="tg"><span>Solo</span>${tog(solo)}</div>`}`;
+  html += isMaster ? `<div class="out fixed"><span>Output ›</span></div>` : `<div class="out"><span>→ ${bus.out}</span><i>▾</i></div>`;
   return html + `</div>`;
 }
 
@@ -235,7 +240,7 @@ const A = "audio", C = "control", E = "event";
 const sceneCards = [
   { id: "chime", x: 16, y: 16, icon: "♪", name: "Chime", word: "instrument · Sama", kind: A, rows: [[["play", E], ["out", A]]] },
   { id: "thud", x: 16, y: 88, icon: "♪", name: "Thud", word: "instrument · Sama", kind: A, rows: [[["play", E], ["out", A]]] },
-  { id: "clawm", x: 16, y: 160, icon: "◧", name: "claw", word: "model · sampler", kind: A, rows: [[["trigger", E], ["out", A]]] },
+  { id: "clawm", x: 16, y: 160, icon: "◧", name: "claw", word: "model · sampler", spatial: true, kind: A, rows: [[["trigger", E], ["out", A]]] },
   { id: "video", x: 16, y: 232, icon: "▶", name: "screen", word: "video", kind: A, rows: [[["play", E], ["sound", A]]] },
   { id: "side", x: 272, y: 232, icon: "⌇", name: "Voice Sidechain", word: "sound · voiceSidechain", kind: C, rows: [[["in", A], ["out", C]]] },
   { id: "sama", x: 568, y: 16, icon: "◭", name: "Sama", word: "sound · bus", kind: A, rows: [[["in", A], ["out", A]], [["gain", C], null]] },
@@ -259,7 +264,7 @@ const experienceLinks = [["found.fires", "tick.play"], ["unlocked.fires", "rise.
 function canvas(cards, links, sel, height, stub) {
   const pin = (card, port, dir) => port ? `<span>${dir === "in" ? port[0] : ""}</span><i class="pin ${dir === "in" ? "pi" : "po"} ${port[1]}" data-pin="${card.id}.${port[0]}" style="--c:var(--signal-${port[1]})"></i><span>${dir === "out" ? port[0] : ""}</span>` : "<span></span>";
   const body = cards.map(card => `<div class="card${card.far ? " far" : ""}${card.id === sel || card.sel ? " sel" : ""}" style="left:${card.x}px;top:${card.y}px;--kind:var(--signal-${card.kind})">
-    <div class="ch"><i>${card.icon}</i><b>${card.name}</b><small>${card.word}</small></div>${card.rows.map(([i, o]) => `<div class="pr">${pin(card, i, "in")}${pin(card, o, "out")}</div>`).join("")}</div>`).join("");
+    <div class="ch"><i>${card.icon}</i><b>${card.name}</b>${card.spatial ? `<i class="s3d" style="width:auto">3D</i>` : ""}<small>${card.word}</small></div>${card.rows.map(([i, o]) => `<div class="pr">${pin(card, i, "in")}${pin(card, o, "out")}</div>`).join("")}</div>`).join("");
   const stubHtml = stub ? `<div class="stub" style="left:${stub.x}px;top:${stub.y}px"><i class="pin pi far" data-pin="stub.in" style="--c:var(--signal-far)"></i>⤳ Master · Sound lab</div>` : "";
   return `<div class="canvas" style="height:${height}px" data-links='${JSON.stringify(links)}'><div class="inner"><svg></svg>${body}${stubHtml}</div></div>`;
 }
@@ -292,21 +297,24 @@ const text = {
   a: ["A · Strips", "one strip per bus of the open Logic level: name, meter, fader, Mute, Solo, out. Everything else stays in Logic and the Inspector.", [
     "<b>The strip is the bus card, upright.</b> Sama is selected on the canvas and in the Mix: one selection (the Logic panel's), the Inspector shows the same module. The strip's head carries its card's tint " + D4 + ".",
     "<b>Meter and fader share one scale.</b> 0 dB is the line at the top and the fader's unity (a bus's gain ends at 1 today). The thin line is the held peak; <i>peak</i> shows it in dBFS and a click resets it. <i>gain</i> is the authored fader, a ScrubNumber.",
-    "<b>Zones</b> " + D4 + ": below −12 dB, to −3 dB, above (Screen's held peak is at −2.1). Claw is muted: its fader and switch keep their values, its meter is empty.",
+    "<b>Zones</b> " + D4 + ": below −12 dB, to −3 dB, above (Screen's held peak is at −2.1). Space is muted: its fader and switch keep their values, its meter is empty.",
     "<b>Mute and Solo are the editor's switch</b> (DESIGN §9: every on/off is a switch). <b>out</b> is a menu of where the bus may go: another bus or the level's end. Changing it rewires the one link in the graph.",
     "<b>Scene</b> is the scene's own bus (the 5–6 The switch card): always the last strip, it cannot be removed. <b>Master</b> stays at the right however many buses there are: L / R after the limiter, the dashed line is the ceiling.",
-    "<b>Not in A:</b> sends, effects, pan and the duck show on the canvas only (the 20 % and 35 % wires into Space, the Voice Sidechain into Sama's gain). Nothing is lost, the Mix just does not draw it yet."]],
+    "<b>3D</b> on a head: the bus carries spatial sources (here the claw, marked on its card too). They are placed per source from the scene before they reach the bus, so the Mix has no pan for them. <b>Headphones</b> on Master reads the experience's mode (Headphones or Speaker); it is set in the Output (#446).",
+    "<b>Not in A:</b> sends, effects, balance and the duck show on the canvas only (the 20 % and 35 % wires into Space, the Voice Sidechain into Sama's gain). Nothing is lost, the Mix just does not draw it yet."]],
   b: ["B · Strips + routing", "A, plus what feeds each bus and where it sends: the links of the graph, listed on the strip.", [
     "<b>in</b> lists what is wired into the bus (read from the links; a send shows its amount). <b>sends</b> are the bus's other audio links: a knob per send (Knob.svelte), + send picks a bus and adds the link.",
     "<b>Same model as A.</b> A send is the wire you see on the canvas (Sama → Space, 20 %). Turning the knob changes that wire's amount; removing the wire removes the row.",
     "<b>Space</b> is a return: an ordinary bus whose in-list is sends. Nothing special in the data.",
     "<b>Cost over A:</b> two more strip sections and the send contract in the engine's host (links with an amount → <code>busSends</code>). About one more build slice.",
-    "<b>Still not here:</b> effects in order, pan, the duck's reduction, the limiter's ceiling."]],
-  c: ["C · Channel strips", "B, plus the effects in order, pan, the duck's reduction, the limiter. A strip with effects is a group you can enter.", [
+    "<b>3D</b> marks each spatial source in the in-list, not only the bus.",
+    "<b>Still not here:</b> effects in order, balance, the duck's reduction, the limiter's ceiling."]],
+  c: ["C · Channel strips", "B, plus the effects in order, balance, the duck's reduction, the limiter. A strip with effects is a group you can enter.", [
     "<b>effects</b> are the modules in front of the bus inside its group, in signal order, each with the switch (bypass keeps its values). + effect opens the Library. › on the head enters the group on the canvas.",
     "<b>duck</b> (hatched, beside the fader) is how far a wire into <i>gain</i> lowers the bus right now: the live gain against the authored one. Here the Voice Sidechain takes Sama down 6 dB while the screen speaks.",
+    "<b>balance, not pan.</b> A bus receives a finished stereo image, so its control only turns one side down (Sama: L 20). On a bus with spatial sources it is locked at centre. A source's own pan stays in the Inspector.",
     "<b>Master</b> shows the limiter: its ceiling (a ScrubNumber, the dashed line) and its reduction. <i>Output ›</i> enters the experience's Output (#446).",
-    "<b>Same model again:</b> group = SoundCompound, effect = a member module, bypass = a value, pan = the bus's value. No mixer document.",
+    "<b>Same model again:</b> group = SoundCompound, effect = a member module, bypass = a value, balance = the bus's <code>pan</code> value. No mixer document.",
     "<b>Cost:</b> the group contract for a bus with effects, effect ordering by rewiring, the duck telemetry, #442's limiter values. Three to four slices, and it wants #446 beside it."]],
   empty: ["Empty state · experience level", "no buses yet: every sound goes direct to Master.", [
     "<b>Master is always there,</b> at the right, with its meters running: Tick, Rise and the scene's sound are wired straight into it.",
@@ -314,7 +322,7 @@ const text = {
     "<b>Sounds move into a bus</b> by dragging their wire on the canvas (A) or, from B on, by + in on the strip."]],
   phone: ["Phone · 360", "", [
     "<b>The Mix takes the sheet,</b> the canvas steps back (the Mix switch in Logic's head). Strips scroll sideways, Master stays pinned at the right.",
-    "<b>Solo:</b> Screen is soloed. What is not heard dims; the scene's bus and Master stay lit because Screen runs through them (the engine's one eligibility result, <code>busEligible</code>). Faders and Mute keep their values.",
+    "<b>Solo:</b> Screen is soloed (Claw dims, its 3D marker stays). What is not heard dims; the scene's bus and Master stay lit because Screen runs through them (the engine's one eligibility result, <code>busEligible</code>). Faders and Mute keep their values.",
     "Controls take the touch height (44px)."]],
 };
 
@@ -322,18 +330,18 @@ function option(opt) {
   const [name, sub, list] = text[opt];
   const d4 = opt === "a" ? "sama" : null;
   return title(name, sub) + shell(SCENE, "▲ Sound lab › " + SCENE,
-    canvas(sceneCards, sceneLinks, "sama", opt === "a" ? 300 : 280, { x: 1412, y: 141 }) + mix(opt, buses, { sel: "sama", d4 }, SCENE + " · 5 buses")) + notes(list);
+    canvas(sceneCards, sceneLinks, "sama", opt === "a" ? 300 : 280, { x: 1412, y: 141 }) + mix(opt, buses, { sel: "sama", d4, tip: opt === "b" ? null : "claw" }, SCENE + " · 5 buses")) + notes(list);
 }
 function compare() {
-  const parts = { a: [["name", 1], ["meter · held peak", 1], ["fader · 0 dB", 1], ["Mute · Solo", 1], ["out", 1], ["in", 0], ["sends", 0], ["effects", 0], ["pan", 0], ["duck", 0], ["limiter", 0]],
-    b: [["name", 1], ["meter · held peak", 1], ["fader · 0 dB", 1], ["Mute · Solo", 1], ["out", 1], ["in", 2], ["sends", 2], ["effects", 0], ["pan", 0], ["duck", 0], ["limiter", 0]],
-    c: [["name", 1], ["meter · held peak", 1], ["fader · 0 dB", 1], ["Mute · Solo", 1], ["out", 1], ["in", 1], ["sends", 1], ["effects", 2], ["pan", 2], ["duck", 2], ["limiter", 2]] };
+  const parts = { a: [["name", 1], ["meter · held peak", 1], ["fader · 0 dB", 1], ["Mute · Solo", 1], ["out", 1], ["3D", 1], ["in", 0], ["sends", 0], ["effects", 0], ["balance", 0], ["duck", 0], ["limiter", 0]],
+    b: [["name", 1], ["meter · held peak", 1], ["fader · 0 dB", 1], ["Mute · Solo", 1], ["out", 1], ["3D", 1], ["in", 2], ["sends", 2], ["effects", 0], ["balance", 0], ["duck", 0], ["limiter", 0]],
+    c: [["name", 1], ["meter · held peak", 1], ["fader · 0 dB", 1], ["Mute · Solo", 1], ["out", 1], ["3D", 1], ["in", 1], ["sends", 1], ["effects", 2], ["balance", 2], ["duck", 2], ["limiter", 2]] };
   const head = { a: "Tokyo. Two build slices.", b: "One slice after A.", c: "Later, beside the Output (#446)." };
   return title("Mix – three options, one model", "A strip is a view of a bus module in the Logic graph. The options differ only in which sections a strip shows.") +
     `<div class="cmp">${["a", "b", "c"].map(opt => `<div class="opt"><div class="oh"><b>${text[opt][0]}</b><span>${head[opt]}</span></div>
-      <div class="strips">${strip(buses[0], opt, { sel: "sama" })}${strip(buses[3], opt, {})}<div class="gap"></div>${strip(master, opt, {})}</div>
+      <div class="strips">${strip(buses[0], opt, { sel: "sama" })}${strip(buses[1], opt, {})}<div class="gap"></div>${strip(master, opt, {})}</div>
       <div class="parts">${parts[opt].map(([n, s]) => `<span class="chip${s === 2 ? " new" : s ? "" : " no"}">${n}</span>`).join("")}</div></div>`).join("")}</div>
-    <div class="model"><div><b>bus</b><span>a <code>bus</code> module in the level's sound graph, with a stable id. gain, pan, mute, solo are its values.</span></div>
+    <div class="model"><div><b>bus</b><span>a <code>bus</code> module in the level's sound graph, with a stable id. gain, balance, mute, solo are its values.</span></div>
       <div><b>strip</b><span>a view of that module. Selecting it selects the card; the Inspector shows the same module.</span></div>
       <div><b>out · send</b><span>links from the bus's <code>out</code>: one plain link is its route, a link with an amount is a send.</span></div>
       <div><b>effects</b><span>a bus with effects is a group (compound): effect modules in front of the bus, entered like any group.</span></div></div>` +
@@ -352,7 +360,7 @@ function phone() {
     <div class="stagebit">stage</div><div class="tabs"><span>☰</span><span>▦</span><span class="on">⌬</span><span>ⓘ</span></div>
     <div class="head"><span class="t">Logic</span><span class="m">▲ ${SCENE}</span><span class="sp"></span><span class="lab">Mix ${tog(1)}</span></div>
     <div class="mix"><div class="head" style="height:1.75rem"><span class="t">Mix</span><span class="m">5 buses</span><span class="sp"></span><span class="btn quiet" style="height:1.75rem">+ Bus</span></div>
-    <div class="strips">${[buses[2], buses[3], buses[4]].map(b => strip(b, "a", state)).join("")}${strip(master, "a", state)}</div></div></div>` + notes(text.phone[2]);
+    <div class="strips">${[buses[1], buses[2], buses[4]].map(b => strip(b, "a", state)).join("")}${strip(master, "a", state)}</div></div></div>` + notes(text.phone[2]);
 }
 
 const views = { compare, a: () => option("a"), b: () => option("b"), c: () => option("c"), empty, phone };

@@ -24,6 +24,11 @@ Part of #373 T12. Depends on #434 (bus state, solo rule, peaks, Master). Design:
 - [ ] A strip shows the name, a stereo meter and the held peak in dBFS. Scale −48 to 0 dB, `20 log10`, silence reads
       −∞, a lamp above the meter lights when the held peak reaches 0. A click on *peak* resets the held value only; the
       help says so. Master's meters are L and R after the limiter, with the ceiling as a line.
+- [ ] A bus that carries a spatial source (a source with a spatial route wired into it, directly or through a group)
+      shows *3D* on its head, with the hint *Spatial sources are placed by the scene*. The source's card on the canvas
+      shows the same marker. The Mix has no pan control. *(M10)*
+- [ ] Master shows the experience's output mode (*Headphones* or *Speaker*) as text, read from the actual preview
+      setting. It is not editable here. *(M10; the link into the Output comes with #446)*
 - [ ] One meter reader, owned by the visible tray (`observeBusPeaks`, `observeOutputPeaks`). Closing the tray, hiding
       Logic or switching scenes closes every meter; nothing polls afterwards. Sound is the same with the tray open and
       closed.
@@ -52,8 +57,8 @@ Part of #373 T12. Depends on #434 (bus state, solo rule, peaks, Master). Design:
 | Ticket | What |
 |---|---|
 | Mix B · routing on the strip | the *in* list, sends as links with an amount (`busSends` from links), *+ send* |
-| Mix C · channel strips | effects in order with bypass (a bus with effects is a group), pan, the duck's reduction, limiter ceiling and reduction on Master |
-| #446 | entering the Output from Master |
+| Mix C · channel strips | effects in order with bypass (a bus with effects is a group), *balance* (the bus's `pan`, locked at centre on a bus with spatial sources), the duck's reduction, limiter ceiling and reduction on Master |
+| #446 | entering the Output from Master; setting Headphones / Speaker |
 | open | pre-fader sends, strip order by hand, boost above 0 dB |
 
 Dropped from the old #435 text: the patches list (a patch is a wire on the canvas), group navigation inside the Mix
