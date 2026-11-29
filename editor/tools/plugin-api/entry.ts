@@ -1,5 +1,6 @@
 // The plugin author's surface of the engine: what `plugin-api.d.ts` declares (generate.mjs)
-// three.js's types under the plugin API's name (API 4.3, #378): `import type { Mesh } from "osct-plugin-api"`
+// three.js's types under the plugin API's name (API 4.3, #378): `import type { Mesh } from "osct-plugin-api"`.
+// The explicit exports below win over the star: `EventListener` is the API's, three's own is not reachable here
 export type * from "three";
 export type { ComponentApply, ComponentContext, ComponentInstance, LayerDefinition, NodeTypeBuild, NodeTypeContext, NodeTypeInstance, PluginApi, PluginModule, PluginParams } from "../../../engine/src/scene/plugins";
 export type { CoreEvents, EventListener, PluginEvents, PluginProgress, PluginScene, PluginVars, ArStateName, VarScope, VarValue } from "../../../engine/src/scene/plugin-runtime";

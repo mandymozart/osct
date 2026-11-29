@@ -8,6 +8,12 @@ Sections per version: *Added*, *Changed*, *Fixed*, *Removed* (only those that ap
 1.1.2 are in the git history.
 
 
+## 6.27.1 – 2026-11-29
+
+### Changed
+- A comment on the plugin API's three.js types: `EventListener` from `osct-plugin-api` is the API's own (the bus's);
+  three's type of that name is not reachable there.
+
 ## 6.27.0 – 2026-11-29
 
 ### Added
