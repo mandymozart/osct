@@ -697,9 +697,6 @@ interface SoundCompound {
 }
 interface SoundInstrumentBinding {
 	id: string;
-	ref?: Extract<SoundProviderRef, {
-		kind: "factory";
-	}>;
 	revision: number;
 	sha256?: string;
 	name: string;
@@ -709,7 +706,7 @@ interface SoundInstrumentBinding {
 		default: number;
 	}>;
 	values?: Record<string, number>;
-	/** Older placements use their project asset ID as the reference. */
+	/** Older placements use their project asset ID as the reference. A factory original's `id` is `factory:<bundle>:<item>` (#459). */
 	ref?: LibraryDocumentRef;
 	preset?: SoundPresetRef;
 	/** Slot 0 is own values. Array entries are slots 1 onward; null keeps a retired slot reserved. */
