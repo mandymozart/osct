@@ -181,6 +181,7 @@ export class ArScene implements IArScene {
       passesOf: id => this.passesOf(id),
       selectSample: (src, levels) => chooseMediaSrc("audio", src, levels, options.graphics?.getSettings().mediaQuality, mediaHints()),
       soundEnabled: () => options.sound?.() !== false,
+      visit: () => options.readerVisits?.current,
     }, options.spatialAudio);
     if (!options.readerVisits) {
       setProgressReader(options.progress);

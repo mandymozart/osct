@@ -1,4 +1,5 @@
 import { acquireAudio, type AudioLease } from "@engine/audio/context";
+import { routeFeedback } from "@engine/scene/feedback-route";
 import { isObject } from "@shared/guards/game-config";
 
 /**
@@ -10,6 +11,9 @@ import { isObject } from "@shared/guards/game-config";
  * - Haptics: `navigator.vibrate` (Android). iOS has no vibration API; on iOS 18+ toggling a native
  *   `<input type="checkbox" switch>` produces a light tick, but only right after a tap (not while scrolling).
  * - Settings (Info page): sound and vibration on/off, stored per device in localStorage.
+ * - Which sound (#439): after the cooldown and the haptic, the open stage's sound chooses once
+ *   (`engine/src/scene/feedback-route.ts`) – a known target's own find cue (`replaces: "found"`), the experience's authored
+ *   `ui.<event>` wire, or this file's default WAV. A chosen branch that fails is reported, never replaced by the WAV.
  *
  * Standalone (no store dependency) so the store's managers can import it by file.
  */
@@ -97,7 +101,8 @@ export class FeedbackService {
       this.lastPlayed.set(id, now);
     }
     if (this.settings.haptics) this.vibrate(event);
-    if (this.settings.sound) void this.playSound(event);
+    // One sound branch per admitted occurrence (#439): the open stage's placed find cue or authored `ui.*` wire, else the WAV
+    if (this.settings.sound && !routeFeedback(event, key)) void this.playSound(event);
   }
 
   private loadSettings(): FeedbackSettings {

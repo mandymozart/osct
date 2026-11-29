@@ -104,6 +104,11 @@ export interface SoundModuleData {
 export interface SoundComponentData extends SoundModuleData {
   type: "sound";
   body?: { pores: SoundPore[] };
+  /**
+   * Optional (schema 7.0, #439): `"found"` – this placement's play inlet replaces the experience's find cue for the target it
+   * is placed on (`shared/types/find-cue.ts`). One per target; the module needs a play inlet (a sampler's `trigger`).
+   */
+  replaces?: "found";
 }
 export interface SoundPort { at: string; item: string }
 export interface SoundEvent { event: string; at?: string }
@@ -330,6 +335,10 @@ export function soundModuleProblems(value: unknown, at: string, meshes?: Readonl
         problems.push(`${at}.values.${name}: expected a number from ${item.min} to ${item.max}`);
       }
     }
+  }
+  if (value.replaces !== undefined) {
+    // Whether it can play, and one per target, is the target's check (`shared/types/find-cue.ts`): a reader only reports it
+    if (value.type !== "sound" || value.replaces !== "found") problems.push(`${at}.replaces: expected "found" on a node's sound component`);
   }
   if (value.body === undefined) return problems;
   if (value.type !== "sound" || !isObject(value.body) || !Array.isArray(value.body.pores)) {

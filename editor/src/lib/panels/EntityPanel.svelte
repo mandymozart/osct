@@ -1,5 +1,6 @@
 <script lang="ts">
   import { resolveSoundPort, soundModuleSpec, type SoundModuleData, type SoundComponentData, type SoundLink } from "@shared/types/sound";
+  import { findCuePlayInlet } from "@shared/types/find-cue";
   import BodyFace from "./BodyFace.svelte";
   import { withSoundSetting } from "#lib/logic/sound-face.js";
   import SoundModuleFields from "./SoundModuleFields.svelte";
@@ -1173,6 +1174,14 @@
             stickDisabled={!stage} at={nodeSoundAddress} sound={sceneSound} {nodeSources} {cardColours} onlinks={links => setLinks(links, sceneId)}
             ontrigger={item => void stage?.fireSound(nodeSoundAddress, item)} />
         {/key}
+        {#if findCuePlayInlet(component.module)}
+          <!-- #439: this placement's play inlet replaces the experience's find cue for its target (one per target; publish checks) -->
+          <label class="row" title="When the reader finds this target again, this sound plays instead of the experience's find cue">
+            <span class="label">find cue</span>
+            <span class="controls"><input type="checkbox" checked={(component as unknown as SoundComponentData).replaces === "found"}
+              onchange={event => patchSound(i, { replaces: event.currentTarget.checked ? "found" : undefined })} /> replaces the find cue</span>
+          </label>
+        {/if}
         {#if stage && target && current.type === "model"}
           <BodyFace {stage} target={target.id} path={node} module={component as unknown as SoundComponentData}
             onchange={pores => current && applyNode({ ...current, components: current.components?.map((part, j) => j === i ? { ...part, body: { pores } } : part) })} />

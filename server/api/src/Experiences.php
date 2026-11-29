@@ -1408,6 +1408,7 @@ final class Experiences
         $missing = array_values(array_diff(self::soundModuleTypes($version['configuration']), Editor::SOUND_MODULE_TYPES, $providers));
         if ($missing) throw new ApiError(409, 'unknown-sound-modules', 'No compiled plugin records the sound Interface for: ' . implode(', ', $missing) . '. Run the provider in the editor and include it in the publish.', ['soundModules' => $missing]);
         self::validateFollowerBindings($version['configuration']);
+        self::validateFindCues($version['configuration']);
         $version = ContentVersion::withImpulseDeliveries($experienceId, $version);
         return PublishJob::start($experienceId, $env, $userId, $note, $version, $injected,
             $snapshot['managed'] ? $snapshot['receipt'] : null);
@@ -1554,6 +1555,42 @@ final class Experiences
             $matches = $nodes[$binding->scene][$binding->target][$binding->nodeId] ?? [];
             if (($scene !== null && $scene !== $binding->scene) || $matches !== [true]) {
                 throw new ApiError(422, 'invalid-video-placement', "$path: expected one available video at $binding->scene/$binding->target/$binding->nodeId.");
+            }
+        }
+    }
+
+    /**
+     * A target's own find cue (#439): `replaces` is "found" on a node's sound component, and each placed target – a shared
+     * entity counts for every placement – carries at most one. The play inlet and found-wire checks are the content
+     * guard's (shared/types/find-cue.ts); the reader only reports them.
+     */
+    public static function validateFindCues(stdClass $book): void
+    {
+        $walk = static function ($node, string $path, array &$marks) use (&$walk): void {
+            if (!$node instanceof stdClass) return;
+            foreach ($node->components ?? [] as $i => $c) {
+                if (!$c instanceof stdClass || !property_exists($c, 'replaces')) continue;
+                if (($c->type ?? null) !== 'sound' || $c->replaces !== 'found') {
+                    throw new ApiError(422, 'invalid-find-cue', "$path.components[$i].replaces: expected \"found\" on a node's sound component.");
+                }
+                $marks[] = "$path.components[$i]";
+            }
+            foreach ($node->children ?? [] as $i => $child) $walk($child, "$path.children[$i]", $marks);
+        };
+        foreach ($book->entries ?? [] as $i => $entry) {
+            $target = $entry->target ?? null;
+            if (!$target instanceof stdClass) continue;
+            $tree = $target->entity ?? null;
+            $path = "entries[$i].target.entity";
+            if (isset($tree->ref)) {
+                $path = "entities.{$tree->ref}";
+                $tree = $book->entities->{$tree->ref} ?? null;
+            }
+            $marks = [];
+            $walk($tree, $path, $marks);
+            if (count($marks) > 1) {
+                $id = $target->id ?? $entry->id ?? '';
+                throw new ApiError(422, 'duplicate-find-cue', "target \"$id\": " . count($marks) . ' sound components replace the find cue (' . implode(' and ', $marks) . ') – keep one.');
             }
         }
     }

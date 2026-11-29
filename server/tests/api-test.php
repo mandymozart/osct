@@ -2527,6 +2527,21 @@ try {
     check(Landing::file($readers, '', null) === null && Landing::file($readers, '', (object) ['scene' => 's1', 'target' => 't']) === null,
         'no landing.json without texts, a shop or a pick with its hero');
 
+    echo "editor: a target's own find cue in a publish (#439)\n";
+    require_once "$root/api/src/Experiences.php";
+    $marked = static fn(string $replaces = 'found') => (object) ['type' => 'group', 'components' => [(object) ['type' => 'sound', 'module' => 'sampler', 'replaces' => $replaces]]];
+    $findBook = static fn(array $children) => (object) ['entities' => (object) ['poster' => (object) ['type' => 'group', 'children' => $children]],
+        'entries' => [(object) ['id' => 'a', 'target' => (object) ['id' => 'A', 'entity' => (object) ['ref' => 'poster']]],
+            (object) ['id' => 'c', 'target' => (object) ['id' => 'C', 'entity' => (object) ['ref' => 'poster']]]]];
+    $findError = static function (stdClass $book): ?ApiError {
+        try { Experiences::validateFindCues($book); return null; } catch (ApiError $error) { return $error; }
+    };
+    check($findError($findBook([$marked()])) === null, 'one marker in a shared entity placed twice is accepted');
+    $twice = $findError($findBook([$marked(), $marked()]));
+    check($twice?->errorCode === 'duplicate-find-cue' && str_contains($twice->getMessage(), 'entities.poster.children[0].components[0] and entities.poster.children[1].components[0]'),
+        'two markers in one target → 422 duplicate-find-cue naming both component paths');
+    check($findError($findBook([$marked('lost')]))?->errorCode === 'invalid-find-cue', 'replaces other than "found" → 422 invalid-find-cue');
+
     echo "editor: a video's width, height and duration (#91)\n";
     require_once "$root/api/src/VideoInfo.php";
     $mp4 = mp4File(1000, 2500, [[0, 0, 'soun'], [640, 360, 'vide']]);

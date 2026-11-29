@@ -57,6 +57,35 @@ Use **Assign to controls** on a control source to feed several inputs. Each cont
 
 In the body face, choose an Interface item and pick the meshes for its zone. Choose a gesture, bounds, and optionally a spring return or animation clip. Name Blender meshes `pore.<signal>.<name>` and actions `drive.<name>` to get mapping suggestions. Scrubbed clips contribute offsets from their first frame, so two controls can animate the same part.
 
+## Feedback cues and a target's own find cue
+
+The reader's feedback cues – `tick` (scene switcher), `tap` (a button or link), `found` (a known target found again) and
+`unlock` (a target's first discovery) – are admitted once by the reader's feedback service: its four-second `found`
+cooldown per target, the haptic (played at once, whatever sounds) and the Sounds switch. Their sound then takes one branch,
+chosen once per admitted occurrence (#439):
+
+1. **A target's own find cue.** A node's `sound` component with `replaces: "found"` (Inspector: *find cue – replaces the
+   find cue*) plays its play inlet (a sampler's `trigger`) when that target is found again – only for the target it is
+   placed on. A shared entity placed on two targets gives each placement its own cue (`A/0`, `C/0`). One per target, and
+   the module needs a play inlet: publish and the content build refuse two (naming both component paths) or one without.
+   First discovery still plays `unlock`; a loss plays nothing.
+2. **The experience's authored cue.** An unqualified source `{ event: "ui.found" }` (and `ui.tick`, `ui.tap`,
+   `ui.unlock`) in `experience.logic.sound` replaces that cue's default. These four names are not plugin events: the stage
+   keeps their wires in its own registry, never on the public event bus (a plugin's `emit("ui.tap")` is refused as
+   before). A target-qualified or scene-graph `ui.*` source is reported and not subscribed.
+3. **The default WAV** (`client/public/assets/sounds/<cue>.wav`).
+
+A chosen branch is final: if its sound fails after the choice (no graph, a refused provider), it is reported once and
+nothing else plays. If the stage's audio is not unlocked yet, the cue waits for the unlock and is dropped when the
+reader's scene visit changed meanwhile. Saved content from before the checks is read as it is: two markers or a marker
+without a play inlet is reported and plays the experience's or the default cue. A found wire that reaches the marked
+inlet (`found` on that target, or a raw `targetFound`, also through compound aliases) is refused at publish; in older
+content the stage skips that wire's delivery for the marked target only – other targets, other inlets and the
+`targetFound` broadcast itself (page resume, rules, plugins) stay as they are.
+
+Still open (#428): the headless experience graph before the camera starts, so `ui.*` and the default cue sound through the
+graph from the first trusted tap.
+
 ## Sample waveform face
 
 The editor UI kit keeps its sound-face components in `editor/src/lib/components/faces/`. A plugin can add a named read-only display to its registration.

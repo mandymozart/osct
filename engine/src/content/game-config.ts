@@ -215,7 +215,7 @@ export const loadGameConfiguration = async (options: LoadOptions = {}): Promise<
       return configurationError;
     }
     const { config: readable, skipped } = skipUnknownFeatures(raw, known, { unknownComponentTypes: options.unknownComponentTypes });
-    assertGameConfiguration(readable, { pendingSoundTypes: options.pendingSoundTypes, unknownComponentTypes: options.unknownComponentTypes });
+    assertGameConfiguration(readable, { pendingSoundTypes: options.pendingSoundTypes, unknownComponentTypes: options.unknownComponentTypes, findCues: "runtime" });
     const { version } = readable;
     console.info(`[game-config] Content ${(version.hash ?? '').slice(0, 12)} (schema ${version.schema}, built with app ${version.version}) from ${versionUrl || 'the app'}.`);
     skippedFeatures = skipped;

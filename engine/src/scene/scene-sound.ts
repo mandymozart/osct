@@ -10,7 +10,7 @@ import { SoundTransport, type ScheduledSubscription, type PreparedSound } from "
 import { deliverSoundOccurrence, validatePredictableEvent, runtimeApi } from "./plugin-runtime";
 import { onAppUi } from "./ui";
 import { numericPassInputs, numericPluginInputs } from "@shared/types/plugin-inputs";
-import { resolveSoundPort } from "@shared/types/sound";
+import { resolveSoundPort, type SoundPort } from "@shared/types/sound";
 import type { SoundOptions, SoundParameterBinding } from "../audio/sound";
 import { acquireAudio, type AudioLease } from "../audio/context";
 import type { SoundInstance } from "../audio/sound";
@@ -23,6 +23,8 @@ import { soundBusIdentities, soundModuleSpec, type SoundData, type SoundModuleDa
 import { createSoundGesture } from "./sound-gesture";
 import { selectSoundPreset } from "@shared/types/resolve-sound-preset";
 import type { SoundPresetRef } from "@shared/types/sound-presets";
+import { bindFeedbackOwner, FEEDBACK_SOURCES, FeedbackRoutes } from "./feedback-route";
+import { listensToFound } from "@shared/types/find-cue";
 
 /** Content objects may be parsed again after a PUT. Member order does not affect a link or a compound. */
 function sameData(a: unknown, b: unknown): boolean {
@@ -130,6 +132,8 @@ interface SoundHost {
   passesOf(scene: string): readonly PassData[];
   selectSample?: (src: string, levels: SoundModuleData["levels"]) => string;
   soundEnabled(): boolean;
+  /** The reader's scene visit (ReaderVisits.current): feedback continuations admitted in an earlier visit drop (#439) */
+  visit?(): unknown;
 }
 
 /** Owns the sound graphs, stage gestures and visual feedback for one AR session. */
@@ -160,6 +164,24 @@ export class SceneSound {
   private audioNodes: SoundNode[] = [];
   private audioWarnings = new Set<string>();
   private readonly soundEvents = runtimeApi("sound graph").events;
+  private unbindFeedback?: () => void;
+
+  /** The sound branch of the reader's admitted feedback (#439): a target's placed find cue, the experience's `ui.*` wires */
+  readonly feedback = new FeedbackRoutes({
+    visit: () => this.host.visit?.() ?? this.host.content,
+    entityOf: target => this.entityOfTarget(target),
+    found: target => this.host.found.has(target),
+    sceneGraph: () => this.sceneSound,
+    experienceGraph: () => this.experienceSound,
+    authored: source => !!this.experienceSoundData?.links.some(link => "event" in link.from && !link.from.at && link.from.event === source),
+    unlock: () => this.unlockSound(),
+    report: message => this.reportSound(message),
+  });
+
+  private entityOfTarget(target: string): EntityData | undefined {
+    const anchor = this.host.content?.anchors.find(item => item.target.id === target);
+    return anchor && this.host.entityOf(anchor.target);
+  }
 
   private reportSound(error: unknown): void {
     const message = String(error);
@@ -345,11 +367,23 @@ export class SceneSound {
         { rebase: (frame: number, effective?: number) => transport.rebase(ordinal, frame, effective),
            retire: () => transport.retire(ordinal) });
     };
-    const listen = (source: SoundEvent, fire: () => void, prepare?: (frame: number, payload?: unknown) => PreparedSound | undefined, sounded?: (frame: number) => void) => {
+    const listenIn = (experience: boolean) => (source: SoundEvent, fire: () => void, prepare?: (frame: number, payload?: unknown) => PreparedSound | undefined, sounded?: (frame: number) => void, to?: SoundPort) => {
+      // The four reader feedback cues are the experience's global sources: the owner's registry, never the public bus
+      if (FEEDBACK_SOURCES.has(source.event)) {
+        if (source.at || !experience) {
+          this.reportSound(`${source.at ? source.at + " " : ""}${source.event}: a feedback cue is an unqualified source of the experience's sound`);
+          return () => {};
+        }
+        return this.feedback.subscribe(source.event, fire);
+      }
       const core: Record<string, string> = { tap: "targetTapped", found: "targetFound", lost: "targetLost" };
       const event = source.at ? core[source.event] ?? source.event : source.event;
-      const matches = (payload: unknown) => !source.at || (payload !== null && typeof payload === "object" &&
-        "targetId" in payload && source.at.split("/")[0] === payload.targetId);
+      // A found wire into a target's own marked find cue would play it twice on that target's find: the cue owns it (#439)
+      const duplicate = (target: unknown) => !experience && !!to && typeof target === "string" && listensToFound(source, target) &&
+        ((leaf => !!leaf && leaf.at === to.at && leaf.item === to.item)(this.feedback.placedLeaf(target)));
+      const matches = (payload: unknown) => (!source.at || (payload !== null && typeof payload === "object" &&
+        "targetId" in payload && source.at.split("/")[0] === payload.targetId)) &&
+        !(event === "targetFound" && payload !== null && typeof payload === "object" && "targetId" in payload && duplicate(payload.targetId));
       const listener = (payload: unknown) => { if (matches(payload)) fire(); };
       const unsubscribe = this.soundEvents.on(event, listener);
       const receipt: ScheduledSubscription = {
@@ -367,7 +401,7 @@ export class SceneSound {
       const experienceId = getExperience().id;
       if (!this.experienceSound && this.experienceSoundData) {
         this.experienceSound = audio.graph(this.experienceSoundData, {
-          sample, selectSample: this.host.selectSample, listen, impulsePins, selectedVideo, scheduleEvent, busScope: { experienceId }, parameters: this.pluginInputs(this.experienceSoundData, true),
+          sample, selectSample: this.host.selectSample, listen: listenIn(true), impulsePins, selectedVideo, scheduleEvent, busScope: { experienceId }, parameters: this.pluginInputs(this.experienceSoundData, true),
           busIdentities: soundBusIdentities(this.experienceSoundData),
           presetDiagnostic: message => this.reportSound(message),
         });
@@ -377,7 +411,7 @@ export class SceneSound {
       if (!this.sceneSound && this.sceneSoundData) {
         const nodes = new Map(this.audioNodes.map(node => [node.address, node.module]));
         this.sceneSound = audio.graph(this.sceneSoundData, {
-          sample, selectSample: this.host.selectSample, listen, impulsePins, selectedVideo, scheduleEvent, nodes, page: true, parameters: this.pluginInputs(this.sceneSoundData),
+          sample, selectSample: this.host.selectSample, listen: listenIn(false), impulsePins, selectedVideo, scheduleEvent, nodes, page: true, parameters: this.pluginInputs(this.sceneSoundData),
           busScope: { experienceId, sceneId: this.host.content?.sceneId }, busIdentities: soundBusIdentities(this.sceneSoundData),
           spatialAudio: this.host.content ? this.spatialRoutes(this.host.content.sceneId) : undefined,
           presets: this.experienceSoundData?.presets, presetDiagnostic: message => this.reportSound(message),
@@ -598,6 +632,8 @@ export class SceneSound {
   private unlockOnClick = () => { void this.unlockSound(); };
 
   listen(target: EventTarget): void {
+    this.unbindFeedback?.();
+    this.unbindFeedback = bindFeedbackOwner(this.feedback);
     target.addEventListener("click", this.unlockOnClick, true);
     target.addEventListener("pointerdown", this.startSoundDrag as EventListener, true);
     target.addEventListener("pointermove", this.moveSoundDrag as EventListener, true);
@@ -606,6 +642,8 @@ export class SceneSound {
   }
 
   unlisten(target: EventTarget): void {
+    this.unbindFeedback?.();
+    this.unbindFeedback = undefined;
     target.removeEventListener("click", this.unlockOnClick, true);
     target.removeEventListener("pointerdown", this.startSoundDrag as EventListener, true);
     target.removeEventListener("pointermove", this.moveSoundDrag as EventListener, true);

@@ -58,7 +58,8 @@ export interface SoundOptions {
   impulsePins?: ReadonlyMap<string, ImpulseAsset>;
   loadImpulse?: (asset: ImpulseAsset, length: number) => Promise<AudioBuffer>;
   sample: (url: string) => Promise<AudioBuffer>;
-  listen?: (event: SoundEvent, fire: () => void, prepare?: Runtime["prepareTrigger"], sounded?: (frame: number) => void) => WireListener;
+  /** `to` is the wire's resolved event inlet (after every compound alias): the owner may skip a delivery that duplicates its own (#439) */
+  listen?: (event: SoundEvent, fire: () => void, prepare?: Runtime["prepareTrigger"], sounded?: (frame: number) => void, to?: SoundPort) => WireListener;
   page?: boolean;
   /** Selects the pre-pan renderer return for the listed modules' authored audio wires. */
   spatialAudio?: ReadonlyMap<string, SpatialAudioRoute>;
@@ -482,7 +483,7 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
             const state = modules.get(leaf.at)!.live;
             if (time > (state.fired[leaf.item] ?? -Infinity)) state.fired[leaf.item] = time;
           }
-        });
+        }, to);
         const rendered = stop?.renderedFrame;
         if (rendered) for (const leaf of leaves) {
           const items = onsetReaders.get(leaf.at) ?? new Map<string, Array<() => number | undefined>>();

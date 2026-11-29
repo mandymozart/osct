@@ -1,6 +1,7 @@
 import { withSoundSpecs, pluginSoundSpecs, soundSpecProblems } from "../types/sound";
 import { numericPassInputs, numericPluginInputs } from "../types/plugin-inputs";
-import type { SoundNodes, InterfaceItem } from "../types/sound";
+import type { SoundNodes, InterfaceItem, SoundData } from "../types/sound";
+import { findCueProblems, foundWireProblems } from "../types/find-cue";
 /**
  * Runtime type guards for the game configuration contract (`shared/types/game-config.ts`).
  *
@@ -12,6 +13,7 @@ import {
   type AssetType,
   CONTENT_SCHEMA_VERSION,
   ENTITY_TYPES,
+  type EntityData,
   type EntityRefData,
   type EntityType,
   type GameConfiguration,
@@ -75,6 +77,12 @@ export interface GuardOptions {
    * for a plugin's pass in `passes` (schema 2.21).
    */
   unknownComponentTypes?: "declared" | "allow";
+  /**
+   * A target's find cue (#439): two markers in one target, a marker without a play inlet, or a found wire into the marked
+   * inlet – refused (the default: content build, MCP) or left to the runtime (`"runtime"`: the reader and the editor's
+   * stage load saved content as it is; the stage reports it and plays the experience's or the default cue).
+   */
+  findCues?: "refuse" | "runtime";
 }
 
 /**
@@ -367,6 +375,7 @@ function validateConfiguration(raw: unknown, options: GuardOptions): void {
   const targetIds = new Set<string>();
   /** Each target's scene (its entry's) – a scene's rules name their own scene's targets */
   const targetScenes = new Map<string, string>();
+  const findCueTargets = new Map<string, { target: string; entity: EntityData }[]>();
   const sceneSoundNodes = new Map<string, { modules: Map<string, string>; addresses: Set<string>; parameters: Map<string,Record<string,InterfaceItem>> }>();
   const experienceSoundNodes = { parameters:new Map<string,Record<string,InterfaceItem>>(), modules: new Map<string, string>(), addresses: new Set<string>() };
   const withPasses = (nodes: SoundNodes, passes: unknown): SoundNodes => {
@@ -457,7 +466,15 @@ function validateConfiguration(raw: unknown, options: GuardOptions): void {
       if (typeof entry.scene === "string") targetScenes.set(target.id, entry.scene);
     }
     if (typeof target.id === "string" && typeof entry.scene === "string") {
-      collectSoundNodes(isEntityRef(target.entity) ? entities[target.entity.ref] : target.entity, target.id, entry.scene);
+      const effective = isEntityRef(target.entity) ? entities[target.entity.ref] : target.entity;
+      collectSoundNodes(effective, target.id, entry.scene);
+      // #439: zero or one playable find cue per placed target (a shared entity counts for each placement)
+      if (isObject(effective) && options.findCues !== "runtime") {
+        findCueProblems(target.id, effective as unknown as EntityData).forEach(problem => fail(`${tPath}.entity`, problem));
+        const placed = findCueTargets.get(entry.scene) ?? [];
+        placed.push({ target: target.id, entity: effective as unknown as EntityData });
+        findCueTargets.set(entry.scene, placed);
+      }
     }
     if (target.entity === undefined) return;
     if (isEntityRef(target.entity)) {
@@ -474,6 +491,10 @@ function validateConfiguration(raw: unknown, options: GuardOptions): void {
     if (isObject(scene) && scene.logic !== undefined) {
       const nodes = typeof scene.id === "string" ? sceneSoundNodes.get(scene.id) : undefined;
       problems.push(...logicProblems(scene.logic, `scenes[${i}].logic`, "scene", withPasses(nodes ?? emptySoundNodes, scene.passes ?? experience?.passes)));
+      const sound = isObject(scene.logic) && isObject(scene.logic.sound) ? scene.logic.sound as unknown as SoundData : undefined;
+      if (sound && typeof scene.id === "string" && options.findCues !== "runtime") for (const { target, entity } of findCueTargets.get(scene.id) ?? []) {
+        problems.push(...foundWireProblems(sound, target, entity, `scenes[${i}].logic.sound`));
+      }
     }
   });
 
