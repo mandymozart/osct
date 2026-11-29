@@ -19,6 +19,7 @@ import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPa
 import { enabledPasses, type PassData } from "../types/index";
 import { PostChain } from "./post/index";
 import { setFeedbackRenderer, stepFeedbacks } from "./feedback";
+import { OVERLAY_LAYER } from "./appearances";
 
 /** Bloom: only what is brighter than white glows; rendered at half resolution */
 const BLOOM_THRESHOLD = 1.0;
@@ -146,6 +147,8 @@ export class ArView {
     ambient.layers.enable(BACKDROP_LAYER);
     sun.layers.enable(BACKDROP_LAYER);
     this.camera.layers.enable(BACKDROP_LAYER);
+    // A look's own objects (`overlay()`, plugin API 4.2) are in the AR picture; other renders – a contact shadow – leave them out
+    this.camera.layers.enable(OVERLAY_LAYER);
 
     window.addEventListener("resize", this.resize);
     // The container can change size without the window (the editor's columns are dragged, #144)
@@ -253,7 +256,7 @@ export class ArView {
       // of the image they shade, a grade with `reach: ar` is limited to the AR layer by its mask
       this.renderer.clear();
       this.renderer.autoClear = false;
-      post.render(plan.mask ? { arLayers: 1 << AR_LAYER } : null, plan.underlay === "chain" ? this.drawUnderlay : null);
+      post.render(plan.mask ? { arLayers: (1 << AR_LAYER) | (1 << OVERLAY_LAYER) } : null, plan.underlay === "chain" ? this.drawUnderlay : null);
     } else {
       this.renderer.render(this.scene, this.camera);
     }

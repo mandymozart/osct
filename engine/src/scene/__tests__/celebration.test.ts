@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { BoxGeometry, Color, Group, Matrix4, Mesh, MeshBasicMaterial, type Object3D, PointLight, ShaderMaterial, Vector3 } from "three";
 import { APPEARANCES, type AppearanceData, DEFAULT_APPEARANCE_TYPE, ENTITY_UNLOCK_MS, momentDuration } from "../../types/index";
-import { registerAppearance, unregisterAppearancesOf } from "../appearances";
+import { OVERLAY_LAYER, registerAppearance, unregisterAppearancesOf } from "../appearances";
 import { celebrate, injectDissolve, lookOf, SHOWN } from "../celebration";
 
 const uniforms = () => ({
@@ -276,6 +276,62 @@ describe("a plugin's look", () => {
       lost.finish();
       expect(SHOWN in placement.userData).toBe(false);
     }
+  });
+
+  it("knows where it plays: the target, who named it and the node – the anchor's name when the caller says nothing (#376)", () => {
+    const contexts: Array<{ target: unknown; source: string; node: string }> = [];
+    registerAppearance("softFade", SPEC, ({ target, source, node }) => {
+      contexts.push({ target, source, node });
+      return { duration: 100, update: () => {} };
+    }, "test");
+    const { anchor, placement } = entity();
+    anchor.name = "p10-3";
+    const target = { id: "p10-3", entry: "p10-3", scene: "s10-11", imageSrc: "https://cdn/p.jpg", width: 400, height: 240, aspect: 0.6 };
+    celebrate(anchor, placement, "reveal", softFade, undefined, { target, source: "entity", node: "0.1" }).finish();
+    celebrate(anchor, placement, "found", softFade).finish();
+    expect(contexts[0]).toEqual({ target, source: "entity", node: "0.1" });
+    expect(contexts[1]).toEqual({ target: { id: "p10-3", entry: "", scene: "", imageSrc: "", aspect: null }, source: "experience", node: "" });
+  });
+
+  it("shown() says what the code on the entity sees in place of visible; null hands it back (#376)", () => {
+    let hold = true;
+    registerAppearance("softFade", SPEC, ({ shown }) => ({
+      duration: 400,
+      update: visible => shown(hold ? Math.max(0, visible - 0.5) * 2 : null),
+    }), "test");
+    const { anchor, placement, root } = entity();
+    const light = new PointLight();
+    root.add(light);
+    const reveal = celebrate(anchor, placement, "reveal", softFade);
+    expect(placement.userData[SHOWN]).toBe(0);
+    for (let i = 0; i < frames(200) - 1; i++) reveal.update(FRAME);
+    expect(placement.userData[SHOWN]).toBe(0); // the first half: nothing yet, though visible is up to ~0.5
+    expect(light.userData.fade).toBe(0);
+    hold = false;
+    reveal.update(FRAME);
+    expect(placement.userData[SHOWN]).toBeGreaterThan(0.4); // visible again
+    while (reveal.update(FRAME));
+    expect(SHOWN in placement.userData).toBe(false);
+  });
+
+  it("overlay() puts the look's own object on the anchor, on the overlay layer only, and takes it off at the end (#376)", () => {
+    const paper = new Mesh(new BoxGeometry(), new MeshBasicMaterial());
+    const glow = new Group();
+    glow.add(new Mesh(new BoxGeometry(), new MeshBasicMaterial()));
+    registerAppearance("softFade", SPEC, ({ overlay }) => {
+      expect(overlay(paper)).toBe(paper);
+      overlay(glow);
+      return { duration: 100, update: () => {} };
+    }, "test");
+    const { anchor, placement } = entity();
+    const reveal = celebrate(anchor, placement, "reveal", softFade);
+    expect(paper.parent).toBe(anchor);
+    expect(glow.parent).toBe(anchor);
+    expect(paper.layers.mask).toBe(1 << OVERLAY_LAYER);
+    expect(glow.children[0].layers.mask).toBe(1 << OVERLAY_LAYER);
+    while (reveal.update(FRAME));
+    expect(paper.parent).toBeNull();
+    expect(glow.parent).toBeNull();
   });
 
   it("gets copies of the materials and the placement back when it ends, and is disposed", () => {

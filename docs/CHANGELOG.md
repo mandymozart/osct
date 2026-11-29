@@ -8,6 +8,19 @@ Sections per version: *Added*, *Changed*, *Fixed*, *Removed* (only those that ap
 1.1.2 are in the git history.
 
 
+## 6.25.0 – 2026-11-25
+
+### Added
+- **A plugin's look knows where it plays** (plugin API 4.2, #376): its context now has the target (the printed image as a
+  URL, its size and proportions), whether the experience named the look or the entity's own `reveal` / `found` / `lost`
+  component did (a local override), and the node it animates. Two calls come with it: `shown(value)` says how much of
+  the entity the code on it sees – a contact shadow follows a look that keeps the entity hidden or grows it – and
+  `overlay(object)` puts the look's own objects on the page (a paper copy of the print, a glow) where the AR picture
+  shows them but contact shadows and the editor's picking do not. Looks written for 4.1 run unchanged
+  (docs/plugins.md "Where it plays, and its own objects on the page").
+- **Deprecated parts of the plugin API stay as aliases**: a "Deprecated" list in docs/plugins.md, `@deprecated` in the
+  Code tab's types, removal only with a MAJOR of the plugin API.
+
 ## 6.24.2 – 2026-11-25
 
 ### Changed

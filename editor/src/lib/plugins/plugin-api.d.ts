@@ -816,6 +816,21 @@ export interface TextureInstance {
 }
 /** Draws a procedural texture: a texture (a `CanvasTexture`, a `DataTexture`) or a `TextureInstance` */
 export type TextureDraw<P = Record<string, unknown>> = (context: TextureContext<P>) => TextureInstance | Texture | null | void;
+interface AppearanceTarget {
+	/** The target's id – the anchor's name */
+	id: string;
+	/** Its entry's id */
+	entry: string;
+	/** The scene it lies on */
+	scene: string;
+	/** The printed image, as a URL to load (a content path resolved against the content's base) */
+	imageSrc: string;
+	/** Its printed size in mm, when it has a place on a surface */
+	width?: number;
+	height?: number;
+	/** Height by width of the print – what 1 unit across the anchor is high; null when nothing says (no place) */
+	aspect: number | null;
+}
 interface AppearanceContext<P = Record<string, unknown>> {
 	/**
 	 * The entity on its anchor – its whole node tree. Its position, rotation and scale are its placement; whatever the
@@ -835,6 +850,28 @@ interface AppearanceContext<P = Record<string, unknown>> {
 	 * shared with every entity of the same file – never change those): set opacity, colour or a shader of your own on these
 	 */
 	materials(): Material[];
+	/** The target it plays on: its printed image and its proportions (plugin API 4.2) */
+	target: AppearanceTarget;
+	/**
+	 * Who named the look (plugin API 4.2): `experience` – the experience's `appearance`, every target's moment; `entity` –
+	 * the node's own `reveal` / `found` / `lost` component, a local override for this entity or node
+	 */
+	source: "experience" | "entity";
+	/** The node it animates, as a path of child indices from the entity's root (`""` = the root itself) */
+	node: string;
+	/**
+	 * How much of the entity the code on it should see (`userData.shown`, 0…1 – a contact shadow, the lights) from now
+	 * on, in place of `visible`: a look that keeps the entity hidden for a while, or grows it, says so here. `null` hands
+	 * it back to `visible`. Plugin API 4.2 – a look that writes `userData.shown` itself still works, but this is the way.
+	 */
+	shown(value: number | null): void;
+	/**
+	 * An object of the look's own on the page – a copy of the print, a glow: added to the anchor for this animation, on
+	 * the overlay layer (`OVERLAY_LAYER`), so the AR picture shows it but a contact shadow or the editor's picking does
+	 * not. Taken off the anchor when the animation ends; its geometry and materials are the look's to dispose. Returns
+	 * the object. Plugin API 4.2.
+	 */
+	overlay<T extends Object3D>(object: T): T;
 }
 interface AppearanceRun {
 	/** ms */

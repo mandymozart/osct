@@ -4,6 +4,21 @@ Decisions and context that are not obvious from the code. Newest first.
 Add new entries at the top with a date. Tick `[x]` open items when resolved and note the
 outcome in the line (or move it into a dated decision block).
 
+## 2026-11-25 – Plugin API 4.2: a look's context, and deprecation instead of breaking (#376)
+- Kévin's `pushWave` (staging, plugin `pushwave`) is the experience's `reveal` look, on purpose – Tilman confirmed the
+  experience-wide override is intended; it is not on p10-3 (that is only the landing's hero). It worked through engine
+  internals: a recursive search of `api.scene` for its target, a getter on `userData.shown` that ignores the engine's
+  writes, and a wrapped `onBeforeRender` on every contact shadow plane (so the look and the contact-shadow plugin depend
+  on each other).
+- Tilman asked for a better context for looks without breaking `pushWave` → 4.2 adds `target`, `source` (experience /
+  entity), `node`, `shown(value)` and `overlay(object)` (layer 2, `OVERLAY_LAYER`: the AR camera sees it, the contact
+  shadow's camera and picking do not). Additive – `pushWave` runs unchanged; its code is Kévin's to move over.
+- Tilman: deprecated parts of the API are flagged and kept as aliases, not broken → RULES #41, docs/plugins.md
+  "Deprecated" (empty so far: nothing was replaced, the old ways were never API).
+- [ ] Follow-up: re-export three's types from `osct-plugin-api` (`import type { Mesh } from "osct-plugin-api"`) – Kévin's
+  plugin is full of `any` because `InstanceType<typeof three.Mesh>` is clumsy (the types exist and are strict –
+  `(api as any).scene` was not needed).
+
 ## 2026-11-25 – Sound design: a modular sound engine from samarecordings (#373, concept)
 - Tilman: *"apply the sound design engine i made for samarecordings into our osct editor"* · *"we do have sounds, but i want a
   more modular approach"* · *"events get triggered … hooks or direct events send to a sound module or slot … a base sound

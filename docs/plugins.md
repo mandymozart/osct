@@ -16,6 +16,9 @@ instance's database – [content](content.md) "Schema and app versions").
 **Plugin API 4.1** (content schema 6.3, #361): `api.registerCardLook` – how the marginalia card is picked up, in code ("A
 card look" below).
 
+**Plugin API 4.2** (#376): a look's context knows its target, who named it and its node, with `shown()` and
+`overlay()` ("Where it plays, and its own objects on the page" below). Additive – 4.1 plugins run unchanged.
+
 ## The shape
 
 ```ts
@@ -948,6 +951,58 @@ const shown = (node: Object3D | null): number => {
 
 An engine before 1.73.0 writes nothing, which reads as all of it. The demo's and OSCT's `contact-shadow` plugin
 fades this way.
+
+### Where it plays, and its own objects on the page (API 4.2)
+
+A look can be named for every target (the experience's `appearance`) or for one entity or node (its own `reveal`,
+`found` or `lost` component – a local override). Since plugin API 4.2 (#376) the context says which, and on what:
+
+- **`target`** – `{ id, entry, scene, imageSrc, width?, height?, aspect }`: the target it plays on. `imageSrc` is the
+  printed image as a URL to load (a content path is already resolved), `width` / `height` its printed size in mm when
+  it has a place, `aspect` height by width (null when nothing says). A look that lays a copy of the print on the page
+  reads it here – no search through `api.scene`.
+- **`source`** – `"experience"` or `"entity"`; **`node`** – the node path it animates (`""` the root, `"0.1"` the second
+  child of the first). One look can then behave differently as the experience's default and as a node's own.
+- **`shown(value)`** – what the code on the entity sees (`userData.shown`, the lights' fade) from now on, in place of
+  `visible`; `shown(null)` hands it back. A look that keeps the entity hidden at first, or grows it from flat, says how
+  much of it is there – the contact shadow then follows the height, not the clock.
+- **`overlay(object)`** – an object of the look's own on the page (a paper copy of the print, a glow): added to the
+  anchor for the animation, on the overlay layer. The AR picture shows it; a contact shadow and the editor's picking
+  do not (their cameras see layer 0). It comes off the anchor when the animation ends; dispose its geometry and
+  materials in `dispose`.
+
+```ts
+api.registerAppearance("paperLift", SPEC, ({ target, overlay, shown, three }) => {
+  const aspect = target.aspect ?? 0.7;
+  const paper = overlay(new three.Mesh(
+    new three.PlaneGeometry(1, aspect),
+    new three.MeshBasicMaterial({ map: new three.TextureLoader().load(target.imageSrc), transparent: true }),
+  ));
+  paper.position.z = 0.005;
+  return {
+    duration: 1500,
+    update: visible => {
+      (paper.material as InstanceType<typeof three.MeshBasicMaterial>).opacity = 1 - visible;
+      shown(Math.max(0, visible * 2 - 1)); // the entity – and its shadow – only in the second half
+    },
+    dispose: () => { paper.geometry.dispose(); (paper.material as InstanceType<typeof three.MeshBasicMaterial>).dispose(); },
+  };
+});
+```
+
+Before 4.2 a look did this through the engine's insides – searching `api.scene` for its target, redefining
+`userData.shown`, wrapping a contact shadow's `onBeforeRender`. Those still work, but they are not the API: an engine
+update may change what they lean on.
+
+## Deprecated
+
+The plugin API deprecates, it does not break (RULES #41): what a newer way replaces keeps working as an alias, marked
+`@deprecated` in the types (the Code tab strikes it through, its hover names the replacement), until a MAJOR of the
+plugin API takes it out. Listed here with the version that deprecated it.
+
+| Deprecated | Since | Use instead |
+| --- | --- | --- |
+| – nothing yet – | | |
 
 ## A card look: how the card is picked up (API 4.1)
 
