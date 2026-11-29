@@ -59,8 +59,13 @@ export const BEHAVIOUR_TYPE = "behaviour";
 export const BEHAVIOUR_NODE_EVENTS = ["found", "lost", "tap", "unlocked"] as const;
 export type BehaviourNodeEvent = (typeof BEHAVIOUR_NODE_EVENTS)[number];
 
-/** What a rule can do (`goto` since schema 5.0) */
-export const BEHAVIOUR_ACTIONS = ["play", "pause", "stop", "show", "hide", "set", "emit", "goto", "@preset"] as const;
+/** What a rule can do (`goto` since schema 5.0; `sound` since 7.0, #438) */
+export const BEHAVIOUR_ACTIONS = ["play", "pause", "stop", "show", "hide", "set", "emit", "goto", "@preset", "sound"] as const;
+
+/** A `sound` action's address: a module or placement of the scene's or the experience's sound graph (#438) */
+export const SOUND_ADDRESS_PATTERN = /^(scene|experience):\S+$/;
+export const SOUND_OPERATIONS = ["play", "stop"] as const;
+export type SoundOperation = (typeof SOUND_OPERATIONS)[number];
 export type BehaviourVerb = (typeof BEHAVIOUR_ACTIONS)[number];
 
 /** The verbs that act on a node (a node's rules: the own node when its name is empty) – also the shorthands, a verb alone as a string */
@@ -95,7 +100,18 @@ export type BehaviourAction =
   | { action: "emit"; event: string }
   /** Schema 5.0: `scene:<id>` (`./address.ts`) – the host opens it (`ArSceneOptions.navigate`) */
   | { action: "goto"; address: string }
-  | { action: "@preset"; at: string; preset: SoundPresetRef | null };
+  | { action: "@preset"; at: string; preset: SoundPresetRef | null }
+  /**
+   * Schema 7.0 (#438): play or stop a module of the scene's or the experience's sound graph by address
+   * (`scene:<key>`, `experience:<key>`; a placed sampler `scene:<target>/<path>`) – its declared transport inlet, never a wire
+   */
+  | { action: "sound"; op: SoundOperation; address: string };
+
+const isSoundAction = (value: unknown): value is Partial<Record<SoundOperation, string>> => {
+  if (!isObject(value) || Object.keys(value).length !== 1) return false;
+  const [op, address] = Object.entries(value)[0];
+  return (SOUND_OPERATIONS as readonly string[]).includes(op) && typeof address === "string" && SOUND_ADDRESS_PATTERN.test(address.trim());
+};
 
 const isPresetAction = (value: unknown): value is { at: string; preset: SoundPresetRef | null } =>
   isObject(value) && Object.keys(value).length === 2 && typeof value.at === "string" && !!value.at.trim()
@@ -223,6 +239,9 @@ const actionProblems = (action: unknown, at: string, home: RuleHome): string[] =
     case "@preset":
       if (ownNode || !isPresetAction(value)) problems.push(`${at}.@preset: choose a placed instrument and a pinned preset or own values in a scene or experience rule`);
       break;
+    case "sound":
+      if (ownNode || !isSoundAction(value)) problems.push(`${at}.sound: a scene or experience rule plays or stops one sound by address – { play: scene:<key> } or { stop: experience:<key> }`);
+      break;
   }
   return problems;
 };
@@ -265,6 +284,10 @@ const readAction = (raw: unknown): BehaviourAction[] => {
   if ("emit" in raw && typeof raw.emit === "string") return [{ action: "emit", event: raw.emit }];
   if ("goto" in raw && typeof raw.goto === "string") return [{ action: "goto", address: raw.goto.trim() }];
   if (isPresetAction(raw["@preset"])) return [{ action: "@preset", ...raw["@preset"] }];
+  if (isSoundAction(raw.sound)) {
+    const [op, address] = Object.entries(raw.sound)[0] as [SoundOperation, string];
+    return [{ action: "sound", op, address: address.trim() }];
+  }
   return [];
 };
 
@@ -301,6 +324,8 @@ const writeAction = (action: BehaviourAction): unknown => {
       return { goto: action.address };
     case "@preset":
       return { "@preset": { at: action.at, preset: action.preset } };
+    case "sound":
+      return { sound: { [action.op]: action.address } };
   }
 };
 
@@ -340,5 +365,6 @@ export const describeActions = (actions: readonly BehaviourAction[]): string =>
       case "emit": return `emit ${action.event}`;
       case "goto": return `goto ${action.address}`;
       case "@preset": return `@preset ${action.at} ${action.preset ? soundPresetKey(action.preset) : "own values"}`;
+      case "sound": return `sound ${action.op} ${action.address}`;
     }
   }).join(" · ");

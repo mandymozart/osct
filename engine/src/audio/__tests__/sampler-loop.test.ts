@@ -16,7 +16,7 @@ function pcm(marker: number, frames = 800, rate = 100) {
   return { duration: frames / rate, sampleRate: rate, length: frames, numberOfChannels: 1, getChannelData: () => channel } as unknown as AudioBuffer;
 }
 
-function rig(factory: Factory, values: Record<string, unknown> = {}) {
+function rig(factory: Factory, values: Record<string, string | number | boolean> = {}) {
   const param = () => ({ value: 1, setValueAtTime: vi.fn(), setTargetAtTime: vi.fn(), linearRampToValueAtTime: vi.fn(),
     cancelScheduledValues: vi.fn(), cancelAndHoldAtTime: vi.fn() });
   const node = () => ({ connect: vi.fn(), disconnect: vi.fn() });

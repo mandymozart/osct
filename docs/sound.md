@@ -33,7 +33,7 @@ logic:
 | Module | Interface |
 | --- | --- |
 | LFO | `freq`, `amp`, `phase`, `offset`, `rate`, `fade` (s), event `retrigger` → control `out`. Settings also include `wave` and `invert`. |
-| Sampler | `pitch`, `start`, `length`, `pan`, `volume`, `attack`, `release`, events `trigger` and `reverse` → audio `out`. The `sample` setting names an audio file. |
+| Sampler | `pitch`, `start`, `length`, `pan`, `volume`, `attack`, `release`, events `trigger`, `reverse` and `stop` → audio `out`. The `sample` setting names an audio file; `loop` (a toggle) repeats start … start + length until a stop. Rules and plugins play and stop it by address (below). |
 | Oscillator (`osc`) | Events `trigger` and `stop`, `pitch` (Hz), `semi` (st), `fine` (cents), `length`, `attack`, `release` (s) → audio `out`. The `wave` setting: sine, triangle, saw, pulse (50 % square) or noise. |
 | Envelope (`env`) | Events `gateOn` and `gateOff`, `attack`, `decay`, `release` (s), `sustain` → control `value` (0 … 1) and audio `signal` (the same trajectory as DC). The `curve` setting: linear or curved. |
 | Video | The node's current video → audio `out`. |
@@ -104,6 +104,42 @@ Measured in an OfflineAudioContext (48 kHz, the engine's `applySound`, `%LOCALAP
 output with the envelope on `cv` matches the analytical carrier to 2e-5 (linear release) and 5e-5 (curved, its 32-segment
 approximation); two instances sum to their solo renders within 6e-8; the LFO on a VCA gain matches its model to 4e-8 with
 its retrigger on the exact frame, and an LFO vibrato on `pitch` with a second LFO on `amount` to 3e-5.
+
+## Playing and stopping a sound by address (#438)
+
+A scene or experience rule plays or stops one module by address: `{ "sound": { "play": "experience:bed" } }`,
+`{ "sound": { "stop": "scene:posterA/0.2" } }` (content schema 7.0). The address is `scene:` or `experience:` and the
+graph key – a placed sampler's key is `<target>/<path>`. (A mounted plugin component's `sound.play` / `.stop` takes the same
+path in the engine's tests; the reader does not hand components a sound owner yet.) The action fires the module's declared
+transport inlet (`transport: { play,
+stop }` on its spec; the built-in and the Library sampler declare `trigger` and `stop`) – never a wire, an animation or the
+event bus. An address without a declared inlet, an unknown key or a retired caller is a diagnostic with no dispatch.
+
+**Who may still sound.** `DirectSoundTransport` binds each caller to its scope (a scene rule to its visit, the
+experience's rules to the session, a component to its registration and mount). The authority it hands the target graph
+re-checks the caller and the exact target graph; the graph adds its own epoch (raised by a hold, a mute and the
+disposal) and passes both into the runtime's `fire(item, live)` (plugin API 4.6).
+
+**The sampler's requests.** Every admitted play is its own entry: it keeps the rendition it was admitted with (the
+reader's quality policy is asked per play, #437), its start, length, direction and loop. One decode per rendition is
+shared by its requests; each queued request starts once when its decode lands, in admission order, and only while its
+`live` still holds and no stop or hold came between. A failed decode clears its requests; the next play asks again.
+A frame-scheduled trigger (#450's `prepareTrigger`) stays frame-exact: it plays the selected rendition when that is
+decoded, else the one in hand while the selected one decodes; with none decoded the occurrence takes ordinary delivery.
+
+**Stop.** `stop` raises the sampler's generation: queued plays never start, a voice before its onset never sounds, a
+sounding one-shot ends with #450's 3 ms end-gain de-click, a held voice is dropped (a resume never revives it); a repeated
+stop is harmless and the next play starts fresh. **Loop.** With `loop` on, a trigger plays start … start + length over
+and over (the sampler's `length`, up to the buffer's end) until a stop, which ends it with a linear fade over `release`;
+a sampler holds one loop at a time (a new loop retires the old one with the de-click), and a hold keeps its place inside
+the loop for the resume.
+
+Measured in an OfflineAudioContext (48 kHz, the engine's `applySound`, `%LOCALAPPDATA%/osct-workflow/438/`): a direct
+play at frame 4864 matches the analytical voice (attack × ramp × the centred panner's √½) to 1.1e-6 until the stop at
+19200, the de-click to 9e-8, silent from 19344 on, and a repeated stop + hold/resume revives nothing; a 0.1 s loop wraps
+six times with a period error of 0 and releases to silence at 36192 (2.7e-8); prepared onsets land on frames 7301, 21011
+and 40007 exactly (the frame before 0), a second prepared onset cancelled before it never sounds, a newly selected but
+undecoded rendition keeps the onset exact with the one in hand (2e-6) and the next onset plays the new one.
 
 ## What loads when (#477)
 

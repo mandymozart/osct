@@ -1,5 +1,5 @@
 import {
-  BEHAVIOUR_CORE_EVENTS, BEHAVIOUR_NODE_ACTIONS, BEHAVIOUR_TYPE, behaviourData, behaviourRules, isBehaviourNodeEvent,
+  BEHAVIOUR_CORE_EVENTS, SOUND_ADDRESS_PATTERN, BEHAVIOUR_NODE_ACTIONS, BEHAVIOUR_TYPE, behaviourData, behaviourRules, isBehaviourNodeEvent,
   type BehaviourAction, type BehaviourRule, type ComponentData, type EntityData, type LogicCanvas, type LogicCanvasGroup, type LogicCanvasNote, type LogicCanvasPoint,
 } from "@engine/types";
 import { CAMEL_CASE_NAME } from "@shared/guards/primitives";
@@ -230,6 +230,7 @@ export const actionWords = (action: BehaviourAction): string => {
     case "emit": return `emit ${action.event || "?"}`;
     case "goto": return `goto ${action.address || "?"}`;
     case "@preset": return `@preset ${action.at || "?"}`;
+    case "sound": return `sound ${action.op} ${action.address || "?"}`;
     case "play": return `play ${action.clip || "its clip"}${action.node ? ` on ${action.node}` : ""}`;
     default: return `${action.action} ${action.node || "its own node"}`;
   }
@@ -259,6 +260,9 @@ const actionProblem = (draft: Draft, ref: RuleRef, at: RuleAt, action: Behaviour
         draft.content.scenes.find(scene => scene.id === ref.scene)?.sound : undefined;
       return graph?.compounds?.[action.at]?.instrument ? null : "Choose a placed Library instrument in this rule's scope.";
     }
+    case "sound":
+      if (ref.doc === "entity") return "A node's rule cannot address a sound – a scene's or the experience's rule can.";
+      return SOUND_ADDRESS_PATTERN.test(action.address) ? null : "Name the sound by address – scene:<key> or experience:<key>.";
     default: {
       if (ref.doc === "entity") {
         return pathOfName(at.node!, action.node) ? null : `No node named ${action.node} under ${nodeLabel(at.node!)} – ${action.action} reaches only its own subtree.`;

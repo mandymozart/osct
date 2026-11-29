@@ -14,6 +14,12 @@ type FindNode = (target: string, name: string) => NodeLookup;
 /** The attached scene's sound owner: recalls a rule's `@preset` in the scene's or the experience's graph. */
 export type PresetOwner = (experience: boolean, at: string, pin: SoundPresetRef | null) => void;
 
+/**
+ * The attached scene's sound owner for a rule's `sound` action (#438): `experience` is the rule's home, `live` its caller
+ * (a scene rule's visit, the experience's session). A play that waits for its decode checks `live` again.
+ */
+export type SoundOwner = (experience: boolean, op: "play" | "stop", address: string, live: () => boolean) => void;
+
 /** Owns the reader's rule listeners across camera attachment and scene navigation. */
 export class ReaderVisits {
   current: SceneVisit | null = null;
@@ -26,6 +32,7 @@ export class ReaderVisits {
   private visibility = new Map<string, { target: string; name: string; visible: boolean }>();
   private visual: FindNode | null = null;
   private presets?: PresetOwner;
+  private sound?: SoundOwner;
   /** Experience `@preset` recalls made before any scene's sound owner is bound. */
   private pendingPresets: Array<() => void> = [];
 
@@ -43,8 +50,25 @@ export class ReaderVisits {
     };
     (experience ? this.pendingPresets : this.pendingVisual).push(later);
   };
+  /** A rule's `sound` action reaches the bound owner now, or not at all: a play is never deferred to a later visit */
+  private direct = (experience: boolean) => {
+    const call = (op: "play" | "stop") => (address: string) => {
+      const visit = this.current;
+      if (!this.sound) throw new Error(`${op} ${address}: no sound owner is bound`);
+      this.sound(experience, op, address, experience ? () => this.current !== null : () => !!visit && this.current === visit);
+    };
+    return { play: call("play"), stop: call("stop") };
+  };
   private sceneRules = (sceneId: string) =>
-    applyLogic(logicRules(getScene(sceneId)?.logic), { home: "scene", sceneId, node: this.node, recallPreset: this.recall(false) });
+    applyLogic(logicRules(getScene(sceneId)?.logic), { home: "scene", sceneId, node: this.node, recallPreset: this.recall(false), sound: this.direct(false) });
+
+  /** Bind the sound owner a rule's `sound` action plays and stops in (#438) */
+  bindSound(owner: SoundOwner): () => void {
+    this.sound = owner;
+    return () => {
+      if (this.sound === owner) this.sound = undefined;
+    };
+  }
 
   /** Bind the sound owner that `@preset` rules recall into. Bind it before `attach`, so a visit's held recalls reach it. */
   bindPresets(owner: PresetOwner): () => void {
@@ -104,7 +128,7 @@ export class ReaderVisits {
     const visit = this.current = { sceneId, generation: ++this.generation };
     setVariableTypes(getVariableTypes());
     this.scene = this.sceneRules(sceneId);
-    this.experience ??= applyLogic(logicRules(getExperience().logic), { home: "experience", node: this.node, recallPreset: this.recall(true) });
+    this.experience ??= applyLogic(logicRules(getExperience().logic), { home: "experience", node: this.node, recallPreset: this.recall(true), sound: this.direct(true) });
     sceneChanged(sceneId);
     if (this.current === visit) this.experience.opened();
     if (this.current === visit) this.scene.opened();

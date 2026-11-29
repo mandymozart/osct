@@ -15,7 +15,9 @@ declare(strict_types=1);
 final class Logic
 {
     /** shared/types/behaviour.ts `BEHAVIOUR_ACTIONS` */
-    public const ACTIONS = ['play', 'pause', 'stop', 'show', 'hide', 'set', 'emit', 'goto', '@preset'];
+    public const ACTIONS = ['play', 'pause', 'stop', 'show', 'hide', 'set', 'emit', 'goto', '@preset', 'sound'];
+    /** A rule's `sound` address (schema 7.0, #438): a module or placement of the scene's or the experience's graph */
+    public const SOUND_ADDRESS = '^(scene|experience):\S+$';
     /** `BEHAVIOUR_NODE_ACTIONS`: the verbs that act on a node */
     public const NODE_ACTIONS = ['play', 'pause', 'stop', 'show', 'hide'];
     /** `BEHAVIOUR_NODE_EVENTS`: a node's own events – a node's rules only */
@@ -465,6 +467,15 @@ final class Logic
                 count(get_object_vars($value)) !== 2 || !is_string($value->at ?? null) || trim($value->at) === '' ||
                 !property_exists($value, 'preset') || ($value->preset !== null && !self::presetRef($value->preset))) {
                 $fail("$at.@preset: a scene or experience rule names a placed instrument and a preset identity and version, or null for own values.");
+            }
+            return;
+        }
+        if ($verb === 'sound') {
+            $ops = $value instanceof stdClass ? get_object_vars($value) : [];
+            $op = array_key_first($ops);
+            if ($own || count(get_object_vars($action)) !== 1 || count($ops) !== 1 || !in_array($op, ['play', 'stop'], true) ||
+                !is_string($ops[$op]) || !preg_match('#' . self::SOUND_ADDRESS . '#', trim($ops[$op]))) {
+                $fail("$at.sound: a scene or experience rule plays or stops one sound by address – { play: scene:<key> } or { stop: experience:<key> }.");
             }
             return;
         }

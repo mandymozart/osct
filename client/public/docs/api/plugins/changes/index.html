@@ -20,7 +20,7 @@
   <nav id="toc" aria-label="On this page"></nav>
   <h2 id="v4-6">4.6</h2>
   <p class="muted">#458</p>
-  <p>A sound factory's runtime may offer <code>onSpatialTap(ready)</code>: a sampler calls <code>ready({ output, channelCount })</code> once its sample is decoded and before a queued trigger plays, handing the host the channel-preserving voice sum for a placed Spatial Source. A factory's options carry <code>sampleSource()</code> – the delivery URL of a levelled sample, chosen by the reader's quality policy (#437). A sound link's types carry an Assign route's <code>assign</code> (its route ID), <code>phase</code> and <code>offset</code> (#444).</p>
+  <p>A sound factory's runtime may offer <code>onSpatialTap(ready)</code>: a sampler calls <code>ready({ output, channelCount })</code> once its sample is decoded and before a queued trigger plays, handing the host the channel-preserving voice sum for a placed Spatial Source. A factory's options carry <code>sampleSource()</code> – the delivery URL of a levelled sample, chosen by the reader's quality policy (#437). A sound link's types carry an Assign route's <code>assign</code> (its route ID), <code>phase</code> and <code>offset</code> (#444). A sound module spec may declare <code>transport: { play, stop }</code> – the event inlets a rule's <code>sound</code> action and an addressed play or stop fire; a runtime's <code>fire(item, live)</code> receives the delivery's liveness, which a sampler waiting for its decode checks again before it starts a voice (#438).</p>
 
   <h2 id="v4-5">4.5</h2>
   <p class="muted">#402</p>

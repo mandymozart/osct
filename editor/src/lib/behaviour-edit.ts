@@ -51,6 +51,7 @@ export const newAction = (verb: BehaviourVerb, previous?: BehaviourAction, varia
     case "emit": return { action: "emit", event: "" };
     case "goto": return { action: "goto", address: previous?.action === "goto" ? previous.address : "" };
     case "@preset": return { action: "@preset", at: "", preset: null };
+    case "sound": return { action: "sound", op: "play", address: previous?.action === "sound" ? previous.address : "" };
   }
 };
 

@@ -165,6 +165,9 @@ const sampler: SoundFactory = ({ context, src, sampleSource, settings, live, sam
     voice.onset = now;
     const node = context.createBufferSource();
     const gain = context.createGain();
+    // Silent before its first automation event too: a frame-scheduled onset whose time rounds to the next frame would
+    // otherwise sound one frame at the param's default gain of 1 (#438's 48 kHz render, onset 7301)
+    gain.gain.value = 0;
     voice.releasing = false;
     voice.releaseAt = undefined;
     voice.fadeEnd = undefined;

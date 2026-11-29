@@ -832,7 +832,7 @@ it("runs a candidate scene rule and mounted component through the same active gr
     id: "poster", entryId: "entry", sceneId: "A", imageSrc: "",
   }, node: { type: "group", assets: [], components: [{ type: "bellPlayer" }] } }, owner).parts;
   const node = vi.fn(() => ({}));
-  const logic = applyLogic([{ on: "audition", when: null, do: [{ action: "sound", address: "scene:first" }] }],
+  const logic = applyLogic([{ on: "audition", when: null, do: [{ action: "sound", op: "play", address: "scene:first" }] }],
     { home: "scene", sceneId: "A", node, sound: scopedSound(owner.bind(() => true)) });
   const events = runtimeApi("fixture").events;
   const unexpected = vi.fn();
@@ -848,7 +848,7 @@ it("runs a candidate scene rule and mounted component through the same active gr
     destination = "scene:old";
     expect(() => parts[0].onTap?.()).toThrow(/play scene:old: no declared play inlet/);
     expect(() => componentSound!.stop("scene:first")).toThrow(/no declared stop inlet/);
-    logic.tune([{ on: "audition", when: null, do: [{ action: "sound", address: destination }] }]);
+    logic.tune([{ on: "audition", when: null, do: [{ action: "sound", op: "play", address: destination }] }]);
     events.emit("audition");
     expect(String(diagnostic.mock.lastCall?.[1])).toContain("play scene:old");
     visits.enter("B");
