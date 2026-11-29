@@ -410,6 +410,8 @@ class ProtectionTest(fixture.FactoryFixture):
         self.assertEqual(status,200,raw[:300])
         config=json.loads(raw)
         binding=config["scenes"][0]["logic"]["sound"]["compounds"]["root"]["instrument"]
+        # #472: a placement saved without trigger targets gets the pinned definition's, in placement addresses
+        self.assertEqual(binding["triggerTargets"],{"trigger":[{"at":"filter","item":"trigger"},{"at":"lfo","item":"trigger"}]})
         chime=self.call("GET","one/factory/osct/documents/sama-chime?version=1")
         self.assertEqual((binding["ref"],binding["sha256"]),({"kind":"factory","bundle":"osct","item":"sama-instrument"},
                          self.call("GET","one/factory/osct/documents/sama-instrument")["sha256"]))
@@ -421,7 +423,7 @@ class ProtectionTest(fixture.FactoryFixture):
         # Reverse references: an update that retires the published, placed preset is refused, and its users are named
         before=self.snapshot()
         manifest=json.loads(self.product_manifest)
-        self.change_manifest(version="1.2.0",presets=[p for p in manifest["presets"] if p["id"]!="sama-chime"])
+        self.change_manifest(version="9.9.0",presets=[p for p in manifest["presets"] if p["id"]!="sama-chime"])
         self.worker(update=True,expected=9)
         self.assertEqual(self.snapshot(),before)
         uses=self.references("sama-chime")
@@ -433,8 +435,8 @@ class ProtectionTest(fixture.FactoryFixture):
     def references(self, item):
         """FactoryDocuments::references, read through the disposable API copy."""
         script=("spl_autoload_register(function ($c) {require getenv('FACTORY_TEST_SRC') . \"/$c.php\";});"
-                "echo json_encode(FactoryDocuments::references('one', FactoryPlugins::installedManifest('osct', '1.1.0'), $argv[1]));")
-        proc=subprocess.run(["php","-r",script,"--",item],capture_output=True,text=True,timeout=30,
+                "echo json_encode(FactoryDocuments::references('one', FactoryPlugins::installedManifest('osct', $argv[2]), $argv[1]));")
+        proc=subprocess.run(["php","-r",script,"--",item,json.loads(self.product_manifest)["version"]],capture_output=True,text=True,timeout=30,
                             env={**os.environ,"OSCT_DB_SQLITE_PATH":str(self.path),"FACTORY_TEST_SRC":str(self.src)})
         self.assertEqual(proc.returncode,0,proc.stderr+proc.stdout)
         return json.loads(proc.stdout)

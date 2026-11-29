@@ -6,12 +6,19 @@ export function inletValue(item: InterfaceItem, base: number, signals: readonly 
   return modulatedValue(item, base, inputs.reduce((sum, value) => sum + value, 0));
 }
 
-export function modulatedValue(item: InterfaceItem, base: number, sum: number): number {
+/** `sum` is in units of the control's scale; `octaves` is the unranged sum on a control with octave modulation (#472):
+ * value = base · 2^(octaves · log2(max / min) / 2) + sum · scale, clamped to the range. */
+export function modulatedValue(item: InterfaceItem, base: number, sum: number, octaves = 0): number {
   const min = item.min ?? 0;
   const max = item.max ?? 1;
   const scale = min < 0 && max > 0 ? Math.max(-min, max) : max - min;
-  return clamp(base + sum * scale, min, max);
+  const value = octaves && item.modulation === "octaves" && min > 0
+    ? Math.max(base, min) * 2 ** (octaves * Math.log2(max / min) / 2) : base;
+  return clamp(value + sum * scale, min, max);
 }
+
+/** An unranged link into a control with octave modulation moves it in octaves. */
+export const octaveLink = (link: SoundLink, target: InterfaceItem): boolean => target.modulation === "octaves" && !link.range;
 
 /** With a range, the endpoints are offsets in the destination's units. Without one, depth scales the original signal. */
 export function controlMapping(link: SoundLink, source: InterfaceItem, target: InterfaceItem, bipolar: boolean) {

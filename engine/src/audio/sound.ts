@@ -1,5 +1,6 @@
 import {
   SOUND_MODULES, resolveSoundPort, type InterfaceItem, type SoundData, type SoundEvent, type SoundModuleData, type SoundModuleSpec,
+  type SoundPort,
 } from "@shared/types/sound";
 
 import type { ISpatialAudioRenderer, SpatialAudioRoute } from "./spatial-audio";
@@ -10,13 +11,14 @@ import { masterOutputNode, type MasterLimiterFactory } from "./master-output";
 import type { BusChannel, BusSendTap } from "./bus-channel";
 import { busAddress, resolveBusEligibility, type BusAddress, type BusRoute, type BusScope } from "./bus-routing";
 import { observeStereoPeaks, type PeakMeter } from "./peak-meter";
-import { controlMapping, modulatedValue } from "./control-mapping";
+import { controlMapping, modulatedValue, octaveLink } from "./control-mapping";
 import { resolveSoundPreset } from "@shared/types/resolve-sound-preset";
 import { PRESET_INLET, soundPresetKey } from "@shared/types/sound-presets";
 import type { SoundPresetDocument, SoundPresetRef } from "@shared/types/sound-presets";
 export { inletValue } from "./control-mapping";
 import { nativeInlet, nativeLfo, type NativeRoute } from "./modulation";
 import { smooth } from "./parameters";
+import type { PreparedSound } from "./transport";
 export type { SoundLive } from "./runtime";
 export { lfoWave } from "./modules";
 
@@ -110,11 +112,13 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
   const futureVoices = new Map<string, Set<() => void>>();
   const refreshAll = () => futureVoices.forEach(callbacks => callbacks.forEach(refresh => refresh()));
   const cleanup: (() => void)[] = [];
-  const inlets = new Map<string, Map<string, { item: InterfaceItem; sum: number; previous?: number }>>();
+  /** Linear sums in units of the control's scale, and octave sums for unranged links into octave controls. */
+  const inlets = new Map<string, Map<string, { item: InterfaceItem; sum: number; octaves: number; previous?: number; previousOctaves?: number }>>();
   const oscillators = new Map<string, NonNullable<ReturnType<typeof nativeLfo>>>();
   const nativeRoutes = new Map<string, { at: string; item: string; routes: NativeRoute[] }>();
   const updateNative: (() => void)[] = [];
-  const controls: (() => void)[] = [];
+  /** Each control wire adds its mapped source into its destination's inlet sum; `value` replaces the source reading. */
+  const controls: Array<{ from: string; item: string; to: string; sample(value?: number): void }> = [];
   const selectors: (() => void)[] = [];
   const activePresets = new Map<string, SoundPresetRef | null>();
   let presetSound = sound;
@@ -161,7 +165,7 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
     });
     for (const { module, inlet, item, value } of targets) {
       module.settings[item] = value;
-      const live = modulatedValue(inlet.item, value, inlet.previous ?? 0);
+      const live = modulatedValue(inlet.item, value, inlet.previous ?? 0, inlet.previousOctaves ?? 0);
       module.live.values[item] = inlet.item.integer ? Math.round(live) : live;
     }
     activePresets.set(at, pin);
@@ -205,7 +209,109 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
     module.runtime.fire?.(item);
     if (item === "reverse") futureVoices.get(at)?.forEach(refresh => refresh());
   };
-  const fire = (at: string, item: string) => dispatchEvent(at, item);
+  /** Apply the inlet sums sampled since the last settle to a module's live values. */
+  const settle = (at: string) => {
+    const module = modules.get(at);
+    if (!module) return;
+    for (const [name, inlet] of inlets.get(at) ?? []) {
+      const base = module.settings[name];
+      const fallback = inlet.item.defaultFrom
+        ? module.live.values[inlet.item.defaultFrom] : inlet.item.default ?? 0;
+      module.live.values[name] = modulatedValue(inlet.item, typeof base === "number" ? base : fallback, inlet.sum, inlet.octaves);
+      if (inlet.item.integer) module.live.values[name] = Math.round(module.live.values[name]);
+      inlet.previous = inlet.sum;
+      inlet.previousOctaves = inlet.octaves;
+      inlet.sum = 0;
+      inlet.octaves = 0;
+      if (sceneLevel && at === "master" && name === "gain") smooth(sceneLevel.gain, module.live.values[name], context);
+    }
+  };
+  /** Re-evaluate the wires into these modules now, with projected source readings where given. */
+  const evaluate = (members: ReadonlySet<string>, projected?: ReadonlyMap<string, Readonly<Record<string, number>>>) => {
+    for (const wire of controls) if (members.has(wire.to)) wire.sample(projected?.get(wire.from)?.[wire.item]);
+    for (const at of members) settle(at);
+  };
+  type Leaf = { at: string; item: string; runtime: Runtime };
+  type Fanout = { sources: Leaf[]; rest: Leaf[]; primary: Leaf; members: ReadonlySet<string> };
+  /** The leaves a public event inlet fires in donor onset order (#472): modulation sources (an LFO reset), the
+   * placement's modulation evaluated in that phase, the other targets (a filter envelope), and the resolved inlet. */
+  const fanout = (port: SoundPort): Fanout | undefined => {
+    const leaf = (at: string, item: string): Leaf | undefined => {
+      const module = modules.get(at), spec = module?.spec.interface[item];
+      return module && spec?.signal === "event" && spec.direction !== "out" ? { at, item, runtime: module.runtime } : undefined;
+    };
+    const end = resolveSoundPort(port, sound.compounds);
+    const primary = end && leaf(end.at, end.item);
+    if (!primary) return;
+    const group = sound.compounds && Object.prototype.hasOwnProperty.call(sound.compounds, port.at) ? sound.compounds[port.at] : undefined;
+    const listed = group?.instrument?.triggerTargets?.[port.item] ?? [];
+    const leaves = listed.flatMap(target => {
+      const found = leaf(target.at, target.item);
+      return found && !(found.at === primary.at && found.item === primary.item) ? [found] : [];
+    });
+    const members = new Set<string>();
+    const collect = (id: string) => {
+      if (members.has(id)) return;
+      members.add(id);
+      sound.compounds?.[id]?.members.forEach(collect);
+    };
+    if (leaves.length) collect(port.at);
+    const source = (target: Leaf) => Object.values(modules.get(target.at)!.spec.interface)
+      .some(item => item.signal === "control" && item.direction === "out");
+    return { sources: leaves.filter(source), rest: leaves.filter(target => !source(target)), primary, members };
+  };
+  const fireFan = (plan: Fanout, whileHeld = false) => {
+    for (const leaf of plan.sources) dispatchEvent(leaf.at, leaf.item, whileHeld);
+    if (plan.sources.length && !disposed && (!held || whileHeld)) evaluate(plan.members);
+    for (const leaf of [...plan.rest, plan.primary]) dispatchEvent(leaf.at, leaf.item, whileHeld);
+  };
+  /** One prepared handle per occurrence for the whole fan-out. A declined resolved inlet prepares none of it. */
+  const prepareFan = (plan: Fanout, frame: number, payload?: unknown): PreparedSound | undefined => {
+    if (held || disposed) return;
+    const handles: PreparedSound[] = [];
+    const projected = new Map<string, Readonly<Record<string, number>>>();
+    for (const leaf of plan.sources) {
+      const handle = leaf.runtime.prepareTrigger!(frame, payload);
+      if (!handle) continue;
+      handles.push(handle);
+      if (handle.projected) projected.set(leaf.at, handle.projected);
+    }
+    // Sample the other targets and the voice from the projected phase, then leave the live state as it was.
+    const saved = projected.size ? [...plan.members].map(at => ({
+      values: modules.get(at) && { ...modules.get(at)!.live.values }, at,
+      previous: [...inlets.get(at)?.values() ?? []].map(inlet => [inlet, inlet.previous, inlet.previousOctaves] as const),
+    })) : [];
+    let primary: PreparedSound | undefined;
+    try {
+      if (projected.size) evaluate(plan.members, projected);
+      for (const leaf of plan.rest) {
+        const handle = leaf.runtime.prepareTrigger!(frame, payload);
+        if (handle) handles.push(handle);
+      }
+      primary = plan.primary.runtime.prepareTrigger!(frame, payload);
+    } finally {
+      for (const { at, values, previous } of saved) {
+        if (values) Object.assign(modules.get(at)!.live.values, values);
+        for (const [inlet, value, octaves] of previous) { inlet.previous = value; inlet.previousOctaves = octaves; }
+      }
+    }
+    if (!primary) {
+      for (const handle of handles) handle.cancel(frame);
+      return;
+    }
+    if (!handles.length) return primary;
+    handles.push(primary);
+    return {
+      get active() { return handles.some(handle => handle.active); },
+      cancel(effectiveFrame) { for (const handle of handles) handle.cancel(effectiveFrame); },
+    };
+  };
+  /** `at` may name a placement: its public event inlet fires the whole fan-out. */
+  const fire = (at: string, item: string) => {
+    const plan = sound.compounds && Object.prototype.hasOwnProperty.call(sound.compounds, at) ? fanout({ at, item }) : undefined;
+    if (plan) fireFan(plan);
+    else dispatchEvent(at, item);
+  };
   const dispose = () => {
     if (disposed) return;
     disposed = true;
@@ -257,7 +363,7 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
       live.set(id, state);
       inlets.set(id, new Map(Object.entries(spec.interface)
         .filter(([, item]) => item.signal === "control" && item.direction !== "out")
-        .map(([name, item]) => [name, { item, sum: 0 }])));
+        .map(([name, item]) => [name, { item, sum: 0, octaves: 0 }])));
 
     }
     const wired = new Map<string, Set<string>>();
@@ -277,7 +383,7 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
       const runtime: Runtime = {tick:() => binding.update(state.values),dispose() {}};
       modules.set(at,{spec,settings:{},live:state,runtime});
       live.set(at,state);
-      inlets.set(at,new Map(items.map(([name,item]) => [name,{item,sum:0}])));
+      inlets.set(at,new Map(items.map(([name,item]) => [name,{item,sum:0,octaves:0}])));
     }
     const finalInput = modules.get("master")!.runtime.input!;
     sessionOutput.connect(sceneLevel ?? finalInput);
@@ -331,27 +437,35 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
       if (inlet.accepts === "one" && occupied.has(key)) continue;
       if ("event" in from) {
         if (inlet.signal !== "event") continue;
+        const plan = fanout(link.to)!;
+        const leaves = [...plan.sources, ...plan.rest, plan.primary];
         const liveOffset = wiredOffsets.has(to.at) && to.item === "trigger" && target.runtime.prepareTrigger;
         if (liveOffset) console.warn("[sound] Scheduled trigger at " + to.at + " uses ordinary delivery because wired start or length must be sampled at onset.");
-        const prepare = !liveOffset && to.item === "trigger" && target.runtime.prepareTrigger
-          ? (frame: number, payload?: unknown) => held || disposed ? undefined : target.runtime.prepareTrigger!(frame, payload)
+        // Every leaf of a fan-out prepares its own onset, or the occurrence takes ordinary delivery.
+        const prepare = !liveOffset && leaves.every(leaf => leaf.item === "trigger" && leaf.runtime.prepareTrigger)
+          ? (frame: number, payload?: unknown) => prepareFan(plan, frame, payload)
           : undefined;
-        const stop = options.listen?.(from, () => fire(to.at, to.item), prepare, frame => {
+        const stop = options.listen?.(from, () => fireFan(plan), prepare, frame => {
           const time = frame / context.sampleRate;
-          if (time > (target.live.fired[to.item] ?? -Infinity)) target.live.fired[to.item] = time;
+          for (const leaf of leaves) {
+            const state = modules.get(leaf.at)!.live;
+            if (time > (state.fired[leaf.item] ?? -Infinity)) state.fired[leaf.item] = time;
+          }
         });
-        if (stop?.renderedFrame) {
-          const items = onsetReaders.get(to.at) ?? new Map<string, Array<() => number | undefined>>();
-          const readers = items.get(to.item) ?? [];
-          readers.push(stop.renderedFrame);
-          items.set(to.item, readers);
-          onsetReaders.set(to.at, items);
+        const rendered = stop?.renderedFrame;
+        if (rendered) for (const leaf of leaves) {
+          const items = onsetReaders.get(leaf.at) ?? new Map<string, Array<() => number | undefined>>();
+          const readers = items.get(leaf.item) ?? [];
+          readers.push(rendered);
+          items.set(leaf.item, readers);
+          onsetReaders.set(leaf.at, items);
         }
         if (stop) cleanup.push(stop);
-        if (stop?.refresh) {
-          const callbacks = futureVoices.get(to.at) ?? new Set();
-          callbacks.add(stop.refresh);
-          futureVoices.set(to.at, callbacks);
+        const refresh = stop?.refresh;
+        if (refresh) for (const leaf of leaves) {
+          const callbacks = futureVoices.get(leaf.at) ?? new Set();
+          callbacks.add(refresh);
+          futureVoices.set(leaf.at, callbacks);
         }
       } else {
         const source = modules.get(from.at);
@@ -378,7 +492,11 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
           const dest = inlets.get(to.at)!.get(to.item)!;
           const map = controlMapping(link, outlet, inlet, source.spec === SOUND_MODULES.lfo || source.spec === SOUND_MODULES.stick);
           const oscillator = from.item === source.runtime.oscillatorOutlet ? oscillators.get(from.at) : undefined;
-          controls.push(() => { dest.sum += map(oscillator?.randomValue() ?? source.live.values[from.item]); });
+          const octaves = octaveLink(link, inlet);
+          controls.push({ from: from.at, item: from.item, to: to.at, sample: value => {
+            const mapped = map(value ?? oscillator?.randomValue() ?? source.live.values[from.item]);
+            if (octaves) dest.octaves += mapped; else dest.sum += mapped;
+          } });
         }
       }
       occupied.add(key);
@@ -471,7 +589,10 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
       if (op === "play" && (held || muted || context.state !== "running")) throw new Error(`${op} ${address}: audio unavailable`);
       if (options.nodes?.has(port.at) && Object.prototype.hasOwnProperty.call(sound.modules, port.at))
         throw new Error(`${op} ${address}: ambiguous module and placement at ${port.at}`);
-      dispatchEvent(port.at, port.item, op === "stop");
+      const declared = sound.compounds && Object.prototype.hasOwnProperty.call(sound.compounds, at) ? options.compoundTransport?.get(at)?.[op] : undefined;
+      const plan = declared ? fanout({ at, item: declared }) : undefined;
+      if (plan) fireFan(plan, op === "stop");
+      else dispatchEvent(port.at, port.item, op === "stop");
     },
     syncPresets(next, documents = []) {
       const previous = presetSound;
@@ -549,19 +670,10 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
       if (held) return;
       updateNative.forEach(update => update());
       // Snapshot every source before updating modules, including cyclic patches.
-      for (const sampleWire of controls) sampleWire();
+      for (const wire of controls) wire.sample();
       for (const select of selectors) select();
       for (const [at, module] of modules) {
-        for (const [name, inlet] of inlets.get(at)!) {
-          const base = module.settings[name];
-          const fallback = inlet.item.defaultFrom
-            ? module.live.values[inlet.item.defaultFrom] : inlet.item.default ?? 0;
-          module.live.values[name] = modulatedValue(inlet.item, typeof base === "number" ? base : fallback, inlet.sum);
-          if (inlet.item.integer) module.live.values[name] = Math.round(module.live.values[name]);
-          inlet.previous = inlet.sum;
-          inlet.sum = 0;
-          if (sceneLevel && at === "master" && name === "gain") smooth(sceneLevel.gain, module.live.values[name], context);
-        }
+        settle(at);
         module.runtime.tick?.(dt);
         const oscillator = oscillators.get(at);
         oscillator?.tick();

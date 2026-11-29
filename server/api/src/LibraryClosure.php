@@ -142,6 +142,16 @@ final class LibraryClosure
         sort($expected);
         sort($actual);
         if ($expected !== $actual) self::fail($path, 'internal links differ from the pinned graph');
+        // #472: the edition carries the definition's trigger targets in placement addresses. A placement saved before
+        // the binding carried them gets them here; a binding that names other targets is refused.
+        if (isset($definition->triggerTargets)) {
+            $targets = new stdClass();
+            foreach ($definition->triggerTargets as $id => $ports) $targets->$id = array_map($port, $ports);
+            if (isset($binding->triggerTargets) && self::hash($binding->triggerTargets) !== self::hash($targets)) {
+                self::fail("$path.triggerTargets", 'trigger targets differ from the pinned definition');
+            }
+            $binding->triggerTargets = $targets;
+        } elseif (isset($binding->triggerTargets)) self::fail("$path.triggerTargets", 'the pinned definition has no trigger targets');
     }
 
     private function rules(mixed $node, array $scopes, string $path): void

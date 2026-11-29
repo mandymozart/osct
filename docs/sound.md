@@ -3,7 +3,14 @@
 Sound modules run with Logic. An **Interface** describes the module's inputs and outputs. Control inputs have a range
 and a default, audio inputs mix, and an event input fires when it receives an event. An inlet can accept one connection
 or many. A control input adds its incoming signals, with each wire's depth from −1 to 1, to its own value and clamps the
-result to its range.
+result to its range. A control declared with `modulation: "octaves"` (a positive `min`, e.g. a cutoff in Hz) is moved in
+octaves instead by wires without a range: value · 2^(depth · signal · log2(max / min) / 2), so a full-depth bipolar signal
+spans its whole range from the geometric middle (#472). The Sama filter's cutoff uses it; at depth .6 an LFO moves a
+1500 Hz cutoff between 439 and 5123 Hz, as in the donor. Wires with a range stay in the control's units.
+
+A Library instrument's `triggerTargets` name further event inlets its public trigger fires (Sama: the filter envelope
+and the LFO reset). They fire on the same audio frame as the resolved inlet, modulation sources first, then the
+placement's modulation is evaluated in that phase, then the other targets and the voice (#472).
 
 A model or video node can carry a `sound` component. Its address is the target id for the root, or the target id followed
 by its child path, for example `screen/2.0`. Modules without a model live in `scene.logic.sound.modules` or

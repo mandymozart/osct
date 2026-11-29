@@ -22,11 +22,21 @@ function wave(shape: number, phase: number): number {
 const lfo: SoundFactory = ({ context, live }) => {
   let start = 0;
   const values = live.values;
-  function sample() {
+  // Prepared resets (#472) take effect when the audio clock reaches their frame; until then the phase runs on.
+  const pending = new Set<number>();
+  const value = (now: number, from: number) => {
     const retrig = values.retrig > .5;
-    const time = context.currentTime - (retrig ? start : 0);
+    const time = now - (retrig ? from : 0);
     const fade = retrig && values.fade > 0 ? Math.min(1, time / values.fade) : 1;
-    values.out = wave(values.shape, time * values.rate + values.phase) * fade * values.amount;
+    return wave(values.shape, time * values.rate + values.phase) * fade * values.amount;
+  };
+  function sample() {
+    const now = context.currentTime;
+    for (const at of pending) if (at <= now) {
+      pending.delete(at);
+      if (at > start) start = at;
+    }
+    values.out = value(now, start);
   }
   return {
     fire(item) {
@@ -34,8 +44,18 @@ const lfo: SoundFactory = ({ context, live }) => {
       start = context.currentTime;
       sample();
     },
+    // The donor resets the phase only with retrigger on; then the outlet reads its phase-zero value at the onset.
+    prepareTrigger(frame: number) {
+      const at = frame / context.sampleRate;
+      if (values.retrig <= .5 || at < context.currentTime) return;
+      pending.add(at);
+      return {
+        projected: { out: value(at, at) },
+        cancel(effectiveFrame: number) { if (effectiveFrame / context.sampleRate <= at) pending.delete(at); },
+      };
+    },
     tick: sample,
-    dispose() {},
+    dispose() { pending.clear(); },
   };
 };
 

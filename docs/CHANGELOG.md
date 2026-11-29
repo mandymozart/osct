@@ -11,8 +11,11 @@ Sections per version: *Added*, *Changed*, *Fixed*, *Removed* (only those that ap
 
 ### Added
 
+- A sound control can declare `modulation: "octaves"`: wires without a range then move it in octaves around its value, value · 2^(depth · signal · log2(max / min) / 2). The Sama filter's cutoff declares it, so an LFO at depth .6 sweeps a 1500 Hz cutoff between 439 and 5123 Hz like the donor instead of clipping at 200 Hz. Other controls and ranged wires are unchanged (content schema 6.17, OSCT factory 1.3.0, #472).
+- An instrument's public trigger fires its `triggerTargets` with it: the Sama trigger now resets the LFO (with retrigger on) and fires the filter envelope on the same audio frame as the voice, wired, by rule, from the Inspector and through the #450 prepared path, in the donor's onset order. A cancelled or declined occurrence fires none of them, and a sibling placement is untouched. The field reaches placements, published editions and exports (content schema 6.16). The Sama filter envelope runs on the filter's detune, and the OSCT factory bundle is 1.2.0 (#472).
 - Sound graph buses support stereo pan and pre/post-fader sends. Playback and strip consumers can use the same routing-aware mute and solo result (#434).
 - Package the sama voice providers, effects, reusable instrument and eight presets in the OSCT 1.1.0 factory bundle. Installed code originals display their factory credit in the Library and can be placed in Logic or cloned into editable project code (#459).
+- A wet verification harness renders placed factory Sama instruments through the sound graph, the #450 transport and the Master limiter beside the pinned donor (`fixtures/sound-lab/sama/capture-wet.mjs`). An engine test covers two placements prepared on one occurrence frame and their cancellation (#433).
 
 - A published edition carries a placed OSCT factory instrument and its presets frozen like Library ones; a missing factory item refuses the publish with its referring path, and a factory update that would retire an item still in use is refused. Sound modules may name their provider as `providerRef` (content schema 6.15, #459).
 

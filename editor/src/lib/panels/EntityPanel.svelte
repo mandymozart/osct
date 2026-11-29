@@ -890,7 +890,7 @@
     face={(selectedSound.scene ? logicEdit.sceneCanvas(selectedSound.scene) : logicEdit.experienceCanvasNow())?.faces?.["compound:"+selectedSound.at]?.inspector}
     at={selectedSound.at} sound={graph} {nodeSources} {cardColours} onchange={setCompoundValues} onlinks={links => setLinks(links, selectedSound?.scene)}
     read={(alias,samples) => { const b = bindings.find(b => b.alias === alias); return b && stage?.soundValue(b.end.at,b.end.item,!selectedSound!.scene,samples); }}
-    ontrigger={alias => { const b = bindings.find(b => b.alias === alias); if (b) void stage?.fireSound(b.end.at,b.end.item,!selectedSound!.scene); }}/>
+    ontrigger={alias => { if (bindings.some(b => b.alias === alias)) void stage?.fireSound(selectedSound!.at,alias,!selectedSound!.scene); }}/>
 {:else if selection.experience}
   <ExperiencePanel {experienceId} {stage} {sceneId} />
 {:else if selection.group}

@@ -1,6 +1,6 @@
 {
   "id": "osct",
-  "version": "1.1.0",
+  "version": "1.3.0",
   "author": "Mandy Mozart",
   "provenance": {
     "sama": {
@@ -818,8 +818,8 @@
       "kind": "plugin",
       "label": "Sama LFO",
       "entry": "plugins/sama-lfo/index.ts",
-      "sourceSha256": "2ede3739a4da80dce72de9d0c252d010eee3ff6cdafe60923c8aafe522a21e2e",
-      "codeSha256": "cc3926a696a19882e89694bd5df7fb5bbb358c35790ed67b549a618087969f04",
+      "sourceSha256": "b53755dce95bf1b6fe7f196f50ff05b308784a4a14a788bdf3cdd573cb95dbd1",
+      "codeSha256": "0cafb0d0429c081c5225f5c1ac239c493180ebd24d0ef2b2c9f881482c231fa5",
       "spec": {
         "label": "Sama LFO",
         "description": "Sine, triangle, softened square or gliding random modulation with optional retrigger",
@@ -875,7 +875,7 @@
           }
         }
       },
-      "registrationOffset": 1501
+      "registrationOffset": 2356
     },
     {
       "id": "sama-drive",
@@ -916,8 +916,8 @@
       "kind": "plugin",
       "label": "sama Filter",
       "entry": "plugins/sama-filter/index.ts",
-      "sourceSha256": "8fac817e27c102b9d4cea33524f98750fba92a56d14664a0759945709d7f5f88",
-      "codeSha256": "38ec3ae7c555ffe19d173a5c0440d6ac2915d2bd749a9869672de28975f58049",
+      "sourceSha256": "4d10a36ad8190ed57ca5ef9fb403cbbc1a713f70ee8822451a1772fde8ce3ec6",
+      "codeSha256": "fb64b79604a5b5ffd3199e715447aa3019ef93da9fe168814b5ef88e0ed69760",
       "spec": {
         "label": "sama Filter",
         "description": "Resonant low-pass with a trigger envelope that sweeps the cutoff by up to four octaves.",
@@ -933,7 +933,8 @@
             "min": 200,
             "max": 12000,
             "default": 12000,
-            "unit": "Hz"
+            "unit": "Hz",
+            "modulation": "octaves"
           },
           "res": {
             "signal": "control",
@@ -960,7 +961,7 @@
           }
         }
       },
-      "registrationOffset": 1440
+      "registrationOffset": 2849
     },
     {
       "id": "sama-delay",
