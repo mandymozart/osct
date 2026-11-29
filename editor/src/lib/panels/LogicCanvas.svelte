@@ -67,7 +67,7 @@
    */
   let {
     flow, live = null, level, selected, flash, editable, onpick, onenter, canconnect, onconnect, onselect, onblank, onmenu, takesfrom, onrefused, onwiredrop, onexpose, onplace, onfold,
-    rangeFor, assign, onsound, readsound, readLevel, outputReading, onheadphones, fireable, onfire, ongroupfold, ongroupcolour, ongrouprename, onnoteedit,
+    rangeFor, litAssign = [], routeArc, assign, onsound, readsound, readLevel, outputReading, onheadphones, fireable, onfire, ongroupfold, ongroupcolour, ongrouprename, onnoteedit,
   }: {
     flow: Flow;
     /** What the stage lit just now (the panel's live feedback); null: nothing */
@@ -98,6 +98,9 @@
     /** An event box whose ▶ fires it on the stage now (#334); none: no ▶ */
     fireable?: (box: FlowBox) => boolean;
     /** A box's ▶: fire its event on the stage */
+    litAssign?: readonly [string,string][];
+    /** The selected Assign route's arc (#445): on its knob, dragging the outer ring edits the route's signed depth */
+    routeArc?: { at: readonly [string,string]; depth: number; offset: number; scale: number; edit: (depth: number) => void };
     assign?: (box: FlowBox, item: string) => boolean;
     rangeFor?: LogicBoxData["rangeFor"];
     onsound?: LogicBoxData["onsound"];
@@ -195,7 +198,7 @@
       data: {
         box, selected: selected(box), flash: flash === box.id, dim: !!lit && !lit.has(box.id), hover: hovered === box.id, never: neverBox.has(box.id), editable,
         takes: dragging ? dragging.get(box.id) ?? NONE : null, live: live?.boxes.get(box.id) ?? null, onpick, onenter, onexpose, onfold,
-        fire: fireable?.(box) ?? false, onfire, rangeFor, assign, onsound, readsound, readLevel, outputReading, onheadphones,
+        fire: fireable?.(box) ?? false, onfire, rangeFor, litPorts:litAssign.filter(([id])=>id===box.id).map(([,port])=>port), routeArc: routeArc?.at[0]===box.id ? routeArc : undefined, assign, onsound, readsound, readLevel, outputReading, onheadphones,
       },
     }));
     nodes = [...frames, ...boxes, ...notes];

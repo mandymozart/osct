@@ -19,6 +19,11 @@ const lfo: Factory = ({ settings, live }) => {
   let phase = 0;
   let random = Math.random() * 2 - 1;
   let cycle = 0;
+  const at = (turns: number) => {
+    const values = live.values;
+    const polarity = settings.invert === true ? -1 : 1;
+    return clamp(lfoWave(settings.wave, phase + values.phase + turns, random) * values.amp * polarity + values.offset, -1, 1);
+  };
   return {
     oscillatorOutlet: "out" as const,
     tick(dt) {
@@ -29,9 +34,9 @@ const lfo: Factory = ({ settings, live }) => {
         cycle = Math.floor(current);
         random = Math.random() * 2 - 1;
       }
-      const polarity = settings.invert === true ? -1 : 1;
-      values.out = clamp(lfoWave(settings.wave, current, random) * values.amp * polarity + values.offset, -1, 1);
+      values.out = at(0);
     },
+    shifted: turns => settings.wave === "random" ? live.values.out : at(turns),
     dispose() {},
   };
 };

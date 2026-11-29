@@ -20,9 +20,18 @@ export function modulatedValue(item: InterfaceItem, base: number, sum: number, o
 /** An unranged link into a control with octave modulation moves it in octaves. */
 export const octaveLink = (link: SoundLink, target: InterfaceItem): boolean => target.modulation === "octaves" && !link.range;
 
-/** With a range, the endpoints are offsets in the destination's units. Without one, depth scales the original signal. */
+/** An Assign route's phase shift in turns (#444): the source is sampled this far ahead; 0 for an ordinary link. */
+export const routePhase = (link: SoundLink): number => link.assign !== undefined ? link.phase ?? 0 : 0;
+
+/** With a range, the endpoints are offsets in the destination's units. Without one, depth scales the original signal.
+ * An Assign route (#444) has neither: depth × sample + offset, in the control's scale – or in octaves on a control with
+ * octave modulation (#472), where `octaveLink` holds for every Assign route. */
 export function controlMapping(link: SoundLink, source: InterfaceItem, target: InterfaceItem, bipolar: boolean) {
   const depth = link.depth ?? 1;
+  if (link.assign !== undefined) {
+    const offset = link.offset ?? 0;
+    return (value: number) => value * depth + offset;
+  }
   if (!link.range && !link.curve) return (value: number) => value * depth;
   const lo = source.min ?? (bipolar ? -1 : 0), hi = source.max ?? 1;
   const ease = (t: number) =>

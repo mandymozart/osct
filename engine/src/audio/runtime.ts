@@ -10,6 +10,8 @@ export interface SoundLive {
 export interface Runtime {
   /** Explicit provider opt-in to the standard deterministic LFO outlet. */
   oscillatorOutlet?: "out";
+  /** The oscillator outlet sampled this many turns ahead (an Assign route's phase, #444); a random wave gives its current value. */
+  shifted?(turns: number): number;
   modulationParam?(item: string): AudioParam | undefined;
   input?: AudioNode;
   /** Resolve an additional named audio inlet when a cable is attached. */

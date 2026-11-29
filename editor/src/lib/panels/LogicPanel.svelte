@@ -8,12 +8,15 @@
   import { connectSound, deleteSoundSelection, editSoundLink, graphSoundCard } from "#lib/logic/sound.js";
   import { plugins as soundPlugins } from "#lib/plugins.svelte.js";
   import { pluginSoundFactories } from "@engine/audio/sound";
-  import { newBusId, pluginSoundSpecs, soundModuleSpec, FACE_CONTROLS, type FaceItem, type SoundLink, type SoundData, type SoundModuleData, type SoundProviderRef } from "@shared/types/sound";
+  import { assignPhaseSupported, newBusId, pluginSoundSpecs, soundModuleSpec, FACE_CONTROLS, type FaceItem, type SoundLink, type SoundData, type SoundModuleData, type SoundProviderRef } from "@shared/types/sound";
   import { nodeAt, withNode } from "#lib/values.js";
   import { onMount, tick, untrack, type Component } from "svelte";
   import { page } from "$app/state";
   import { replaceState } from "$app/navigation";
   import Icon from "#lib/components/Icon.svelte";
+  import AssignRoutePicker from "#lib/components/faces/AssignRoutePicker.svelte";
+  import { assignedLeaf, editAssignRoute, isAssignRoute, newRouteId, type AssignPatch, type RouteSelection } from "#lib/logic/assign-route.js";
+  import { projectAssignThreads, type AssignMember } from "#lib/logic/assign-threads.js";
   import WireMapping from "./WireMapping.svelte";
   import Toggle from "#lib/components/Toggle.svelte";
   import { content } from "#lib/content.svelte.js";
@@ -233,7 +236,44 @@
     if (at.level === "group") return undefined;
     return logic.scenes.find(s => s.id === at.scene)?.canvas;
   });
-  const flow = $derived(flowOf(view, levelCanvas));
+  const owner = $derived(JSON.stringify([experienceId,soundScene() ?? null]));
+  // The route ID is saved in the link (#444/#445, schema 7.0): the bundles are projected from the saved graph itself
+  const authorGraph = $derived(soundData());
+  const threads = $derived.by(() => {
+    const graph = authorGraph;
+    if (!graph) return {threads:[],cables:view.edges};
+    return projectAssignThreads(view,graph,new Set(graph.links.filter(isAssignRoute)));
+  });
+  const flow = $derived(flowOf(threads.threads.length ? {...view,edges:[...threads.cables,...threads.threads.map(t=>({
+    ...t.members[0].edge,id:"assign:"+t.id,label:t.label,sound:undefined
+  }))]} : view, levelCanvas));
+  const pickedThread = $derived(threads.threads.find(t=>pickedWires.length===1 && pickedWires[0]==="assign:"+t.id));
+  let focusedMember = $state<RouteSelection|null>(null);
+  const focusedRoute = $derived(focusedMember?.owner===owner
+    ? pickedThread?.members.find(m => isAssignRoute(m.link) && m.link.assign===focusedMember!.routeId) : undefined);
+  const litAssign = $derived(pickedThread?.members.filter(m => !focusedMember || m===focusedRoute).map(m=>m.edge.to) ?? []);
+  /** The selected route's own arc on its knob (#445): drag the outer ring to edit its signed depth */
+  const routeArc = $derived.by(() => {
+    const member = focusedRoute, graph = authorGraph;
+    if (!member || !graph || !editable) return undefined;
+    const spec = soundModuleSpec(graph.modules[member.leaf.at]?.module ?? "")?.interface[member.leaf.item];
+    const min = spec?.min ?? 0, max = spec?.max ?? 1;
+    const scale = min < 0 && max > 0 ? Math.max(-min, max) : max - min;
+    const selection = focusedMember!;
+    return { at: member.edge.to, depth: member.link.depth ?? 1, offset: (member.link.offset ?? 0) * scale, scale,
+      edit: (depth: number) => editMember(selection, { depth }) };
+  });
+  /** Why a route's source has no phase to shift (#444): only the built-in sine, square and saw LFO has one */
+  const phaseReason = (member: AssignMember) => assignPhaseSupported(authorGraph?.modules[member.source.at], member.source.item)
+    ? undefined : "Phase needs a sine, square or saw LFO: this source only gives its current value.";
+  function saveAssigned(graph:SoundData) {
+    logicEdit.setSound(soundScene(),graph);
+  }
+  function editMember(selection:RouteSelection,patch:AssignPatch|null) {
+    if (!editable || !authorGraph) return;
+    const links=editAssignRoute(owner,authorGraph.links,selection,patch);
+    if (links!==authorGraph.links) saveAssigned({...authorGraph,links});
+  }
   const levelKey = $derived(encodeLogicLocation(context, inside));
   // The Mix panel's level follows Logic's (#435 slice 4) – and Logic goes where the Mix moved, while both are open
   $effect(() => {
@@ -530,8 +570,21 @@
   const assignFace = (box: FlowBox, item: string): boolean => {
     if (!assigning) return false;
     const next = soundConnection(assigning,[box.id,item]);
-    if (next) logicEdit.setSound(soundScene(),next);
-    return !!next;
+    if (!next || !authorGraph) return false;
+    const source=soundPort(assigning), dest=soundPort([box.id,item]);
+    if (!source?.sound || !("item" in source.sound) || !dest?.sound || !("item" in dest.sound)) return false;
+    const candidate={from:source.sound,to:dest.sound,assign:newRouteId(authorGraph.links)};
+    const existing=assignedLeaf(authorGraph,candidate);
+    if (existing) {
+      const thread=threads.threads.find(t=>t.members.some(m=>isAssignRoute(m.link) && m.link.assign===existing.assign));
+      if(thread) pickedWires=["assign:"+thread.id];
+      return true;
+    }
+    if (!dest.many && next===soundData()) return false;
+    const old=soundData()!.links;
+    const kept=authorGraph.links.filter((_,i)=>next.links.includes(old[i]));
+    saveAssigned({...authorGraph,links:[...kept,candidate]});
+    return true;
   };
   const editFaceValue = (box: FlowBox, item: string | StickPosition, value?: number | null) => {
     const node = box.node, exposed = typeof item === "string" ? node?.exposedItems?.[item] : undefined;
@@ -910,6 +963,8 @@
     picked = [];
     pickedWires = [];
     const sound = soundData();
+    edges=edges.filter(id=>!id.startsWith("assign:"));
+    if(!edges.length && !boxes.length && !notes.length) return;
     const cuts = view.edges.filter(edge => edges.includes(edge.id) && edge.sound);
     const cutIds = new Set(cuts.map(edge => edge.id));
     const nodes = boxes.flatMap(box => box.node && !box.stub && !box.pill ? [box.node] : []);
@@ -1043,6 +1098,7 @@
       return;
     }
     if (target.kind === "wire") {
+      if (target.edge.startsWith("assign:")) {pickedWires=[target.edge];return;}
       const edge = view.edges.find(edge => edge.id === target.edge);
       const items: LogicMenuItem[] = [{
         key: "disconnect", label: "Disconnect", detail: "Delete", disabled: editable ? null : readOnlyHint,
@@ -1294,7 +1350,7 @@
       onblank={() => { if (context.level === "experience") selection.selectExperience(); else selection.clear(pane); }}
       onselect={(ids: string[], wires: string[]) => { picked = ids; pickedWires = wires; }} onmenu={openMenu}
       takesfrom={takesFrom} onrefused={refused} onwiredrop={wireDrop} onexpose={exposeMenu}
-      {rangeFor} assign={assigning ? assignFace : undefined} onsound={editFaceValue} readsound={(box: FlowBox,item: string,samples?: Float32Array<ArrayBuffer>) => {
+      {rangeFor} {litAssign} {routeArc} assign={assigning ? assignFace : undefined} onsound={editFaceValue} readsound={(box: FlowBox,item: string,samples?: Float32Array<ArrayBuffer>) => {
         const p = box.node?.exposedItems?.[item]?.port;
         return box.node?.soundAddress ? stage?.soundValue(p?.at ?? box.node.soundAddress,p?.item ?? item,!soundScene(),samples) : undefined;
       }}
@@ -1329,6 +1385,20 @@
         </ul>
       {/if}
     </section>
+  {/if}
+  {#if editable && threads.threads.length && !pickedThread}
+    <div class="sound-depth" role="group" aria-label="Assign threads">
+      {#each threads.threads as t (t.id)}
+        <button type="button" class="crumb" onclick={()=>{picked=[];pickedWires=["assign:"+t.id];}}>
+          {t.members[0].source.at} → {t.members[0].link.to.at} · {t.label}
+        </button>
+      {/each}
+    </div>
+  {/if}
+  {#if pickedThread && editable}
+    {#key pickedThread.id}
+      <div class="sound-depth"><AssignRoutePicker {owner} label={pickedThread.label} members={pickedThread.members} {phaseReason} onselect={route=>focusedMember=route} onedit={editMember} initiallyOpen /></div>
+    {/key}
   {/if}
   {#if selectedControl?.sound && editable}
     <div class="sound-depth">

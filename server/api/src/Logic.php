@@ -183,7 +183,7 @@ final class Logic
         }
         foreach ((array) ($sound->links ?? []) as $i => $link) {
             $at = "logic.sound.links[$i]";
-            $keys($link, ['from', 'to', 'depth', 'curve', 'range'], $at);
+            $keys($link, ['from', 'to', 'depth', 'curve', 'range', 'assign', 'phase', 'offset'], $at);
             $keys($link->from ?? null, isset($link->from->event) ? ['event', 'at'] : ['at', 'item'], "$at.from");
             $keys($link->to ?? null, ['at', 'item'], "$at.to");
         }
@@ -203,6 +203,7 @@ final class Logic
         if (!$value instanceof stdClass || !($value->modules ?? null) instanceof stdClass || !is_array($value->links ?? null)) {
             $fail("$path must be { modules, links }.");
         }
+        $graph = $value;
         if (property_exists($value, 'presets')) {
             if (!is_array($value->presets)) $fail("$path.presets: expected pinned preset documents.");
             $seen = [];
@@ -335,6 +336,22 @@ final class Logic
             }
         }
         $selectors = [];
+        $routeIds = [];
+        $routePairs = [];
+        // A port through nested compound interfaces to its module port (shared/types/sound.ts resolveSoundPort)
+        $resolve = static function (mixed $end) use ($graph): ?stdClass {
+            $compounds = ($graph->compounds ?? null) instanceof stdClass ? $graph->compounds : new stdClass();
+            $seen = [];
+            while ($end instanceof stdClass && is_string($end->at ?? null) && isset($compounds->{$end->at})) {
+                if (isset($seen[$end->at])) return null;
+                $seen[$end->at] = true;
+                $group = $compounds->{$end->at};
+                $next = $group->interface->{$end->item ?? ''} ?? null;
+                if (!$next instanceof stdClass || !in_array($next->at ?? null, $group->members ?? [], true)) return null;
+                $end = $next;
+            }
+            return $end instanceof stdClass && is_string($end->at ?? null) && is_string($end->item ?? null) ? $end : null;
+        };
         foreach ($value->links as $i => $link) {
             $at = "{$path}.links[$i]";
             $from = $link->from ?? null;
@@ -360,6 +377,37 @@ final class Logic
             if (property_exists($link, 'depth') && ((!is_float($link->depth) && !is_int($link->depth)) || abs($link->depth) > 1)) {
                 $fail("$at.depth must be a number from -1 to 1.");
             }
+            // An Assign route (schema 7.0, #444/#445) as shared/types/sound.ts soundProblems takes it: an immutable route ID
+            // unique in the graph, a control port to a control port, no range or curve, one route per resolved port pair,
+            // phase 0 … 1 (non-zero only from a built-in sine, square or saw LFO) and offset −1 … 1 on Assign routes only
+            $number = static fn(mixed $v): bool => (is_int($v) || is_float($v)) && is_finite((float) $v);
+            $assign = property_exists($link, 'assign');
+            if ($assign) {
+                if (!is_string($link->assign) || !preg_match('/^[A-Za-z0-9_-]{1,64}$/D', $link->assign)) $fail("$at.assign: expected a route ID.");
+                if (isset($routeIds[$link->assign])) $fail("$at.assign: another Assign route has the ID \"{$link->assign}\".");
+                $routeIds[$link->assign] = true;
+                if ($event) $fail("$at.assign: an Assign route goes from a control outlet to a control inlet.");
+                if (property_exists($link, 'range') || property_exists($link, 'curve')) $fail("$at.assign: an Assign route has no range or curve.");
+                $source = $resolve($from);
+                $leaf = $resolve($link->to);
+                if ($source && $leaf) {
+                    $pair = json_encode([$source->at, $source->item, $leaf->at, $leaf->item]);
+                    if (isset($routePairs[$pair])) $fail("$at.assign: another Assign route joins the same outlet and inlet.");
+                    $routePairs[$pair] = true;
+                }
+            }
+            if (property_exists($link, 'phase')) {
+                if (!$assign || !$number($link->phase) || $link->phase < 0 || $link->phase > 1) $fail("$at.phase: expected an Assign route's phase from 0 to 1.");
+                $module = isset($source) && $source ? ($graph->modules->{$source->at} ?? null) : null;
+                if ($link->phase != 0 && $module instanceof stdClass && !($module->module === 'lfo' && !property_exists($module, 'providerRef')
+                    && $source->item === 'out' && ($module->values->wave ?? null) !== 'random')) {
+                    $fail("$at.phase: only a sine, square or saw LFO has a phase to shift.");
+                }
+            }
+            if (property_exists($link, 'offset') && (!$assign || !$number($link->offset) || abs($link->offset) > 1)) {
+                $fail("$at.offset: expected an Assign route's offset from -1 to 1.");
+            }
+            unset($source);
         }
     }
 

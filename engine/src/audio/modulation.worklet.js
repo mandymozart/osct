@@ -6,6 +6,7 @@ class SoundLfo extends AudioWorkletProcessor {
   constructor(options) {
     super();
     this.state = options.processorOptions;
+    this.shifts = this.state.shifts ?? [];
     this.phase = 0;
     this.origin = this.state.origin;
     this.held = false;
@@ -16,24 +17,29 @@ class SoundLfo extends AudioWorkletProcessor {
       else this.state = data;
     };
   }
-  process(_inputs, [output]) {
+  /** Output 0 is the outlet; output k > 0 is the same oscillator `shifts[k - 1]` turns ahead (an Assign route's phase,
+   * #444). A random wave gives its current value on every output: a shift draws no extra value. */
+  process(_inputs, outputs) {
     if (this.origin !== undefined) {
       this.phase = (currentFrame - this.origin) * this.state.rate / sampleRate;
       this.origin = undefined;
     }
-    const samples = output[0];
+    const shifts = this.shifts;
+    const length = outputs[0][0].length;
     const { wave, rate, phase, amp, invert, offset } = this.state;
-    for (let i = 0; i < samples.length; i++) {
-      const t = this.phase + phase;
-      const u = t - Math.floor(t);
+    for (let i = 0; i < length; i++) {
       let random = 0;
       if (wave === "random") {
         const {seed, cycles, held, anchor} = this.clock;
         random = randomLfoValue(seed, cycles + phase + (held ? 0 : (currentFrame + i - anchor) * rate / sampleRate));
       }
-      const value = wave === "random" ? random : wave === "square" ? (u < .5 ? 1 : -1) :
-        wave === "saw" ? 2 * u - 1 : Math.sin(2 * Math.PI * u);
-      samples[i] = Math.max(-1, Math.min(1, value * amp * (invert ? -1 : 1) + offset));
+      for (let o = 0; o < outputs.length; o++) {
+        const t = this.phase + phase + (o ? shifts[o - 1] : 0);
+        const u = t - Math.floor(t);
+        const value = wave === "random" ? random : wave === "square" ? (u < .5 ? 1 : -1) :
+          wave === "saw" ? 2 * u - 1 : Math.sin(2 * Math.PI * u);
+        outputs[o][0][i] = Math.max(-1, Math.min(1, value * amp * (invert ? -1 : 1) + offset));
+      }
       if (!this.held) this.phase += rate / sampleRate;
     }
     return true;

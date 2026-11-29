@@ -115,10 +115,33 @@ export interface SoundEvent { event: string; at?: string }
 export interface SoundLink {
   from: SoundPort | SoundEvent;
   to: SoundPort;
+  /** Signed, −1 … 1 (default 1). */
   depth?: number;
-  /** Destination units at the low and high ends of the source control. */
+  /** Destination units at the low and high ends of the source control. Not on an Assign route. */
   range?: [number, number];
+  /** Not on an Assign route. */
   curve?: "linear" | "ease-in" | "ease-out";
+  /**
+   * An Assign route (schema 7.0, #444/#445): its immutable ID, unique within the graph (`ASSIGN_ROUTE_PATTERN`). Edits,
+   * selection and deletion address a route by it. An Assign route goes from a control outlet to a control inlet, has no
+   * `range` or `curve`, and one (resolved source outlet, resolved destination inlet) pair has at most one Assign route; an
+   * ordinary link between the same ports stays a separate link. Contribution = depth × source sample at the route's
+   * phase + offset, in the inlet's units (`modulatedValue`).
+   */
+  assign?: string;
+  /** Assign only: turns added to the source's phase, 0 … 1 (default 0). Non-zero only from a built-in sine, square or saw LFO. */
+  phase?: number;
+  /** Assign only: normalised signed offset added after depth, −1 … 1 (default 0). */
+  offset?: number;
+}
+
+/** An Assign route's ID (#444): letters, digits, `_` and `-`, 1 … 64 characters. */
+export const ASSIGN_ROUTE_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
+
+/** Does this source outlet have a phase an Assign route can shift? The built-in LFO's sine, square and saw do; a random
+ * (sample-and-hold) LFO, an envelope, a follower and a plugin's outlet only give their current value (#444). */
+export function assignPhaseSupported(module: SoundModuleData | undefined, item: string): boolean {
+  return !!module && module.module === "lfo" && !module.providerRef && item === "out" && module.values?.wave !== "random";
 }
 /** A compound owns existing modules (including model components) and exposes their ports by name. */
 export interface SoundCompound {
@@ -422,6 +445,7 @@ export function soundProblems(value: unknown, at: string, nodes?: SoundNodes): s
     });
   }
   const incoming = new Set<string>();
+  const routeIds = new Set<string>(), routePairs = new Set<string>();
   let compounds: SoundData["compounds"];
   if (value.compounds !== undefined) {
     compounds = {};
@@ -571,6 +595,29 @@ export function soundProblems(value: unknown, at: string, nodes?: SoundNodes): s
     }
     if (link.range !== undefined && (!Array.isArray(link.range) || link.range.length !== 2 || !link.range.every(finite) || (target && target.signal !== "control"))) problems.push(`${path}.range: expected two finite control values`);
     if (link.curve !== undefined && (!["linear", "ease-in", "ease-out"].includes(String(link.curve)) || (target && target.signal !== "control"))) problems.push(`${path}.curve: unknown control curve`);
+    if (link.assign !== undefined) {
+      if (typeof link.assign !== "string" || !ASSIGN_ROUTE_PATTERN.test(link.assign)) problems.push(`${path}.assign: expected a route ID`);
+      else if (routeIds.has(link.assign)) problems.push(`${path}.assign: another Assign route has the ID "${link.assign}"`);
+      else routeIds.add(link.assign);
+      if (!isObject(link.from) || "event" in link.from || (source && source.signal !== "control") || (target && target.signal !== "control")) {
+        problems.push(`${path}.assign: an Assign route goes from a control outlet to a control inlet`);
+      }
+      if (link.range !== undefined || link.curve !== undefined) problems.push(`${path}.assign: an Assign route has no range or curve`);
+      const from = isObject(link.from) && text(link.from.at) && text(link.from.item) ? resolveSoundPort({at:link.from.at,item:link.from.item},compounds) : undefined;
+      const to = isObject(link.to) && text(link.to.at) && text(link.to.item) ? resolveSoundPort({at:link.to.at,item:link.to.item},compounds) : undefined;
+      if (from && to) {
+        const pair = JSON.stringify([from.at, from.item, to.at, to.item]);
+        if (routePairs.has(pair)) problems.push(`${path}.assign: another Assign route joins the same outlet and inlet`);
+        routePairs.add(pair);
+        const own = isObject(value.modules) && isObject(value.modules[from.at]) ? value.modules[from.at] as SoundModuleData : undefined;
+        if (link.phase !== undefined && link.phase !== 0 && finite(link.phase) &&
+          !assignPhaseSupported(own ?? (modules.get(from.at) ? { module: modules.get(from.at)! } : undefined), from.item)) {
+          problems.push(`${path}.phase: only a sine, square or saw LFO has a phase to shift`);
+        }
+      }
+    }
+    if (link.phase !== undefined && (link.assign === undefined || !finite(link.phase) || link.phase < 0 || link.phase > 1)) problems.push(`${path}.phase: expected an Assign route's phase from 0 to 1`);
+    if (link.offset !== undefined && (link.assign === undefined || !finite(link.offset) || Math.abs(link.offset) > 1)) problems.push(`${path}.offset: expected an Assign route's offset from -1 to 1`);
     if (target?.accepts === "one" && isObject(link.to)) {
       const key = JSON.stringify([link.to.at, link.to.item]);
       if (incoming.has(key)) problems.push(`${path}.to: item accepts one link`);

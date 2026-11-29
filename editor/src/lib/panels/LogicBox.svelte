@@ -25,6 +25,9 @@
     /** The head's chevron: fold the box to its head, or open it; on a folded group's pill, open the group */
     onfold: (box: FlowBox, folded: boolean) => void;
     /** An event box the stage can fire now (#334): a ▶ on its head, on devices that hover */
+    litPorts?: string[];
+    /** The selected Assign route's arc on one of this box's knobs (#445) */
+    routeArc?: { at: readonly [string,string]; depth: number; offset: number; scale: number; edit: (depth: number) => void };
     assign?: (box: FlowBox, item: string) => boolean;
     rangeFor?: (at: string, item: string, base: number) => [number, number] | undefined;
     onsound?: (box: FlowBox, item: string | StickPosition, value?: number | null) => void;
@@ -216,14 +219,14 @@
   {/each}
   {#each rows.ins as p, i (`in:${p.id}`)}
     {@const f = face(p)}
-    <span class="pin-label in" style:top="{rowTop(i) - PORT_ROW / 2}px" style:height="{PORT_ROW}px" title={portTitle(p)}>{#if f?.control !== "knob" || data.assign}{p.label}{/if}
+    <span class="pin-label in" class:assign-target={data.litPorts?.includes(p.id)} style:top="{rowTop(i) - PORT_ROW / 2}px" style:height="{PORT_ROW}px" title={portTitle(p)}>{#if f?.control !== "knob" || data.assign}{p.label}{/if}
       {#if data.assign && p.dir === "in" && p.signal === "control"}
         <button type="button" class="nodrag sound-control" aria-label={"Assign to "+p.label} onclick={e=>{e.stopPropagation();data.assign?.(box,p.id);}}>◎</button>
       {:else if f && f.control !== "none" && (node?.soundModule || node?.exposedItems)}
         {@const setting = node.exposedItems?.[f.key] ?? soundKnobSetting(node.soundModule, f.key, f.item)}
         {@const base = setting.value ?? f.item.default ?? 0}
         <span class="nodrag nowheel sound-control"><FaceControl compact range={node.soundAddress && f.control === "knob" ? data.rangeFor?.(node.soundAddress, f.key, base) : undefined} kind={f.control} label={p.label} spec={f.item} db={node.soundModule?.module === "bus" && f.key === "gain"}
-          value={base} reset={setting.reset} asset={setting.asset}
+          value={base} reset={setting.reset} asset={setting.asset} route={data.routeArc?.at[1] === p.id ? data.routeArc : undefined}
           read={samples => data.readsound?.(box,f.key,samples)} inherit={() => data.onsound?.(box,f.key,null)} change={v => data.onsound?.(box,f.key,v)} fire={() => data.onsound?.(box,f.key)}/></span>
       {/if}
     </span>
@@ -295,6 +298,7 @@
   .output-meter b { display: block; height: 100%; background: var(--text); }
   .output-mode .headphones { pointer-events: auto; font: inherit; font-size: .625rem; padding: 0 .375rem; border: 1px solid var(--muted); background: transparent; color: var(--text); border-radius: .25rem; cursor: pointer; }
   .output-mode .headphones[aria-pressed="true"] { background: var(--selected-background); }
+  .pin-label.assign-target { outline: 1px solid var(--signal-control); }
   .face-wave { position: absolute; left: .375rem; right: .375rem; padding: 2px 0; box-sizing: border-box; }
   .sound-control { pointer-events: auto; position: relative; z-index: 1; }
   .stick-pad { position: absolute; left: 50%; transform: translate(-50%, -50%); }

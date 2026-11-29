@@ -3222,6 +3222,31 @@ try {
     [, $draft] = call($api, 'GET', "/editor/experiences/osct/draft/{$manifest['build']}/game.config.json", null, $editor);
     check($before === 200 && $after === 200 && $undo === 200 && $draft['experience']['logic'] == $unwrapped,
         'Undo unwraps a sound compound and restores its original mapped wire');
+    // An Assign route (#444/#445, schema 7.0): its route ID, signed depth, phase and offset are stored and read back; the
+    // API refuses the values shared/types/sound.ts soundProblems refuses
+    $route = static fn(array $extra = []): array => ['from' => ['at' => 'wob', 'item' => 'out'], 'to' => ['at' => 'amp', 'item' => 'gain'], 'assign' => 'r1'] + $extra;
+    $assignLogic = static fn(array ...$links): array => ['rules' => [], 'sound' => ['modules' => ['wob' => ['module' => 'lfo'], 'rnd' => ['module' => 'lfo', 'values' => ['wave' => 'random']],
+        'amp' => ['module' => 'vca'], 'clip' => ['module' => 'vca']], 'links' => $links]];
+    $good = $assignLogic($route(['depth' => -0.25, 'phase' => 0.25, 'offset' => 0.1]), ['from' => ['at' => 'wob', 'item' => 'out'], 'to' => ['at' => 'amp', 'item' => 'gain'], 'depth' => 0.5, 'curve' => 'linear']);
+    [$status] = call($api, 'PUT', '/editor/experiences/osct/logic', ['logic' => $good], $editor);
+    [, $draftNow] = $draftOf();
+    check($status === 200 && ($draftNow['experience']['logic']['sound']['links'][0] ?? null) == $good['sound']['links'][0], 'an Assign route keeps its ID, depth, phase and offset in the draft');
+    foreach ([
+        [[$route(['assign' => 'a b'])], 'route ID'],
+        [[$route(), $route(['to' => ['at' => 'clip', 'item' => 'gain']])], 'has the ID'],
+        [[$route(), $route(['assign' => 'r2'])], 'same outlet and inlet'],
+        [[$route(['curve' => 'linear'])], 'no range or curve'],
+        [[$route(['range' => [0, 1]])], 'no range or curve'],
+        [[$route(['phase' => 1.5])], 'phase from 0 to 1'],
+        [[$route(['offset' => -2])], 'offset from -1 to 1'],
+        [[['from' => ['at' => 'wob', 'item' => 'out'], 'to' => ['at' => 'amp', 'item' => 'gain'], 'phase' => 0.2]], 'phase from 0 to 1'],
+        [[['from' => ['at' => 'wob', 'item' => 'out'], 'to' => ['at' => 'amp', 'item' => 'gain'], 'offset' => 0.2]], 'offset from -1 to 1'],
+        [[$route(['from' => ['at' => 'rnd', 'item' => 'out'], 'phase' => 0.25])], 'phase to shift'],
+        [[$route(['from' => ['event' => 'tap']])], 'control outlet'],
+    ] as [$links, $words]) {
+        [$status, $data] = call($api, 'PUT', '/editor/experiences/osct/logic', ['logic' => $assignLogic(...$links)], $editor);
+        check($status === 400 && str_contains($data['error']['message'] ?? '', $words), "an Assign route: $words → 400");
+    }
     call($api, 'PUT', '/editor/experiences/osct/logic', ['logic' => null], $editor);
     call($api, 'PUT', "/editor/experiences/osct/scenes/$logicScene", ['logic' => null], $editor);
     [, $draftNow] = $draftOf();

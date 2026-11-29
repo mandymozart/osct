@@ -750,13 +750,27 @@ interface SoundEvent {
 interface SoundLink {
 	from: SoundPort | SoundEvent;
 	to: SoundPort;
+	/** Signed, −1 … 1 (default 1). */
 	depth?: number;
-	/** Destination units at the low and high ends of the source control. */
+	/** Destination units at the low and high ends of the source control. Not on an Assign route. */
 	range?: [
 		number,
 		number
 	];
+	/** Not on an Assign route. */
 	curve?: "linear" | "ease-in" | "ease-out";
+	/**
+	 * An Assign route (schema 7.0, #444/#445): its immutable ID, unique within the graph (`ASSIGN_ROUTE_PATTERN`). Edits,
+	 * selection and deletion address a route by it. An Assign route goes from a control outlet to a control inlet, has no
+	 * `range` or `curve`, and one (resolved source outlet, resolved destination inlet) pair has at most one Assign route; an
+	 * ordinary link between the same ports stays a separate link. Contribution = depth × source sample at the route's
+	 * phase + offset, in the inlet's units (`modulatedValue`).
+	 */
+	assign?: string;
+	/** Assign only: turns added to the source's phase, 0 … 1 (default 0). Non-zero only from a built-in sine, square or saw LFO. */
+	phase?: number;
+	/** Assign only: normalised signed offset added after depth, −1 … 1 (default 0). */
+	offset?: number;
 }
 interface SoundCompound {
 	members: string[];
@@ -806,6 +820,8 @@ interface SoundLive {
 interface Runtime {
 	/** Explicit provider opt-in to the standard deterministic LFO outlet. */
 	oscillatorOutlet?: "out";
+	/** The oscillator outlet sampled this many turns ahead (an Assign route's phase, #444); a random wave gives its current value. */
+	shifted?(turns: number): number;
 	modulationParam?(item: string): AudioParam | undefined;
 	input?: AudioNode;
 	/** Resolve an additional named audio inlet when a cable is attached. */

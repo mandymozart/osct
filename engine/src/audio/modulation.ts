@@ -23,9 +23,12 @@ export interface NativeRoute {
   source: InterfaceItem;
   bipolar: boolean;
   node?: AudioWorkletNode;
+  /** The oscillator's output carrying this route's phase shift (#444); 0, the unshifted outlet, by default. */
+  output?: number;
 }
 
-export function nativeLfo(context: AudioContext, settings: Values, live: SoundLive) {
+/** `shifts`: the Assign route phases (turns) this oscillator also renders, one output each after the unshifted one (#444). */
+export function nativeLfo(context: AudioContext, settings: Values, live: SoundLive, shifts: readonly number[] = []) {
   if (!ready.has(context)) return;
   const state = () => ({
     rate: live.values.rate, phase: live.values.phase, amp: live.values.amp,
@@ -40,10 +43,13 @@ export function nativeLfo(context: AudioContext, settings: Values, live: SoundLi
   const reanchor = () => { const at = frame(); cycles = phaseAt(at); anchor = at; };
   const clock = () => ({seed, anchor, cycles, held});
   const node = new AudioWorkletNode(context, "osct-sound-lfo", {
-    numberOfInputs: 0, outputChannelCount: [1], processorOptions: {...current, origin, clock:clock()},
+    numberOfInputs: 0, numberOfOutputs: 1 + shifts.length, outputChannelCount: [1, ...shifts.map(() => 1)],
+    processorOptions: {...current, origin, clock:clock(), shifts},
   });
   return {
     node, origin,
+    /** The output rendering this phase shift */
+    output: (turns: number) => turns ? 1 + shifts.indexOf(turns) : 0,
     randomValue() {
       if (current.wave !== "random") return;
       const value = randomLfoValue(seed, phaseAt(frame()) + current.phase);
@@ -68,7 +74,7 @@ export function nativeInlet(context: AudioContext, target: InterfaceItem, param:
     numberOfInputs: routes.length, outputChannelCount: [1],
     processorOptions: { routes: routes.map(({link, source, bipolar}) => ({link, source, bipolar})), target, base },
   });
-  routes.forEach((route, i) => route.node!.connect(node, 0, i));
+  routes.forEach((route, i) => route.node!.connect(node, route.output ?? 0, i));
   param.cancelScheduledValues(context.currentTime);
   param.value = 0;
   node.connect(param);
@@ -76,7 +82,7 @@ export function nativeInlet(context: AudioContext, target: InterfaceItem, param:
   return {
     tune(value: number) { if (value !== current) { current = value; node.port.postMessage(value); } },
     dispose() {
-      routes.forEach(route => route.node!.disconnect(node));
+      routes.forEach((route, i) => route.node!.disconnect(node, route.output ?? 0, i));
       node.disconnect();
       node.port.close();
     },

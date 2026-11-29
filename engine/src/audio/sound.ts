@@ -12,7 +12,7 @@ import { masterOutputNode, type MasterLimiterFactory } from "./master-output";
 import type { BusChannel, BusSendTap } from "./bus-channel";
 import { busAddress, resolveBusEligibility, type BusAddress, type BusRoute, type BusScope } from "./bus-routing";
 import { observeStereoPeaks, type PeakMeter } from "./peak-meter";
-import { controlMapping, modulatedValue, octaveLink } from "./control-mapping";
+import { controlMapping, modulatedValue, octaveLink, routePhase } from "./control-mapping";
 import { resolveSoundPreset } from "@shared/types/resolve-sound-preset";
 import { PRESET_INLET, soundPresetKey } from "@shared/types/sound-presets";
 import type { SoundPresetDocument, SoundPresetRef } from "@shared/types/sound-presets";
@@ -133,6 +133,16 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
   /** Linear sums in units of the control's scale, and octave sums for unranged links into octave controls. */
   const inlets = new Map<string, Map<string, { item: InterfaceItem; sum: number; octaves: number; previous?: number; previousOctaves?: number }>>();
   const oscillators = new Map<string, NonNullable<ReturnType<typeof nativeLfo>>>();
+  /** Per source module, the distinct Assign route phases its oscillator renders as extra outputs (#444) */
+  const routeShifts = new Map<string, number[]>();
+  for (const link of sound.links) {
+    const turns = routePhase(link);
+    const from = turns && "item" in link.from ? resolveSoundPort(link.from, sound.compounds) : undefined;
+    if (!from) continue;
+    const shifts = routeShifts.get(from.at) ?? [];
+    if (!shifts.includes(turns)) shifts.push(turns);
+    routeShifts.set(from.at, shifts);
+  }
   const nativeRoutes = new Map<string, { at: string; item: string; routes: NativeRoute[] }>();
   const updateNative: (() => void)[] = [];
   /** Each control wire adds its mapped source into its destination's inlet sum; `value` replaces the source reading. */
@@ -388,7 +398,7 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
         addresses.set(id, Symbol(id));
       }
       if (runtime.oscillatorOutlet) {
-        const osc = nativeLfo(context, settings, state);
+        const osc = nativeLfo(context, settings, state, routeShifts.get(id));
         if (osc) { oscillators.set(id, osc); cleanup.push(osc.dispose); }
       }
       modules.set(id, { spec, runtime, live: state, settings });
@@ -518,15 +528,19 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
         }
         if (inlet.signal === "control") {
           const group = nativeRoutes.get(key) ?? { at: to.at, item: to.item, routes: [] };
+          const turns = routePhase(link);
+          const native = from.item === source.runtime.oscillatorOutlet ? oscillators.get(from.at) : undefined;
           group.routes.push({ link, source: outlet, bipolar: source.spec === SOUND_MODULES.lfo || source.spec === SOUND_MODULES.stick,
-            node: from.item === source.runtime.oscillatorOutlet ? oscillators.get(from.at)?.node : undefined });
+            node: native?.node, output: native?.output(turns) });
           nativeRoutes.set(key, group);
           const dest = inlets.get(to.at)!.get(to.item)!;
           const map = controlMapping(link, outlet, inlet, source.spec === SOUND_MODULES.lfo || source.spec === SOUND_MODULES.stick);
           const oscillator = from.item === source.runtime.oscillatorOutlet ? oscillators.get(from.at) : undefined;
           const octaves = octaveLink(link, inlet);
+          // A phase-shifted Assign route samples its own point of the oscillator; a random wave its current value (#444)
+          const shifted = turns && from.item === source.runtime.oscillatorOutlet ? source.runtime.shifted : undefined;
           controls.push({ from: from.at, item: from.item, to: to.at, sample: value => {
-            const mapped = map(value ?? oscillator?.randomValue() ?? source.live.values[from.item]);
+            const mapped = map(shifted ? shifted(turns) : value ?? oscillator?.randomValue() ?? source.live.values[from.item]);
             if (octaves) dest.octaves += mapped; else dest.sum += mapped;
           } });
         }
