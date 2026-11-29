@@ -326,7 +326,8 @@ class ProtectionTest(fixture.FactoryFixture):
         for id,project,record,root_record in registrations:
             changed=self.call("PUT",f"one/plugins/{project}",{"source":"// removed","origin":None})["plugin"]
             self.call("PUT",f"one/plugins/{project}/registration",{**record,"sourceRevision":changed["sourceRevision"],"soundModules":{}})
-            self.assertIsNone(self.db.execute("SELECT sound_record_json FROM plugins WHERE id=?",(project,)).fetchone()[0])
+            # A run that registers no sound retires the record's types: a verified-empty record (#387), not none
+            self.assertEqual(self.record(project)["soundModules"],{})
             self.assertEqual(root_record,self.record(id))
         self.assertEqual(self.db.execute("SELECT count(*) FROM plugins WHERE factory_lineage_json IS NOT NULL").fetchone()[0],4)
         self.call("DELETE",f"one/plugins/{project}?force=1",status=204)

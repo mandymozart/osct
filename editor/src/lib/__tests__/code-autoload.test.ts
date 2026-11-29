@@ -102,7 +102,7 @@ describe("the saved sources load by themselves when the stage starts", () => {
     const id = nextExperience();
     await plugins.load(id);
     await plugins.autoLoad(id, new FakeStage());
-    expect(recordSound.mock.calls.filter(([experience]) => experience === id).map(([, plugin, , , modules]) => [plugin, modules]))
+    expect((recordSound.mock.calls as unknown[][]).filter(([experience]) => experience === id).map(([, plugin, , , modules]) => [plugin, modules]))
       .toEqual([["lifts", {}], ["reveal", {}]]);
     expect(plugins.stored.find(row => row.id === "lifts")).toMatchObject({ hasSoundRecord: false, soundRecordCurrent: true });
     recordSound.mockClear();
