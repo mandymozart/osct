@@ -19,7 +19,7 @@ import type { SpatialAudioPose, SpatialAudioPoses, SpatialAudioRendererFactory, 
 import { CLAW_DISTANCE_MODEL, createClawSpatialAudio, type ClawOutputMode, type ClawSpatialAudio } from "../audio/claw-spatial-audio";
 import { selectedVideoAsset } from "../audio/playback-binding";
 import { soundHoses } from "./sound-hoses";
-import { hitSoundPore, soundDriveClips, soundNodes, spatialSourceOf, type SoundNode } from "./sound-nodes";
+import { hitSoundPore, soundNodes, spatialSourceOf, type SoundNode } from "./sound-nodes";
 import { soundBusIdentities, soundModuleSpec, type SoundData, type SoundModuleData, type SoundEvent } from "@shared/types/sound";
 import { createSoundGesture } from "./sound-gesture";
 import { selectSoundPreset } from "@shared/types/resolve-sound-preset";
