@@ -5,7 +5,7 @@ import { authoredHaptic } from "../feedback-route";
 import { bindHapticSink, haptic } from "../../audio/haptic";
 
 const graph = (pattern?: unknown, extra: Partial<SoundData> = {}): SoundData => ({
-  modules: { buzz: { module: "haptic", ...(pattern === undefined ? {} : { values: { pattern } as Record<string, string> }) } },
+  modules: { buzz: { module: "haptic", ...(pattern === undefined ? {} : { values: { pattern } as unknown as Record<string, string> }) } },
   links: [{ from: { event: "ui.tap" }, to: { at: "buzz", item: "trigger" } }],
   ...extra,
 });
