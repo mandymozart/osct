@@ -1262,6 +1262,14 @@ try {
     $soundScene = $soundBook['scenes'][0]['id'];
     [$status] = call($api, 'PUT', "$soundPath/scenes/$soundScene", $busGraph(['module' => 'bus', 'id' => 'bus-sama', 'values' => ['pan' => -0.2]]), $editor);
     check($status === 200, 'a bus with an id and a pan is saved');
+    [$status] = call($api, 'PUT', "$soundPath/scenes/$soundScene", $busGraph(['module' => 'bus', 'values' => ['mute' => true, 'solo' => false, 'gain' => 0, 'pan' => 1]]), $editor);
+    check($status === 200, 'a bus with mute, solo, gain and pan in range is saved');
+    // As shared/types/sound.ts soundModuleProblems refuses them (the editor's and the reader's guard): never stored
+    foreach (['mute "yes"' => ['mute' => 'yes'], 'solo 1' => ['solo' => 1], 'pan 5' => ['pan' => 5], 'gain 7' => ['gain' => 7],
+        'gain −0.1' => ['gain' => -0.1], 'pan "0"' => ['pan' => '0'], 'the dropped strip' => ['strip' => 3], 'the hold event' => ['hold' => 1]] as $case => $values) {
+        [$status, $refused] = call($api, 'PUT', "$soundPath/scenes/$soundScene", $busGraph(['module' => 'bus', 'values' => $values]), $editor);
+        check($status === 400 && str_contains($refused['error']['message'] ?? '', '.modules.Sama.values.'), "a bus value $case is refused");
+    }
     // The Output's Master (#446, schema 7.0): the reserved address holds the master module, its gain and ceiling
     $masterGraph = static fn(array $master): array => ['logic' => ['rules' => [], 'sound' => ['modules' => ['master' => $master], 'links' => []]]];
     [$status] = call($api, 'PUT', "$soundPath/scenes/$soundScene", $masterGraph(['module' => 'master', 'values' => ['gain' => 0.8, 'ceiling' => -6]]), $editor);

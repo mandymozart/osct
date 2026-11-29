@@ -162,6 +162,19 @@ final class Logic
                     }
                 }
             }
+            // A bus's values (schema 7.0, #435) as shared/types/sound.ts SOUND_MODULES.bus and soundModuleProblems take them:
+            // mute and solo switches, gain 0 … 1 and pan −1 … 1 – nothing else
+            if ($module->module === 'bus') {
+                foreach (get_object_vars($module->values ?? new stdClass()) as $key => $setting) {
+                    $ok = match ((string) $key) {
+                        'mute', 'solo' => is_bool($setting),
+                        'gain' => (is_int($setting) || is_float($setting)) && $setting >= 0 && $setting <= 1,
+                        'pan' => (is_int($setting) || is_float($setting)) && $setting >= -1 && $setting <= 1,
+                        default => false,
+                    };
+                    if (!$ok) $fail("$path.modules.$id.values.$key: expected mute or solo true / false, gain 0 … 1 or pan −1 … 1.");
+                }
+            }
             if (property_exists($module, 'providerRef') && !self::soundProviderRef($module->providerRef)) {
                 $fail("$path.modules.$id.providerRef: expected a factory item or project plugin identity.");
             }

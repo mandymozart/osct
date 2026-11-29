@@ -50,6 +50,7 @@ Sections per version: *Added*, *Changed*, *Fixed*, *Removed* (only those that ap
 - A Mix solo no longer silences a placed instrument that has a bus of its own (Sama's `<placement>~sum`, #435 with #430): a placement's inner buses follow its path â€“ heard when the strip it feeds is heard (or, fed straight into the scene's bus, like any direct source) and dimmed with that strip otherwise.
 - Publish's type check in a fresh editor session no longer fails with "TypeScript not registered!" until the Code panel has been opened: it waits for Monaco's lazy TypeScript setup (#352, #366).
 - A scheduled instrument trigger whose target fails to prepare takes back the onsets its earlier targets had already prepared, instead of leaving them to sound (#472).
+- The API checks a bus's values as the editor's and the reader's guard do (content schema 7.0, #435): `mute` and `solo` true or false, `gain` 0 â€¦ 1, `pan` âˆ’1 â€¦ 1, nothing else (the dropped `strip` too) â€“ before, such a draft was saved and then refused by both guards.
 
 ## 6.28.5 – 2026-11-27
 
