@@ -48,6 +48,7 @@ interface ModuleOptions {
   id: string;
   settings: Values;
   live: SoundLive;
+  selectedVideo?: () => HTMLVideoElement | undefined;
   video?: () => HTMLVideoElement | undefined;
   /** Resolve this placement's exact, digest-verified impulse response independently of sample quality. */
   impulse?: (lengthSeconds: number) => Promise<AudioBuffer>;

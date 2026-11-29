@@ -66,6 +66,12 @@ export interface SoundPore {
   clip?: string;
   range?: [number,number];
 }
+/** The video a follower listens to: a video node of a target in a scene (#442) */
+export interface VideoPlacement {
+  scene: string;
+  target: string;
+  nodeId: string;
+}
 /** Provider ownership is independent of the registration name and the executable revision. */
 export type SoundProviderRef =
   | { kind: "factory"; bundle: "osct"; item: string }
@@ -89,6 +95,7 @@ export interface SoundModuleData {
    */
   id?: string;
   levels?: MediaLevelData[];
+  videoPlacement?: VideoPlacement;
   src?: string;
   module: string;
   providerRef?: SoundProviderRef;
@@ -181,7 +188,7 @@ export const SOUND_MODULES: Readonly<Record<string, SoundModuleSpec>> = {
     release: control(.01, 2, .15, "s"), trigger: event, reverse: event, out: output,
   } },
   video: { description: "Audio from a video node", interface: { out: output } },
-  follower: { description: "Follows the incoming audio level", interface: {
+  follower: { description: "Follows incoming audio or a selected video placement", fields: { mode: { kind: "choice", label: "Mode", options: ["level", "play-state"] } }, interface: {
     in: input, attack: control(.002, 1, .02, "s"), release: control(.01, 2, .15, "s"), out: numberOutput,
   } },
   vca: { description: "Controls the gain of incoming audio", interface: {

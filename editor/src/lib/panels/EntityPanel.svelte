@@ -10,6 +10,7 @@
   import { autosave } from "#lib/autosave.svelte.js";
   import { baselineOf, differsFromBaseline } from "#lib/baselines.js";
   import { treeContent, treeKey } from "#lib/tree-autosave.js";
+  import { videoChoices } from "#lib/logic/video-placements.js";
   import { getAssets, getEntityRef, getTargetsUsingEntity } from "@engine/content/game-config";
   import {
     BEHAVIOUR_TYPE, ENTITY_TYPES, FILTER_TYPES, isTargetEnabled, materialSpec, materialTypesFor, nodeTypeSpec, pluginNodeTypes, type AssetData, type EntityData, type FilterType,
@@ -309,6 +310,8 @@
     return Object.fromEntries(view.nodes.flatMap(card =>
       card.soundAddress ? [[card.soundAddress, kindColour(card)] as const] : []));
   });
+  const videos = $derived.by(() => content.scenes.filter(s => (selectedSound && !selectedSound.scene) || s.id === (selectedSound?.scene ?? sceneId))
+    .flatMap(s => s.targets.filter(t => t.enabled !== false).flatMap(t => videoChoices(s.id, t.id, (s.id === sceneId ? stage?.treeOf(t.id) : undefined) ?? t.entity))));
   const nodeSources = $derived.by(() => Object.fromEntries(targets.flatMap(target => {
     const tree = stage?.treeOf(target.id) ?? target.entity;
     return tree ? soundNodes(target.id, tree).map(node => [node.address, { ...node.module, entityName: node.data.name }] as const) : [];
@@ -872,7 +875,9 @@
 {:else if selectedSound && module}
   <div class="section"><span class="section-label">{selectedSound.at} · {module.module}</span></div>
   {#key JSON.stringify([selectedSound.scene, selectedSound.at])}
-    <SoundModuleFields onpickfile={pickFor} onsrc={src => {
+    <SoundModuleFields {videos} onvideo={videoPlacement => {
+      if (selectedSound && graph && module) logicEdit.setSound(selectedSound.scene, { ...graph, modules: { ...graph.modules, [selectedSound.at]: { ...module, videoPlacement } } });
+    }} onpickfile={pickFor} onsrc={src => {
       if (selectedSound && graph && module) logicEdit.setSound(selectedSound.scene, { ...graph, modules: { ...graph.modules, [selectedSound.at]: { ...module, src, levels: library.byUrl(src)?.levels } } });
     }} {module} read={(item,samples)=>graphSoundHere ? stage?.soundValue(selectedSound!.at,item,!selectedSound!.scene,samples) : undefined}
       stickDisabled={!stage || !graphSoundHere}
@@ -1164,7 +1169,7 @@
         <button type="button" class="text-link" onclick={() => current && applyNode(removeComponent(current, i))}>remove</button></div>
       {#if component.type === "sound" && typeof component.module === "string" && hasSoundModule(component.module)}
         {#key JSON.stringify([sceneId, nodeSoundAddress])}
-          <SoundModuleFields onpickfile={pickFor} read={(item,samples)=>stage?.soundValue(nodeSoundAddress,item,false,samples)} face={logicEdit.sceneCanvas(sceneId)?.faces?.["node:"+target?.id+"/"+node.join(".")]?.inspector} module={component as unknown as SoundComponentData} onchange={values => patchSound(i, { values, ...changedSampleLevels((component as unknown as SoundComponentData).values, values) })} onsrc={src => patchSound(i, { src, levels: library.byUrl(src)?.levels })}
+          <SoundModuleFields {videos} onvideo={videoPlacement => patchSound(i, {videoPlacement})} onpickfile={pickFor} read={(item,samples)=>stage?.soundValue(nodeSoundAddress,item,false,samples)} face={logicEdit.sceneCanvas(sceneId)?.faces?.["node:"+target?.id+"/"+node.join(".")]?.inspector} module={component as unknown as SoundComponentData} onchange={values => patchSound(i, { values, ...changedSampleLevels((component as unknown as SoundComponentData).values, values) })} onsrc={src => patchSound(i, { src, levels: library.byUrl(src)?.levels })}
             stickDisabled={!stage} at={nodeSoundAddress} sound={sceneSound} {nodeSources} {cardColours} onlinks={links => setLinks(links, sceneId)}
             ontrigger={item => void stage?.fireSound(nodeSoundAddress, item)} />
         {/key}

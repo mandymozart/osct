@@ -835,10 +835,12 @@
     const path = selection.node;
     const root = doc && target && stage ? stage.treeOf(target) : undefined;
     const node = root && nodeAt(root, path);
+    // A follower placed from the Library starts on its play-state mode (#442)
+    const placement: SoundModuleData = type === "follower" ? { ...module, values: { mode: "play-state" } } : module;
     const onNode = !graphOnly && !pin && !inside && !selection.onTarget && node && ((node.type === "model" && type !== "video") || (node.type === "video" && type === "video"));
     if (onNode && root && target && stage) {
       if (node.components?.some(component => component.type === "sound")) return say("This node already runs a sound module.", true);
-      void stage.override(target, withNode(root, path, { ...node, components: [...node.components ?? [], { type: "sound", ...module }] }));
+      void stage.override(target, withNode(root, path, { ...node, components: [...node.components ?? [], { type: "sound", ...placement }] }));
       if (!soundData()) logicEdit.setSound(doc, sound);
       return;
     }
@@ -846,7 +848,7 @@
     let at = type;
     for (let index = 2; sound.modules[at] || sound.compounds?.[at] || view.nodes.some(n => n.soundAddress === at); index++) at = `${type}-${index}`;
     const group = inside && sound.compounds?.[inside];
-    logicEdit.setSound(doc, { ...sound, modules: { ...sound.modules, [at]: module },
+    logicEdit.setSound(doc, { ...sound, modules: { ...sound.modules, [at]: placement },
       ...(inside && group && { compounds: { ...sound.compounds, [inside]: { ...group, members: [...group.members, at] } } })
     });
     if (pin) canvasOp({ edit: "place", positions: { ["sound:" + at]: pin } });

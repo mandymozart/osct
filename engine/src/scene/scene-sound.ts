@@ -11,11 +11,12 @@ import { deliverSoundOccurrence, validatePredictableEvent, runtimeApi } from "./
 import { onAppUi } from "./ui";
 import { numericPassInputs, numericPluginInputs } from "@shared/types/plugin-inputs";
 import { resolveSoundPort } from "@shared/types/sound";
-import type { SoundParameterBinding } from "../audio/sound";
+import type { SoundOptions, SoundParameterBinding } from "../audio/sound";
 import { acquireAudio, type AudioLease } from "../audio/context";
 import type { SoundInstance } from "../audio/sound";
 import type { SpatialAudioPose, SpatialAudioPoses, SpatialAudioRendererFactory, SpatialAudioRoute } from "../audio/spatial-audio";
 import { CLAW_DISTANCE_MODEL, createClawSpatialAudio, type ClawOutputMode, type ClawSpatialAudio } from "../audio/claw-spatial-audio";
+import { selectedVideoAsset } from "../audio/playback-binding";
 import { soundHoses } from "./sound-hoses";
 import { hitSoundPore, soundDriveClips, soundNodes, spatialSourceOf, type SoundNode } from "./sound-nodes";
 import { soundBusIdentities, soundModuleSpec, type SoundData, type SoundModuleData, type SoundEvent } from "@shared/types/sound";
@@ -33,7 +34,9 @@ function sameData(a: unknown, b: unknown): boolean {
 }
 
 function sameSource(before: SoundModuleData, after: SoundModuleData): boolean {
+  const video = (module: SoundModuleData) => module.videoPlacement && [module.videoPlacement.scene, module.videoPlacement.target, module.videoPlacement.nodeId].join("|");
   return before.module === after.module && before.id === after.id && before.src === after.src && before.values?.sample === after.values?.sample &&
+    video(before) === video(after) &&
     Object.entries(soundModuleSpec(after.module)?.fields ?? {}).every(([name, field]) =>
       field.kind !== "audio" || before.values?.[name] === after.values?.[name]);
 }
@@ -318,6 +321,14 @@ export class SceneSound {
     const audio = this.audio;
     if (!audio?.running || !audio.graphReady) return;
     const impulsePins = getImpulsePins();
+    const selectedVideo: NonNullable<SoundOptions["selectedVideo"]> = placement => {
+      const content = this.host.content;
+      if (!content || content.sceneId !== placement.scene) return;
+      const anchor = content.anchors.find(a => a.target.id === placement.target);
+      const id = anchor && selectedVideoAsset(this.host.entityOf(anchor.target), placement.nodeId);
+      const asset = id && this.host.asset(id);
+      return asset && asset.assetType === "video" ? asset.element : undefined;
+    };
     const sample = (src: string) => audio.sample(contentUrl(src));
     const transport = this.transport ??= new SoundTransport(audio.context, (occurrence, covered, eligible) => {
       const listeners = new Set<(payload: unknown) => void>();
@@ -356,7 +367,7 @@ export class SceneSound {
       const experienceId = getExperience().id;
       if (!this.experienceSound && this.experienceSoundData) {
         this.experienceSound = audio.graph(this.experienceSoundData, {
-          sample, selectSample: this.host.selectSample, listen, impulsePins, scheduleEvent, busScope: { experienceId }, parameters: this.pluginInputs(this.experienceSoundData, true),
+          sample, selectSample: this.host.selectSample, listen, impulsePins, selectedVideo, scheduleEvent, busScope: { experienceId }, parameters: this.pluginInputs(this.experienceSoundData, true),
           busIdentities: soundBusIdentities(this.experienceSoundData),
           presetDiagnostic: message => this.reportSound(message),
         });
@@ -366,7 +377,7 @@ export class SceneSound {
       if (!this.sceneSound && this.sceneSoundData) {
         const nodes = new Map(this.audioNodes.map(node => [node.address, node.module]));
         this.sceneSound = audio.graph(this.sceneSoundData, {
-          sample, selectSample: this.host.selectSample, listen, impulsePins, scheduleEvent, nodes, page: true, parameters: this.pluginInputs(this.sceneSoundData),
+          sample, selectSample: this.host.selectSample, listen, impulsePins, selectedVideo, scheduleEvent, nodes, page: true, parameters: this.pluginInputs(this.sceneSoundData),
           busScope: { experienceId, sceneId: this.host.content?.sceneId }, busIdentities: soundBusIdentities(this.sceneSoundData),
           spatialAudio: this.host.content ? this.spatialRoutes(this.host.content.sceneId) : undefined,
           presets: this.experienceSoundData?.presets, presetDiagnostic: message => this.reportSound(message),

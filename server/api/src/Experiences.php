@@ -1407,6 +1407,7 @@ final class Experiences
         }
         $missing = array_values(array_diff(self::soundModuleTypes($version['configuration']), Editor::SOUND_MODULE_TYPES, $providers));
         if ($missing) throw new ApiError(409, 'unknown-sound-modules', 'No compiled plugin records the sound Interface for: ' . implode(', ', $missing) . '. Run the provider in the editor and include it in the publish.', ['soundModules' => $missing]);
+        self::validateFollowerBindings($version['configuration']);
         $version = ContentVersion::withImpulseDeliveries($experienceId, $version);
         return PublishJob::start($experienceId, $env, $userId, $note, $version, $injected,
             $snapshot['managed'] ? $snapshot['receipt'] : null);
@@ -1512,6 +1513,49 @@ final class Experiences
             if (property_exists($registered, $kind) && !$registered->{$kind} instanceof stdClass) return ".$kind must be an object of type → spec.";
         }
         return null;
+    }
+
+    /** Validate selected videos in the edition being published, including each placement of a shared tree. */
+    private static function validateFollowerBindings(stdClass $book): void
+    {
+        $nodes = [];
+        $followers = [];
+        $collect = static function ($module, string $path, ?string $scene) use (&$followers): void {
+            if (($module->module ?? null) === 'follower' && ($module->values->mode ?? null) === 'play-state') {
+                $followers[] = [$module->videoPlacement ?? null, $path . '.videoPlacement', $scene];
+            }
+        };
+        $walk = static function ($node, string $scene, string $target, string $path) use (&$walk, &$nodes, $collect): void {
+            if (!$node instanceof stdClass) return;
+            if (is_string($node->id ?? null)) {
+                $videos = array_filter($node->assets ?? [], static fn($a) => ($a->assetType ?? null) === 'video');
+                $nodes[$scene][$target][$node->id][] = ($node->type ?? null) === 'video' && count($videos) === 1;
+            }
+            foreach ($node->components ?? [] as $i => $c) {
+                if (($c->type ?? null) === 'sound') $collect($c, "$path.components[$i]", $scene);
+            }
+            foreach ($node->children ?? [] as $i => $child) $walk($child, $scene, $target, "$path.children[$i]");
+        };
+        foreach ($book->entries as $i => $entry) {
+            $target = $entry->target ?? null;
+            if (!$target || ($target->enabled ?? true) === false) continue;
+            $tree = $target->entity ?? null;
+            if (isset($tree->ref)) $tree = $book->entities->{$tree->ref} ?? null;
+            $walk($tree, $entry->scene, $target->id ?? $entry->id, "entries[$i].target.entity");
+        }
+        foreach ($book->experience->logic->sound->modules ?? [] as $id => $m) $collect($m, "experience.logic.sound.modules.$id", null);
+        foreach ($book->scenes as $i => $scene) {
+            foreach ($scene->logic->sound->modules ?? [] as $id => $m) $collect($m, "scenes[$i].logic.sound.modules.$id", $scene->id);
+        }
+        foreach ($followers as [$binding, $path, $scene]) {
+            if (!is_string($binding->scene ?? null) || !is_string($binding->target ?? null) || !is_string($binding->nodeId ?? null)) {
+                throw new ApiError(422, 'invalid-video-placement', "$path: select a scene, target and video node.");
+            }
+            $matches = $nodes[$binding->scene][$binding->target][$binding->nodeId] ?? [];
+            if (($scene !== null && $scene !== $binding->scene) || $matches !== [true]) {
+                throw new ApiError(422, 'invalid-video-placement', "$path: expected one available video at $binding->scene/$binding->target/$binding->nodeId.");
+            }
+        }
     }
 
     /** Sound components on entity trees and standalone modules in either Logic scope. */

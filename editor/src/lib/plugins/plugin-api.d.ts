@@ -712,6 +712,11 @@ export interface SoundModuleSpec extends Pick<NodeTypeSpec, "src"> {
 	}>;
 	interface: Record<string, InterfaceItem>;
 }
+interface VideoPlacement {
+	scene: string;
+	target: string;
+	nodeId: string;
+}
 type SoundProviderRef = {
 	kind: "factory";
 	bundle: "osct";
@@ -728,6 +733,7 @@ interface SoundModuleData {
 	 */
 	id?: string;
 	levels?: MediaLevelData[];
+	videoPlacement?: VideoPlacement;
 	src?: string;
 	module: string;
 	providerRef?: SoundProviderRef;
@@ -836,6 +842,7 @@ interface ModuleOptions {
 	id: string;
 	settings: Values;
 	live: SoundLive;
+	selectedVideo?: () => HTMLVideoElement | undefined;
 	video?: () => HTMLVideoElement | undefined;
 	/** Resolve this placement's exact, digest-verified impulse response independently of sample quality. */
 	impulse?: (lengthSeconds: number) => Promise<AudioBuffer>;

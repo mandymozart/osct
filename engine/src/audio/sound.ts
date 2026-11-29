@@ -52,6 +52,7 @@ export interface SoundOptions {
   scheduleEvent?: (event: string, frame: number, payload: unknown, settled: () => void) => OwnedScheduledBeat;
   parameters?: ReadonlyMap<string, SoundParameterBinding>;
   nodes?: ReadonlyMap<string, SoundModuleData>;
+  selectedVideo?: (placement: NonNullable<SoundModuleData["videoPlacement"]>) => HTMLVideoElement | undefined;
   video?: (id: string) => HTMLVideoElement | undefined;
   selectSample?: (src: string, levels: SoundModuleData["levels"]) => string;
   impulsePins?: ReadonlyMap<string, ImpulseAsset>;
@@ -370,7 +371,7 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
       // Older providers ask for their authored URL. Resolve their request with the same quality policy.
       const sample = (url: string) => options.sample(url === file && sampleSource ? sampleSource() : url);
       const factoryOptions = { context, id, scheduleEvent, src: module.src, sampleSource, settings, live: state, sample, impulse,
-        video: () => options.video?.(id) };
+        selectedVideo: () => module.videoPlacement && options.selectedVideo?.(module.videoPlacement), video: () => options.video?.(id) };
       const channel = factory === builtins.bus ? builtins.bus(factoryOptions) : undefined;
       const runtime = channel ?? (factory === builtins.master ? builtins.master(factoryOptions, {
         scene: !!sceneLevel, experience: !!options.busScope && options.busScope.sceneId === undefined, limiter: options.masterLimiter,

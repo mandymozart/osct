@@ -179,7 +179,7 @@ final class Logic
         // and a Library placement's instrument binding (6.12 ff.) travel through unchanged – Logic::check validates them
         $keys($sound, ['modules', 'links', 'compounds', 'presets'], 'logic.sound');
         foreach ((array) ($sound->modules ?? []) as $id => $module) {
-            $keys($module, ['id', 'module', 'values', 'src', 'levels', 'providerRef'], "logic.sound.modules.$id");
+            $keys($module, ['id', 'module', 'values', 'src', 'levels', 'providerRef', 'videoPlacement'], "logic.sound.modules.$id");
         }
         foreach ((array) ($sound->links ?? []) as $i => $link) {
             $at = "logic.sound.links[$i]";
