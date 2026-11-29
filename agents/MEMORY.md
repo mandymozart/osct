@@ -4,9 +4,10 @@ Decisions and context that are not obvious from the code. Newest first.
 Add new entries at the top with a date. Tick `[x]` open items when resolved and note the
 outcome in the line (or move it into a dated decision block).
 
-## 2026-11-29 · Bus colours: SCUTOONS' six strip colours (#435)
+## 2026-11-29 · A strip has the colour of its node; no bus palette (#435)
 
-- Tilman, 2026-11-29: "i suggest the sctuoons six colors =)". A bus takes one of the sister app's six mixer strip colours (`C:/Development/scutoons/kit/tokens.toml`, `strips`), colouring the whole strip with its header bar and the bus's card head (Tilman, 2026-11-29: "i didnt wnat the color bar in the bottom. the entire strip should have the color with the header bar" – no foot stripe), stored on the bus (`strip` 1–6, first unused) so it survives reordering. Wires keep their signal colours; no second palette made of signal colours (Fable design review, 2026-11-29: `%LOCALAPPDATA%/osct-workflow/435-design-review/review.md`).
+- Tilman, 2026-11-29: "i think this was a misunderstanding. the bus tracks should be the color of their instrument i dont know where the color concept came from. wont use it at this point. its not used". The six SCUTOONS strip colours (and the stored `strip` value, the foot stripe) are dropped. Earlier the same day: "we shoud use the colors of each node" and "the entire strip should have the color with the header bar".
+- Rule: a strip's header takes its card's colour from the canvas's own source (`signals.ts`), the body the same hue faintly. No second palette, nothing stored. Where the palette came from: the second design round invented five bus colours, the Fable review offered the deck's six as the alternative, and the orchestrator put that choice to Tilman.
 - Wire identity in the Mix follows the Inspector: a wire's range as a thin control-green line, the live value a filled green marker, cables with the plug glyph in their signal colour.
 
 ## 2026-11-29 · The Mix is its own panel (#435, M2 changed)
