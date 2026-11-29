@@ -8,7 +8,7 @@ outcome in the line (or move it into a dated decision block).
 
 - #440 shipped `osc` and `env` as built-in modules (beside lfo, vca, sampler, bus, master). Tilman, 2026-11-29: "any plugins right now before tokyo are all filed under factory bundle … dont be too granular … i can also work with combined synths … what ever you did can be good. so we keep it. they all have to work as bundles. it makes no sense to store synths in the core."
 - Working rule: the core holds primitives the graph and the audio clock need (bus, master/limiter, vca, lfo, sampler, osc, env – frame-exact scheduling, no install, validated by the schema). Instruments, voices, FX and presets – anything that is a synth or sounds like something – ship in the factory bundle (versioned, credited, protected, clone-to-edit). Coarse modules are fine; no need to split synths finely.
-- Tilman, 2026-11-29: "its more like a fundamentals bundle part of the factory bundle." The primitives belong in a **Fundamentals** part of the factory bundle rather than the core. Which ones move, and when, is open (see the #373 orchestrator's question of the same day); bus and master/limiter stay core (graph infrastructure).
+- Tilman, 2026-11-29: "its more like a fundamentals bundle part of the factory bundle." – then, on the rule above (core = plumbing every graph needs and that must be frame-exact; bundle = everything that is a synth or sounds like something): "make sense". Reading of both, to confirm: the primitives stay technically in the core, and the Library presents them as **Fundamentals** beside the factory bundle's instruments, so authors see one catalogue. Bus and master/limiter stay core.
 
 ## 2026-11-29 · A strip has the colour of its node; no bus palette (#435)
 
