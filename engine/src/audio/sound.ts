@@ -234,6 +234,7 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
     if ((held && !whileHeld) || module?.spec.interface[item]?.signal !== "event") return;
     module.live.fired[item] = context.currentTime;
     spatialUpdates.get(at)?.();
+    if (item === "retrigger") oscillators.get(at)?.retrigger(Math.round(context.currentTime * context.sampleRate));
     module.runtime.fire?.(item);
     if (item === "reverse") futureVoices.get(at)?.forEach(refresh => refresh());
   };
@@ -293,6 +294,20 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
     if (plan.sources.length && !disposed && (!held || whileHeld)) evaluate(plan.members);
     for (const leaf of [...plan.rest, plan.primary]) dispatchEvent(leaf.at, leaf.item, whileHeld);
   };
+  /** Can this leaf prepare a scheduled edge (#450's `trigger`, #440's other timed inlets)? */
+  const preparable = (leaf: Leaf) => leaf.item === "trigger" ? !!leaf.runtime.prepareTrigger : !!leaf.runtime.prepareEvent;
+  /** The leaf's own handle; a retrigger also resets the host's audio-rate oscillator on the same frame (#440). */
+  const prepareLeaf = (leaf: Leaf, frame: number, payload?: unknown): PreparedSound | undefined => {
+    if (leaf.item === "trigger") return leaf.runtime.prepareTrigger!(frame, payload);
+    const handle = leaf.runtime.prepareEvent!(leaf.item, frame, payload);
+    const native = leaf.item === "retrigger" && handle ? oscillators.get(leaf.at) : undefined;
+    if (!native || !handle) return handle;
+    native.retrigger(frame);
+    return { ...handle, get active() { return handle.active; }, cancel(effectiveFrame) {
+      handle.cancel(effectiveFrame);
+      if (effectiveFrame <= frame) native.cancelRetrigger(frame);
+    } };
+  };
   /** One prepared handle per occurrence for the whole fan-out. A declined resolved inlet prepares none of it. */
   const prepareFan = (plan: Fanout, frame: number, payload?: unknown): PreparedSound | undefined => {
     if (held || disposed) return;
@@ -306,7 +321,7 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
     let primary: PreparedSound | undefined;
     try {
       for (const leaf of plan.sources) {
-        const handle = leaf.runtime.prepareTrigger!(frame, payload);
+        const handle = prepareLeaf(leaf, frame, payload);
         if (!handle) continue;
         handles.push(handle);
         if (handle.projected) projected.set(leaf.at, handle.projected);
@@ -315,10 +330,10 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
       saved = projected.size ? snapshot() : [];
       if (projected.size) evaluate(plan.members, projected);
       for (const leaf of plan.rest) {
-        const handle = leaf.runtime.prepareTrigger!(frame, payload);
+        const handle = prepareLeaf(leaf, frame, payload);
         if (handle) handles.push(handle);
       }
-      primary = plan.primary.runtime.prepareTrigger!(frame, payload);
+      primary = prepareLeaf(plan.primary, frame, payload);
     } catch (error) {
       // A leaf that throws prepares none of the occurrence: the handles the earlier leaves gave are taken back (#472)
       for (const handle of handles) handle.cancel(frame);
@@ -371,7 +386,9 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
       const settings = { ...module.values };
       const values = Object.fromEntries(Object.entries(spec.interface)
         .filter(([, item]) => item.signal === "control")
-        .map(([name, item]) => [name, settings[name] ?? item.default ?? 0])) as Record<string, number>;
+        // An inlet whose default comes from another (an LFO's rate from freq) starts from it, so an audio-rate renderer
+        // built before the first tick runs at the authored rate (#440)
+        .map(([name, item]) => [name, settings[name] ?? (item.defaultFrom ? settings[item.defaultFrom] ?? spec.interface[item.defaultFrom]?.default : undefined) ?? item.default ?? 0])) as Record<string, number>;
       const state = { values, fired: {} };
       const pin = module.src && options.impulsePins?.get(module.src);
       const load = options.loadImpulse;
@@ -484,7 +501,7 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
         const liveOffset = wiredOffsets.has(to.at) && to.item === "trigger" && target.runtime.prepareTrigger;
         if (liveOffset) console.warn("[sound] Scheduled trigger at " + to.at + " uses ordinary delivery because wired start or length must be sampled at onset.");
         // Every leaf of a fan-out prepares its own onset, or the occurrence takes ordinary delivery.
-        const prepare = !liveOffset && leaves.every(leaf => leaf.item === "trigger" && leaf.runtime.prepareTrigger)
+        const prepare = !liveOffset && leaves.every(preparable)
           ? (frame: number, payload?: unknown) => prepareFan(plan, frame, payload)
           : undefined;
         const stop = options.listen?.(from, () => fireFan(plan), prepare, frame => {
@@ -540,7 +557,8 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
           // A phase-shifted Assign route samples its own point of the oscillator; a random wave its current value (#444)
           const shifted = turns && from.item === source.runtime.oscillatorOutlet ? source.runtime.shifted : undefined;
           controls.push({ from: from.at, item: from.item, to: to.at, sample: value => {
-            const mapped = map(shifted ? shifted(turns) : value ?? oscillator?.randomValue() ?? source.live.values[from.item]);
+            const mapped = map(shifted ? shifted(turns) : value ?? oscillator?.randomValue() ??
+              source.runtime.controlValue?.(from.item, Math.round(context.currentTime * context.sampleRate)) ?? source.live.values[from.item]);
             if (octaves) dest.octaves += mapped; else dest.sum += mapped;
           } });
         }
@@ -666,7 +684,9 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
         const random = oscillators.get(at)?.randomValue();
         if (random !== undefined) return random;
       }
-      if (!samples || spec.signal !== "audio") return module.live.values[item];
+      if (!samples || spec.signal !== "audio") {
+        return module.runtime.controlValue?.(item, Math.round(context.currentTime * context.sampleRate)) ?? module.live.values[item];
+      }
       const node = spec.direction === "out" ? module.runtime.output : module.runtime.inputs?.[item] ?? module.runtime.input;
       if (!node) return;
       let meter = meters.get(node);

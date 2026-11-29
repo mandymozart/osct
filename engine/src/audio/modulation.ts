@@ -27,20 +27,34 @@ export interface NativeRoute {
   output?: number;
 }
 
-/** `shifts`: the Assign route phases (turns) this oscillator also renders, one output each after the unshifted one (#444). */
+/**
+ * `shifts`: the Assign route phases (turns) this oscillator also renders, one output each after the unshifted one (#444).
+ * Phase and fade advance per rendered frame and stop while held; `retrigger(frame)` resets the phase to the authored one
+ * and restarts the fade on that exact frame, on both threads (#440).
+ */
 export function nativeLfo(context: AudioContext, settings: Values, live: SoundLive, shifts: readonly number[] = []) {
   if (!ready.has(context)) return;
   const state = () => ({
-    rate: live.values.rate, phase: live.values.phase, amp: live.values.amp,
+    rate: live.values.rate, phase: live.values.phase, amp: live.values.amp, fade: live.values.fade ?? 0,
     wave: settings.wave, invert: settings.invert === true, offset: live.values.offset,
   });
   let current = state();
   const origin = Math.round(context.currentTime * context.sampleRate);
   const seed = Math.floor(Math.random() * 0x100000000);
-  let anchor = origin, cycles = 0, held = false;
+  let anchor = origin, cycles = 0, faded = 0, held = false;
+  const retriggers: number[] = [];
   const frame = () => Math.round(context.currentTime * context.sampleRate);
+  /** Apply the retriggers the clock has reached. */
+  const settle = (at: number) => {
+    while (retriggers.length && retriggers[0] <= at) {
+      const r = retriggers.shift()!;
+      if (r < anchor) continue;
+      anchor = r; cycles = 0; faded = 0;
+    }
+  };
   const phaseAt = (at: number) => cycles + (held ? 0 : (at - anchor) * current.rate / context.sampleRate);
-  const reanchor = () => { const at = frame(); cycles = phaseAt(at); anchor = at; };
+  const fadeAt = (at: number) => current.fade > 0 ? Math.min(1, (faded + (held ? 0 : at - anchor)) / (current.fade * context.sampleRate)) : 1;
+  const reanchor = () => { const at = frame(); settle(at); cycles = phaseAt(at); faded += held ? 0 : at - anchor; anchor = at; };
   const clock = () => ({seed, anchor, cycles, held});
   const node = new AudioWorkletNode(context, "osct-sound-lfo", {
     numberOfInputs: 0, numberOfOutputs: 1 + shifts.length, outputChannelCount: [1, ...shifts.map(() => 1)],
@@ -52,12 +66,27 @@ export function nativeLfo(context: AudioContext, settings: Values, live: SoundLi
     output: (turns: number) => turns ? 1 + shifts.indexOf(turns) : 0,
     randomValue() {
       if (current.wave !== "random") return;
-      const value = randomLfoValue(seed, phaseAt(frame()) + current.phase);
-      return Math.max(-1, Math.min(1, value * current.amp * (current.invert ? -1 : 1) + current.offset));
+      const at = frame();
+      settle(at);
+      const value = randomLfoValue(seed, phaseAt(at) + current.phase);
+      return Math.max(-1, Math.min(1, value * current.amp * fadeAt(at) * (current.invert ? -1 : 1) + current.offset));
+    },
+    retrigger(at: number) {
+      if (held) return;
+      retriggers.push(at);
+      retriggers.sort((a, b) => a - b);
+      settle(frame());
+      node.port.postMessage({ retrigger: at });
+    },
+    cancelRetrigger(at: number) {
+      const index = retriggers.indexOf(at);
+      if (index < 0) return;
+      retriggers.splice(index, 1);
+      node.port.postMessage({ cancelRetrigger: at });
     },
     tick() {
       const next = state();
-      if (next.rate === current.rate && next.phase === current.phase && next.amp === current.amp &&
+      if (next.rate === current.rate && next.phase === current.phase && next.amp === current.amp && next.fade === current.fade &&
           next.wave === current.wave && next.invert === current.invert && next.offset === current.offset) return;
       reanchor();
       current = next;

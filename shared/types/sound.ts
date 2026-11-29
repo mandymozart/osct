@@ -207,6 +207,7 @@ export const SOUND_MODULES: Readonly<Record<string, SoundModuleSpec>> = {
   macro: { description: "One control for several destinations", interface: { value: control(0, 1, 0), out: numberOutput } },
   stick: { description: "Two-axis control", interface: { x: control(-1, 1, 0), y: control(-1, 1, 0), outX: numberOutput, outY: numberOutput } },
   lfo: { fields: { wave: { kind: "choice", label: "Wave", options: ["sine", "square", "saw", "random"] }, invert: { kind: "toggle", label: "Invert" } }, description: "Low-frequency oscillator", interface: {
+    fade: control(0, 60, 0, "s"), retrigger: event,
     freq: control(.05, 4, .6, "Hz"), amp: control(0, 1, .6), phase: control(0, 1, 0),
     offset: control(-1, 1, 0), rate: { ...control(.05, 4, .6, "Hz"), defaultFrom: "freq" }, out: { ...numberOutput, min: -1, max: 1 },
   } },
@@ -215,12 +216,25 @@ export const SOUND_MODULES: Readonly<Record<string, SoundModuleSpec>> = {
     pan: control(-1, 1, 0), volume: control(0, 1, .7), attack: control(.002, 1, .01, "s"),
     release: control(.01, 2, .15, "s"), trigger: event, reverse: event, out: output,
   } },
+  // The oscillator and the envelope (schema 7.0, #440): built in, so every experience can play them without a plugin.
+  // osc: monophonic; frequency = pitch × 2^((semi × 100 + fine) / 1200); length runs from onset to the automatic gate-off,
+  // stop releases at once; a retrigger retires the previous voice with a 2 ms taper. Pulse is a 50 % square, noise white.
+  osc: { fields: { wave: { kind: "choice", label: "Wave", options: ["sine", "triangle", "saw", "pulse", "noise"] } }, description: "Monophonic oscillator with a timed gate", interface: {
+    trigger: event, stop: event, pitch: { ...control(1, 20000, 440, "Hz"), modulation: "octaves" }, semi: control(-48, 48, 0, "st"),
+    fine: control(-100, 100, 0, "cents"), length: control(.002, 60, .5, "s"), attack: control(0, 10, .01, "s"),
+    release: control(0, 10, .1, "s"), out: output,
+  } },
+  // env: gate-driven ADSR; `value` (control) and `signal` (audio-rate DC, for a VCA's cv) render the same trajectory.
+  env: { fields: { curve: { kind: "choice", label: "Curve", options: ["linear", "curved"] } }, description: "Gate-driven attack, decay, sustain and release", interface: {
+    gateOn: event, gateOff: event, attack: control(0, 60, .01, "s"), decay: control(0, 60, .1, "s"), sustain: control(0, 1, .7),
+    release: control(0, 60, .15, "s"), value: { ...numberOutput, min: 0, max: 1 }, signal: output,
+  } },
   video: { description: "Audio from a video node", interface: { out: output } },
   follower: { description: "Follows incoming audio or a selected video placement", fields: { mode: { kind: "choice", label: "Mode", options: ["level", "play-state"] } }, interface: {
     in: input, attack: control(.002, 1, .02, "s"), release: control(.01, 2, .15, "s"), out: numberOutput,
   } },
   vca: { description: "Controls the gain of incoming audio", interface: {
-    in: input, gain: control(0, 1, 1), out: output,
+    in: input, gain: control(0, 1, 1), cv: { ...input, accepts: "one" }, amount: control(0, 1, 1), out: output,
   } },
   // Mute, Solo and pan (schema 7.0, #435): authored values of the graph the preview and the reader play – the Mix's M and S
   // buttons and its balance bar

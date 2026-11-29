@@ -24,10 +24,22 @@ export interface Runtime {
    */
   onSpatialTap?(ready: (tap: SpatialAudioTap) => void): void;
   tick?(dt: number): void;
+  /**
+   * A control outlet's value at an audio frame (an envelope's trajectory): wires and readers sample this instead of the
+   * last ticked value.
+   * @since 4.6
+   */
+  controlValue?(item: string, frame: number): number | undefined;
   /** Optional display telemetry, read on demand and separate from the module's wireable ports. */
   read?(name: string): number | undefined;
   fire?(item: string): void;
   prepareTrigger?(frame: number, payload?: unknown): import("./transport").PreparedSound | undefined;
+  /**
+   * Prepare a scheduled edge on a named event inlet other than `trigger` (an envelope's gateOn/gateOff, an LFO's
+   * retrigger) at an absolute context frame. Without it, that inlet takes ordinary delivery.
+   * @since 4.6
+   */
+  prepareEvent?(item: string, frame: number, payload?: unknown): import("./transport").PreparedSound | undefined;
   hold?(): void;
   resume?(): void;
   dispose(): void;

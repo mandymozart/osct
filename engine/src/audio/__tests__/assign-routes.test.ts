@@ -119,12 +119,15 @@ describe("Assign route phase at audio rate", () => {
 describe("Assign route phase at control rate", () => {
   it("samples the built-in LFO a route's phase ahead; a random wave gives its current value", () => {
     const live = { values: { rate: 2, phase: .125, amp: .5, offset: .1, out: 0 } as Record<string, number>, fired: {} };
-    const runtime = builtins.lfo({ settings: { wave: "sine" }, live } as never);
+    // The LFO runs on the audio clock (#440)
+    const context = { currentTime: 0 };
+    const runtime = builtins.lfo({ context, settings: { wave: "sine" }, live } as never);
+    context.currentTime = .1;
     runtime.tick!(.1);
     const p = .2 + .125;
     expect(live.values.out).toBeCloseTo(sine(p) * .5 + .1, 9);
     expect(runtime.shifted!(.25)).toBeCloseTo(sine(p + .25) * .5 + .1, 9);
-    const random = builtins.lfo({ settings: { wave: "random" }, live } as never);
+    const random = builtins.lfo({ context, settings: { wave: "random" }, live } as never);
     random.tick!(.1);
     expect(random.shifted!(.25)).toBe(live.values.out);
   });
@@ -145,16 +148,19 @@ describe("Assign route phase at control rate", () => {
     }, links: list }, { context, sample: vi.fn() });
     const sound = graph(links);
     const dt = .05;
-    sound.tick(dt); // t = .05: sources ticked
-    sound.tick(dt); // routes sample the .05 reading, settle at the next tick
-    sound.tick(dt);
+    // The LFO advances with the audio clock (#440): each tick follows dt of audio time
+    const step = (instance: typeof sound) => { (context as { currentTime: number }).currentTime += dt; instance.tick(dt); };
+    step(sound); // t = .05: sources ticked
+    step(sound); // routes sample the .05 reading, settle at the next tick
+    step(sound);
     const turns = 2 * .1; // the source reading the third tick settled
     const x = sine(turns), shifted = sine(turns + .25);
     expect(sound.read("v", "gain")).toBeCloseTo(.5 + .2 * x + .03 + .5 * ((x + 1) / 2) ** 2 * .1, 6);
     expect(sound.read("w", "gain")).toBeCloseTo(.5 - .25 * shifted - .02, 6);
     sound.dispose();
+    (context as { currentTime: number }).currentTime = 0;
     const rest = graph(links.slice(1));
-    rest.tick(dt); rest.tick(dt); rest.tick(dt);
+    step(rest); step(rest); step(rest);
     expect(rest.read("v", "gain")).toBeCloseTo(.5 + .5 * ((x + 1) / 2) ** 2 * .1, 6);
     expect(rest.read("w", "gain")).toBeCloseTo(.5 - .25 * shifted - .02, 6);
     rest.dispose();

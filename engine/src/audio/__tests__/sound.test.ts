@@ -582,7 +582,9 @@ describe("sound graph", () => {
   });
 
   it("uses frequency as the base of an unpatched rate inlet", () => {
-    const graph = applySound({modules:{osc:{module:"lfo",values:{freq:2}}},links:[]},mockAudio());
+    const audio = mockAudio();
+    const graph = applySound({modules:{osc:{module:"lfo",values:{freq:2}}},links:[]},audio);
+    audio.advance(.125);
     graph.tick(.125);
     expect(graph.live.get("osc")?.values.out).toBeCloseTo(.6);
     expect(graph.live.get("osc")?.values.rate).toBe(2);
@@ -608,6 +610,7 @@ describe("sound graph", () => {
     expect(audio.voices).toHaveLength(1);
     sound.resume();
     expect(audio.voices[1].start.mock.calls[0].slice(0, 2)).toEqual([.5, .25]);
+    audio.advance(.25);
     sound.tick(.25);
     expect(sound.live.get("cross")?.values.out).not.toBe(before);
     sound.dispose();

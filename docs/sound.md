@@ -32,11 +32,13 @@ logic:
 
 | Module | Interface |
 | --- | --- |
-| LFO | `freq`, `amp`, `phase`, `offset`, `rate` → control `out`. Settings also include `wave` and `invert`. |
+| LFO | `freq`, `amp`, `phase`, `offset`, `rate`, `fade` (s), event `retrigger` → control `out`. Settings also include `wave` and `invert`. |
 | Sampler | `pitch`, `start`, `length`, `pan`, `volume`, `attack`, `release`, events `trigger` and `reverse` → audio `out`. The `sample` setting names an audio file. |
+| Oscillator (`osc`) | Events `trigger` and `stop`, `pitch` (Hz), `semi` (st), `fine` (cents), `length`, `attack`, `release` (s) → audio `out`. The `wave` setting: sine, triangle, saw, pulse (50 % square) or noise. |
+| Envelope (`env`) | Events `gateOn` and `gateOff`, `attack`, `decay`, `release` (s), `sustain` → control `value` (0 … 1) and audio `signal` (the same trajectory as DC). The `curve` setting: linear or curved. |
 | Video | The node's current video → audio `out`. |
 | Follower | Audio `in`, `attack`, `release` → control `out` between 0 and 1. |
-| VCA | Audio `in`, control `gain` → audio `out`. |
+| VCA | Audio `in`, control `gain` (linear, shown in dB), audio `cv` (one cable), control `amount` → audio `out`. |
 | Bus | Audio `in`, control `gain`, events `hold` and `resume` → audio `out`. |
 | Master | Audio `in`, control `gain` → limited output. |
 
@@ -71,6 +73,37 @@ route's knob its sweep is drawn on the outer ring and dragging that ring edits t
 Escape or a cancelled pointer: discarded); the knob's centre still edits the base. Macro outputs, LFOs and the two axes of a stick can also feed numeric settings on plugin nodes, components, materials and post-processing passes. A pass takes its values through its live update hook. A numeric plugin spec can request a scrub field, slider or knob.
 
 In the body face, choose an Interface item and pick the meshes for its zone. Choose a gesture, bounds, and optionally a spring return or animation clip. Name Blender meshes `pore.<signal>.<name>` and actions `drive.<name>` to get mapping suggestions. Scrubbed clips contribute offsets from their first frame, so two controls can animate the same part.
+
+### Oscillator, envelope and the VCA's control stage (#440)
+`osc` and `env` are built in (schema 7.0): every experience can place them from the Logic menu without a plugin, and a
+plugin cannot register either name. They replace the pre-cut project providers of `881f22d7` (`fixtures/sound-lab/plugins/osc`
+and `env`), which were never published beyond a local proof.
+
+- **Oscillator** – monophonic. Frequency = `pitch` × 2^((`semi` × 100 + `fine`) / 1200). `trigger` starts one phase-zero voice
+  at the admitted time (a scheduled trigger on its frame) and retires the previous one with a fixed 2 ms taper; `length`
+  runs from the onset to the automatic gate-off; `stop` begins the release at once (a second `stop` during the release does
+  nothing). Attack rises linearly to 1, release falls linearly from the instantaneous level; 2 ms is the floor of a zero
+  attack or release. Hold retires every voice with the taper, a voice prepared for later never sounds. `pitch` (with octave
+  modulation) and `fine` are DC sources wired into every voice's frequency and detune, so an LFO moves them at audio rate.
+- **Envelope** – `gateOn` runs attack (to 1) and decay (to `sustain`) from the instantaneous value, `gateOff` the release (to 0)
+  from it; a retrigger therefore never jumps. One trajectory on the audio clock drives both outlets: `signal` (a
+  ConstantSource's automation, for a VCA's `cv`) and `value` (read at the asking frame – `read`, wires). `curved` is a quadratic
+  in 32 native linear segments. Hold freezes the trajectory where it is; resume continues it. Scheduled `gateOn`/`gateOff`
+  land on their frame (`Runtime.prepareEvent`, plugin API 4.6).
+- **VCA** – programme `in` through the linear base `gain` g. A control stage exists only once a cable reaches `cv`: with
+  `amount` a and the cv clamped to 0 … 1, the multiplier is g × ((1 − a) + a × cv). No cable: g. A connected zero:
+  g × (1 − a). The cv never mixes into the programme. `gain` and `amount` take audio-rate routes. The knob shows the gain in dB
+  (20 log10 g, −∞ at 0); the saved value stays linear, so older patches play as before.
+- **LFO** – runs on the audio clock: `fade` (s, 0 = none) ramps the excursion (not the offset) from each start or retrigger,
+  `retrigger` resets the phase to the authored `phase` on the admitted frame (a scheduled one on its frame, on the worklet and
+  the numeric readout alike). Hold keeps phase and fade progress. A provider that sets `oscillatorOutlet` (the built-in LFO,
+  the sound lab's `libraryLfo`) declares this standard oscillator, which the host also renders at audio rate; one with other
+  behaviour (Sama LFO) stays on its numeric outlet.
+
+Measured in an OfflineAudioContext (48 kHz, the engine's `applySound`, `%LOCALAPPDATA%/osct-workflow/440/`): osc → VCA →
+output with the envelope on `cv` matches the analytical carrier to 2e-5 (linear release) and 5e-5 (curved, its 32-segment
+approximation); two instances sum to their solo renders within 6e-8; the LFO on a VCA gain matches its model to 4e-8 with
+its retrigger on the exact frame, and an LFO vibrato on `pitch` with a second LFO on `amount` to 3e-5.
 
 ## Feedback cues and a target's own find cue
 
