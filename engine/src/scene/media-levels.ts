@@ -1,6 +1,6 @@
 import { MEDIA_LEVELS, mediaSrcFor, type LevelledKind, type MediaLevelData } from "@shared/types/media-levels";
 import type { MediaQuality } from "../types/graphics";
-import { deviceHints, type DeviceHints } from "./model-textures";
+import { deviceHints, type DeviceHints } from "./texture-size";
 
 /**
  * Which level of a picture, a video or a sound the reader loads (#331 step 3, content schema 4.3): the reader's media

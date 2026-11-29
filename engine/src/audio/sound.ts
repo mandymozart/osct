@@ -23,7 +23,8 @@ import type { PreparedSound } from "./transport";
 export type { SoundLive } from "./runtime";
 export { lfoWave } from "./modules";
 
-export const pluginSoundFactories = new Map<string, { owner: string; spec: SoundModuleSpec; factory: Factory }>();
+import { pluginSoundFactories } from "./plugin-sound-registry";
+export { pluginSoundFactories } from "./plugin-sound-registry";
 const registry = new Map<string, { spec: SoundModuleSpec; factory: Factory }>();
 
 export const registerSoundModule = (type: string, spec: SoundModuleSpec, factory: Factory) => {

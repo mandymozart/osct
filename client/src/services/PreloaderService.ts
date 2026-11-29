@@ -2,7 +2,7 @@ import type { LoadOptions, LoadResult } from "@/types";
 import { contentUrl, getAssets, getContentSizes, getNeighbourScenes, getScene, getScenes, getSubtitleFiles, getTargets, isContentUrl } from "@/utils/game-config";
 import { compressedUrl } from "@/utils/compressed";
 import { targetRecognition } from "@engine/utils/recognition-setting";
-import { deviceHints, wantedTextureSize } from "@engine/scene/model-textures";
+import { deviceHints, wantedTextureSize } from "@engine/scene/texture-size";
 import { textureSizeFor } from "@shared/types/textures";
 import { isLevelledKind } from "@shared/types/media-levels";
 import type { AssetData } from "@shared/types/game-config";

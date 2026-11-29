@@ -12,6 +12,8 @@ import { entityNodes } from "@engine/content/game-config";
 import { onAppUi } from "@engine/scene/ui";
 import { allVars, ArScene, type HandRun, observeEvents, resetVars, type RuleHome, runRuleByHand, runtimeApi, type VarScope, type VarValue } from "@engine/scene";
 import { BACKDROP_LAYER } from "@engine/scene/view";
+// The editor edits sound: its stage always carries the sound engine (eager; the reader loads it only for content with sound, #477)
+import * as sceneSoundEngine from "@engine/scene/scene-sound";
 import { setDeviceStorage } from "@engine/utils/device-storage";
 import { getExperience, getTarget, getTargets } from "@engine/content/game-config";
 import { type ExperienceAppearance, type Moment, momentDuration } from "@shared/types/appearance";
@@ -195,6 +197,7 @@ export class StageCore {
         this.events = logEvent(this.events, { event: "goto", detail: address, at: now - this.sceneOpenedAt, t: now });
       },
       debug: import.meta.env.DEV,
+      soundEngine: sceneSoundEngine,
     });
     this.arScene = arScene;
     this.cleanups.push(

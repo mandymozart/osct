@@ -3,6 +3,7 @@ import { acquireAudio } from "@engine/audio/context";
 import type { ClawOutputMode } from "@engine/audio/claw-spatial-audio";
 import { contentUrl, getExperience, getTarget, loadGameConfiguration } from "@engine/content/game-config";
 import { ArScene } from "@engine/scene/ar-scene";
+import * as sceneSoundEngine from "@engine/scene/scene-sound";
 import { ImageTracker } from "@engine/scene/xr8-tracker";
 import { ArState } from "@engine/types/scene";
 import { createComparison, matchDry, referenceDistance, referenceWidth } from "./comparison";
@@ -124,6 +125,7 @@ async function launch() {
       ? new ImageTracker(container, options, "/assets/xr8/")
       : (tracker = new ProofTracker(options)),
     sound: () => sounds.checked,
+    soundEngine: sceneSoundEngine,
     spatialAudio: (id, address) => {
       if (id !== sceneId || address !== clawAddress) return;
       const selected = activeSource;

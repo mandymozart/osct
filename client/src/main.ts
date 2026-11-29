@@ -17,6 +17,7 @@ import {
 } from "@/utils";
 import { applyExperienceMeta } from "@/utils/experience-meta";
 import { getExperience, getConfigurationError, loadGameConfiguration } from "@/utils/game-config";
+import { prefetchSceneSound } from "@/components/ar-bridges/lazy-ar-scene";
 import i18next, { t } from "i18next";
 import { DEFAULT_LANGUAGE } from "@/i18n";
 import { setDeviceStorage } from "@engine/utils/device-storage";
@@ -245,6 +246,8 @@ void loadGameConfiguration().then(() => {
     const experience = getExperience();
     applyExperienceMeta(document, { experience: activeExperience(), fallback: defaultExperience(), title: experience.title, author: experience.book?.author });
     rememberExperience(activeExperience());
+    // Content with sound: the sound engine's chunk now, before the first gesture (#477); without sound it never loads
+    prefetchSceneSound();
   }
   customElements.define("reader-app", ReaderApp);
 });
