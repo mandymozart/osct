@@ -489,11 +489,12 @@ issues cite them (`RULES #10`), so a new rule gets the next free number and a re
     **Exception** (Tilman, 2026-11-21, #334): the Logic canvas's nodes, ports and wires take the SCUTOONS deck's node
     styles **with their signal colours** (one table, research L-T8); the rest of the editor stays monochrome.
     **Exception D4, the Mix** (#435, Tilman 2026-11-29): the mixer's meters take the SCUTOONS deck's three zones (green
-    below −12 dB, amber to −3, red above – the signal colours stand in), a strip head is tinted like its card's kind
-    (`lib/logic/signals.ts`, a bus is audio), a driven gain uses the control green as the knob does, and each bus has one of
-    the deck's **six strip colours** (*"i suggest the sctuoons six colors =)"*): `--strip-1` … `--strip-6` from
-    `scutoons/kit/tokens.toml` (`strips`), stored as the bus's `strip`, drawn only as a thin stripe at the foot of its strip
-    and of its card. The colour is never the only cue (the name is always there); wires keep their signal colours; the
+    below −12 dB, amber to −3, red above – the signal colours stand in), a strip has its node's colour – its head
+    exactly its card's head, its body the same hue faintly, from the one function the canvas uses (`boxColour`,
+    `lib/logic/flow.ts`; Tilman 2026-11-29: *"no specific bus colors unless they are different types of nodes. I want that
+    to be in sync."*, *"the entire strip should have the color with the header bar"*), and a driven gain uses the control
+    green as the knob does. No colour of a bus's own (slice 3's six strip colours were dropped the same day). The colour is
+    never the only cue (the name is always there); wires keep their signal colours; the meter's track stays neutral; the
     M and S buttons stay monochrome (DESIGN §9).
 
 39. **The printed book's code opens the book – forever** (Tilman, 2026-11-22, #343): every experience is at its own path

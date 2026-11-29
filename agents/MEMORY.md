@@ -4,6 +4,19 @@ Decisions and context that are not obvious from the code. Newest first.
 Add new entries at the top with a date. Tick `[x]` open items when resolved and note the
 outcome in the line (or move it into a dated decision block).
 
+## 2026-11-29 · The Mix is its own panel; a strip has its card's colour (#435 slice 4)
+
+- M2 changed (Tilman: *"i always considered the mixer its own panel."* / *"not a part of logic panel"*): the Mix is a
+  workspace panel (`mix` tab and panel spec, faders icon `mix` – `sliders` stays the Variables tab's). Its level lives
+  in `logic/mix-level.svelte.ts`: its own with Logic closed; while both are open each follows the other. The meter reader's
+  lifetime is the panel's (mounted only while visible); Master's meter is per scope, so another scene closes every meter.
+- Colours (Tilman: *"i think this was a misunderstanding. the bus tracks should be the color of their instrument … wont use
+  it at this point"*, *"no specific bus colors unless they are different types of nodes. I want that to be in sync."*):
+  slice 3's six strip colours and the bus's `strip` value are gone, folded out of the unreleased 7.0 (lock rewritten as
+  slice 3 did). A strip takes `boxColour` (flow.ts) of its card through `stripColour` (mix.ts); a test keeps them equal.
+- Open: the locked balance (a bus carrying spatial sources) was not seen in a browser – the harness places no spatial
+  source; the meters stayed at −inf in the headless harness (as in slice 3's run), so the proof counts taps and reads.
+
 ## 2026-11-26 · Sound module interiors (#386)
 
 - Compound membership leaves model addresses intact. External wires bind to named Interface ports. Body animation controls apply additive deltas from each clip’s first frame.

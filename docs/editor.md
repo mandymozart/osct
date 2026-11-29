@@ -816,18 +816,25 @@ grouping as in the SCUTOONS deck, with the deck's node styles and colouring):
   (`logicEdit.setCanvas`), so History lists it and Undo takes it back. A box's right-click menu has *Fold to its head*,
   *Group this box* (or the selection), *Add note* and, while it is pinned, *Tidy the level*.
 
-#### The Mix (#435)
+### The Mix panel (#435)
 
-The **Mix** switch in Logic's bar opens a tray under the canvas (kept in this browser, `osct-editor-logic-mix`). It is a
-view of the `bus` modules of the open Logic level and keeps nothing of its own (`logic/mix.ts`, `panels/mix/`):
+The **Mix** is a panel of its own (slice 4; Tilman, 2026-11-29: *"i always considered the mixer its own panel."* /
+*"not a part of logic panel"*): the *Mix* tab with its faders icon, opened from the top bar's Panels menu like Logic,
+History or Library, with its own title, close button, fold and resize, its place and size kept per person with the other
+panels (`panels/mix/MixPanel.svelte`). It starts closed, at the top right beside the Inspector. Logic's canvas is never
+hidden or shrunk by it. It is a view of the `bus` modules of its open level and keeps nothing of its own (`logic/mix.ts`,
+`panels/mix/`):
 
 - **One strip per bus** in the canvas's order, left to right; a group with a bus of its own is one strip (its name opens
   the group, › on its head); the level's own bus comes last – the scene's bus as *Scene*, inside a group the group's
   own bus (the head's title says which; the heads carry no *group* / *bus* word since slice 3). **Master** stays pinned at the right for any number of buses; the strips scroll sideways. A level
   without buses of its own shows *No buses. All sound goes direct to Master.* and *+ Bus* (a scene keeps its *Scene*
   strip beside the line).
-- **The head's tabs** are Logic's levels and the groups entered; a tab moves Logic there, so the Mix always shows the
-  level Logic shows.
+- **Its own level** (`logic/mix-level.svelte.ts`): the tabs under the panel's head are the levels above the open one
+  (Experience, a group of scenes, the scene) and the sound groups entered; a tab opens its level, a group strip's ›
+  enters the group – with the Logic panel closed too. While Logic is open the two follow each other: a level opened in
+  one opens in the other, and Logic opened later starts where the Mix is. Another scene opened moves a scene's level to
+  the new scene.
 - **The meter** is the SCUTOONS deck's (`engine/src/audio/meters.ts`, the constants of `deck/core/src/meters.rs`): −48 to
   +3 dB, linear in dB, measured after the bus's fader (on Master: L and R after the limiter, the ceiling as a dashed line),
   green below −12, amber to −3, red above, silence at the floor. A peak line falls back by 63 % in 0.25 s. **max** is the
@@ -836,12 +843,14 @@ view of the `bus` modules of the open Logic level and keeps nothing of its own (
 - **3D**: a bus that a placed source with a spatial route runs into first (directly, through effects or a group) shows *3D*
   on its head, and the source's card shows it too, with the hint *Spatial sources are placed by the scene*; its balance is
   locked (below). Master shows the preview's output setting, *Headphones* or *Speaker*, read-only.
-- **Selection** is Logic's: a click on a strip selects its card (`selection.selectSound`), a card selected on the canvas
-  or elsewhere marks its strip, and the Inspector shows that module.
-- **One meter reader**, owned by the visible tray (`logic/mix-meters.svelte.ts`): a peak meter per strip through the
-  stage (`observeBusPeaks`, `observeOutputPeaks`), read once per frame. The meters tap the buses without a destination, so
-  the sound is the same with the tray open or closed. Closing the tray, hiding Logic or a hidden page closes them all and
-  nothing polls afterwards; a graph rebuilt (an edit, another scene) closes its own, and the tray opens them again.
+- **Selection** is shared: a click on a strip selects its card (`selection.selectSound`) and the Inspector shows that
+  module – with Logic closed too; a card selected on the canvas or elsewhere marks its strip.
+- **One meter reader**, owned by the Mix while its panel is visible (`logic/mix-meters.svelte.ts`): a peak meter per strip
+  through the stage (`observeBusPeaks`, `observeOutputPeaks`), read once per frame. The meters tap the buses without a
+  destination, so the sound is the same with the panel open or closed. Closing the panel, folding it, another tab in
+  front of it or a hidden page closes them all and nothing polls afterwards; another scene closes every meter (Master's
+  too) and opens the new scene's; opening or closing Logic changes nothing. A graph rebuilt by an edit closes its own,
+  and the Mix opens them again.
 - A new bus gets a stable `id` when it is made (schema 6.18); renaming it keeps the id, and the preview and the reader
   address the bus by it.
 
@@ -865,9 +874,11 @@ save for a whole drag), and Undo, the History and the reader see an ordinary gra
   value there.
 - **balance** (slice 3, M14 a – RME TotalMix's bar, M10's word) sits above the meter: a thin bar with a centre notch,
   filled from the centre to the handle, and its readout `L20` / `<C>` / `R35`. It writes the bus's `pan` (−1 … 1, schema
-  7.0) in whole steps: drag sideways (Shift: fine), Left / Right step 1, Page 10, Home or a double click centres it (the
+  7.0) in whole steps: drag sideways – one step per pixel whatever the strip's width, C to L100 in 100 px (Shift: a tenth,
+  from where it is when Shift changes; slice 3's 2.5 steps per pixel were too twitchy) – Left / Right step 1, Page 10, Home or a double click centres it (the
   value removed), and the readout can be typed (`L20`, `R35`, `C`, −20). It turns one side of the bus's stereo image
-  down; it does not move a sound. On a bus that carries spatial sources it is dashed at centre with *3D* and the hint
+  down; it does not move a sound. On a bus that carries spatial sources it is dashed at centre with *3D* at the bar's end
+  (the readout keeps its room for *balance* and *<C>*) and the hint
   *Spatial sources are placed by the scene*, and takes no input – a stored `pan` is kept. The Inspector shows `pan` as a
   knob, the card as an inlet that can be wired.
 - **M** and **S** (slice 3, M4; Tilman 2026-11-29) are small lettered buttons side by side, as in other audio software
@@ -876,23 +887,30 @@ save for a whole drag), and Undo, the History and the reader see an ordinary gra
   heard if it is soloed, feeds a soloed bus or is fed by one – so soloing a bus keeps its send targets, the scene's bus and
   Master. A strip the engine does not hear (`busEligible`, read ten times a second while the tray is shown) dims; its
   fader and Mute keep their values. Mute dims its strip the same way.
+- **The rows line up** across strips (slice 4): *now* keeps its line on every strip with controls (empty while no wire
+  drives the gain), and the scene's bus and Master keep the room of gain, *now* and M/S – so M/S, *out* and Master's
+  output row sit in one row whatever is driven.
 - **out** lists Master, the scene's bus (in a scene) and every other bus of the level that would not close a loop (a
   group by its `in`). Choosing one replaces the bus's route – its first plain audio link out of `out`; further audio links
   from it are sends and stay. The level's own bus shows where it goes, fixed (*Scene* → Master, a group's bus → one level
   up).
 - **+ Bus** (the Mix's head, or the empty line) adds a `bus` with a fresh `id` to the open level, wired to the level's end
   (the group's own bus, the scene's bus, Master on the experience), and selects it on the canvas and in the Mix.
-- Adding, rewiring or removing a bus on the canvas shows in the tray at once, and the reverse: both are views of one graph.
-- **On a phone** the editor keeps its floating panels: in a Logic panel narrower than 32rem the Mix takes the panel while
-  it is on (the canvas steps back; switch the Mix off to see it), the strips scroll sideways with Master pinned, and on a
-  touch screen M, S, *out*, the balance bar and the gain field have the touch height (2.75rem).
-- **Strip colours** (slice 3; Tilman 2026-11-29: *"i suggest the sctuoons six colors =)"*): a bus's `strip` (1–6, schema
-  7.0) is one of the SCUTOONS deck's six strip colours (`--strip-1` … `--strip-6`, from `scutoons/kit/tokens.toml`),
-  drawn as the deck draws it – a 3px stripe at the foot of the strip, inset – and the same stripe on the bus's card. A new
-  bus takes the first unused, then round the list; a bus without one takes its place in the level's order. Master and
-  the level's own bus have none. The name stays the cue; the head keeps the audio tint, wires their signal colours.
+- Adding, rewiring or removing a bus on the canvas shows in the Mix at once, and the reverse: both are views of one graph.
+- **Narrow** (a panel of about 32rem or less, or a finger): simply the panel being narrow – the strips scroll sideways
+  with Master pinned and the edges fade; a short panel scrolls them up and down. On a touch screen M, S, *out*, the
+  balance bar and the gain field have the touch height (2.75rem).
+- **A strip has its card's colour** (slice 4; Tilman, 2026-11-29: *"the bus tracks should be the color of their
+  instrument"*, *"no specific bus colors unless they are different types of nodes. I want that to be in sync."*): its head
+  is tinted exactly as its card's head on the Logic canvas and its body carries the same hue faintly, so the strip reads
+  as one column (*"the entire strip should have the color with the header bar"*); the scene's bus and Master take their
+  cards' colours, neutral where the level shows no card. Card and strip are kept in sync by one function (`boxColour` in
+  `logic/flow.ts`, used by the card and, through `stripColour` in `logic/mix.ts`, by the strip), and a unit test keeps
+  every strip – a bus, a group, the scene's bus, Master – equal to its card, so a node type's colour moves both. The
+  meter's track stays the surface, so its zones read on any tint; a selected strip is outlined on top of it; a strip not
+  heard still dims. Slice 3's six strip colours (a bus's `strip`, a stripe at the foot) were dropped.
 - *max* is a button (*Clear max*); a bus that never had signal reads `-inf` and draws no peak line. Strips scrolled out of
-  view fade at the tray's edges.
+  view fade at the panel's edges.
 
 ### The experience search
 
