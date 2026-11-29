@@ -43,6 +43,7 @@
   import CodeFiles from "./CodeFiles.svelte";
   import LibraryNodes from "./LibraryNodes.svelte";
   import { palette } from "#lib/logic/palette.js";
+  import { fundamentals } from "#lib/logic/fundamentals.js";
 
   /**
    * The experience's library (#330): the files uploaded in the editor and, after them, the files of the content import
@@ -143,6 +144,13 @@
     const text = "ref" in asset ? `${asset.label} ${asset.author ?? ""} factory` : instrumentName(asset);
     return text.toLowerCase().includes(search.trim().toLowerCase()) && ("ref" in asset ? origin === "all" : matchesOrigin(asset, origin));
   }));
+  /** The core's built-in sound modules (#477), listed above the instruments – one catalogue, placed the same way */
+  const visibleFundamentals = $derived(pick ? [] : fundamentals().filter(item =>
+    `${item.label} ${item.type} ${item.description} fundamentals`.toLowerCase().includes(search.trim().toLowerCase()) && origin === "all"));
+  const placeFundamental = (type: string) => {
+    if (logicDrag.ondrop) logicDrag.ondrop(`sound:${type}`);
+    else logicDrag.refused = "Open the Logic panel to place the module.";
+  };
   // Factory instruments list their packaged presets too (#459): load each installed bundle's catalog once
   const factoryBundles = $derived([...new Set(instrumentAssets.flatMap(asset => "ref" in asset ? [asset.ref.bundle] : []))].join(","));
   $effect(() => {
@@ -829,6 +837,24 @@
 {#snippet mediaGroups()}
   {#if filter === "instrument" && !pick}
     {#if instrumentError || logicDrag.refused}<p class="danger small" role="alert">{instrumentError || logicDrag.refused}</p>{/if}
+    {#if visibleFundamentals.length}
+      <div class="catalogue-head small" title="The core's built-in sound modules: no install, frame-exact – part of every experience">Fundamentals <span class="muted">{visibleFundamentals.length}</span></div>
+      <ul class="fundamentals" aria-label="Fundamentals">
+        {#each visibleFundamentals as item (item.type)}
+          <li style:--kind={item.colour}>
+            <button type="button" class="fundamental" title="{item.description} – place on Logic or drag to a position"
+              data-help-name={item.label} data-help={item.description}
+              onpointerdown={event => pressNodeType(event, `sound:${item.type}`, item.label)}
+              onclick={() => placeFundamental(item.type)}>
+              <span class="fundamental-mark" aria-hidden="true"></span>
+              <span class="fundamental-text"><span class="fundamental-name">{item.label}</span><span class="fundamental-detail">{item.description}</span></span>
+              <span class="muted small">{item.type}</span>
+            </button>
+          </li>
+        {/each}
+      </ul>
+      <div class="catalogue-head small">Instruments <span class="muted">{visibleInstruments.length}</span></div>
+    {/if}
     <ul class="instruments" aria-label="Library instruments">
       {#each visibleInstruments as asset (asset.id)}
         {@const presets = presetLibrary.documents(experienceId, "ref" in asset ? { kind: "factory", bundle: asset.ref.bundle, item: asset.ref.item } : { kind: "project", id: asset.id })}
@@ -1099,6 +1125,16 @@
 {/if}
 
 <style>
+  .catalogue-head { color: var(--muted); margin-top: .25rem; }
+  .fundamentals { list-style: none; display: grid; gap: .125rem; padding: 0; margin: .25rem 0; }
+  /* A Logic card in small: its kind's colour (boxColour) as the head's tint and border, the rest the editor's monochrome */
+  .fundamental { display: flex; align-items: center; gap: .5rem; width: 100%; padding: .25rem .375rem; text-align: start; cursor: grab;
+    touch-action: none; border: 1px solid color-mix(in srgb, var(--kind) 55%, transparent); background: var(--control-background); font-size: .75rem; }
+  @media (hover: hover) { .fundamental:hover { background: color-mix(in srgb, var(--kind) 9%, var(--control-background)); } }
+  .fundamental-mark { flex: none; width: .64rem; height: .64rem; border-radius: 50%; background: var(--kind); box-shadow: 0 0 0 1px var(--control-background); }
+  .fundamental-text { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.2; }
+  .fundamental-name { font-weight: 600; }
+  .fundamental-detail { font-size: .625rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .instruments { list-style: none; display: grid; gap: .25rem; padding: 0; margin: .25rem 0; }
   .instruments > li { display: grid; gap: .25rem; padding: .35rem; border: 1px solid var(--line); }
   .instrument-row { display: flex; align-items: center; gap: .5rem; }

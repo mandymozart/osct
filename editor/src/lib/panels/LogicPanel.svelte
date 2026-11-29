@@ -8,7 +8,7 @@
   import { connectSound, deleteSoundSelection, editSoundLink, graphSoundCard } from "#lib/logic/sound.js";
   import { plugins as soundPlugins } from "#lib/plugins.svelte.js";
   import { pluginSoundFactories } from "@engine/audio/sound";
-  import { assignPhaseSupported, newBusId, pluginSoundSpecs, soundModuleSpec, FACE_CONTROLS, type FaceItem, type SoundLink, type SoundData, type SoundModuleData, type SoundProviderRef } from "@shared/types/sound";
+  import { assignPhaseSupported, newBusId, SOUND_MODULES, pluginSoundSpecs, soundModuleSpec, FACE_CONTROLS, type FaceItem, type SoundLink, type SoundData, type SoundModuleData, type SoundProviderRef } from "@shared/types/sound";
   import { nodeAt, withNode } from "#lib/values.js";
   import { onMount, tick, untrack, type Component } from "svelte";
   import { page } from "$app/state";
@@ -1216,6 +1216,12 @@
       if (kind.startsWith("sound:")) {
         const type = kind.slice("sound:".length);
         if (!editable) return say(readOnlyHint ?? "Read-only here.", true);
+        // A Fundamental (#477): a built-in module of the core – no provider; a click places it as the canvas's menu does
+        // (on the selected node where that fits), a drop at the point it was let go
+        if (Object.prototype.hasOwnProperty.call(SOUND_MODULES, type) && type !== "master") {
+          addSound(type, at && canvasRef?.flowPoint?.(at), !!at);
+          return;
+        }
         if (soundProvider(type)?.kind !== "factory") {
           return say("The factory module is not registered in this draft.", true);
         }

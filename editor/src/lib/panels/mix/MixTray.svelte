@@ -143,8 +143,8 @@
     <span class="space"></span>
     {#if map}
       {#if narrow}
-        <Segmented options={["strips", "map"] as const} value={showMap ? "map" : "strips"} labels={{ strips: "Strips", map: "Map" }} label="Mix view"
-          onchange={view => setMap(view === "map")} />
+        <span class="view"><Segmented options={["strips", "map"] as const} value={showMap ? "map" : "strips"} labels={{ strips: "Strips", map: "Map" }} label="Mix view"
+          onchange={view => setMap(view === "map")} /></span>
       {:else}
         <span class="switch-row" data-help-name="Map"
           data-help="Shows the spatial map beside the strips: the open scene's spatial sources seen from above, the listener (the stage's camera) in the middle. Read-only – a dot selects its Spatial Source."><span class="small muted">Map</span><Toggle
@@ -218,6 +218,13 @@
   .empty p { margin: 0; }
   .space { flex: 1; }
   .switch-row { display: inline-flex; align-items: center; gap: .25rem; }
+  /* The view's tabs and + Bus keep their size on one line; the level tabs give way (they are cut with an ellipsis, the open
+     one last) – nothing in the head wraps or overlaps, however narrow the panel (#477) */
+  .view, .switch-row, .add { flex: none; }
+  .view :global(.seg) { flex-wrap: nowrap; }
+  .view :global(.pill) { white-space: nowrap; }
+  .levels > .level { flex: 0 1 auto; min-width: 1.5rem; }
+  .levels > .level.on { flex-shrink: 0; max-width: 8rem; }
   /* the Map pane: pinned left of Master like it, the strips scroll under it (design M15) */
   .mappane { flex: none; width: 224px; position: sticky; right: 6.5rem; z-index: 5; align-self: stretch; display: flex; flex-direction: column;
     background: var(--surface); border-left: 1px solid var(--line); overflow-y: auto; }

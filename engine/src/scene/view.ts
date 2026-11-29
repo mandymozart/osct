@@ -113,6 +113,8 @@ export class ArView {
   private looping = false;
   /** The canvas shows nothing (last frame was rendered empty) */
   private cleared = true;
+  /** The pixel ratio the canvas was last sized with (a resize at the same size and ratio is skipped) */
+  private drawnPixelRatio = 0;
   /**
    * Whether a frame needs drawing (something visible or animating). While nothing is found, rendering
    * costs no GPU time and the tracking engine has the GPU to itself (battery, heat).
@@ -150,9 +152,9 @@ export class ArView {
     // A look's own objects (`overlay()`, plugin API 4.2) are in the AR picture; other renders – a contact shadow – leave them out
     this.camera.layers.enable(OVERLAY_LAYER);
 
-    window.addEventListener("resize", this.resize);
+    window.addEventListener("resize", this.follow);
     // The container can change size without the window (the editor's columns are dragged, #144)
-    this.observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => this.resize());
+    this.observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(this.follow);
     this.observer?.observe(container);
     this.resize();
   }
@@ -297,10 +299,19 @@ export class ArView {
     return this.bloom;
   }
 
-  resize = (): void => {
+  /** The container's size changed (the window or the observer): only when the canvas's size really changes */
+  private follow = (): void => this.resize(false);
+
+  /** Size the canvas to the container and fit the camera; `force` (the default, the scene's own calls) also at the same size */
+  resize = (force = true): void => {
     const width = this.container.clientWidth;
     const height = this.container.clientHeight;
     if (!width || !height) return;
+    // Same size (the window's resize event and the observer both fire; a floating panel moved over the stage, #477): leave the
+    // canvas alone – setting a canvas's width, even to its own value, clears it, and the editor's black flash was such a clear
+    const now = this.renderer.getSize(new Vector2());
+    if (!force && now.x === width && now.y === height && this.drawnPixelRatio === this.renderer.getPixelRatio()) return;
+    this.drawnPixelRatio = this.renderer.getPixelRatio();
     this.renderer.setSize(width, height);
     this.bloom?.composer.setSize(width, height);
     this.post?.setSize(width, height);
@@ -315,7 +326,7 @@ export class ArView {
 
   dispose(): void {
     this.stop();
-    window.removeEventListener("resize", this.resize);
+    window.removeEventListener("resize", this.follow);
     this.observer?.disconnect();
     this.observer = null;
     this.frameListeners.clear();
