@@ -4,6 +4,12 @@ Decisions and context that are not obvious from the code. Newest first.
 Add new entries at the top with a date. Tick `[x]` open items when resolved and note the
 outcome in the line (or move it into a dated decision block).
 
+## 2026-11-29 · Core primitives vs factory bundle (#440, #459)
+
+- #440 shipped `osc` and `env` as built-in modules (beside lfo, vca, sampler, bus, master). Tilman, 2026-11-29: "any plugins right now before tokyo are all filed under factory bundle … dont be too granular … i can also work with combined synths … what ever you did can be good. so we keep it. they all have to work as bundles. it makes no sense to store synths in the core."
+- Working rule: the core holds primitives the graph and the audio clock need (bus, master/limiter, vca, lfo, sampler, osc, env – frame-exact scheduling, no install, validated by the schema). Instruments, voices, FX and presets – anything that is a synth or sounds like something – ship in the factory bundle (versioned, credited, protected, clone-to-edit). Coarse modules are fine; no need to split synths finely.
+- Open if Tilman wants it: osc/env could move into the bundle as code providers later (plugin API 4.6 has `prepareEvent`/`controlValue` for frame-exact plugins).
+
 ## 2026-11-29 · A strip has the colour of its node; no bus palette (#435)
 
 - Tilman, 2026-11-29: "i think this was a misunderstanding. the bus tracks should be the color of their instrument i dont know where the color concept came from. wont use it at this point. its not used". The six SCUTOONS strip colours (and the stored `strip` value, the foot stripe) are dropped. Earlier the same day: "we shoud use the colors of each node" and "the entire strip should have the color with the header bar".
