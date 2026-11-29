@@ -53,7 +53,22 @@ Reader interactions do not save changes to the draft.
 Run the local [sound lab](../fixtures/sound-lab/README.md) to try the video, sampler, modulation, and ducking together.
 Select sound cards and choose **Create node face from selection** to make a module. Enter its card to see the members and the two Interface borders. Drag a border wire to change which member supplies an exposed port. Node and Inspector face settings are stored as differences from the module defaults in the Logic canvas.
 
-Use **Assign to controls** on a control source to feed several inputs. Each control wire has its own depth, range and curve. Macro outputs, LFOs and the two axes of a stick can also feed numeric settings on plugin nodes, components, materials and post-processing passes. A pass takes its values through its live update hook. A numeric plugin spec can request a scrub field, slider or knob.
+Use **Assign to controls** on a control source to feed several inputs. Each control wire has its own depth, range and curve.
+
+### Assign routes (#444/#445)
+A link made in Assign mode is an **Assign route**: it saves its own ID (`assign`), so a route keeps its identity through
+saves, reloads, reordering and compound aliases, and edits address it by that ID. Its contribution is
+depth × (the source sampled at the route's `phase`) + `offset`, in the inlet's scale; the inlet adds its routes and wires,
+then adds its base and clamps once (`engine/src/audio/control-mapping.ts`). On a control with octave modulation (#472)
+depth and offset move it in octaves. `phase` (turns) samples a built-in sine, square or saw LFO ahead – at control rate
+(`runtime.shifted`) and at audio rate on its own output of the LFO worklet – so two routes of one LFO can sweep their
+knobs out of step; a random LFO, a follower or a plugin's outlet only give their current value, so their routes keep phase
+0 (the API and the content build refuse another). A route has no range or curve; an ordinary wire between the same ports
+stays a separate link with its own mapping. In Logic, a source's routes into one box are bundled as one thread with a
+count ("A → Claw · 3 knobs"); pick it to list its numbered routes, select one by its row (keyboard or touch) to light just
+its knob and edit its signed depth (slider or number, through zero), phase and offset, or remove it. On the selected
+route's knob its sweep is drawn on the outer ring and dragging that ring edits the route's depth (released: saved;
+Escape or a cancelled pointer: discarded); the knob's centre still edits the base. Macro outputs, LFOs and the two axes of a stick can also feed numeric settings on plugin nodes, components, materials and post-processing passes. A pass takes its values through its live update hook. A numeric plugin spec can request a scrub field, slider or knob.
 
 In the body face, choose an Interface item and pick the meshes for its zone. Choose a gesture, bounds, and optionally a spring return or animation clip. Name Blender meshes `pore.<signal>.<name>` and actions `drive.<name>` to get mapping suggestions. Scrubbed clips contribute offsets from their first frame, so two controls can animate the same part.
 

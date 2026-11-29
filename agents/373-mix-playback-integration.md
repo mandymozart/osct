@@ -22,7 +22,7 @@ Initial checkpoint on November 28, 2026. Local branch `feature/373-mix-playback-
 | #441 | `2573070a` passed cold convolver PCM and asset-IR checks. | Scene sound resolver overlap. Align published providers with combined lifecycle and factory manifest owner. |
 | #442 | `1b859a63` cold witnessed video follower and registered-insert PCM. | #434 owns the final shared output integration. Preserve selected placement and separate legacy RMS. |
 | #443 | `ec550f82` local synchronous haptic/validation slice, plan recheck PASS. | Cold reader gesture proof depends on #428 and #429. |
-| #444/#445 | Plan recheck PASS. `6d978350` verified pre-schema UI slice and saw its group clear on reload. | Full persisted route ID, phase/offset, independent destinations and cold reader timing are pending. |
+| #444/#445 | Plan recheck PASS. `6d978350` merged; route ID, depth, phase and offset persisted (schema 7.0, TS + PHP guards), engine applies them at control and audio rate (tests), knob ring edits depth, bundle survives reload (harness 5195, screenshots `osct-shots/444-445`). | Cold reader timing proof (publish → clean reader, stems vs. reference) and Inspector route arcs are pending. |
 | #446 | No prior GitHub handoff or existing branch found at intake. | Dispatch after #435, #434 Master, #442 ceiling and spatial Headphones contract. |
 | #447/#448 | Closed as proposal material. | Outside the implementation queue. |
 | #450 | `177293cd`; [focused recheck](https://github.com/mandymozart/osct/issues/450#issuecomment-7221866211) resolved three findings. | After #429, dispatch only if no incumbent. Frame 3073 onset must be readable at frame 3200 before frame 3584 delivery, with no duplicate and no cancelled readback. |

@@ -4,6 +4,17 @@ Decisions and context that are not obvious from the code. Newest first.
 Add new entries at the top with a date. Tick `[x]` open items when resolved and note the
 outcome in the line (or move it into a dated decision block).
 
+## 2026-11-29 · #444/#445 Assign routes persisted inside 7.0
+- An Assign route is a sound link with `assign` (its immutable route ID) – the discriminator and the identity in one field;
+  `phase` (turns) and `offset` (normalised) are Assign-only, range and curve are refused on a route. The editor's session
+  receipt from 6d978350 (IDs stripped on save, restored only for the exact bytes) is gone: it lost the bundle on reload.
+- Phase is honoured only for the built-in LFO's sine, square and saw (`assignPhaseSupported`); random, follower, envelope and
+  plugin outlets keep phase 0 (guard refuses non-zero; engine uses the current value). The worklet LFO renders one extra
+  output per distinct route phase; the main-thread LFO answers `runtime.shifted(turns)`.
+- On an octave control (#472) a route's depth and offset are in octaves (every route is an `octaveLink`: no range).
+- Open: the cold Tokyo reader proof (publish → mirror → clean reader, 48 kHz stems vs. an independent reference, 150 ms
+  stall, phase-ignored negative control) is not done yet; the Inspector (SoundModuleFields) knobs do not show route arcs.
+
 ## 2026-11-29 · #373 round 7: develop merged into the release candidate – numbering and the upload host's FLAC check
 
 - **Numbering** (orchestrator's call per the #387 inventory; Tilman may still override): develop's released content

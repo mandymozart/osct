@@ -3224,7 +3224,7 @@ try {
         'Undo unwraps a sound compound and restores its original mapped wire');
     // An Assign route (#444/#445, schema 7.0): its route ID, signed depth, phase and offset are stored and read back; the
     // API refuses the values shared/types/sound.ts soundProblems refuses
-    $route = static fn(array $extra = []): array => ['from' => ['at' => 'wob', 'item' => 'out'], 'to' => ['at' => 'amp', 'item' => 'gain'], 'assign' => 'r1'] + $extra;
+    $route = static fn(array $extra = []): array => $extra + ['from' => ['at' => 'wob', 'item' => 'out'], 'to' => ['at' => 'amp', 'item' => 'gain'], 'assign' => 'r1'];
     $assignLogic = static fn(array ...$links): array => ['rules' => [], 'sound' => ['modules' => ['wob' => ['module' => 'lfo'], 'rnd' => ['module' => 'lfo', 'values' => ['wave' => 'random']],
         'amp' => ['module' => 'vca'], 'clip' => ['module' => 'vca']], 'links' => $links]];
     $good = $assignLogic($route(['depth' => -0.25, 'phase' => 0.25, 'offset' => 0.1]), ['from' => ['at' => 'wob', 'item' => 'out'], 'to' => ['at' => 'amp', 'item' => 'gain'], 'depth' => 0.5, 'curve' => 'linear']);
