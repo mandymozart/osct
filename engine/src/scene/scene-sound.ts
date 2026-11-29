@@ -14,11 +14,11 @@ import { resolveSoundPort } from "@shared/types/sound";
 import type { SoundParameterBinding } from "../audio/sound";
 import { acquireAudio, type AudioLease } from "../audio/context";
 import type { SoundInstance } from "../audio/sound";
-import type { SpatialAudioPose, SpatialAudioRendererFactory, SpatialAudioRoute } from "../audio/spatial-audio";
+import type { SpatialAudioPose, SpatialAudioPoses, SpatialAudioRendererFactory, SpatialAudioRoute } from "../audio/spatial-audio";
+import { CLAW_DISTANCE_MODEL, createClawSpatialAudio, type ClawOutputMode, type ClawSpatialAudio } from "../audio/claw-spatial-audio";
 import { soundHoses } from "./sound-hoses";
-import { hitSoundPore, soundDriveClips, soundNodes, type SoundNode } from "./sound-nodes";
+import { hitSoundPore, soundDriveClips, soundNodes, spatialSourceOf, type SoundNode } from "./sound-nodes";
 import { soundBusIdentities, soundModuleSpec, type SoundData, type SoundModuleData, type SoundEvent } from "@shared/types/sound";
-import type { PeakMeter } from "../audio/peak-meter";
 import { createSoundGesture } from "./sound-gesture";
 import { selectSoundPreset } from "@shared/types/resolve-sound-preset";
 import type { SoundPresetRef } from "@shared/types/sound-presets";
@@ -57,7 +57,8 @@ function tuneModule(graph: SoundInstance | undefined, at: string, before: SoundM
 /** A placed sound edit leaves the playing 3D entity, its video and its tracking lifecycle alone. */
 export function sameVisualEntity(a: EntityData, b: EntityData): boolean {
   if (a === b) return true;
-  const { components: ac, children: ak, ...av } = a, { components: bc, children: bk, ...bv } = b;
+  const { components: ac, children: ak, spatialAudio: as, ...av } = a;
+  const { components: bc, children: bk, spatialAudio: bs, ...bv } = b;
   if (a.type === "model" && !sameData(soundDriveClips(a), soundDriveClips(b))) return false;
   return sameData(av, bv) && sameData(ac?.filter(part => part.type !== "sound") ?? [], bc?.filter(part => part.type !== "sound") ?? []) &&
     (ak?.length ?? 0) === (bk?.length ?? 0) && (ak ?? []).every((child, i) => sameVisualEntity(child, bk![i]));
@@ -65,11 +66,27 @@ export function sameVisualEntity(a: EntityData, b: EntityData): boolean {
 
 const emptyGraph: SoundData = { modules: {}, links: [] };
 
-/** Host opt-in for a placed scene sampler address. Undefined keeps the authored dry output. */
-/** The host's spatial renderers by placed source; `mode` is its output setting (the renderer's default: speakers). */
+/**
+ * Host opt-in for a placed scene sampler address (the Claw proof). Undefined keeps the content's own Spatial Source, if
+ * any, else the authored dry output. `mode` is the host's output setting – the one for the whole experience (#458).
+ */
 export type SceneSpatialAudio = ((sceneId: string, address: string) => SpatialAudioRendererFactory | undefined) & {
-  mode?: () => "speakers" | "headphones";
+  mode?: () => ClawOutputMode;
 };
+
+/**
+ * A spatial source as the stage hears it now (#474: the Mix's spatial map reads it; nothing is drawn by the engine): its
+ * placed address, Width, and its pose relative to the listener (the active camera – in the editor the stage's orbit
+ * camera): `x` right, `y` up, `z` back (forward is −z, three.js), metres. `relative` is null while the target is not
+ * found or the source's object is not built.
+ */
+export interface SpatialSourcePose {
+  readonly address: string;
+  /** "content": a placed Spatial Source (#458); "host": the host's opt-in renderer (the Claw proof) */
+  readonly origin: "content" | "host";
+  readonly widthMetres: number;
+  readonly relative: { readonly positionMetres: readonly [number, number, number]; readonly distanceMetres: number; readonly bearingRadians: number } | null;
+}
 
 function worldPose(object: Object3D): SpatialAudioPose {
   const position = new Vector3(), orientation = new Quaternion();
@@ -104,9 +121,12 @@ export class SceneSound {
   private sceneSoundData: SoundData | undefined;
   private experienceSoundData: SoundData | undefined;
   private hoses?: ReturnType<typeof soundHoses>;
+  private objectAt(target: string, path: string) {
+    const entity = this.host.content?.anchors.find(anchor => anchor.target.id === target)?.entity;
+    return entity?.nodes?.[path] ?? (!path ? entity?.object : undefined);
+  }
   private soundObject = (node: SoundNode) => {
-    const entity = this.host.content?.anchors.find(anchor => anchor.target.id === node.target)?.entity;
-    return entity?.nodes?.[node.path] ?? (!node.path ? entity?.object : undefined);
+    return this.objectAt(node.target, node.path);
   };
   private resetHoses(): void {
     this.hoses?.dispose();
@@ -222,23 +242,55 @@ export class SceneSound {
     return bindings;
   }
 
-  private spatialRoutes(sceneId: string): ReadonlyMap<string, SpatialAudioRoute> | undefined {
-    if (!this.spatialAudio) return;
+  /**
+   * One renderer route per spatial source of the open scene: the host's opt-in factory first (the Claw proof), else the
+   * content's placed Spatial Source (#458). Every content route renders with the experience's one output mode.
+   */
+  private spatialRoutes(sceneId: string): ReadonlyMap<string, SpatialAudioRoute> {
     const routes = new Map<string, SpatialAudioRoute>();
+    this.spatialControllers.clear();
     for (const node of this.audioNodes) {
-      const createRenderer = this.spatialAudio(sceneId, node.address);
-      if (!createRenderer) continue;
+      const hosted = this.spatialAudio?.(sceneId, node.address);
+      if (hosted) {
+        routes.set(node.address, { createRenderer: hosted, readPoses: () => this.hostedPoses(node) });
+        continue;
+      }
+      const marker = spatialSourceOf(node.data);
+      if (!marker) continue;
+      const controller = createClawSpatialAudio({ widthMetres: marker.settings.widthMetres, mode: this.outputMode() });
+      this.spatialControllers.set(node.address, controller);
       routes.set(node.address, {
-        createRenderer,
+        createRenderer: controller.createRenderer,
         readPoses: () => {
-          const listener = this.host.view?.camera;
-          const source = this.host.found.has(node.target) && this.soundObject(node);
-          if (!source || !listener) return null;
-          return { source: worldPose(source), listener: worldPose(listener) };
+          const poses = this.contentPoses(node.address);
+          if (poses) {
+            controller.setWidthMetres(poses.widthMetres);
+            controller.setMode(this.outputMode());
+          }
+          return poses?.poses ?? null;
         },
       });
     }
     return routes;
+  }
+
+  /** The host route's source is the sampler's own placed object */
+  private hostedPoses(node: SoundNode): SpatialAudioPoses | null {
+    const listener = this.host.view?.camera;
+    const source = this.host.found.has(node.target) && this.soundObject(node);
+    if (!source || !listener) return null;
+    return { source: worldPose(source), listener: worldPose(listener) };
+  }
+
+  /** A content route's source is its Spatial Source group, read from the current tree (an edit moves it live) */
+  private contentPoses(address: string): { poses: SpatialAudioPoses; widthMetres: number } | null {
+    const current = this.audioNodes.find(node => node.address === address);
+    const source = current && spatialSourceOf(current.data);
+    const camera = this.host.view?.camera;
+    if (!current || !source || !camera || !this.host.found.has(current.target)) return null;
+    const object = this.objectAt(current.target, current.path ? `${current.path}.${source.index}` : String(source.index));
+    if (!object) return null;
+    return { poses: { source: worldPose(object), listener: worldPose(camera) }, widthMetres: source.settings.widthMetres ?? 0 };
   }
 
   private buildSound(): void {
@@ -474,7 +526,8 @@ export class SceneSound {
     const after = data ? soundNodes(targetId, data) : [];
     if (!before.length && !after.length) return;
     const sameGraph = before.length === after.length && after.every((node, i) =>
-      node.address === before[i].address && sameSource(before[i].module, node.module));
+      node.address === before[i].address && sameSource(before[i].module, node.module) &&
+      !!spatialSourceOf(node.data) === !!spatialSourceOf(before[i].data));
     // Pore identity remembers the last event sent to a clip. A settings-only edit must not replay it.
     const samePores = sameGraph && after.every((node, i) => sameData(node.pores, before[i].pores));
     if (samePores) after.forEach((node, i) => { node.pores = before[i].pores; });
@@ -583,13 +636,56 @@ export class SceneSound {
     return address === undefined ? undefined : graph!.busEligible(address);
   };
 
-  /** The placed sources of the open scene the host renders spatially (#435: the Mix's 3D marker) */
+  /**
+   * The placed sources of the open scene rendered spatially (#435: the Mix's 3D marker and locked balance): the host's
+   * opt-in ones and every sampler with a placed Spatial Source (#458)
+   */
   spatialSources(): string[] {
-    const sceneId = this.host.content?.sceneId;
-    if (!this.spatialAudio || !sceneId) return [];
-    return this.audioNodes.filter(node => !!this.spatialAudio!(sceneId, node.address)).map(node => node.address);
+    return this.spatialNodes().map(({ node }) => node.address);
   }
 
-  /** The output setting the preview renders with: the host's, else the renderer's default */
-  readonly outputMode: SceneInspection["soundOutputMode"] = () => this.spatialAudio?.mode?.() ?? "speakers";
+  private spatialNodes(): { node: SoundNode; origin: "content" | "host" }[] {
+    const sceneId = this.host.content?.sceneId;
+    if (!sceneId) return [];
+    return this.audioNodes.flatMap((node): { node: SoundNode; origin: "content" | "host" }[] =>
+      this.spatialAudio?.(sceneId, node.address) ? [{ node, origin: "host" }] : spatialSourceOf(node.data) ? [{ node, origin: "content" }] : []);
+  }
+
+  /**
+   * Each spatial source's pose relative to the listener now (#474's map; read on demand, nothing polls). Pure reads of the
+   * stage's objects – drawing it changes nothing audible.
+   */
+  readonly spatialPoses = (): SpatialSourcePose[] => this.spatialNodes().map(({ node, origin }) => {
+    const poses = origin === "host" ? this.hostedPoses(node) : this.contentPoses(node.address)?.poses ?? null;
+    const widthMetres = origin === "content" ? spatialSourceOf(node.data)?.settings.widthMetres ?? 0 : 0;
+    if (!poses) return { address: node.address, origin, widthMetres, relative: null };
+    const { source, listener } = poses;
+    const position = new Vector3(...source.positionMetres).sub(new Vector3(...listener.positionMetres))
+      .applyQuaternion(new Quaternion(...listener.orientation).invert());
+    return { address: node.address, origin, widthMetres, relative: {
+      positionMetres: [position.x, position.y, position.z],
+      distanceMetres: position.length(),
+      // 0 straight ahead, positive to the right (clockwise seen from above)
+      bearingRadians: Math.atan2(position.x, -position.z),
+    } };
+  });
+
+  /** The renderer's distance model (#474: the map's rings and loss) – fixed constants, the same for every source */
+  readonly spatialDistanceModel = () => CLAW_DISTANCE_MODEL;
+
+  private readonly spatialControllers = new Map<string, ClawSpatialAudio>();
+  private ownOutputMode: ClawOutputMode = "speakers";
+
+  /**
+   * The output setting every spatial source renders with: one for the experience – one listener, one output device
+   * (#458 reconcile; #446 makes it editable on the Output face). A host's own setting (the Claw proof) wins.
+   */
+  readonly outputMode = (): ClawOutputMode => this.spatialAudio?.mode?.() ?? this.ownOutputMode;
+
+  /** Set the experience's output mode (#446): every content renderer crossfades to it (the renderer's 50 ms switch) */
+  setOutputMode(mode: ClawOutputMode): void {
+    this.ownOutputMode = mode;
+    const current = this.outputMode();
+    for (const controller of this.spatialControllers.values()) controller.setMode(current);
+  }
 }

@@ -213,6 +213,15 @@ function validateConfiguration(raw: unknown, options: GuardOptions): void {
     });
     if (e.params !== undefined && !isObject(e.params)) fail(`${path}.params`, "expected an object");
     placementProblems(e.params, `${path}.params`).forEach(problem => problems.push(problem));
+    if (e.spatialAudio !== undefined) {
+      if (e.type !== "group") fail(`${path}.spatialAudio`, "only groups provide a spatial audio pose");
+      const spatial = obj(e.spatialAudio, `${path}.spatialAudio`);
+      if (spatial?.widthMetres !== undefined &&
+          (typeof spatial.widthMetres !== "number" || !Number.isFinite(spatial.widthMetres) || spatial.widthMetres < 0)) {
+        fail(`${path}.spatialAudio.widthMetres`, "expected a non-negative distance in metres");
+      }
+      // A per-source `mode` (#458's unreleased 6.11) is skipped: the output mode is the experience's one setting (#446).
+    }
     if (e.filters !== undefined) {
       if (e.type !== "video") fail(`${path}.filters`, "filters only work on video entities");
       filterProblems(e.filters, `${path}.filters`).forEach(problem => problems.push(problem));

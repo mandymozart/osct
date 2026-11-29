@@ -690,6 +690,17 @@ try {
     $bad['entities']['castle']['type'] = 'hologram';
     [$status, $data] = importing($api, 'osct', $editor, json_encode(['configuration' => $bad], $flags));
     check($status === 400 && $data['error']['code'] === 'invalid-entity', 'an unknown entity type → 400 invalid-entity');
+    // #458 (folded into 7.0): a Spatial Source is a group with a Width; the output mode is the experience's, not a source's
+    foreach ([
+        [['type' => 'group', 'assets' => [], 'spatialAudio' => ['widthMetres' => 0.2, 'mode' => 'speakers']], 'spatialAudio.mode', 'a per-source output mode'],
+        [['type' => 'group', 'assets' => [], 'spatialAudio' => ['widthMetres' => -1]], 'spatialAudio.widthMetres', 'a negative Width'],
+        [['type' => 'text', 'assets' => [], 'text' => 'x', 'spatialAudio' => []], 'spatialAudio', 'spatialAudio on a non-group'],
+    ] as [$child, $field, $what]) {
+        $bad = $configuration;
+        $bad['entities']['castle']['children'] = [$child];
+        [$status, $data] = importing($api, 'osct', $editor, json_encode(['configuration' => $bad], $flags));
+        check($status === 400 && $data['error']['code'] === 'invalid-entity' && str_contains($data['error']['message'], $field), "$what → 400 invalid-entity naming $field");
+    }
     $bad = $configuration;
     $bad['entries'][1]['target']['entity'] = ['ref' => 'ghost'];
     [$status, $data] = importing($api, 'osct', $editor, json_encode(['configuration' => $bad], $flags));

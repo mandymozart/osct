@@ -95,8 +95,14 @@ export interface SceneInspection {
   soundBusHeard?(at: string, experience: boolean): boolean | undefined;
   /** The placed sources of the open scene the host renders spatially */
   soundSpatialSources?(): string[];
-  /** The output setting the preview renders with */
+  /** The output setting the preview renders with: the experience's one mode (#458 reconcile) */
   soundOutputMode?(): "speakers" | "headphones";
+  /** Set the experience's one output mode on the open stage (#446's Output face writes it) */
+  setSoundOutputMode?(mode: "speakers" | "headphones"): void;
+  /** Each spatial source's pose relative to the listener, read on demand (#474) */
+  soundSpatialPoses?(): import("../scene/scene-sound").SpatialSourcePose[];
+  /** The spatial renderer's distance model (#474) */
+  soundSpatialDistanceModel?(): typeof import("../audio/claw-spatial-audio").CLAW_DISTANCE_MODEL;
   /** The timeline of a model node (its clips), null for other nodes or before it is built */
   nodeTimeline(targetId: string, path: number[]): NodeTimeline | null;
 }

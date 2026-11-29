@@ -45,6 +45,9 @@
   import { recognitionFrames } from "#lib/recognition-frames.svelte.js";
   import { plugins } from "#lib/plugins.svelte.js";
   import { nodeAt } from "#lib/values.js";
+  import { addNode } from "#lib/tree.js";
+  import { spatialSourceOf } from "@engine/scene/sound-nodes";
+  import { soundModuleSpec, type SoundComponentData } from "@shared/types/sound";
   import { queueTreeSaves } from "#lib/tree-autosave.js";
   import type { EntityData } from "@engine/types";
   import { selection } from "#lib/selection.svelte.js";
@@ -574,6 +577,28 @@
     const t = selection.target && !selection.onTarget ? stage?.treeOf(selection.target) : undefined;
     return t ? (nodeAt(t, selection.node) ?? t).type : null;
   });
+  const spatialParent = $derived.by(() => {
+    void plugins.version;
+    const target = selection.target;
+    if (!target || selection.onTarget || !stage) return null;
+    const tree = stage.treeOf(target);
+    const path = selection.node;
+    const parent = tree && nodeAt(tree, path);
+    if (!tree || !parent || spatialSourceOf(parent)) return null;
+    const sound = parent.components?.find(part => part.type === "sound") as SoundComponentData | undefined;
+    const spec = sound && soundModuleSpec(sound.module);
+    if (spec?.src !== "audio" && !Object.values(spec?.fields ?? {}).some(field => field.kind === "audio")) return null;
+    return { target, tree, path };
+  });
+  const placeSpatialSource = () => {
+    if (!stage || !spatialParent) return;
+    const { target, tree, path } = spatialParent;
+    const placed = addNode(tree, path, {
+      type: "group", name: "Spatial Source", assets: [], spatialAudio: { widthMetres: 0.2 },
+    }, "inside");
+    void stage.override(target, placed.tree);
+    selection.show({ target, node: placed.path, onTarget: false });
+  };
 
   let disposed = false;
   /** Load the draft (unless it is loaded) and build the stage on it; a failure shows in the stage area with a retry */
@@ -1402,7 +1427,7 @@
   {:else if shown === "environment"}
     <div class="body"><EnvironmentPanel {experienceId} /></div>
   {:else if shown === "library"}
-    <div class="body"><LibraryPanel {experienceId} nodeType={selectedNodeType} targetId={selection.target} onuse={useAsset} onusetarget={useAsTargetImage} onchanged={reloadContent} onopencode={() => openTab("code")} /></div>
+    <div class="body"><LibraryPanel {experienceId} nodeType={selectedNodeType} targetId={selection.target} onuse={useAsset} onusetarget={useAsTargetImage} onchanged={reloadContent} onopencode={() => openTab("code")} {placeSpatialSource} canPlaceSpatialSource={!!spatialParent} /></div>
   {:else if shown === "code"}
     <div class="body code"><CodePanel {experienceId} {stage} /></div>
   {:else if shown === "log"}

@@ -93,9 +93,11 @@ const buildNode = (target: Target, node: EntityData, asset: EntityContext["asset
   const plugin = !builder && nodeTypeRegistration(node.type);
   if (!builder && !plugin) console.warn(`[entities] No builder for node type "${node.type}" (target ${target.id})`);
   const own: EntityInstance | null = builder ? builder({ target, entity: node, asset }) : plugin ? buildPluginNode(node, target, asset) : null;
-  const children = (node.children ?? [])
-    .map((child, i) => buildNode(target, child, asset, `${name}.${i}`))
-    .filter((child): child is EntityInstance => child !== null);
+  const placedChildren = (node.children ?? []).flatMap((child, index) => {
+    const instance = buildNode(target, child, asset, `${name}.${index}`);
+    return instance ? [{ instance, index }] : [];
+  });
+  const children = placedChildren.map(({ instance }) => instance);
   if (!own && !children.length) return null;
   const placed = new Group();
   placed.name = `${name}-placement`;
@@ -139,7 +141,7 @@ const buildNode = (target: Target, node: EntityData, asset: EntityContext["asset
     material?.tune(next);
     if (layers) tuneLayers(layers, next);
   }};
-  children.forEach((child, i) => {
+  placedChildren.forEach(({ instance: child, index: i }) => {
     Object.entries(child.nodes ?? {}).forEach(([key, object]) => (nodes[key === "" ? `${i}` : `${i}.${key}`] = object));
     Object.entries(child.timelines ?? {}).forEach(([key, timeline]) => (timelines[key === "" ? `${i}` : `${i}.${key}`] = timeline));
     Object.entries(child.parameters ?? {}).forEach(([key,drive]) => (parameters[key === "" ? `${i}` : `${i}.${key}`] = drive));

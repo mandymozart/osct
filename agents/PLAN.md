@@ -86,6 +86,8 @@ spores (one dogma): audio spores and threads on the Logic canvas, instruments wi
   mapping tool, macros) – #386. Local review branch `feature/373-sound-lap2`.
 - [ ] **Lap 3 – staging**: merge, today's sounds replaced by the engine (default weave), experience-wide sound effects, the
   landing page's scene with sound as the proof – #387.
+- [~] **Spatial Audio Library and real demo (#458)**: authored source placement and local editor/reader rendering.
+  Parent verification on the disposable demo, device tracking and listening, and the Factory rollout are open.
 
 Built as a first step (2026-09-26, `FeedbackService`, see MEMORY): events tick (spread slider), tap
 (buttons), found, unlock; generated chiptune placeholder sounds (a calm second take was reverted 2026-09-26); Info → Settings "Sound & vibration".

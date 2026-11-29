@@ -1,4 +1,5 @@
 import type { PeakMeter } from "@engine/audio/peak-meter";
+import type { SpatialSourcePose } from "@engine/scene/scene-sound";
 import type { SoundData } from "@shared/types/sound";
 import { asset } from "$app/paths";
 import type { AssetPath } from "$app/types";
@@ -1139,9 +1140,14 @@ export class StageCore {
     return this.arScene.inspect()?.soundSpatialSources?.() ?? [];
   }
 
-  /** The output setting the preview renders with (Headphones / Speaker) */
+  /** The output setting the preview renders with (Headphones / Speaker): the experience's one mode */
   soundOutputMode(): "speakers" | "headphones" {
     return this.arScene.inspect()?.soundOutputMode?.() ?? "speakers";
+  }
+
+  /** Each spatial source's pose relative to the stage's orbit camera, read on demand (#474) */
+  soundSpatialPoses(): SpatialSourcePose[] {
+    return this.arScene.inspect()?.soundSpatialPoses?.() ?? [];
   }
 
   /** Milliseconds since the scene on the stage opened (or the game was reset) – the timeline's clock */

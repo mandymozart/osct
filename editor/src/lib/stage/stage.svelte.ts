@@ -70,6 +70,8 @@ export class Stage {
   overrides = new SvelteMap<string, EntityData>();
   /** The Live switch (#269): on, the entities move by themselves; off, their clock holds (the looks play on) */
   live = $state(true);
+  /** Moves on every tree override: the panels that read the stage's sound nodes (the Mix's 3D sources) read them again */
+  soundRevision = $state(0);
   /**
    * The stage starts: the Code tab's saved sources are installed now (#269, `plugins.autoLoad`) – **before the first scene
    * builds**, so its nodes find the components, node types, materials and looks they name (no "No component … registered"
@@ -277,6 +279,7 @@ export class Stage {
       else this.overrides.delete(id);
       this.core.override(id, entity);
     }
+    this.soundRevision += 1;
     this.registryChanged();
   }
 
@@ -536,6 +539,10 @@ export class Stage {
 
   soundOutputMode(): "speakers" | "headphones" {
     return this.core.soundOutputMode();
+  }
+
+  soundSpatialPoses() {
+    return this.core.soundSpatialPoses();
   }
 
   /** Empty the timeline (variables and progress stay) */

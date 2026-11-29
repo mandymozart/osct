@@ -3,7 +3,7 @@ import type { SoundData } from "@shared/types/sound";
 import { flowOf, boxColour } from "../flow";
 import { project } from "../project";
 import { compoundView } from "../sound-compound";
-import { addMixBus, balanceText, stripColour, closesLoop, gainDriven, gainFromDb, masterCeiling, mixOutChoices, mixRoute, mixStrips, mixStripValues, ownBus, panFromBalance, parseBalance, parseDb, spatialBuses, withBusValue, withMixRoute } from "../mix";
+import { addMixBus, balanceText, stripColour, closesLoop, gainDriven, gainFromDb, masterCeiling, mixOutChoices, mixRoute, mixStrips, mixStripValues, ownBus, panFromBalance, parseBalance, parseDb, spatialBuses, spatialSourceBuses, withBusValue, withMixRoute } from "../mix";
 import { MixMeters } from "../mix-meters.svelte";
 import type { PeakMeter, StereoPeakReading } from "@engine/audio/peak-meter";
 
@@ -64,6 +64,13 @@ describe("the Mix's strips (#435)", () => {
     const strips = mixStrips(sound, ["screen", "Space", "sama", "claw"], { scene: "lab", spatial: ["target-a/0", "target-b"] });
     expect(Object.fromEntries(strips.map(s => [s.label, s.spatial]))).toEqual({ screen: false, Space: true, sama: false, claw: true, Scene: false });
     expect(mixStrips(sound, ["claw"], { scene: "lab" })[0].spatial).toBe(false);
+  });
+
+  it("maps each spatial source to the first buses it reaches (#474's map colours a dot by its bus)", () => {
+    const map = spatialSourceBuses(sound, ["target-a/0", "target-b", "nowhere"]);
+    expect(Object.fromEntries([...map].map(([source, buses]) => [source, [...buses]]))).toEqual({
+      "target-a/0": ["claw"], "target-b": ["hall"], nowhere: [],
+    });
   });
 
   it("reads the limiter's ceiling as the engine does: the experience's Master first, −1 dB without one", () => {

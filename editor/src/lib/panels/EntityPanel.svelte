@@ -1054,6 +1054,20 @@
       {/if}
     {/each}
 
+    {#if current.spatialAudio}
+      <div class="section"><span class="section-label">Spatial Audio</span></div>
+      <div class="row"><span class="label">Width</span>
+        <span class="controls"><ScrubNumber value={current.spatialAudio.widthMetres ?? 0} min={0} strict step={0.01}
+          fallback={0} unit="m" label="Spatial width" oninput={widthMetres => current && applyNode({
+            ...current, spatialAudio: { ...current.spatialAudio, widthMetres },
+          })} /></span>
+      </div>
+      <!-- The output mode is the experience's one setting (#458 reconcile; #446's Output face edits it), not a source's -->
+      <div class="row"><span class="label">Output</span>
+        <span class="controls muted small" title="One listener, one output device: the experience's Output setting">
+          {stage?.soundOutputMode?.() === "headphones" ? "Headphones" : "Speakers"} · the experience's</span>
+      </div>
+    {/if}
     {#if fileKinds}
       <div class="section"><span class="section-label">file</span></div>
       <div class="row"><span class="label">{current.type}</span>

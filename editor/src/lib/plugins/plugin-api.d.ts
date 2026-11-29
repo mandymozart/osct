@@ -506,6 +506,8 @@ interface EntityData {
 	assets: AssetData[];
 	/** Placement: position / rotation / scale (see ./placement.ts); a plugin node type's parameters (schema 2.13, `./node-types.ts`) */
 	params?: Record<string, unknown>;
+	/** A group placed directly inside a sampler supplies its spatial audio pose. */
+	spatialAudio?: SpatialAudioSourceData;
 	filters?: FilterData[];
 	/**
 	 * Components applied to this node (schema 2.2 – `componentSpec`): the built-in `animation` on a model and `behaviour`
@@ -525,6 +527,9 @@ interface EntityData {
 	color?: string;
 	/** `light` nodes (schema 2.6 – `LIGHT_PARAMS`): kind, colour, intensity, …; every value optional */
 	light?: LightData;
+}
+interface SpatialAudioSourceData {
+	widthMetres?: number;
 }
 interface EntityRefData {
 	ref: string;

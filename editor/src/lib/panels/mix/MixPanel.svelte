@@ -94,6 +94,7 @@
   const spatialSources = $derived.by(() => {
     void stage?.status;
     void stage?.sceneId;
+    void stage?.soundRevision;
     return stage?.soundSpatialSources?.() ?? [];
   });
   const strips = $derived(mixStrips(soundData(), order, { inside, scene: soundScene() ?? null, spatial: spatialSources }));

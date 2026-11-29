@@ -57,10 +57,11 @@ function signalAt(sound: SoundData, port: SoundPort): string | undefined {
 }
 
 /**
- * The buses a spatial source reaches first: from each source along its audio wires, through effects and group borders,
- * stopping at the first bus on each path (a bus receives a finished stereo image; the buses after it do not "carry" it).
+ * The buses each spatial source reaches first (#474: the map colours a source by its bus): from each source along its
+ * audio wires, through effects and group borders, stopping at the first bus on each path (a bus receives a finished
+ * stereo image; the buses after it do not "carry" it). A source that reaches no bus maps to an empty set.
  */
-export function spatialBuses(sound: SoundData, sources: Iterable<string>): Set<string> {
+export function spatialSourceBuses(sound: SoundData, sources: Iterable<string>): Map<string, Set<string>> {
   const next = new Map<string, string[]>();
   for (const link of sound.links) {
     if ("event" in link.from) continue;
@@ -68,8 +69,9 @@ export function spatialBuses(sound: SoundData, sources: Iterable<string>): Set<s
     if (!from || !to || signalAt(sound, to) !== "audio") continue;
     next.set(from.at, [...next.get(from.at) ?? [], to.at]);
   }
-  const reached = new Set<string>();
+  const buses = new Map<string, Set<string>>();
   for (const source of sources) {
+    const reached = new Set<string>();
     const queue = [source], seen = new Set(queue);
     while (queue.length) {
       for (const to of next.get(queue.shift()!) ?? []) {
@@ -79,8 +81,14 @@ export function spatialBuses(sound: SoundData, sources: Iterable<string>): Set<s
         else queue.push(to);
       }
     }
+    buses.set(source, reached);
   }
-  return reached;
+  return buses;
+}
+
+/** The buses any spatial source reaches first (`spatialSourceBuses`, merged): the strips with the 3D marker */
+export function spatialBuses(sound: SoundData, sources: Iterable<string>): Set<string> {
+  return new Set([...spatialSourceBuses(sound, sources).values()].flatMap(buses => [...buses]));
 }
 
 /**

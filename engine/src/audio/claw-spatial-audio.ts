@@ -12,6 +12,12 @@ export interface ClawSpatialAudio {
 
 const fadeSeconds = .05;
 const refDistance = .25;
+/**
+ * The distance model every spatial source renders with (the panners' settings below; #474 reads them for its rings): the
+ * inverse law, full level up to 25 cm, rolloff 1 – doubling the distance beyond it costs 6.02 dB (#427's measurement).
+ * Only the Claw proof changes them, per controller (`setDistance`).
+ */
+export const CLAW_DISTANCE_MODEL = { model: "inverse", refDistanceMetres: refDistance, rolloff: 1, fadeSeconds } as const;
 const warmups = new WeakMap<AudioContext, Promise<boolean>>();
 
 function hrtfLatency(sampleRate: number): number {

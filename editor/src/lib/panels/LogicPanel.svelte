@@ -166,6 +166,7 @@
   const spatialSources = $derived.by(() => {
     void stage?.status;
     void stage?.sceneId;
+    void stage?.soundRevision;
     return stage?.soundSpatialSources?.() ?? [];
   });
   const projected = $derived.by(() => { void soundPlugins.version; return project(logic, context); });
