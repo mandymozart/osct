@@ -4,6 +4,20 @@ Decisions and context that are not obvious from the code. Newest first.
 Add new entries at the top with a date. Tick `[x]` open items when resolved and note the
 outcome in the line (or move it into a dated decision block).
 
+## 2026-11-29 · #458 reconciled into the combined #373 candidate: one output mode for the experience
+
+- **One output mode** (orchestrator's call, 2026-11-29 – physically one listener and one output device): Headphones /
+  Speakers is the experience's one setting, not a Spatial Source's. #458's per-source `mode` is gone from the data
+  (folded-out of the unreleased 7.0; the API refuses it, a reader and the content build skip it). `SceneSound` holds the
+  mode (`outputMode()` / `setOutputMode()`, a host's own setting – the Claw proof – wins); every content renderer reads
+  it. #446 makes it editable and persistent on the Output face; until then it is Speakers per session.
+- The accepted #425–#427 renderer and sampler/graph adapter stay. #458 carried its own copy of the same adapter (sampler
+  tap, graph routes, renderer) minus #426's `setDistance` – no other DSP difference; its copy was dropped.
+- Open: the #427 PCM capture harness (`fixtures/sound-lab/measurement/capture.mjs`) no longer fits the combined graph
+  (its route check expects the native compressor as the last limiter; the combined Master runs #442's worklet limiter,
+  8d2d5f70, and #434's buses) – it stops at "Unexpected placed Claw / sampler route". Re-fit it before the
+  next PCM measurement.
+
 ## 2026-11-29 · The Mix is its own panel; a strip has its card's colour (#435 slice 4)
 
 - M2 changed (Tilman: *"i always considered the mixer its own panel."* / *"not a part of logic panel"*): the Mix is a

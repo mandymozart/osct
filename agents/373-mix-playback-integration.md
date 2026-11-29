@@ -174,3 +174,33 @@ Merged `origin/feature/459-sama-factory` at `e66fb74b` (contains #430 `e6d978c0`
 - Scripts: tsc clean, vitest 239/239 (30 files, `--maxWorkers=3`).
 - MCP (`npm ci` first): tsc clean, vitest 152/152.
 - MariaDB was not run here.
+
+### Round 5: #458 reconcile
+
+Branch `feature/458-spatial-reconcile` from `feature/435-full-mix` at `946078f8`. Merged `origin/feature/458-spatial-library` at `e717710e` as `44f0d3e8`; Logic card follow-up `9d0c7bb8`. The parked #458 worktree and branch were not touched.
+
+| Conflict | Resolution |
+| --- | --- |
+| `engine/src/audio/claw-spatial-audio.ts` (add/add), `spatial-audio.ts` (add/add) | The accepted #425–#427 renderer and types stay. #458's renderer is the same DSP (panners, HRTF warm-up and latency alignment, 50 ms crossfade, Width) without #426's `setDistance`, and its factory type lacks the dry-output argument. Nothing was taken. Added `CLAW_DISTANCE_MODEL` (inverse, 0.25 m, rolloff 1, 50 ms fade) as an export only. |
+| `engine/src/audio/sound.ts`, `sampler.ts`, `runtime.ts` (auto) | #458 carried its own copy of the #424 tap and graph route (with an `onSpatialError` fallback to the dry wire). Kept the accepted adapter (a renderer error throws, as accepted). |
+| `engine/src/audio/__tests__/sound.test.ts` | Kept ours: #458's two spatial-routing tests are already in the base verbatim. |
+| `engine/src/scene/scene-sound.ts` | Both routes. The host opt-in (`SceneSpatialAudio`, the Claw proof) wins for its address. Otherwise a sampler with a placed Spatial Source (`spatialSourceOf`) gets a controller with its Width and reads the source group's world pose and the camera on each tick. `spatialSources()` lists both, so the Mix's 3D marker and locked balance follow real content. |
+| `engine/src/scene/__tests__/scene-sound.test.ts` | Kept the base's mocked-lease tests. Rewrote #458's test on that mock: pose, Width retune without a rebuild, the one output mode, #474's relative pose and distance model. |
+| `shared/types/game-config.ts`, `content-schema.json`, `Editor.php`, `docs/content.md` | Schema stays **7.0** (see below). |
+| `agents/MEMORY.md`, `docs/CHANGELOG.md` | Both sides; #458's changelog line reworded for the one output mode. |
+
+**Output mode, decided:** one experience-wide mode (Headphones / Speakers) — physically one listener and one output device. The per-source `mode` is removed from #458's data, inside the unreleased 7.0 with no migration. The API refuses it (`spatialAudio.mode is not a setting`). The reader guard and the content build skip it, and the Inspector shows the mode read-only ("Speakers · the experience's"). `SceneSound.outputMode()` returns the host's setting, else its own, and `setOutputMode()` crossfades every content renderer. The inspection exposes `setSoundOutputMode` for #446's Output face, which owns persistence. Until #446, Speakers per stage session.
+
+**Schema:** #458's 6.11 (a group's `spatialAudio`) folded into 7.0 as `{ widthMetres? }` only. The 7.0 row and the `CONTENT_SCHEMA_VERSION` note are updated, and no 6.11 row is added. The lock was rewritten at 7.0 (`31ca1faf…`), as slices 3–4 did. `Editor::CONTENT_SCHEMA` stays 7.0, and there are new API cases for a per-source mode, a negative Width and a non-group. Plugin API 4.5 (#458's `onSpatialTap` documentation, already in the accepted runtime) and the stubs were regenerated.
+
+**For #474 (read-only, nothing drawn):** `inspect().soundSpatialPoses()` / `Stage.soundSpatialPoses()` return each source's address, `origin` (content / host), Width, and its pose relative to the listener (position in listener space, distance, bearing; null while not found). `soundSpatialDistanceModel()` returns the renderer's constants, and the editor's `spatialSourceBuses(sound, sources)` gives source → first buses. `spatialBuses` is built on it.
+
+**Editor fix found by the browser run:** a Logic card that becomes spatial after projection never drew its 3D marker, because the box keeps the mutated card object. Changed cards are new objects now. `Stage.soundRevision` moves on every tree override, so the Mix and Logic read the spatial sources again after Library → Place.
+
+**Checks** (logs in `%LOCALAPPDATA%/osct-workflow/458-reconcile/final-*.log`):
+- PHP API, SQLite: 1070 ok, all passed. `factory-install.py` 8/8, `factory-protection.py` 8/8.
+- Editor: check 0 errors / 0 warnings, vitest 1351/1351 (160 files), `plugin-api --check` up to date.
+- Reader: fixture build, tsc clean, vitest 1437/1437 (151 files).
+- Scripts: tsc clean, vitest 239/239 (30 files, `--maxWorkers=3`). MCP: tsc clean, vitest 152/152.
+- The #427 PCM harness was rerun and stopped before capture: `capture.mjs` asserts the pre-#434/#442 route ("Unexpected placed Claw / sampler route"). Because the renderer and adapter are byte-identical to the base, the accepted numbers still describe this DSP. The combined graph needs a re-fitted harness before a new PCM measurement. Focused spatial engine tests passed (34).
+- Browser run (temp SQLite, random API port, editor 5194, headless Edge 9399): the sampler wired into bus Claw. Before Place there was no 3D. Library → Nodes → Spatial Audio → Place added the group, and the draft saved `{"widthMetres":0.2}`. The Inspector showed Width 0.2 m and "Speakers · the experience's". The Claw strip showed 3D with the balance locked, Room did not, and the sampler card showed 3D. Firing the sampler read a 0.25 peak on Master (non-silent), with 0 page exceptions. Shots are in `%TEMP%/osct-shots/458-reconcile/`.
