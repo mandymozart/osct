@@ -43,10 +43,11 @@ final class LibraryClosure
         $this->edges[$path] = $key;
         if (!isset($this->documents[$key])) {
             try {
-                // Factory documents arrive with #459; until then a factory pin has no verified source and is refused
+                // A factory pin resolves from the installed, digest-checked receipts (#459) and is frozen like a project one.
+                // Its bytes stay out of the export's transfer: an importing experience resolves it from its own factory install.
                 $doc = $ref->kind === 'project'
                     ? Assets::libraryDocument($this->experience, $ref->id, $kind, $revision)
-                    : (method_exists(FactoryDocuments::class, 'resolve') ? FactoryDocuments::resolve($this->experience, $ref->bundle, $ref->item, $revision) : null);
+                    : FactoryDocuments::resolve($this->experience, (string) $ref->bundle, (string) $ref->item, $revision);
             } catch (ApiError $error) {
                 self::fail($path, "missing or unverifiable $kind $key: " . $error->getMessage());
             }
@@ -226,9 +227,8 @@ final class LibraryClosure
         $bindings = [];
         $roots = [];
         $types = [];
-        $originals = method_exists(FactoryPlugins::class, 'verifiedOriginals')
-            ? FactoryPlugins::verifiedOriginals($this->experience, Db::run('SELECT * FROM plugins WHERE experience_id = :experience',
-                ['experience' => $this->experience])->fetchAll()) : [];
+        $originals = FactoryPlugins::verifiedOriginals($this->experience, Db::run('SELECT * FROM plugins WHERE experience_id = :experience',
+            ['experience' => $this->experience])->fetchAll());
         foreach ($this->modules as $module) $types[$module->module] = true;
         foreach ($sources as $source) {
             $id = $source['id'];

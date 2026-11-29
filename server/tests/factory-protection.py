@@ -348,5 +348,96 @@ class ProtectionTest(fixture.FactoryFixture):
         self.call("POST",f"one/changes/{removed}/revert",{"apply":True})
         self.assertEqual(self.call("GET",f"one/plugins/{project}")["plugin"]["lineage"],lineage)
 
+    def content(self, path):
+        url=self.base.split("/api/")[0]+"/api/content/"+path
+        try:
+            with urllib.request.urlopen(url,timeout=5) as reply: return reply.status,reply.read()
+        except urllib.error.HTTPError as exc: return exc.status,exc.read()
+
+    def factory_scene(self, revision=1, rule_item="sama-chime"):
+        """The sama instrument placed once at `root`, with the Chime preset selected and recalled by a rule (#459 with #432)."""
+        instrument=self.call("GET","one/factory/osct/documents/sama-instrument?version=1")
+        definition=instrument["definition"]
+        sound=copy.deepcopy(definition["graph"])
+        pin=lambda item:{"ref":{"kind":"factory","bundle":"osct","item":item},"version":1}
+        chime=self.call("GET","one/factory/osct/documents/sama-chime?version=1")
+        sound["compounds"]["root"]["instrument"]={"id":"factory:osct:sama-instrument","ref":instrument["ref"],"revision":revision,
+            "sha256":instrument["sha256"],"name":definition["name"],"output":definition["output"],
+            "controls":{key:{"label":c["label"],"default":c["spec"]["default"]} for key,c in definition["controls"].items()},
+            "preset":pin("sama-chime")}
+        sound["presets"]=[{**pin("sama-chime"),"definition":chime["definition"]}]
+        return {"rules":[{"on":"switchPreset","do":{"@preset":{"at":"root","preset":pin(rule_item)}}}],"sound":sound}
+
+    def test_factory_pins_publish_frozen_and_missing_refused(self):
+        self.manifest.write_bytes(self.product_manifest)
+        self.worker(update=True)
+        scene={"id":"stage","label":"Stage","surfaces":[{"id":"wall","widthMm":460,"heightMm":320,"place":dict.fromkeys(["x","y","z","rx","ry","rz"],0)}],"logic":{"rules":[]}}
+        self.db.execute("UPDATE experiences SET title='one',experience_json=?,initial_scene='stage',content_schema='6.14' WHERE id='one'",(json.dumps({"id":"one","title":"one"}),))
+        self.db.execute("INSERT INTO scenes(experience_id,id,position,label,data_json) VALUES('one','stage',0,'Stage',?)",(json.dumps(scene),))
+        self.db.commit()
+        # A missing factory item is refused with its referring path, before anything is staged. Saving already refuses an
+        # unknown rule preset, so that draft is written underneath the API (an install that lost the item).
+        self.assertEqual(self.call("PUT","one/scenes/stage",{"logic":self.factory_scene(rule_item="sama-gone")},status=400)["error"]["code"],"invalid-preset")
+        for logic,path in ((self.factory_scene(revision=2),"scenes.0.logic.sound.compounds.root.instrument"),
+                           (self.factory_scene(rule_item="sama-gone"),"scenes.0.logic.rules[0].do.@preset")):
+            self.db.execute("UPDATE scenes SET data_json=? WHERE experience_id='one' AND id='stage'",(json.dumps({**scene,"logic":logic}),))
+            self.db.execute("UPDATE experiences SET closure_revision=closure_revision+1 WHERE id='one'")
+            self.db.commit()
+            refused=self.call("GET","one/publish/prepare",status=409)["error"]
+            self.assertEqual((refused["code"],refused["path"]),("invalid-library-closure",path),refused)
+        self.assertEqual(self.rows("experience_versions"),[])
+        self.call("PUT","one/scenes/stage",{"logic":self.factory_scene()})
+        prepared=self.call("GET","one/publish/prepare")
+        documents={(d["kind"],d["ref"]["item"]):sorted(d["paths"]) for d in prepared["closure"]["documents"]}
+        self.assertEqual(documents,{("instrument","sama-instrument"):["scenes.0.logic.sound.compounds.root.instrument"],
+            ("preset","sama-chime"):["scenes.0.logic.rules[0].do.@preset","scenes.0.logic.sound.compounds.root.instrument.preset"]})
+        owners={p["owner"]["item"] for p in prepared["closure"]["providers"].values()}
+        self.assertEqual(owners,{"sama-voice","sama-drive","sama-filter","sama-delay","sama-reverb","sama-lfo"})
+        self.assertTrue(all(p["owner"]["kind"]=="factory" for p in prepared["closure"]["providers"].values()))
+        # The editor's compiler (Node, the same transpilePlugin) builds the receipt's executables; digests match the factory receipts
+        plugins=[]
+        for source in prepared["sources"]:
+            saved=self.call("GET",f"one/plugins/{source['id']}")["plugin"]
+            plugins.append({"id":source["id"],"files":saved["files"],"api":"4.4","registrationRevision":saved["sourceRevision"]})
+        proof=self.root/"compile.json"
+        proof.write_text(json.dumps(dict(origin=self.base,plugins=plugins)),encoding="utf8")
+        run=subprocess.run(["node",str(fixture.API.parents[1]/"scripts/test/factory-reader-proof.mjs"),"compile",str(proof)],capture_output=True,text=True,timeout=120)
+        self.assertEqual(run.returncode,0,run.stderr[-2500:])
+        plugins=json.loads(proof.read_bytes())["plugins"]
+        for p in plugins: p.pop("files")
+        published=self.call("POST","one/publish",{"env":"local","plugins":plugins,"receipt":prepared["receipt"]})
+        status,raw=self.content(f"local/one/{published['build']}/game.config.json")
+        self.assertEqual(status,200,raw[:300])
+        config=json.loads(raw)
+        binding=config["scenes"][0]["logic"]["sound"]["compounds"]["root"]["instrument"]
+        chime=self.call("GET","one/factory/osct/documents/sama-chime?version=1")
+        self.assertEqual((binding["ref"],binding["sha256"]),({"kind":"factory","bundle":"osct","item":"sama-instrument"},
+                         self.call("GET","one/factory/osct/documents/sama-instrument")["sha256"]))
+        self.assertEqual(config["experience"]["logic"]["sound"]["presets"],
+                         [{"ref":{"kind":"factory","bundle":"osct","item":"sama-chime"},"version":1,"definition":chime["definition"]}])
+        self.assertNotIn("presets",config["scenes"][0]["logic"]["sound"])
+        voice=config["scenes"][0]["logic"]["sound"]["modules"]["voice"]
+        self.assertEqual(voice["providerRef"],{"kind":"factory","bundle":"osct","item":"sama-voice"})
+        # Reverse references: an update that retires the published, placed preset is refused, and its users are named
+        before=self.snapshot()
+        manifest=json.loads(self.product_manifest)
+        self.change_manifest(version="1.2.0",presets=[p for p in manifest["presets"] if p["id"]!="sama-chime"])
+        self.worker(update=True,expected=9)
+        self.assertEqual(self.snapshot(),before)
+        uses=self.references("sama-chime")
+        self.assertIn("scene/stage",uses)
+        self.assertTrue(any(u.startswith("edition/local/") for u in uses),uses)
+        # The frozen edition stays served as published
+        self.assertEqual(self.content(f"local/one/{published['build']}/game.config.json")[1],raw)
+
+    def references(self, item):
+        """FactoryDocuments::references, read through the disposable API copy."""
+        script=("spl_autoload_register(function ($c) {require getenv('FACTORY_TEST_SRC') . \"/$c.php\";});"
+                "echo json_encode(FactoryDocuments::references('one', FactoryPlugins::installedManifest('osct', '1.1.0'), $argv[1]));")
+        proc=subprocess.run(["php","-r",script,"--",item],capture_output=True,text=True,timeout=30,
+                            env={**os.environ,"OSCT_DB_SQLITE_PATH":str(self.path),"FACTORY_TEST_SRC":str(self.src)})
+        self.assertEqual(proc.returncode,0,proc.stderr+proc.stdout)
+        return json.loads(proc.stdout)
+
 
 if __name__=="__main__": unittest.main()

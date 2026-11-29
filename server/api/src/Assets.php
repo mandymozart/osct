@@ -216,7 +216,7 @@ final class Assets
             $definition = self::instrumentDocument($data);
         } else {
             $version = $_GET['instrumentVersion'] ?? null;
-            $definition = is_string($version) && preg_match('/^[1-9][0-9]{0,9}$/D', $version) && method_exists(FactoryDocuments::class, 'instrumentDefinition')
+            $definition = is_string($version) && preg_match('/^[1-9][0-9]{0,9}$/D', $version)
                 ? FactoryDocuments::instrumentDefinition($experienceId, $ref->bundle, $ref->item, (int) $version)
                 : null;
             if ($definition === null) throw new ApiError(400, 'invalid-preset', 'The factory instrument is not installed.');
