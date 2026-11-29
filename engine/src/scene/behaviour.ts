@@ -5,6 +5,7 @@ import {
 } from "../types/index";
 import { evaluateExpression, type Expr, exprMessage, isTruthy, parseExpression } from "@shared/text/expressions";
 import { navigateTo, noteBehaviour, runtimeApi, type PluginVars, variableInfo } from "./plugin-runtime";
+import type { SoundPresetRef } from "@shared/types/sound-presets";
 
 /**
  * Rules without code at runtime (grammar: `shared/types/behaviour.ts`): a node's `behaviour` component, a scene's and the
@@ -86,6 +87,7 @@ interface RuleHost {
   note(rule: number, on: string, actions: string): void;
   /** The events the host delivers itself (`run`) – never subscribed on the bus */
   own(event: string): boolean;
+  recallPreset?: (at: string, pin: SoundPresetRef | null) => void;
 }
 
 interface CompiledRule {
@@ -195,6 +197,10 @@ const ruleRunner = (host: RuleHost) => {
         if (!parseAddress(action.address)) return warn(`"${action.address}" is no address to go to (scene:<id>)`);
         navigateTo(action.address, host.label);
         return;
+      case "@preset":
+        if (!host.recallPreset) throw new Error("This rule does not own a sound graph.");
+        host.recallPreset(action.at, action.preset);
+        return;
     }
   };
 
@@ -225,13 +231,14 @@ const ruleRunner = (host: RuleHost) => {
     try {
       matched.forEach(({ rule, index }) => {
         host.note(index + 1, event, describeActions(rule.do));
-        rule.do.forEach(action => {
+        for (const action of rule.do) {
           try {
             act(action);
           } catch (error) {
             console.error(`[behaviour] ${host.label}: rule ${index + 1} (${event}) could not ${action.action}:`, error);
+            if (action.action === "@preset") break;
           }
-        });
+        }
       });
     } finally {
       depth--;
@@ -324,6 +331,7 @@ export interface LogicContext {
    * the entities it built; `missing` says why there is none (the target is not in the open scene, no node of that name)
    */
   node(targetId: string, name: string): NodeLookup;
+  recallPreset?: (at: string, pin: SoundPresetRef | null) => void;
 }
 
 export interface LogicInstance {
@@ -342,6 +350,7 @@ export const applyLogic = (rules: readonly BehaviourRule[], context: LogicContex
   const label = context.home === "scene" ? `scene ${context.sceneId ?? ""}`.trim() : "experience";
   const runner = ruleRunner({
     label,
+    recallPreset: context.recallPreset,
     api: runtimeApi(`logic:${label}`),
     node: address => {
       const at = parseAddress(address);

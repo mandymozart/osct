@@ -7,6 +7,7 @@ import { autosave } from "./autosave.svelte";
 import { noteBaseline } from "./baselines";
 import { content } from "./content.svelte";
 import type { LogicContent } from "#lib/logic/project.js";
+import { prunePresetCache } from "#lib/logic/preset-edit.js";
 
 /**
  * A scene's and the experience's **rules** and the experience's **variables** as the editor edits them (content schema 5.0,
@@ -87,9 +88,11 @@ class LogicEdit {
     noteBaseline(key, original ?? null);
     const current = this.drafts[id] ?? { canvas: original?.canvas, sound: original?.sound };
     const draft = { ...current, ...patch };
+    const parsedRules = draft.rules ?? logicRules(original);
+    if (draft.sound) draft.sound = prunePresetCache(draft.sound, parsedRules);
     this.drafts = { ...this.drafts, [id]: draft };
     const home = sceneId ? "scene" : "experience";
-    const [issue] = logicIssues(draft.rules ?? logicRules(original), home);
+    const [issue] = logicIssues(parsedRules, home);
     if (issue) return autosave.hold(key, `A rule of the ${home} is not complete yet – ${issue}`);
     const rules = draft.rules ? rulesData(draft.rules) : original?.rules ?? [];
     const logic = rules.length || draft.canvas || draft.sound
@@ -136,6 +139,10 @@ class LogicEdit {
 
   setExperience(rules: BehaviourRule[]): void {
     this.edit(undefined, { rules });
+  }
+
+  setRules(sceneId: string | undefined, rules: BehaviourRule[], sound?: SoundData): void {
+    this.edit(sceneId, { rules, ...(sound && { sound }) });
   }
 
   setCanvas(change: { doc: "scene"; scene: string; canvas: LogicCanvas | undefined } | { doc: "experience"; canvas: LogicCanvas | undefined }): void {

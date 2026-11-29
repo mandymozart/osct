@@ -47,7 +47,10 @@ final class Export
      * build, `data`) with its files.json and the Code tab's sources. It is an import body as it is: the editor's Import
      * (file) and `POST …/import` take it back (`configuration`, `files`, `assetsBase`, `sources`). The media are not in it –
      * the configuration names them by URL (the CDN's, the Library's), so the file is small and the import points at the same
-     * files. Rights: those of the draft.
+     * files. The draft's file also carries `library` (#432): the frozen closure of the saved draft – `receipt`, `revision`
+     * and each referenced instrument and preset revision once `{ kind, ref, version, sha256, name, text }` – which an import
+     * into a new experience recreates (`LibraryTransfer`). A published build is its edition as delivered: its presets are in
+     * its configuration, its instruments are placed – no `library`. Rights: those of the draft.
      */
     public static function file(string $experienceId): never
     {
@@ -55,8 +58,14 @@ final class Export
         Experiences::exists($experienceId);
         $asked = $_GET['build'] ?? null;
         $assetsBase = null;
+        $library = null;
         if ($asked === null || $asked === '') {
-            $version = ContentVersion::assemble($experienceId);
+            // One locked read (#432, amendment §3): the editable configuration and the frozen Library closure of the same
+            // revision – the documents' stored bytes as the receipt names them, never a later read of current sources
+            [$version, $library] = Db::transaction(static function () use ($experienceId): array {
+                $snapshot = LibraryPublication::snapshot($experienceId, Config::env());
+                return [ContentVersion::assemble($experienceId), LibraryTransfer::exported($snapshot)];
+            });
             [$build, $configuration, $files, $source] = [$version['build'], $version['configuration'], $version['files'], ['kind' => 'draft']];
         } else {
             $data = self::data($experienceId, is_string($asked) ? $asked : null, !is_string($asked));
@@ -83,6 +92,7 @@ final class Export
             'files' => $files,
         ];
         if ($assetsBase !== null) $answer['assetsBase'] = $assetsBase;
+        if ($library !== null) $answer['library'] = $library;
         $answer['sources'] = array_map(static fn(array $plugin): array => array_intersect_key($plugin, array_flip(['id','files','lineage'])), Plugins::sources($experienceId));
         header('Content-Disposition: attachment; filename="' . $experienceId . '-' . $build . '.osct.json"');
         Http::json(200, $answer);

@@ -223,6 +223,8 @@ final class Plugins
                     ['record' => $record, 'experience' => $experienceId, 'id' => $pluginId, 'updated' => $row['updated_at']]);
                 $row = self::row($experienceId, $pluginId);
                 if (self::revision($row) !== $revision || $row['sound_record_json'] !== $record) throw new ApiError(409, 'stale-sound-registration', 'The plugin changed during registration.');
+                // The recorded Interface is part of the generation's provider table (#432): a prepared publish must not activate over it
+                Db::run('UPDATE experiences SET closure_revision = closure_revision + 1 WHERE id = :id', ['id' => $experienceId]);
             }
             return $row;
         });

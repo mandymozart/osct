@@ -156,7 +156,7 @@ function validateConfiguration(raw: unknown, options: GuardOptions): void {
     ruleLists.push({ rules, path }) && rules.forEach((rule, i) => rule.do.forEach((action, j) => {
       const at = `${path}[${i}].do[${j}]`;
       if (action.action === "goto") gotos.push({ address: action.address, path: `${at}.goto` });
-      else if (named && action.action !== "set" && action.action !== "emit" && action.node) nodeAddresses.push({ address: action.node, path: at, scene });
+      else if (named && "node" in action && action.node) nodeAddresses.push({ address: action.node, path: at, scene });
     }));
 
   const entity = (value: unknown, path: string, depth = 0) => {

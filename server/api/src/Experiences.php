@@ -225,6 +225,13 @@ final class Experiences
         self::renamed($configuration, $body, $experienceId);
         $lineages = [];
         $sources = self::sourcesOf($body->sources ?? null, $lineages);
+        // #432: an export file's frozen Library closure is recreated in a new experience, every pin remapped to it; an
+        // existing destination keeps its own Library (its references must close there)
+        $transfer = null;
+        if (isset($body->library) && Db::value('SELECT id FROM experiences WHERE id = :id', ['id' => $experienceId]) === null) {
+            $transfer = LibraryTransfer::plan($body->library);
+            LibraryTransfer::remap($configuration, $transfer);
+        }
         $parts = self::parse($configuration, $sources !== [] || Plugins::hasSources($experienceId));
         self::experienceIdOf($configuration, $experienceId);
         FactoryPlugins::importPlan($experienceId, $parts, $sources, $lineages);
@@ -236,16 +243,24 @@ final class Experiences
         $imported = Editor::encode(['build' => $incoming['build'], 'hash' => $incoming['hash'], 'date' => $incoming['date'], 'appVersion' => $incoming['appVersion'],
             'schema' => $incoming['schema'], 'source' => $source, 'from' => $incoming['from'], 'at' => Editor::nowMs(), 'by' => $user['email'] ?? null]);
 
-        Db::transaction(function () use ($experienceId, $parts, $files, $assetsBase, $imported, $create, $sources, $lineages, $user) {
-            FactoryPlugins::lock($experienceId);
-            [$parts,$sources] = FactoryPlugins::importPlan($experienceId,$parts,$sources,$lineages);
-            if ($create) self::requireUnused($experienceId, true);
-            self::store($experienceId, $parts, $files, $assetsBase, $imported);
-            foreach ($sources as $pluginId => $files) {
-                Plugins::save($experienceId, (string) $pluginId, $files, $user);
-                if (isset($lineages[$pluginId])) FactoryPlugins::saveLineage($experienceId,$pluginId,$lineages[$pluginId]);
-            }
-        });
+        $written = [];
+        $problems = [];
+        try {
+            Db::transaction(function () use ($experienceId, $parts, $files, $assetsBase, $imported, $create, $sources, $lineages, $user, $transfer, &$written, &$problems) {
+                FactoryPlugins::lock($experienceId);
+                [$parts, $sources] = FactoryPlugins::importPlan($experienceId, $parts, $sources, $lineages);
+                if ($create || $transfer !== null) self::requireUnused($experienceId, true);
+                self::store($experienceId, $parts, $files, $assetsBase, $imported);
+                foreach ($sources as $pluginId => $files) {
+                    Plugins::save($experienceId, (string) $pluginId, $files, $user);
+                    if (isset($lineages[$pluginId])) FactoryPlugins::saveLineage($experienceId, $pluginId, $lineages[$pluginId]);
+                }
+                if ($transfer !== null) $problems = LibraryTransfer::import($experienceId, $transfer, $user, $written);
+            });
+        } catch (Throwable $error) {
+            Assets::removeFiles($written);
+            throw $error;
+        }
 
         $draft = ContentVersion::assemble($experienceId);
         Http::json(200, [
@@ -253,7 +268,7 @@ final class Experiences
             'counts' => self::partCounts($parts, $sources !== [] ? count($sources) : null),
             'draft' => ['build' => $draft['build'], 'hash' => $draft['hash']],
             'imported' => self::basedOn(Editor::decode($imported)),
-        ]);
+        ] + ($transfer !== null ? ['library' => ['assets' => count($transfer['assets']), 'ids' => (object) $transfer['ids'], 'problems' => $problems]] : []));
     }
 
     /** `rename` / `title` of an import or a preview (#348): the configuration becomes `$experienceId`'s, maybe under a new title */
@@ -967,6 +982,7 @@ final class Experiences
         // As putPasses: the experience's JSON read, changed and written back in one transaction, the row locked
         Db::transaction(static function () use ($experienceId, $logic, $user) {
             $row = self::experience($experienceId, true);
+            if ($logic !== null) Logic::checkDraftPresets($experienceId, $logic);
             $experience = Editor::decode($row['experience_json']);
             if ($logic === null) unset($experience->logic);
             else $experience->logic = $logic;
@@ -1290,10 +1306,21 @@ final class Experiences
         // The store must be reachable by name (env and id checked) before anything is assembled
         ContentStore::for($env, $experienceId);
 
-        $injected = self::injectedPlugins($experienceId, $body->plugins ?? null);
-        // Readers get no authoring data: the logic's canvas stays in the draft (#334)
-        $version = ContentVersion::assemble($experienceId, true);
+        $job = Db::transaction(static fn(): string => self::planPublication($experienceId, $env, (string) $user['id'], $note, $body));
+        PublishJob::answer(PublishJob::run($job));
+    }
+
+    private static function planPublication(string $experienceId, string $env, string $userId, ?string $note, stdClass $body): string
+    {
+        $snapshot = LibraryPublication::snapshot($experienceId, $env);
+        if ($snapshot['managed'] && !ContentStore::for($env, $experienceId)->isLocal()) {
+            throw new ApiError(409, 'edition-delivery-unavailable', 'This content environment must use the committed reader edition endpoint before publishing Library instruments.');
+        }
+        $injected = self::injectedPlugins($experienceId, $body->plugins ?? null, $snapshot['texts']);
+        LibraryPublication::bind($snapshot, $body->receipt ?? null, $injected);
+        $version = $snapshot['version'];
         if ($injected) $version = ContentVersion::withPlugins($version, array_map(static fn(array $plugin): stdClass => $plugin['declaration'], $injected));
+        elseif ($snapshot['managed']) $version = ContentVersion::rehash($version);
         // A component type no plugin can register would make the reader refuse the whole content: a plugin of the Code tab
         // reaches readers only when the publish carries it (`plugins`). What the compiled plugins register is known when
         // they recorded it (none declared: nothing) – else they may register anything; what a carried source registers
@@ -1347,8 +1374,8 @@ final class Experiences
         }
         $missing = array_values(array_diff(self::soundModuleTypes($version['configuration']), Editor::SOUND_MODULE_TYPES, $providers));
         if ($missing) throw new ApiError(409, 'unknown-sound-modules', 'No compiled plugin records the sound Interface for: ' . implode(', ', $missing) . '. Run the provider in the editor and include it in the publish.', ['soundModules' => $missing]);
-        // The writing is a job (#345, PublishJob): done within PUBLISH_STEP_SECONDS → 200 with the outcome, else 202 { job }
-        PublishJob::answer(PublishJob::start($experienceId, $env, (string) $user['id'], $note, $version, $injected));
+        return PublishJob::start($experienceId, $env, $userId, $note, $version, $injected,
+            $snapshot['managed'] ? $snapshot['receipt'] : null);
     }
 
     /**
@@ -1356,11 +1383,10 @@ final class Experiences
      * types the saved source registers, `Plugins::registers`) }. Null or absent = none.
      * @return array<string, array{declaration: stdClass, code: string, registers: array<string, array<int, string>>}>
      */
-    private static function injectedPlugins(string $experienceId, mixed $raw): array
+    private static function injectedPlugins(string $experienceId, mixed $raw, array $sources): array
     {
         if ($raw === null) return [];
         if (!is_array($raw)) throw new ApiError(400, 'invalid-plugins', 'plugins must be a list of { id, code, api, registered? }.');
-        $sources = Plugins::texts($experienceId);
         $injected = [];
         foreach ($raw as $i => $plugin) {
             $at = "plugins[$i]";
@@ -1905,7 +1931,8 @@ final class Experiences
 
     private static function touch(string $experienceId): void
     {
-        Db::run('UPDATE experiences SET updated_at = :now WHERE id = :id', ['now' => Db::now(), 'id' => $experienceId]);
+        Db::run('UPDATE experiences SET updated_at = :now, closure_revision = closure_revision + 1 WHERE id = :id',
+            ['now' => Db::now(), 'id' => $experienceId]);
     }
 
     /**
@@ -1923,6 +1950,8 @@ final class Experiences
         Db::run('INSERT INTO changes (id, experience_id, user_id, token_name, kind, ref, before_json, after_json, created_at, change_set, reverts, delivery_id) VALUES (:id, :experience, :user, :token, :kind, :ref, :before, :after, :at, :set, :reverts, :delivery)',
             ['id' => $id, 'experience' => $experienceId, 'user' => $user['id'], 'token' => Auth::token()['name'] ?? null, 'kind' => $kind, 'ref' => $ref,
              'before' => $before, 'after' => $after, 'at' => $last, 'set' => $set, 'reverts' => $reverts, 'delivery' => $delivery]);
+        // Every logged draft write is a new closure revision (#432): a publish prepared before it cannot activate after it
+        Db::run('UPDATE experiences SET closure_revision = closure_revision + 1 WHERE id = :id', ['id' => $experienceId]);
         return $id;
     }
 }

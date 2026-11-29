@@ -28,6 +28,7 @@ function accountsApi(seen: Seen) {
     if (path === "/user") return { json: { user: { ...USERS["tok-editor"], language: "en" }, token: AI_TOKEN } };
     if (path === "/editor/environments") return { json: { env: "local", environments: [{ env: "local", store: "server", publish: true, url: null, warning: null }] } };
     if (method === "POST" && path === "/editor/experiences/osct/publish") return { status: 403, json: { error: { code: "not-for-ai", message: "Publishing is not for an AI connection." } } };
+    if (method === "GET" && path === "/editor/experiences/osct/publish/prepare") return { status: 403, json: { error: { code: "not-for-ai", message: "Publishing is not for an AI connection." } } };
   }
   if (path === "/user") return token && USERS[token] ? { json: { user: { ...USERS[token], language: "en" } } } : { status: 401, json: { error: { code: "unauthorized", message: "Sign in." } } };
   if (method === "POST" && path === "/auth/request") return { status: 202, json: { requestId: "req-1", expiresAt: "later" } };

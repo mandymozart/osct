@@ -50,6 +50,7 @@
 import { CAMEL_CASE_NAME, isObject } from "../guards/primitives";
 import { exprMessage, expressionVariables, parseExpression, showValue } from "../text/expressions";
 import { addressProblem, GOTO_SCHEMES, NODE_SCHEMES } from "./address";
+import { isSoundPresetRef, soundPresetKey, type SoundPresetRef } from "./sound-presets";
 
 /** The component's type */
 export const BEHAVIOUR_TYPE = "behaviour";
@@ -59,7 +60,7 @@ export const BEHAVIOUR_NODE_EVENTS = ["found", "lost", "tap", "unlocked"] as con
 export type BehaviourNodeEvent = (typeof BEHAVIOUR_NODE_EVENTS)[number];
 
 /** What a rule can do (`goto` since schema 5.0) */
-export const BEHAVIOUR_ACTIONS = ["play", "pause", "stop", "show", "hide", "set", "emit", "goto"] as const;
+export const BEHAVIOUR_ACTIONS = ["play", "pause", "stop", "show", "hide", "set", "emit", "goto", "@preset"] as const;
 export type BehaviourVerb = (typeof BEHAVIOUR_ACTIONS)[number];
 
 /** The verbs that act on a node (a node's rules: the own node when its name is empty) – also the shorthands, a verb alone as a string */
@@ -93,7 +94,12 @@ export type BehaviourAction =
   | { action: "set"; name: string; value: string | null; scope?: BehaviourScope }
   | { action: "emit"; event: string }
   /** Schema 5.0: `scene:<id>` (`./address.ts`) – the host opens it (`ArSceneOptions.navigate`) */
-  | { action: "goto"; address: string };
+  | { action: "goto"; address: string }
+  | { action: "@preset"; at: string; preset: SoundPresetRef | null };
+
+const isPresetAction = (value: unknown): value is { at: string; preset: SoundPresetRef | null } =>
+  isObject(value) && Object.keys(value).length === 2 && typeof value.at === "string" && !!value.at.trim()
+  && (value.preset === null || isSoundPresetRef(value.preset));
 
 export interface BehaviourRule {
   on: string;
@@ -214,6 +220,9 @@ const actionProblems = (action: unknown, at: string, home: RuleHome): string[] =
       if (problem) problems.push(`${at}.goto: ${problem}`);
       break;
     }
+    case "@preset":
+      if (ownNode || !isPresetAction(value)) problems.push(`${at}.@preset: choose a placed instrument and a pinned preset or own values in a scene or experience rule`);
+      break;
   }
   return problems;
 };
@@ -255,6 +264,7 @@ const readAction = (raw: unknown): BehaviourAction[] => {
   }
   if ("emit" in raw && typeof raw.emit === "string") return [{ action: "emit", event: raw.emit }];
   if ("goto" in raw && typeof raw.goto === "string") return [{ action: "goto", address: raw.goto.trim() }];
+  if (isPresetAction(raw["@preset"])) return [{ action: "@preset", ...raw["@preset"] }];
   return [];
 };
 
@@ -289,6 +299,8 @@ const writeAction = (action: BehaviourAction): unknown => {
       return { emit: action.event };
     case "goto":
       return { goto: action.address };
+    case "@preset":
+      return { "@preset": { at: action.at, preset: action.preset } };
   }
 };
 
@@ -327,5 +339,6 @@ export const describeActions = (actions: readonly BehaviourAction[]): string =>
       case "set": return `set ${action.name} = ${action.value === null ? "unset" : action.value}${action.scope ? ` (${action.scope})` : ""}`;
       case "emit": return `emit ${action.event}`;
       case "goto": return `goto ${action.address}`;
+      case "@preset": return `@preset ${action.at} ${action.preset ? soundPresetKey(action.preset) : "own values"}`;
     }
   }).join(" · ");

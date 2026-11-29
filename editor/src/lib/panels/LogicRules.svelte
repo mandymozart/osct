@@ -6,8 +6,12 @@
   import { logicTypes, typeProblemsByRule, type LogicContent } from "#lib/logic/project.js";
   import Section from "#lib/components/Section.svelte";
   import type { Stage } from "#lib/stage/stage.svelte.js";
-  import BehaviourRules, { type NodeChoice } from "./BehaviourRules.svelte";
+  import BehaviourRules, { type InstrumentChoice, type NodeChoice } from "./BehaviourRules.svelte";
   import VariablesEditor from "./VariablesEditor.svelte";
+  import { presetLibrary } from "#lib/preset-library.svelte.js";
+  import { cachePreset } from "#lib/logic/preset-edit.js";
+  import { instrumentReference } from "@shared/types/sound";
+  import { libraryDocumentKey, soundPresetKey } from "@shared/types/sound-presets";
 
   /**
    * A scene's or the experience's **rules** in the Inspector (content schema 5.0, #334): the rule list of
@@ -23,6 +27,23 @@
   /** The draft's logic with the edits not saved yet */
   const logic = $derived<LogicContent>(logicEdit.withLogic({ scenes: content.scenes }));
   const rules = $derived(home === "scene" && sceneId ? logicEdit.sceneRules(sceneId) : logicEdit.experienceRules());
+  const docId = $derived(home === "scene" ? sceneId ?? undefined : undefined);
+  const graph = $derived(logicEdit.sound(docId));
+  const instrumentGroups = $derived(Object.entries(graph?.compounds ?? {}).flatMap(([at, group]) => group.instrument ? [[at, group.instrument] as const] : []));
+  const factoryBundles = $derived([...new Set(instrumentGroups.flatMap(([, instrument]) => instrument.ref?.kind === "factory" ? [instrument.ref.bundle] : []))].join(","));
+  $effect(() => {
+    const experience = content.experienceId;
+    if (!experience) return;
+    void presetLibrary.load(experience);
+    for (const bundle of factoryBundles.split(",").filter(Boolean)) void presetLibrary.load(experience, bundle);
+  });
+  const instruments = $derived(instrumentGroups.map(([at, instrument], index): InstrumentChoice => {
+    const ref = instrumentReference(instrument);
+    const docs = presetLibrary.documents(content.experienceId ?? "", ref);
+    const pinned = (graph?.presets ?? []).filter(doc => libraryDocumentKey(doc.definition.instrument) === libraryDocumentKey(ref));
+    const documents = new Map([...pinned, ...docs].map(doc => [soundPresetKey(doc), doc]));
+    return { at, label: `${instrument.name} · placement ${index + 1}`, documents: [...documents.values()] };
+  }));
   const types = $derived(logicTypes(logic));
   const trees = $derived(content.scenes.flatMap(s => s.targets.flatMap(t => (t.entity ? [t.entity] : []))));
   const allRules = $derived([...(logic.rules ?? []), ...logic.scenes.flatMap(s => s.rules ?? [])]);
@@ -44,14 +65,23 @@
   const problems = $derived(typeProblemsByRule(rules, types));
   /** What is not complete yet (an event, a node or a scene not picked): listed, and the save waits */
   const issues = $derived(logicIssues(rules, home));
-  const change = (next: typeof rules) => (home === "scene" && sceneId ? logicEdit.setScene(sceneId, next) : logicEdit.setExperience(next));
+  const change = (next: typeof rules) => {
+    let sound = graph;
+    if (sound) for (const rule of next) for (const action of rule.do) {
+      if (action.action !== "@preset" || !action.preset) continue;
+      const key = soundPresetKey(action.preset);
+      const document = instruments.find(item => item.at === action.at)?.documents.find(doc => soundPresetKey(doc) === key);
+      if (document) sound = cachePreset(sound, document);
+    }
+    logicEdit.setRules(docId, next, sound === graph ? undefined : sound);
+  };
 </script>
 
 <Section id="logic.{home}" label="rules" summary={rules.length ? String(rules.length) : "none"} open={rules.length > 0}
   help={home === "scene"
     ? "The scene's own rules: live while the scene is open. They listen to the stage's events (a scene event, or a core event like sceneChanged or targetFound), read variables in a condition and act on the scene's targets' nodes, set variables, emit events and go to another scene. Every edit saves itself."
     : "The experience's own rules: live for the whole session, across scene switches – they listen to the stage's events in every scene, act on a node of the open scene's targets, set variables, emit events and go to a scene. Every edit saves itself."}>
-  <BehaviourRules {rules} {home} {nodes} {scenes} {variables} {events} {types} uid="logic-{home}"
+  <BehaviourRules {rules} {home} {nodes} {scenes} {instruments} {variables} {events} {types} uid="logic-{home}"
     problemsOf={i => problems.filter(p => p.rule === i).map(p => p.message)} onchange={change} />
   {#if issues.length}
     <ul class="issues small danger" aria-label="Rule problems">{#each issues as issue (issue)}<li>{issue}</li>{/each}</ul>

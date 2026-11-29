@@ -3,8 +3,9 @@ import type { InstrumentDefinition } from "@shared/api/instruments";
 import { resolveSoundPort, soundModuleSpec } from "@shared/types/sound";
 import type { SoundCompound, SoundData, SoundInstrumentBinding, SoundLink, SoundPort } from "@shared/types/sound";
 import { soundSetting } from "./sound-face";
+import type { LibraryDocumentRef } from "@shared/types/sound-presets";
 
-export type InstrumentRef = { id: string; version: number; sha256?: string | null; ref?: SoundInstrumentBinding["ref"] };
+export type InstrumentRef = { id: string; version: number; sha256?: string | null; ref?: LibraryDocumentRef };
 const entries = <T>(record?: Record<string, T>) => Object.entries(record ?? {});
 const copy = <T>(value: T): T => JSON.parse(JSON.stringify(value));
 const portKey = (port: SoundPort) => JSON.stringify([port.at, port.item]);
@@ -162,6 +163,7 @@ export function setInstrumentValue(sound: SoundData, at: string, id: string, val
   const end = control && resolveSoundPort({ at, item: id }, sound.compounds);
   const module = end && sound.modules[end.at];
   if (!instrument || !group || !control || !end || !module) return;
+  if (instrument.preset) return;
   const spec = soundModuleSpec(module.module)?.interface[end.item];
   if (value !== null && (!spec || !Number.isFinite(value) || value < (spec.min ?? 0) || value > (spec.max ?? 1)
     || spec.integer && !Number.isInteger(value))) return;
