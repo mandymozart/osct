@@ -15,7 +15,7 @@ declare(strict_types=1);
 final class Logic
 {
     /** shared/types/behaviour.ts `BEHAVIOUR_ACTIONS` */
-    public const ACTIONS = ['play', 'pause', 'stop', 'show', 'hide', 'set', 'emit', 'goto', 'preset'];
+    public const ACTIONS = ['play', 'pause', 'stop', 'show', 'hide', 'set', 'emit', 'goto', '@preset'];
     /** `BEHAVIOUR_NODE_ACTIONS`: the verbs that act on a node */
     public const NODE_ACTIONS = ['play', 'pause', 'stop', 'show', 'hide'];
     /** `BEHAVIOUR_NODE_EVENTS`: a node's own events – a node's rules only */
@@ -90,7 +90,8 @@ final class Logic
         }
         foreach ($logic->rules as $rule) {
             foreach (is_array($rule->do) ? $rule->do : [$rule->do] as $action) {
-                if (isset($action->preset)) $check($action->preset->at, $action->preset->preset);
+                $recall = is_object($action) ? ($action->{'@preset'} ?? null) : null;
+                if ($recall instanceof stdClass) $check($recall->at, $recall->preset);
             }
         }
     }
@@ -280,7 +281,7 @@ final class Logic
         if (count($verbs) !== 1) $fail("$at: an action has one of " . implode(', ', self::ACTIONS) . '.');
         $verb = $verbs[0];
         $value = $action->$verb;
-        if ($verb === 'preset') {
+        if ($verb === '@preset') {
             if ($own || count(get_object_vars($action)) !== 1 || !$value instanceof stdClass ||
                 count(get_object_vars($value)) !== 2 || !is_string($value->at ?? null) || trim($value->at) === '' ||
                 !property_exists($value, 'preset') || ($value->preset !== null && !self::presetRef($value->preset))) {

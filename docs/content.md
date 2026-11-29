@@ -1163,6 +1163,7 @@ current schema (a test checks that it matches `CONTENT_SCHEMA_VERSION`, so a new
 | 6.10 | 6.28.0 | local | A sound plugin can declare a read-only sample waveform bound to its audio source, controls and playback readings (#410). | Earlier editors skip the display. Its source, controls and playback continue to work. |
 | 6.12 | next | local | A sound compound can carry its Library instrument ID, pinned definition revision, stable exposed controls and placement values (#430). | Earlier readers use the materialized compound, modules and links. |
 | 6.13 | next | local | Library instrument placements can recall pinned presets with the picker, an `@preset` control link and a scoped `preset` rule action (#431). | Tokyo ships the selector inlet and rule verb together. Existing placements retain their materialized settings and own values. |
+| 6.14 | next | local | The scoped rule action is written `{ "@preset": { at, preset } }`, as the preset contract on #431 names it (#431). | A 6.13 reader skips the unknown verb; an older reader never knew either spelling. |
 
 Several schema bumps may share one app version. Each bump gets its own row when it merges, and a rebase that meets
 another bump takes the next free number. *released* = on production (`main`), *in develop* = on staging only.

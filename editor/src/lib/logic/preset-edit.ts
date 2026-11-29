@@ -21,7 +21,7 @@ export function prunePresetCache(sound: SoundData, rules: readonly BehaviourRule
     group.instrument?.presetChoices?.forEach(keep);
   }
   for (const rule of rules) for (const action of rule.do) {
-    if (action.action === "preset") keep(action.preset);
+    if (action.action === "@preset") keep(action.preset);
   }
   const presets = sound.presets.filter(document => needed.has(soundPresetKey(document)));
   return presets.length === sound.presets.length ? sound : { ...sound, presets };

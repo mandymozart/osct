@@ -197,7 +197,7 @@ const ruleRunner = (host: RuleHost) => {
         if (!parseAddress(action.address)) return warn(`"${action.address}" is no address to go to (scene:<id>)`);
         navigateTo(action.address, host.label);
         return;
-      case "preset":
+      case "@preset":
         if (!host.recallPreset) throw new Error("This rule does not own a sound graph.");
         host.recallPreset(action.at, action.preset);
         return;
@@ -236,7 +236,7 @@ const ruleRunner = (host: RuleHost) => {
             act(action);
           } catch (error) {
             console.error(`[behaviour] ${host.label}: rule ${index + 1} (${event}) could not ${action.action}:`, error);
-            if (action.action === "preset") break;
+            if (action.action === "@preset") break;
           }
         }
       });

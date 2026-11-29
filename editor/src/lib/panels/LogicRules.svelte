@@ -68,7 +68,7 @@
   const change = (next: typeof rules) => {
     let sound = graph;
     if (sound) for (const rule of next) for (const action of rule.do) {
-      if (action.action !== "preset" || !action.preset) continue;
+      if (action.action !== "@preset" || !action.preset) continue;
       const key = soundPresetKey(action.preset);
       const document = instruments.find(item => item.at === action.at)?.documents.find(doc => soundPresetKey(doc) === key);
       if (document) sound = cachePreset(sound, document);

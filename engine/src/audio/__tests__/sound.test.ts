@@ -80,7 +80,7 @@ describe("sound graph", () => {
     const read = () => ["pitch", "pan", "length"].map(item => sound.read("first", item));
     const rules = readRules(rulesData([a, b, a, foreign, missing, null].map(next => ({
       on: "selectSoundPreset", when: null, do: [
-        { action: "preset", at: "instrumentOne", preset: next && pin(next) },
+        { action: "@preset", at: "instrumentOne", preset: next && pin(next) },
         { action: "emit", event: "selectedSoundPreset" },
       ],
     }))));

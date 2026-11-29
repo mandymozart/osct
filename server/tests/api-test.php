@@ -1322,10 +1322,10 @@ try {
     $selected['sound']['compounds']['root']['instrument']['preset'] = $pinA;
     $selected['sound']['compounds']['root']['instrument']['presetChoices'] = [$pinA, $pinB];
     $selected['sound']['modules']['voice']['values']['pitch'] = 12;
-    $selected['rules'] = [['on' => 'switchPreset', 'do' => ['preset' => ['at' => 'root', 'preset' => $pinB]]]];
+    $selected['rules'] = [['on' => 'switchPreset', 'do' => ['@preset' => ['at' => 'root', 'preset' => $pinB]]]];
     [$status] = call($api, 'PUT', "$soundPath/scenes/s1", ['logic' => $selected], $editor);
     $missingSelection = $selected;
-    $missingSelection['rules'][0]['do']['preset']['preset']['version'] = 2;
+    $missingSelection['rules'][0]['do']['@preset']['preset']['version'] = 2;
     [$rejected, $error] = call($api, 'PUT', "$soundPath/scenes/s1", ['logic' => $missingSelection], $editor);
     [, $draftVersion] = call($api, 'GET', "$soundPath/draft/latest.json", null, $editor);
     [, $reopenedDraft] = call($api, 'GET', "$soundPath/draft/{$draftVersion['build']}/game.config.json", null, $editor);
