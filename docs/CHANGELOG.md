@@ -8,6 +8,12 @@ Sections per version: *Added*, *Changed*, *Fixed*, *Removed* (only those that ap
 1.1.2 are in the git history.
 
 
+## 6.26.1 – 2026-11-29
+
+### Fixed
+- **The content reference page names schema 6.5** (`/docs/api/content/`): it was not regenerated with 6.26.0, which
+  kept the Checks red on `develop`.
+
 ## 6.26.0 – 2026-11-29
 
 ### Fixed

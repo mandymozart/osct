@@ -1,6 +1,6 @@
 {
   "name": "osct-book-game",
-  "version": "6.26.0",
+  "version": "6.26.1",
   "engines": {
     "node": ">=22.12"
   },
