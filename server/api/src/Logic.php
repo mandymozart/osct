@@ -46,6 +46,56 @@ final class Logic
         return $pin instanceof stdClass && self::documentRef($pin->ref ?? null) && is_int($pin->version ?? null) && $pin->version > 0;
     }
 
+    private static function presetKey(stdClass $pin): string
+    {
+        $ref = $pin->ref;
+        $id = $ref->kind === 'project' ? "project:$ref->id" : "factory:$ref->bundle:$ref->item";
+        return "$id@$pin->version";
+    }
+
+    /** Check the authored projection against pinned project bytes while the experience is locked. */
+    public static function checkDraftPresets(string $experienceId, stdClass $logic): void
+    {
+        $graph = $logic->sound ?? null;
+        $groups = $graph->compounds ?? new stdClass();
+        $known = [];
+        foreach ($graph->presets ?? [] as $doc) {
+            $key = self::presetKey($doc);
+            if ($doc->ref->kind === 'project') {
+                $source = Assets::readPreset($experienceId, $doc->ref->id, $doc->version);
+                if ($source['definition'] != $doc->definition) {
+                    throw new ApiError(409, 'preset-digest-conflict', "Preset $key differs from its Library revision.");
+                }
+            }
+            $known[$key] = $doc->definition;
+        }
+        $check = static function (string $at, ?stdClass $pin) use ($groups, $known): void {
+            $binding = $groups->$at->instrument ?? null;
+            if ($binding === null) throw new ApiError(400, 'invalid-preset', "$at is not a placed Library instrument in this graph.");
+            if ($pin === null) return;
+            $key = self::presetKey($pin);
+            $preset = $known[$key] ?? null;
+            if ($preset === null) throw new ApiError(400, 'invalid-preset', "$at: missing preset $key.");
+            $instrument = $binding->ref ?? (object) ['kind' => 'project', 'id' => $binding->id];
+            if ($preset->instrument != $instrument) {
+                throw new ApiError(400, 'invalid-preset', "$at: preset $preset->name ($key) belongs to a different instrument.");
+            }
+        };
+        foreach ($groups as $at => $group) {
+            $binding = $group->instrument ?? null;
+            if (isset($binding->preset)) $check((string) $at, $binding->preset);
+            foreach ($binding->presetChoices ?? [] as $pin) {
+                if ($pin !== null) $check((string) $at, $pin);
+            }
+        }
+        foreach ($logic->rules as $rule) {
+            foreach (is_array($rule->do) ? $rule->do : [$rule->do] as $action) {
+                $recall = is_object($action) ? ($action->{'@preset'} ?? null) : null;
+                if ($recall instanceof stdClass) $check($recall->at, $recall->preset);
+            }
+        }
+    }
+
     public static function checkPresetDocument(mixed $doc, string $path, string $code): void
     {
         if (!$doc instanceof stdClass || count(get_object_vars($doc)) !== 3 ||
@@ -89,9 +139,7 @@ final class Logic
             $seen = [];
             foreach ($value->presets as $i => $document) {
                 if (!self::presetRef($document)) $fail("$path.presets[$i]: expected a preset identity and version.");
-                $ref = $document->ref;
-                $id = $ref->kind === 'project' ? "project:$ref->id" : "factory:$ref->bundle:$ref->item";
-                $key = "$id@$document->version";
+                $key = self::presetKey($document);
                 if (isset($seen[$key])) $fail("$path.presets[$i]: duplicate preset $key.");
                 $seen[$key] = true;
                 self::checkPresetDocument($document->definition ?? null, "$path.presets[$i].definition", $code);
@@ -166,6 +214,7 @@ final class Logic
                 }
             }
         }
+        $selectors = [];
         foreach ($value->links as $i => $link) {
             $at = "{$path}.links[$i]";
             $from = $link->from ?? null;
@@ -173,6 +222,13 @@ final class Logic
                 (!property_exists($from, 'at') || $text($from->at));
             if (!$link instanceof stdClass || (!$port($from) && !$event) || !$port($link->to ?? null)) {
                 $fail("$at must have a source port or event and a destination port.");
+            }
+            if ($link->to->item === '@preset') {
+                $placed = $link->to->at;
+                if ($event || !isset($value->compounds->$placed->instrument) || isset($selectors[$placed])) {
+                    $fail("$at: @preset requires one control link to a placed Library instrument.");
+                }
+                $selectors[$placed] = true;
             }
             if (property_exists($link, 'range') && (!is_array($link->range) || count($link->range) !== 2 ||
                 count(array_filter($link->range, static fn($v) => is_int($v) || is_float($v))) !== 2)) {

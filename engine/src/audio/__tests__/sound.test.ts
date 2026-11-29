@@ -1,6 +1,11 @@
 import { installPlugin, uninstallPlugin } from "../../scene/plugins";
 import { describe, expect, it, vi } from "vitest";
-import type { SoundModuleData } from "@shared/types/sound";
+import type { SoundData, SoundModuleData } from "@shared/types/sound";
+import type { LibraryDocumentRef, SoundPresetDocument, SoundPresetRef } from "@shared/types/sound-presets";
+import { rulesData, readRules } from "@shared/types/behaviour";
+import { selectSoundPreset } from "@shared/types/resolve-sound-preset";
+import { applyLogic, runRuleByHand } from "../../scene/behaviour";
+import { runtimeApi } from "../../scene/plugin-runtime";
 import { controlMapping } from "../control-mapping";
 import { applySound, inletValue, lfoWave } from "../sound";
 
@@ -29,6 +34,80 @@ function mockAudio() {
 }
 
 describe("sound graph", () => {
+  it("recalls sparse presets by picker, control slot and rule with one placement's isolated own values", () => {
+    const instrument = { kind: "project", id: "sampler" } as const;
+    const doc = (id: string, values: Record<string, number>, target: LibraryDocumentRef = instrument): SoundPresetDocument =>
+      ({ ref: { kind: "project", id }, version: 1, definition: { name: id, instrument: target, values } });
+    const a = doc("A", { pitch: 12, pan: .6 });
+    const b = doc("B", { length: .3 });
+    const foreign = doc("Foreign", { pitch: 24 }, { kind: "project", id: "different" });
+    const missing = { ref: { kind: "project", id: "A" }, version: 2 } as const;
+    const pin = ({ ref, version }: SoundPresetRef): SoundPresetRef => ({ ref, version });
+    const group = (at: string, pitch: number) => ({
+      members: [at], interface: {
+        out: { at, item: "out" }, pitch: { at, item: "pitch" }, pan: { at, item: "pan" }, length: { at, item: "length" },
+      },
+      instrument: { id: instrument.id, revision: 1, name: "Sampler", output: "out",
+        controls: { pitch: { label: "Pitch", default: -8 }, pan: { label: "Pan", default: 0 }, length: { label: "Length", default: .7 } },
+        values: { pitch }, presetChoices: [pin(a), pin(b), pin(foreign), pin(missing)], },
+    });
+    const data: SoundData = {
+      modules: {
+        first: { module: "sampler", values: { pitch: 3, pan: 0, length: .7 } },
+        second: { module: "sampler", values: { pitch: 17, pan: 0, length: .7 } },
+        choose: { module: "macro" },
+      },
+      compounds: { instrumentOne: group("first", 3), instrumentTwo: group("second", 17) },
+      presets: [a, b, foreign],
+      links: [{ from: { at: "choose", item: "out" }, to: { at: "instrumentOne", item: "@preset" }, range: [0, 4] }],
+    };
+    const chosen = [a, b, a, null].reduce<SoundData>((sound, next, index) => {
+      const result = selectSoundPreset(sound, "instrumentOne", next && pin(next)).sound;
+      expect(result.modules.first.values).toEqual([
+        { pitch: 12, pan: .6, length: .7 }, { pitch: -8, pan: 0, length: .3 },
+        { pitch: 12, pan: .6, length: .7 }, { pitch: 3, pan: 0, length: .7 },
+      ][index]);
+      expect(result.compounds?.instrumentOne.instrument?.values).toEqual({ pitch: 3 });
+      expect(result.modules.second).toBe(data.modules.second);
+      return result;
+    }, data);
+    const drift = doc("Saved before the edit", { pitch: 42, removedControl: .3, length: .4 });
+    const afterEdit = selectSoundPreset({ ...data, presets: [drift] }, "instrumentOne", pin(drift));
+    expect(afterEdit.sound.modules.first.values).toEqual({ pitch: -8, pan: 0, length: .4 });
+    expect(afterEdit.diagnostics.join(" ")).toMatch(/obsolete control removedControl.*incompatible value for Pitch \(pitch\)/);
+    const errors: string[] = [];
+    const sound = applySound(JSON.parse(JSON.stringify(chosen)), { ...mockAudio(), presetDiagnostic: message => errors.push(message) });
+    const read = () => ["pitch", "pan", "length"].map(item => sound.read("first", item));
+    const rules = readRules(rulesData([a, b, a, foreign, missing, null].map(next => ({
+      on: "selectSoundPreset", when: null, do: [
+        { action: "@preset", at: "instrumentOne", preset: next && pin(next) },
+        { action: "emit", event: "selectedSoundPreset" },
+      ],
+    }))));
+    const logic = applyLogic(rules, { home: "experience", node: () => ({ missing: "unused" }), recallPreset: sound.recallPreset });
+    const heard: Array<Array<number | undefined>> = [];
+    const stop = runtimeApi("test").events.on("selectedSoundPreset", () => heard.push(read()));
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      for (const [slot, expected] of [[.25, [12, .6, .7]], [.5, [-8, 0, .3]], [.25, [12, .6, .7]],
+        [.75, [12, .6, .7]], [1, [12, .6, .7]], [0, [3, 0, .7]]] as const) {
+        sound.tune("choose", { value: slot });
+        sound.tick(.01);
+        sound.tick(.01);
+        expect(read()).toEqual(expected);
+        expect(sound.read("second", "pitch")).toBe(17);
+      }
+      expect(errors.join(" ")).toMatch(/different instrument.*missing preset/);
+      for (let i = 0; i < rules.length; i++) runRuleByHand({ home: "experience" }, i);
+      expect(heard).toEqual([[12, .6, .7], [-8, 0, .3], [12, .6, .7], [3, 0, .7]]);
+      expect(sound.read("second", "pitch")).toBe(17);
+    } finally {
+      error.mockRestore();
+      stop();
+      logic.dispose();
+      sound.dispose();
+    }
+  });
   it("runs the installed book's oscillator and removes its factory on uninstall", () => {
     const render = () => {
       const graph = applySound({ modules: { osc: { module: "portableOsc" } }, links: [] }, mockAudio());

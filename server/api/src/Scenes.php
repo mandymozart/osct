@@ -263,6 +263,7 @@ final class Scenes
         $body = Editor::body();
         $apply = ($body->apply ?? false) === true;
         [$scene, $cleared] = Db::transaction(static function () use ($experienceId, $experience, $sceneId, $body, $user, $apply) {
+            if (isset($body->logic)) Experiences::experienceRow($experienceId, true);
             $row = Db::one('SELECT * FROM scenes WHERE experience_id = :experience AND id = :id' . Db::forUpdate(), ['experience' => $experienceId, 'id' => $sceneId]);
             if (!$row) throw new ApiError(404, 'not-found', 'No such scene.');
             $scene = Editor::decode($row['data_json']);
@@ -276,7 +277,10 @@ final class Scenes
             // The scene's rules (content schema 5.0, #334): null removes them; the canvas is stored with them (a publish leaves it out)
             if (property_exists($body, 'logic')) {
                 if ($body->logic === null) unset($scene->logic);
-                else $scene->logic = Logic::check($body->logic, 'scene', 'logic', 'invalid-scene');
+                else {
+                    $scene->logic = Logic::check($body->logic, 'scene', 'logic', 'invalid-scene');
+                    Logic::checkDraftPresets($experienceId, $scene->logic);
+                }
                 $touched = true;
             }
             if (!$touched) throw new ApiError(400, 'invalid-scene', 'Send { label }, { group }, { surfaces }, { passes } and / or { logic }.');

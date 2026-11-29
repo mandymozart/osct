@@ -1,4 +1,4 @@
-import { expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { flushSync, mount, unmount } from "svelte";
 import type { Node } from "@xyflow/svelte";
 import type { EntityData } from "@engine/types";
@@ -7,6 +7,7 @@ import type { LogicBoxData } from "../panels/LogicBox.svelte";
 import type { Stage } from "../stage/stage.svelte";
 import { content as fixture } from "../logic/__tests__/fixture";
 import { selection } from "../selection.svelte";
+import { library } from "../library.svelte";
 import LogicPanel from "../panels/LogicPanel.svelte";
 
 const location = new URL("http://localhost/editor/book/door/?logic=entity:door:door:0");
@@ -35,6 +36,10 @@ vi.mock("@xyflow/svelte", async original => ({
   ...await original<typeof import("@xyflow/svelte")>(), SvelteFlow: renderer, Panel: () => ({}),
   useSvelteFlow: () => ({ screenToFlowPosition: ({ x, y }: { x: number; y: number }) => ({ x: x - 64, y: y - 32 }) }),
 }));
+
+// The pane offers the experience's Library instruments: an already listed, empty Library keeps it off the network
+beforeEach(() => { library.experienceId = "book"; });
+afterEach(() => { library.experienceId = null; });
 
 it("clears a nested Logic pane, places a note there, and still follows deliberate workspace picks", async () => {
   const pane = () => renderer.mock.calls.at(-1)![1];

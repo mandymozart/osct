@@ -955,6 +955,7 @@ final class Experiences
         // As putPasses: the experience's JSON read, changed and written back in one transaction, the row locked
         Db::transaction(static function () use ($experienceId, $logic, $user) {
             $row = self::experience($experienceId, true);
+            if ($logic !== null) Logic::checkDraftPresets($experienceId, $logic);
             $experience = Editor::decode($row['experience_json']);
             if ($logic === null) unset($experience->logic);
             else $experience->logic = $logic;

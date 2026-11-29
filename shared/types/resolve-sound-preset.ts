@@ -16,7 +16,7 @@ export const validControlValue = (value: unknown, spec: InterfaceItem): value is
 export function resolveSoundPreset(
   sound: SoundData, at: string, pin: SoundPresetRef | null, documents: readonly SoundPresetDocument[] = sound.presets ?? [],
 ): ResolvedSoundPreset {
-  const binding = Object.hasOwn(sound.compounds ?? {}, at) && sound.compounds?.[at]?.instrument;
+  const binding = Object.prototype.hasOwnProperty.call(sound.compounds ?? {}, at) && sound.compounds?.[at]?.instrument;
   if (!binding) throw new Error(`${at}: expected a placed Library instrument.`);
   const document = pin && documents.find(doc => soundPresetKey(doc) === soundPresetKey(pin));
   if (pin && !document) throw new Error(`${at}: missing preset ${soundPresetKey(pin)}.`);
@@ -29,7 +29,7 @@ export function resolveSoundPreset(
   }
   const values = document ? document.definition.values : binding.values ?? {};
   const label = document ? `"${document.definition.name}" (${soundPresetKey(document)})` : "Own values";
-  const diagnostics = Object.keys(values).filter(id => !Object.hasOwn(binding.controls, id))
+  const diagnostics = Object.keys(values).filter(id => !Object.prototype.hasOwnProperty.call(binding.controls, id))
     .map(id => `${label}: obsolete control ${id}.`);
   const settings = Object.entries(binding.controls).map(([id, control]) => {
     const port = resolveSoundPort({ at, item: id }, sound.compounds);
@@ -38,7 +38,7 @@ export function resolveSoundPreset(
     if (!spec || !port || spec.signal !== "control" || spec.direction === "out" || !validControlValue(control.default, spec)) {
       throw new Error(`${at}: invalid default or port for ${control.label} (${id}).`);
     }
-    if (!Object.hasOwn(values, id)) return { port, value: control.default };
+    if (!Object.prototype.hasOwnProperty.call(values, id)) return { port, value: control.default };
     const value = values[id];
     if (validControlValue(value, spec)) return { port, value };
     diagnostics.push(`${label}: incompatible value for ${control.label} (${id}), using the default.`);

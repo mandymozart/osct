@@ -392,7 +392,7 @@ export function soundProblems(value: unknown, at: string, nodes?: SoundNodes): s
       problems.push(`${path}: expected { at, item }`);
       return;
     }
-    if (direction === "in" && end.item === PRESET_INLET && compounds && Object.hasOwn(compounds, end.at) && compounds[end.at].instrument) return presetInlet;
+    if (direction === "in" && end.item === PRESET_INLET && compounds && Object.prototype.hasOwnProperty.call(compounds, end.at) && compounds[end.at].instrument) return presetInlet;
     const flat = resolveSoundPort({at:end.at,item:end.item},compounds);
     if (!flat) { problems.push(`${path}: invalid compound port`); return; }
     const params = nodes?.parameters?.get(flat.at);

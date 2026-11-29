@@ -1297,6 +1297,41 @@ try {
     [, $reopenedDraft] = call($api, 'GET', "$soundPath/draft/{$draftVersion['build']}/game.config.json", null, $editor);
     check($status === 200 && ($reopenedDraft['scenes'][0]['logic']['sound']['compounds']['root']['instrument'] ?? null) === $placement,
         'save and reopen the Logic placement with the original revision and its own values');
+
+    // #431: named project files are stable Library documents, and only a placement's pin changes on recall.
+    $presetTarget = ['kind' => 'project', 'id' => $documentId];
+    $presetA = ['name' => 'Preset A', 'instrument' => $presetTarget, 'values' => ['pitch' => 12]];
+    $presetB = ['name' => 'Preset B', 'instrument' => $presetTarget, 'values' => new stdClass()];
+    $savePreset = static fn(array $doc) => upload($api, 'POST', "$soundPath/assets?instrumentVersion=1", json_encode($doc), $doc['name'] . '.preset', $editor, 'application/json');
+    [$statusA, $assetA] = $savePreset($presetA);
+    [$statusB, $assetB] = $savePreset($presetB);
+    [$duplicateStatus, $distinct] = $savePreset($presetA);
+    $idA = $assetA['asset']['id'];
+    $idB = $assetB['asset']['id'];
+    check($statusA === 201 && $statusB === 201 && $duplicateStatus === 201 && $idA !== $idB && $idA !== $distinct['asset']['id'], 'each Save as preset creates a distinct identity');
+    [$status, $a] = call($api, 'GET', "$soundPath/assets/$idA/preset?version=1", null, $editor);
+    [, $b] = call($api, 'GET', "$soundPath/assets/$idB/preset?version=1", null, $editor);
+    [, $catalog] = call($api, 'GET', "$soundPath/assets/presets", null, $editor);
+    check($status === 200 && $a['definition'] === $presetA && $a['sha256'] === $assetA['asset']['sha256']
+        && count($catalog['documents'] ?? []) === 3, 'get pinned preset revision and reopen the preset catalog');
+    $pinA = ['ref' => $a['ref'], 'version' => $a['version']];
+    $pinB = ['ref' => $b['ref'], 'version' => $b['version']];
+    $b['definition']['values'] = new stdClass();
+    $selected = $placed;
+    $selected['sound']['presets'] = [$a, $b];
+    $selected['sound']['compounds']['root']['instrument']['preset'] = $pinA;
+    $selected['sound']['compounds']['root']['instrument']['presetChoices'] = [$pinA, $pinB];
+    $selected['sound']['modules']['voice']['values']['pitch'] = 12;
+    $selected['rules'] = [['on' => 'switchPreset', 'do' => ['@preset' => ['at' => 'root', 'preset' => $pinB]]]];
+    [$status] = call($api, 'PUT', "$soundPath/scenes/s1", ['logic' => $selected], $editor);
+    $missingSelection = $selected;
+    $missingSelection['rules'][0]['do']['@preset']['preset']['version'] = 2;
+    [$rejected, $error] = call($api, 'PUT', "$soundPath/scenes/s1", ['logic' => $missingSelection], $editor);
+    [, $draftVersion] = call($api, 'GET', "$soundPath/draft/latest.json", null, $editor);
+    [, $reopenedDraft] = call($api, 'GET', "$soundPath/draft/{$draftVersion['build']}/game.config.json", null, $editor);
+    $saved = $reopenedDraft['scenes'][0]['logic']['sound']['compounds']['root']['instrument'] ?? null;
+    check($status === 200 && $rejected === 400 && $error['error']['code'] === 'invalid-preset'
+        && $saved['preset'] === $pinA && $saved['values'] === ['pitch' => 3], 'a missing pinned rule revision leaves the saved placement and own settings intact');
     call($api, 'PUT', "$soundPath/scenes/s1", ['logic' => $previous], $editor);
     $changedSpec = clone $soundSpec;
     $changedSpec->description = 'Earlier Interface';

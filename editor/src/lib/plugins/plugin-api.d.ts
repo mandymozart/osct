@@ -248,6 +248,26 @@ interface MaterialData {
 	type: string;
 	params?: Record<string, unknown>;
 }
+type LibraryDocumentRef = {
+	kind: "project";
+	id: string;
+} | {
+	kind: "factory";
+	bundle: string;
+	item: string;
+};
+interface SoundPresetRef {
+	ref: LibraryDocumentRef;
+	version: number;
+}
+interface InstrumentPresetDefinition {
+	name: string;
+	instrument: LibraryDocumentRef;
+	values: Record<string, number>;
+}
+interface SoundPresetDocument extends SoundPresetRef {
+	definition: InstrumentPresetDefinition;
+}
 declare const BEHAVIOUR_SCOPES: readonly [
 	"scene",
 	"stage",
@@ -677,11 +697,18 @@ interface SoundInstrumentBinding {
 		default: number;
 	}>;
 	values?: Record<string, number>;
+	/** Older placements use their project asset ID as the reference. */
+	ref?: LibraryDocumentRef;
+	preset?: SoundPresetRef;
+	/** Slot 0 is own values. Array entries are slots 1 onward; null keeps a retired slot reserved. */
+	presetChoices?: Array<SoundPresetRef | null>;
 }
 interface SoundData {
 	compounds?: Record<string, SoundCompound>;
 	modules: Record<string, SoundModuleData>;
 	links: SoundLink[];
+	/** Pinned preset projections required by this graph's local authoring and playback paths. */
+	presets?: SoundPresetDocument[];
 }
 type Values = NonNullable<SoundModuleData["values"]>;
 interface SoundLive {

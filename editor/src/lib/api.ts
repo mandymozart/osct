@@ -554,6 +554,14 @@ export const getProjectPreset = (experienceId: string, presetId: string, version
 export const uploadProjectPreset = (experienceId: string, file: File, instrumentVersion: number) =>
   sendFile<AssetUploaded>("POST", `/editor/experiences/${encodeURIComponent(experienceId)}/assets?instrumentVersion=${instrumentVersion}`, file);
 
+export const listFactoryPresets = async (experienceId: string, bundle: string) => {
+  const path = `/editor/experiences/${encodeURIComponent(experienceId)}/factory/${encodeURIComponent(bundle)}/documents`;
+  type Document = import("@shared/types/sound-presets").SoundPresetDocument;
+  const { documents } = await api<{ documents: Array<Pick<Document, "ref" | "version"> & { kind: string }> }>("GET", path);
+  return Promise.all(documents.flatMap(doc => doc.kind === "preset" && doc.ref.kind === "factory" ?
+    [api<Document>("GET", `${path}/${encodeURIComponent(doc.ref.item)}?version=${doc.version}`)] : []));
+};
+
 export const replaceAsset = (experienceId: string, assetId: string, file: File, use?: ImageFit | ImageUse) =>
   sendFile<AssetReplaced>("PUT", `/editor/experiences/${encodeURIComponent(experienceId)}/assets/${encodeURIComponent(assetId)}/file${fitQuery(use)}`, file);
 

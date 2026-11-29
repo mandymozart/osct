@@ -7,6 +7,8 @@
   import { content } from "#lib/content.svelte.js";
   import { codeKindOf, codeUploadProblem, pluginIdFrom } from "#lib/library-code.js";
   import { ACCEPT, instrumentName, library } from "#lib/library.svelte.js";
+  import { presetLibrary } from "#lib/preset-library.svelte.js";
+  import { soundPresetKey } from "@shared/types/sound-presets";
   import { logicDrag, pressNodeType } from "#lib/logic-drag.svelte.js";
   import type { InstrumentDefinition } from "@shared/api/instruments";
   import InstrumentForm from "./InstrumentForm.svelte";
@@ -130,6 +132,7 @@
   let instrumentError = $state("");
   const instrumentAssets = $derived(!pick && library.experienceId === experienceId ? library.ofKinds(["instrument"]) : []);
   const visibleInstruments = $derived(instrumentAssets.filter(asset => instrumentName(asset).toLowerCase().includes(search.trim().toLowerCase()) && matchesOrigin(asset, origin)));
+  $effect(() => { if (filter === "instrument" && !pick) void presetLibrary.load(experienceId); });
   const editInstrument = async (asset: Asset) => {
     instrumentError = "";
     try { editingInstrument = await library.readInstrument(experienceId, asset); }
@@ -200,7 +203,7 @@
   /** The draft's uses of the files by scene */
   const index = $derived(libraryIndex(content.scenes, scenes.references));
   /** The media (the shaders are in the code list); a picker's: the ones that fit */
-  const media = $derived(library.assets.filter(asset => asset.kind !== "shader" && asset.kind !== "instrument" && (!pick || pickFits(pick.subject, asset))));
+  const media = $derived(library.assets.filter(asset => asset.kind !== "shader" && asset.kind !== "instrument" && asset.kind !== "preset" && (!pick || pickFits(pick.subject, asset))));
   const searched = $derived(media.filter(asset => matchesSearch(asset, search)));
   const base = $derived(searched.filter(asset => matchesOrigin(asset, origin) && matchesSpecial(asset, special, now, index)));
   const counts = $derived(scopeCounts(base, sceneId, index));
@@ -741,12 +744,22 @@
     {#if instrumentError || logicDrag.refused}<p class="danger small" role="alert">{instrumentError || logicDrag.refused}</p>{/if}
     <ul class="instruments" aria-label="Library instruments">
       {#each visibleInstruments as asset (asset.id)}
-        <li><button type="button" class="instrument-name" title="Place on Logic or drag to a position" onpointerdown={event => pressNodeType(event, `instrument:${asset.id}`, instrumentName(asset))}
-          onclick={() => {
-            if (logicDrag.ondrop) logicDrag.ondrop(`instrument:${asset.id}`);
-            else logicDrag.refused = "Open the Logic panel to place the instrument.";
-          }}>{instrumentName(asset)}</button>
-          <button type="button" class="pill" onclick={() => void editInstrument(asset)}>Edit labels</button></li>
+        {@const presets = presetLibrary.documents(experienceId, { kind: "project", id: asset.id })}
+        <li>
+          <div class="instrument-row">
+            <button type="button" class="instrument-name" title="Place on Logic or drag to a position" onpointerdown={event => pressNodeType(event, `instrument:${asset.id}`, instrumentName(asset))}
+              onclick={() => {
+                if (logicDrag.ondrop) logicDrag.ondrop(`instrument:${asset.id}`);
+                else logicDrag.refused = "Open the Logic panel to place the instrument.";
+              }}>{instrumentName(asset)}</button>
+            <button type="button" class="pill" onclick={() => void editInstrument(asset)}>Edit labels</button>
+          </div>
+          {#if presets.length}
+            <ul class="instrument-presets" aria-label="{instrumentName(asset)} presets">
+              {#each presets as preset (soundPresetKey(preset))}<li>{preset.definition.name}</li>{/each}
+            </ul>
+          {/if}
+        </li>
       {:else}<li class="muted">No instruments match.</li>{/each}
     </ul>
   {:else if filter === "code" || filter === "nodes"}
@@ -988,7 +1001,9 @@
 
 <style>
   .instruments { list-style: none; display: grid; gap: .25rem; padding: 0; margin: .25rem 0; }
-  .instruments li { display: flex; align-items: center; justify-content: space-between; gap: .5rem; padding: .35rem; border: 1px solid var(--line); }
+  .instruments > li { display: grid; gap: .25rem; padding: .35rem; border: 1px solid var(--line); }
+  .instrument-row { display: flex; align-items: center; gap: .5rem; }
+  .instrument-presets { display: grid; gap: .2rem; margin: 0; padding-left: 1.2rem; font-size: .8em; color: var(--muted); }
   .instrument-name { cursor: grab; touch-action: none; flex: 1; text-align: start; }
   .library { position: relative; display: flex; flex-direction: column; gap: .25rem; min-height: 100%; container: library / inline-size; }
   .library.dragging { outline: 1px dashed var(--text); outline-offset: -2px; }
