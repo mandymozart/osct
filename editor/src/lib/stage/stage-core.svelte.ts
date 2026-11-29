@@ -198,6 +198,8 @@ export class StageCore {
       },
       debug: import.meta.env.DEV,
       soundEngine: sceneSoundEngine,
+      // The stage draws on demand: a layout change over it must not show a blank buffer (the black flash, #477)
+      preserveDrawingBuffer: true,
     });
     this.arScene = arScene;
     this.cleanups.push(

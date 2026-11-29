@@ -54,7 +54,7 @@ Sections per version: *Added*, *Changed*, *Fixed*, *Removed* (only those that ap
 
 ### Fixed
 
-- Mix: in a narrow panel the Strips / Map tabs no longer wrap over the level tabs; the level tabs give way. The fader's triangle grows without a transform, and the stage canvas is left alone when a resize does not change its size (#477, the black flash over the stage).
+- Mix: in a narrow panel the Strips / Map tabs no longer wrap over the level tabs; the level tabs give way. The editor's stage keeps its drawing buffer between its on-demand draws, so a layout change over it (a fader hovered, a panel resized, the Map turned on) no longer shows a blank, black buffer; the fader's triangle grows without a transform, and the stage canvas is left alone when a resize does not change its size (#477).
 - In the reader, a scene or experience rule's `@preset` reaches the open scene's sound graph. A scene rule that fires before the camera attaches waits for its visit (#373).
 - Firing a stage event shows its status over the Logic canvas, keeping the graph in place (#454).
 - Delete removes a selected standalone sound card and its incident wires, including a Stick just added to the graph (#455).

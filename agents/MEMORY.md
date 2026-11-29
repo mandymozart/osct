@@ -17,10 +17,14 @@ outcome in the line (or move it into a dated decision block).
 - Side effect: three.js left the reader's static first code (the preloader imported `wantedTextureSize` from
   `model-textures`). Open: at runtime it still arrives at ~110 ms, through the reader's early plugin load
   (`reader-visits` → `loadPlugins`, which imports three) – make that lazy if the first paint matters.
-- Open: the black flash over the stage (Tilman's browser) did not reproduce in headless Edge on the real GPU (D3D11, 400
-  screencast frames over fader hover and panel resize, none dark, before and after). Fixed defensively: the fader's
-  triangle grows without a transform/transition; `ArView` skips observer/window resizes at the same size and ratio
-  (a canvas width set, even to its own value, clears it). Ask Tilman to recheck.
+- The black flash over the stage (Tilman: fader hover, panel resize, the Mix's Map on): measured on 90ce8a03 in headless
+  Edge on the real GPU (ANGLE D3D11) – the stage canvas is neither resized nor written to, no WebGL context is made or
+  lost, and the stage draws **no** frame at all in those phases (on-demand: it draws only while something changes). So
+  the browser shows a buffer the page drew long before; the canvas had `preserveDrawingBuffer: false`, and a layout
+  change over it that makes the compositor take that buffer again can find it blank – black until the next draw. Fix:
+  the editor's stage keeps its drawing buffer (`ArSceneOptions.preserveDrawingBuffer`, the reader keeps the default – it
+  draws every frame). Headless never showed a dark frame (before or after), so Tilman's recheck is the proof. Also kept:
+  the fader's triangle grows without a transform; `ArView` skips observer/window resizes at the same size and ratio.
 
 ## 2026-11-29 · #444/#445 Assign routes persisted inside 7.0
 - An Assign route is a sound link with `assign` (its immutable route ID) – the discriminator and the identity in one field;

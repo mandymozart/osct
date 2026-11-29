@@ -130,8 +130,14 @@ export class ArView {
   private observer: ResizeObserver | null;
   private bloom: { composer: EffectComposer; pass: UnrealBloomPass; quad: FullScreenQuad; material: ShaderMaterial } | null = null;
 
-  constructor(private container: HTMLElement, private onResize: (camera: PerspectiveCamera) => void) {
-    this.renderer = new WebGLRenderer({ antialias: true, alpha: true });
+  /**
+   * `preserveDrawingBuffer` (the editor, #477): the stage draws only while something changes, so between changes the
+   * browser keeps showing its last frame. A layout change over the canvas (a floating panel resized, the Mix's Map, a
+   * hovered fader) can make the compositor take the canvas's buffer again – not preserved, that buffer may be blank, and
+   * it showed as a black rectangle over the stage until the next draw. The reader keeps the default (it draws every frame).
+   */
+  constructor(private container: HTMLElement, private onResize: (camera: PerspectiveCamera) => void, preserveDrawingBuffer = false) {
+    this.renderer = new WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     // The plugins' feedback buffers learn the device's precision from it
     setFeedbackRenderer(this.renderer);

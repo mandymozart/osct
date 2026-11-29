@@ -88,6 +88,8 @@ export interface ArSceneOptions {
    * experience with sound (`contentHasSound`; its own chunk, `loadSceneSound`). None: the scene is silent.
    */
   soundEngine?: SceneSoundModule;
+  /** Keep the canvas's drawing buffer between draws (the editor's on-demand stage, #477 – see `ArView`) */
+  preserveDrawingBuffer?: boolean;
   /**
    * Where a rule's `goto` goes (content schema 5.0, #334): the address (`scene:<id>`, `shared/types/address.ts`) – the
    * reader opens the scene through its router, the editor's stage switches or logs. None: a goto only logs a note.
@@ -555,7 +557,7 @@ export class ArScene implements IArScene {
   /** The one view and its tracker, created on the first call */
   private async ensureView(): Promise<{ view: ArView; tracker: IImageTracker }> {
     if (!this.view) {
-      const view = new ArView(this.container, camera => this.tracker?.fit(camera));
+      const view = new ArView(this.container, camera => this.tracker?.fit(camera), this.options.preserveDrawingBuffer);
       this.view = view;
       view.setPostProcessing(this.postProcessing);
       if (this.shading) view.scene.userData.shading = this.shading;
