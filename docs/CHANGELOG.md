@@ -55,6 +55,7 @@ Sections per version: *Added*, *Changed*, *Fixed*, *Removed* (only those that ap
 
 ### Fixed
 
+- The Publish dialog waits for the stage's first code run (#476): opened while the experience's saved code is still loading, it says "Loading the experience's code…" with Publish off, then checks the carried plugins when the run ends (`plugins.codeLoaded`, the auto-load's end) instead of refusing "Run the saved version of …". A plugin whose run failed names the stage's error in that refusal.
 - A frame-scheduled sampler onset whose time rounds to the next frame no longer sounds one frame at full gain (#438).
 - Mix: in a narrow panel the Strips / Map tabs no longer wrap over the level tabs; the level tabs give way. The editor's stage keeps its drawing buffer between its on-demand draws, so a layout change over it (a fader hovered, a panel resized, the Map turned on) no longer shows a blank, black buffer; the fader's triangle grows without a transform, and the stage canvas is left alone when a resize does not change its size (#477).
 - In the reader, a scene or experience rule's `@preset` reaches the open scene's sound graph. A scene rule that fires before the camera attaches waits for its visit (#373).

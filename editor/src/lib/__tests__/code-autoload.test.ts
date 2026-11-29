@@ -245,3 +245,33 @@ describe("why a type is missing", () => {
     expect(plugins.missingNote()).toBe("unknown – no plugin registers it");
   });
 });
+
+describe("the Publish dialog waits for the stage's first code run (#476)", () => {
+  it("is loading from before the stage starts until the auto-load ends, then enables", async () => {
+    const id = nextExperience();
+    await plugins.load(id);
+    // The stage has not started its auto-load yet: the saved code has not run
+    expect(plugins.loadingCode).toBe(true);
+    let settled = false;
+    const waiting = plugins.codeLoaded().then(() => { settled = true; });
+    await Promise.resolve();
+    expect(settled).toBe(false);
+    const load = plugins.autoLoad(id, new FakeStage());
+    expect(plugins.loadingCode).toBe(true);
+    await load;
+    await waiting;
+    expect(settled).toBe(true);
+    expect(plugins.loadingCode).toBe(false);
+    await plugins.codeLoaded();
+  });
+
+  it("a failed run ends the wait too – and stays on record for the dialog to say", async () => {
+    const id = nextExperience();
+    await plugins.load(id);
+    const waiting = plugins.codeLoaded();
+    await plugins.autoLoad(id, new FakeStage(run => (run === "reveal" ? { ok: false, error: "boom" } : { ok: true, types: [] })));
+    await waiting;
+    expect(plugins.loadingCode).toBe(false);
+    expect(plugins.failed()).toContainEqual({ id: "reveal", error: "boom" });
+  });
+});

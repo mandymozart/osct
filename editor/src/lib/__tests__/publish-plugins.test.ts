@@ -56,6 +56,14 @@ describe("the plugins a publish carries", () => {
     expect(result).toMatchObject({ plugins: [{ registrationRevision: "current", registered: { soundModules: registry.plugins.tint.soundModules } }] });
   });
 
+  it("says why a plugin's saved run failed on the stage instead of only asking for a run (#476)", async () => {
+    const registry = { ...snapshot, plugins: { tint: { ...snapshot.plugins.tint, soundModules: { customSample: { description: "Sampler", interface: {} } } } } };
+    const source = { id: "tint", files: [{ name: "index.ts", text: TINT }] };
+    expect(await carriedPlugins([source], build, registry, undefined, { tint: "boom" })).toEqual({ error: expect.stringContaining("it failed on the stage: boom") });
+    // Run to its end (the revision is there): it publishes whatever failed elsewhere
+    expect(await carriedPlugins([{ ...source, registrationRevision: "current" }], build, registry, undefined, { tint: "boom" })).toMatchObject({ plugins: [{ id: "tint" }] });
+  });
+
   it("leaves out a factory original of a built-in type: not type-checked, built or carried (#459, the 1.0.0 lfo and sampler)", async () => {
     const LFO = `export const register = (api: any) => api.registerSoundModule("lfo", { description: "x", interface: {} }, () => ({}));
 `;

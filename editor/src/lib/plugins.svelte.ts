@@ -219,6 +219,10 @@ class Plugins {
   readonly status = new SvelteMap<string, SourceStatus>();
   /** The saved sources are being loaded onto a new stage */
   autoLoading = $state(false);
+  /** The experience whose stage finished its first auto-load (#476): until then its saved sources have not run */
+  autoLoaded = $state<string | null>(null);
+  /** Whoever waits for the stage's code run to end (`codeLoaded`) */
+  private codeWaiters: Array<() => void> = [];
   /** The stored files of each plugin as last read or saved (`filesKey`): a run of the same files runs the saved version */
   private storedText = new Map<string, string>();
   /** The size of each plugin's last bundle (#352: the 256 KB warning), by id */
@@ -357,6 +361,22 @@ class Plugins {
     return "unknown – no plugin registers it";
   }
 
+  /**
+   * The experience's saved code has not finished its first run on the stage (#476): the auto-load is running, a source is
+   * loading, or the stage has not started it yet. Ends with the auto-load (`codeLoaded`), failed sources included.
+   */
+  get loadingCode(): boolean {
+    if (this.autoLoading || [...this.status.values()].some(s => s.state === "loading")) return true;
+    if (this.autoLoaded === this.experienceId) return false;
+    return this.stored.some(row => !shadowsBuiltInSound(row.factory));
+  }
+
+  /** Resolves when the stage's auto-load ends (at once when the code is not loading) – no polling */
+  codeLoaded(): Promise<void> {
+    if (!this.loadingCode) return Promise.resolve();
+    return new Promise(resolve => this.codeWaiters.push(resolve));
+  }
+
   /** The stored sources that are not on the stage: failed or skipped, with why */
   failed(): Array<{ id: string; error: string }> {
     return [...this.status].flatMap(([id, s]) => (s.state === "failed" || s.state === "skipped" ? [{ id, error: s.error }] : []));
@@ -442,6 +462,9 @@ class Plugins {
       console.warn(`[code] the saved sources did not load: ${errorText(e)}`);
     } finally {
       this.autoLoading = false;
+      this.autoLoaded = experienceId;
+      const waiting = this.codeWaiters.splice(0);
+      for (const resolve of waiting) resolve();
     }
   }
 
