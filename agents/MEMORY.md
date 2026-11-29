@@ -4,6 +4,11 @@ Decisions and context that are not obvious from the code. Newest first.
 Add new entries at the top with a date. Tick `[x]` open items when resolved and note the
 outcome in the line (or move it into a dated decision block).
 
+## 2026-11-29 · Bus colours: SCUTOONS' six strip colours (#435)
+
+- Tilman, 2026-11-29: "i suggest the sctuoons six colors =)". A bus takes one of the sister app's six mixer strip colours (`C:/Development/scutoons/kit/tokens.toml`, `strips`), drawn as the deck's stripe at the strip's foot and on the bus's card, stored on the bus (`strip` 1–6, first unused) so it survives reordering. Wires keep their signal colours; no second palette made of signal colours (Fable design review, 2026-11-29: `%LOCALAPPDATA%/osct-workflow/435-design-review/review.md`).
+- Wire identity in the Mix follows the Inspector: a wire's range as a thin control-green line, the live value a filled green marker, cables with the plug glyph in their signal colour.
+
 ## 2026-11-29 · The Mix is its own panel (#435, M2 changed)
 
 - Tilman, 2026-11-29: "i always considered the mixer its own panel." / "not a part of logic panel". M2 is no longer the tray under the Logic canvas: the Mix is a panel of its own in the editor's free panel system, with its own level tabs; selection stays shared with Logic and the Inspector. The slice 2 narrow-Logic-panel takeover goes away.
