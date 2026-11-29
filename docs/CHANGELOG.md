@@ -13,6 +13,7 @@ Sections per version: *Added*, *Changed*, *Fixed*, *Removed* (only those that ap
 
 - Sound graph buses support stereo pan and pre/post-fader sends. Playback and strip consumers can use the same routing-aware mute and solo result (#434).
 - Package the sama voice providers, effects, reusable instrument and eight presets in the OSCT 1.1.0 factory bundle. Installed code originals display their factory credit in the Library and can be placed in Logic or cloned into editable project code (#459).
+- A wet verification harness renders placed factory Sama instruments through the sound graph, the #450 transport and the Master limiter beside the pinned donor (`fixtures/sound-lab/sama/capture-wet.mjs`). An engine test covers two placements prepared on one occurrence frame and their cancellation (#433).
 
 - A published edition carries a placed OSCT factory instrument and its presets frozen like Library ones; a missing factory item refuses the publish with its referring path, and a factory update that would retire an item still in use is refused. Sound modules may name their provider as `providerRef` (content schema 6.15, #459).
 
