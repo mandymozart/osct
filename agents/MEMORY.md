@@ -4,6 +4,11 @@ Decisions and context that are not obvious from the code. Newest first.
 Add new entries at the top with a date. Tick `[x]` open items when resolved and note the
 outcome in the line (or move it into a dated decision block).
 
+## 2026-11-29 · Binaural later; schema MAJOR for bus mute/solo (#373, #435)
+
+- Tilman, 2026-11-29: "binaural render we keep for later." Headphone mode stays the existing Claw renderer (#424–#427); no binaural/HRTF renderer for Tokyo.
+- Tilman, 2026-11-29: "major bump please. of course." The bus `mute`/`solo` values (Mix slice 2) are a MAJOR: content schema 7.0, not 6.19 (RULES #10).
+
 ## 2026-11-29 · Mix is option A, decisions M1–M12 (#435)
 
 - Tilman picked option A ("A, as recommended") and accepted M2–M12 as recommended ("Yes, all"). Design: `agents/design/mix.html`, `mix-rethink.md` on `feature/435-full-mix` (977872f1).
