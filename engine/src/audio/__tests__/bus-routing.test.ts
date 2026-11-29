@@ -62,6 +62,36 @@ describe("resolveBusEligibility", () => {
     expect(eligible(busStates([keys], []), rerouted)).toEqual([keys, drums, kit, master]);
   });
 
+  it("hears a placement's inner bus on the path of the strip it feeds: solo that strip → heard, another → not (#435 × #430)", () => {
+    const sum = busAddress(scene, "sama~sum");
+    const reverb = busAddress(scene, "sama~reverb");
+    const pad = busAddress(scene, "pad");
+    const claw = busAddress(scene, "claw");
+    const page = busAddress(scene, "page");
+    const placement: RoutingBus[] = [{ address: sum, inner: true }, { address: reverb, inner: true }];
+    const strips = (solo: BusAddress | null, mute: BusAddress[] = []): RoutingBus[] => [
+      ...placement.map(bus => ({ ...bus, mute: mute.includes(bus.address) })),
+      ...[pad, claw, page].map(address => ({ address, solo: address === solo, mute: mute.includes(address) })),
+    ];
+    const graph: BusRoute[] = [{ from: sum, to: reverb }, { from: reverb, to: pad }, { from: pad, to: page }, { from: claw, to: page }];
+    const heard = (buses: RoutingBus[], edges = graph) => resolveBusEligibility(buses, edges);
+    expect(heard(strips(pad)).get(sum)).toBe(true);
+    expect(heard(strips(pad)).get(reverb)).toBe(true);
+    // Another strip soloed: the strip it feeds is dimmed, so is the placement – the same rule as the Mix's
+    expect(heard(strips(claw)).get(pad)).toBe(false);
+    expect(heard(strips(claw)).get(sum)).toBe(false);
+    expect(heard(strips(null)).get(sum)).toBe(true);
+    // Its own mute still holds; a mute of the strip it feeds silences it with the strip
+    expect(heard(strips(pad, [sum])).get(sum)).toBe(false);
+    // Straight into the scene's bus (no strip of its own between): heard wherever the scene's bus is
+    const direct: BusRoute[] = [{ from: sum, to: reverb }, { from: reverb, to: page }, { from: claw, to: page }];
+    expect(heard(strips(claw), direct).get(sum)).toBe(true);
+    // Feeding no strip at all (straight to Master, a module): heard like a direct source
+    expect(heard(strips(claw), [{ from: sum, to: reverb }]).get(sum)).toBe(true);
+    // An inner bus's own solo is not a solo of the Mix
+    expect(heard([{ address: sum, inner: true, solo: true }, { address: claw }], []).get(claw)).toBe(true);
+  });
+
   it("discards routes through unknown endpoints and leaves a retired address unresolved", () => {
     const replacement = busAddress(scene, "bed-2");
     const buses = busStates([fx], []).filter((bus) => bus.address !== keys);

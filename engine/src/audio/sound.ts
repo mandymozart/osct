@@ -100,10 +100,22 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
   const routes: BusRoute<BusAddress | symbol>[] = [];
   const unresolvedBusSends: SoundBusSend[] = [];
   let eligibility: ReadonlyMap<BusAddress | symbol, boolean> = new Map();
+  // A placement's own modules (an instrument compound's members, #430): its buses have no strip – they follow the
+  // placement's path to the strips it feeds (#435)
+  const placed = new Set<string>();
+  const collect = (members: readonly string[]) => {
+    for (const member of members) {
+      if (placed.has(member)) continue;
+      placed.add(member);
+      const nested = sound.compounds?.[member];
+      if (nested) collect(nested.members);
+    }
+  };
+  for (const group of Object.values(sound.compounds ?? {})) if (group.instrument) collect(group.members);
   function updateBusEligibility(immediate = false): void {
-    const nodes = Array.from(addresses.values(), address => {
+    const nodes = Array.from(addresses, ([id, address]) => {
       const settings = typeof address === "string" ? channels.get(address)?.settings : undefined;
-      return { address, solo: settings?.solo === true, mute: settings?.mute === true };
+      return { address, solo: settings?.solo === true, mute: settings?.mute === true, inner: typeof address !== "string" || placed.has(id) };
     });
     eligibility = resolveBusEligibility(nodes, routes);
     for (const [address, { channel }] of channels) channel.setEligible(eligibility.get(address) === true, immediate);

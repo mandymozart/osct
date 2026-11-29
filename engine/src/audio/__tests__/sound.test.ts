@@ -308,6 +308,43 @@ describe("sound graph", () => {
     expect(postSend.disconnect).toHaveBeenCalledTimes(1);
   });
 
+  it("hears a placement's inner bus on the path of the strip it feeds, with any solo – no strip of its own to show (#435 × #430)", () => {
+    const audio = mockAudio();
+    const busScope = { experienceId: "book", sceneId: "sound-lab" };
+    const address = (id: string) => busAddress(busScope, id);
+    /** The factory Sama's shape: voices summed on its own bus `sama~sum`, its output into `into` (a strip or the scene's bus) */
+    const build = (into: string, solo: string) => applySound({
+      modules: {
+        "sama~voice": { module: "sampler" }, "sama~sum": { module: "bus" }, page: { module: "bus" },
+        pad: { module: "bus", values: { solo: solo === "pad" } }, claw: { module: "bus", values: { solo: solo === "claw" } },
+      },
+      compounds: { sama: { members: ["sama~voice", "sama~sum"], interface: { out: { at: "sama~sum", item: "out" } },
+        instrument: { id: "factory:osct:sama-instrument", revision: 1, name: "Sama", output: "out", controls: {} } } },
+      links: [
+        { from: { at: "sama~voice", item: "out" }, to: { at: "sama~sum", item: "in" } },
+        { from: { at: "sama", item: "out" }, to: { at: into, item: "in" } },
+        ...["pad", "claw"].map(at => ({ from: { at, item: "out" }, to: { at: "page", item: "in" } })),
+        { from: { at: "page", item: "out" }, to: { at: "master", item: "in" } },
+      ],
+    }, { ...audio, busScope });
+    const heard = (into: string, solo: string) => {
+      const graph = build(into, solo);
+      try { return { sama: graph.busEligible(address("sama~sum")), pad: graph.busEligible(address("pad")) }; } finally { graph.dispose(); }
+    };
+    // Into a strip: soloing that strip hears it, soloing another dims the strip and the placement with it
+    expect(heard("pad", "pad")).toEqual({ sama: true, pad: true });
+    expect(heard("pad", "claw")).toEqual({ sama: false, pad: false });
+    // Straight into the scene's bus (the review's case: Sama and Claw soloed, the placed Sama silent): heard as the
+    // scene's bus is – the same as a direct source the Mix lists under the scene
+    expect(heard("page", "claw").sama).toBe(true);
+    expect(heard("page", "").sama).toBe(true);
+    const graph = build("pad", "claw");
+    try {
+      graph.tune("claw", {}, ["solo"]);
+      expect(graph.busEligible(address("sama~sum"))).toBe(true);
+    } finally { graph.dispose(); }
+  });
+
   it("recalls sparse presets by picker, control slot and rule with one placement's isolated own values", () => {
     const instrument = { kind: "project", id: "sampler" } as const;
     const doc = (id: string, values: Record<string, number>, target: LibraryDocumentRef = instrument): SoundPresetDocument =>
