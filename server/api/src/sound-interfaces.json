@@ -176,7 +176,17 @@
     }
   },
   "follower": {
-    "description": "Follows the incoming audio level",
+    "description": "Follows incoming audio or a selected video placement",
+    "fields": {
+      "mode": {
+        "kind": "choice",
+        "label": "Mode",
+        "options": [
+          "level",
+          "play-state"
+        ]
+      }
+    },
     "interface": {
       "in": {
         "signal": "audio"

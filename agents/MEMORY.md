@@ -4,6 +4,18 @@ Decisions and context that are not obvious from the code. Newest first.
 Add new entries at the top with a date. Tick `[x]` open items when resolved and note the
 outcome in the line (or move it into a dated decision block).
 
+## 2026-11-29 · #373 round 7: develop merged into the release candidate – numbering and the upload host's FLAC check
+
+- **Numbering** (orchestrator's call per the #387 inventory; Tilman may still override): develop's released content
+  schema 6.5 / 6.6 (plugin API 4.2 / 4.3, #376 / #378, live on staging) keep their numbers. The candidate's unreleased
+  sound rows 6.5 … 6.18 are "History of 7.0" (docs/content.md, game-config.ts). Plugin API: #386 `ui` 4.4, #402
+  `registerSoundModule` 4.5, #458 `onSpatialTap` + #437 `sampleSource` 4.6. #437 `levels`, #441 `number` fields /
+  files.json `sha256` and #442 `videoPlacement` folded into 7.0.
+- **FLAC on the upload host** (Tilman: "test on staging"): `FlacStrict.php`, pure PHP – no decoder on the host. Receipt
+  `osct-flac-strict/1` stored with the original. Open: a transfer is not yet checked against the source's prior receipt.
+- Open: #438's deferred sampler convergence (pending queue, per-request rendition, direct stop, authority tokens) – the
+  candidate keeps #450's sampler; the level is chosen when the sampler is built.
+
 ## 2026-11-29 · #446 the experience's Output: named bus inlets are a projection, Headphones is the listener's
 
 - **Named inlets without new data:** the Output's one inlet per bus is keyed by the bus's `id` (`output:<id>`, the key for
