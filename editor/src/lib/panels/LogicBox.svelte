@@ -215,7 +215,7 @@
       {:else if f && f.control !== "none" && (node?.soundModule || node?.exposedItems)}
         {@const setting = node.exposedItems?.[f.key] ?? soundKnobSetting(node.soundModule, f.key, f.item)}
         {@const base = setting.value ?? f.item.default ?? 0}
-        <span class="nodrag nowheel sound-control"><FaceControl compact range={node.soundAddress && f.control === "knob" ? data.rangeFor?.(node.soundAddress, f.key, base) : undefined} kind={f.control} label={p.label} spec={f.item}
+        <span class="nodrag nowheel sound-control"><FaceControl compact range={node.soundAddress && f.control === "knob" ? data.rangeFor?.(node.soundAddress, f.key, base) : undefined} kind={f.control} label={p.label} spec={f.item} db={node.soundModule?.module === "bus" && f.key === "gain"}
           value={base} reset={setting.reset} asset={setting.asset}
           read={samples => data.readsound?.(box,f.key,samples)} inherit={() => data.onsound?.(box,f.key,null)} change={v => data.onsound?.(box,f.key,v)} fire={() => data.onsound?.(box,f.key)}/></span>
       {/if}
@@ -228,7 +228,7 @@
       {#if f && f.control !== "none" && (node?.soundModule || node?.exposedItems)}
         {@const setting = node.exposedItems?.[f.key] ?? soundKnobSetting(node.soundModule, f.key, f.item)}
         {@const base = setting.value ?? f.item.default ?? 0}
-        <span class="nodrag nowheel sound-control"><FaceControl compact range={node.soundAddress && f.control === "knob" ? data.rangeFor?.(node.soundAddress, f.key, base) : undefined} kind={f.control} label={p.label} spec={f.item}
+        <span class="nodrag nowheel sound-control"><FaceControl compact range={node.soundAddress && f.control === "knob" ? data.rangeFor?.(node.soundAddress, f.key, base) : undefined} kind={f.control} label={p.label} spec={f.item} db={node.soundModule?.module === "bus" && f.key === "gain"}
           value={base} reset={setting.reset} asset={setting.asset}
           read={samples => data.readsound?.(box,f.key,samples)} inherit={() => data.onsound?.(box,f.key,null)} change={v => data.onsound?.(box,f.key,v)} fire={() => data.onsound?.(box,f.key)}/></span>
       {/if}

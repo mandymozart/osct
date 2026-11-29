@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { SoundData } from "@shared/types/sound";
-import { masterCeiling, mixStrips, ownBus, spatialBuses } from "../mix";
+import { addMixBus, closesLoop, gainDriven, gainFromDb, masterCeiling, mixOutChoices, mixRoute, mixStrips, mixStripValues, ownBus, parseDb, spatialBuses, withBusValue, withMixRoute } from "../mix";
 import { MixMeters } from "../mix-meters.svelte";
 import type { PeakMeter, StereoPeakReading } from "@engine/audio/peak-meter";
 
@@ -125,5 +125,67 @@ describe("the Mix's one meter reader (#435)", () => {
     await tick(48);
     expect(reader.openCount).toBe(0);
     reader.stop();
+  });
+});
+
+describe("the Mix edits the graph (#435, slice 2)", () => {
+  const level = mixStrips(sound, ["sama", "claw", "screen", "Space"], { scene: "lab" });
+  const byLabel = (label: string) => level.find(strip => strip.label === label)!;
+
+  it("reads and types dB: 0.5 is −6.0 dB, -inf is silence, the fader ends at 0 dB", () => {
+    expect(gainFromDb(-6.0206)).toBeCloseTo(.5, 4);
+    expect(gainFromDb(-Infinity)).toBe(0);
+    expect(gainFromDb(3)).toBe(1);
+    expect(parseDb("−6")).toBe(-6);
+    expect(parseDb("-inf")).toBe(-Infinity);
+    expect(parseDb("-12.5 dB")).toBe(-12.5);
+    expect(parseDb("loud")).toBeNull();
+  });
+
+  it("offers Master, the scene's bus and every bus that would not close a loop as out", () => {
+    const space = mixOutChoices(sound, byLabel("Space"), level, { scene: "lab" }).map(choice => choice.label);
+    expect(space).toEqual(["Master", "Scene", "sama", "claw", "screen"]);
+    const looped = withMixRoute(sound, { at: "sama", item: "out" }, { at: "Space", item: "in" });
+    expect(mixOutChoices(looped, byLabel("Space"), level, { scene: "lab" }).map(choice => choice.label)).not.toContain("sama");
+    expect(closesLoop(looped, { at: "Space", item: "out" }, { at: "sama", item: "in" })).toBe(true);
+    expect(mixOutChoices(sound, byLabel("Scene"), level, { scene: "lab" })).toEqual([]);
+  });
+
+  it("replaces the bus's one plain route and keeps its sends", () => {
+    const sent = { ...sound, links: [...sound.links, { from: { at: "claw", item: "out" }, to: { at: "Space", item: "in" } }] };
+    const moved = withMixRoute(sent, { at: "claw", item: "out" }, { at: "master", item: "in" });
+    expect(moved.links.filter(link => "at" in link.from && link.from.at === "claw").map(link => link.to.at)).toEqual(["master", "Space"]);
+    expect(mixRoute(moved, { at: "claw", item: "out" })?.to.at).toBe("master");
+    const added = withMixRoute(sound, { at: "screen", item: "out" }, { at: "page", item: "in" });
+    expect(added.links.at(-1)).toEqual({ from: { at: "screen", item: "out" }, to: { at: "page", item: "in" } });
+  });
+
+  it("writes gain, mute and solo on the bus module and clears a switch back to its default", () => {
+    const muted = withBusValue(sound, "claw", "mute", true);
+    expect(muted.modules.claw.values).toEqual({ mute: true });
+    expect(withBusValue(muted, "claw", "mute", null).modules.claw).toEqual({ module: "bus", id: "bus-claw" });
+    expect(withBusValue(sound, "drive", "gain", .2)).toBe(sound);
+    const values = mixStripValues(withBusValue(sound, "sama", "solo", true), byLabel("sama"), level, { scene: "lab" });
+    expect(values).toMatchObject({ controls: true, gain: .5, solo: true, mute: false, driven: false });
+    expect(mixStripValues(sound, byLabel("Scene"), level, { scene: "lab" })).toMatchObject({ controls: false, fixedOut: "Master" });
+  });
+
+  it("knows a gain a wire drives (M12)", () => {
+    const driven = { ...sound, links: [...sound.links, { from: { at: "lfo", item: "out" }, to: { at: "Space", item: "gain" } }],
+      compounds: { Space: { ...sound.compounds!.Space, interface: { ...sound.compounds!.Space.interface, gain: { at: "space", item: "gain" } } } } };
+    expect(gainDriven(driven, "space")).toBe(true);
+    expect(gainDriven(sound, "space")).toBe(false);
+  });
+
+  it("adds a bus with a fresh id wired to the level's end: the scene's bus, Master, a group's own bus", () => {
+    const scene = addMixBus(sound, "bus-new1", { scene: "lab" });
+    expect(scene.at).toBe("bus");
+    expect(scene.sound.modules.bus).toEqual({ id: "bus-new1", module: "bus" });
+    expect(scene.sound.links.at(-1)).toEqual({ from: { at: "bus", item: "out" }, to: { at: "page", item: "in" } });
+    expect(addMixBus(scene.sound, "bus-new2", {}).at).toBe("bus-2");
+    expect(addMixBus({ modules: {}, links: [] }, "bus-x", {}).sound.links[0].to.at).toBe("master");
+    const inner = addMixBus(sound, "bus-in", { inside: "Space" });
+    expect(inner.sound.compounds!.Space.members).toContain("bus");
+    expect(inner.sound.links.at(-1)!.to).toEqual({ at: "space", item: "in" });
   });
 });

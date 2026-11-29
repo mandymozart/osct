@@ -148,8 +148,9 @@ export type AssetType = (typeof ASSET_TYPES)[number];
  */
 /** 6.5 (#379): optional logic.sound and node sound components.
  * 6.6 (#386): compound interfaces, control mappings, body gestures and editable faces.
- * 6.18 (#435, reserved with #387): a `bus` module's stable `id`, the address its Mix strip and the host's bus identities use. */
-export const CONTENT_SCHEMA_VERSION = "6.18";
+ * 6.18 (#435, reserved with #387): a `bus` module's stable `id`, the address its Mix strip and the host's bus identities use.
+ * 6.19 (#435): a `bus` module's `mute` and `solo` values (toggles), the Mix's switches. */
+export const CONTENT_SCHEMA_VERSION = "6.19";
 /** The oldest content schema MAJOR this contract reads – 6: no 5.x content is read (6.0 renamed a spec's `uses.hears` to `uses.listens`) */
 export const OLDEST_READABLE_SCHEMA_MAJOR = 6;
 

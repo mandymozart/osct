@@ -1,5 +1,6 @@
 <script lang="ts">
   import { FLOOR_DB, HOT_DB, OK_DB, TOP_DB, clipped, levelDb, meterPosition, meterZone } from "@engine/audio/meters";
+  import type { Snippet } from "svelte";
   import type { MeterReading } from "#lib/logic/mix-meters.svelte.js";
 
   /**
@@ -7,12 +8,14 @@
    * after the fader, linear in dB from −48 to +3 with silence at the floor, a peak line that falls back in 0.25 s, the
    * clip lamp above (lit once *max* went above 0 dBFS), the 0 dB line across, and on Master the limiter's ceiling.
    */
-  let { reading, ceiling, labels = false }: {
+  let { reading, ceiling, labels = false, children }: {
     reading?: MeterReading;
     /** Master: the limiter's ceiling (dB), drawn as a dashed line */
     ceiling?: number;
     /** Master: L and R under the bars */
     labels?: boolean;
+    /** The fader beside the bars (slice 2), on the same scale – the 0 dB line runs across both */
+    children?: Snippet;
   } = $props();
 
   const MARKS = [0, -6, -12, -24, -36, -48];
@@ -43,6 +46,7 @@
       {#if labels}<span class="lr">{i ? "R" : "L"}</span>{/if}
     </div>
   {/each}
+  {@render children?.()}
 </div>
 
 <style>

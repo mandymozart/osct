@@ -88,6 +88,11 @@ export interface SceneInspection {
    * rebuilt closes it (its `read` then gives undefined).
    */
   soundMeter?(at: string | null, experience: boolean, windowFrames: number): Promise<PeakMeter | undefined>;
+  /**
+   * Whether the bus at `at` of the scene's (or the experience's) graph is heard now (#435, the Mix's dimming): the engine's
+   * solo and mute rule (`busEligible`). Undefined while that graph is not built or has no such bus.
+   */
+  soundBusHeard?(at: string, experience: boolean): boolean | undefined;
   /** The placed sources of the open scene the host renders spatially */
   soundSpatialSources?(): string[];
   /** The output setting the preview renders with */

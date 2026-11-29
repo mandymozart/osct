@@ -1129,6 +1129,11 @@ export class StageCore {
     return this.arScene.inspect()?.soundMeter?.(at, experience, windowFrames) ?? Promise.resolve(undefined);
   }
 
+  /** Whether a bus of the open graph is heard now (solo and mute, the engine's rule) – the Mix's dimming */
+  soundBusHeard(at: string, experience: boolean): boolean | undefined {
+    return this.arScene.inspect()?.soundBusHeard?.(at, experience);
+  }
+
   /** The placed sources of the open scene the preview renders spatially */
   soundSpatialSources(): string[] {
     return this.arScene.inspect()?.soundSpatialSources?.() ?? [];

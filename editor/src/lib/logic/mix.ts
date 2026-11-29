@@ -18,6 +18,8 @@ export interface MixStrip {
   enter?: string;
   /** The bus carries a placed source the scene renders in 3D (directly, through effects, or through a group) */
   spatial: boolean;
+  /** The level's own bus (the scene's *Scene*, a group's own bus): its out is the level's, one level up */
+  own?: boolean;
 }
 
 /** The group each module or group sits in */
@@ -88,7 +90,7 @@ export function spatialBuses(sound: SoundData, sources: Iterable<string>): Set<s
 export function mixStrips(sound: SoundData | undefined, order: readonly string[], options: {
   inside?: string; scene?: string | null; spatial?: Iterable<string>;
 } = {}): MixStrip[] {
-  if (!sound) return options.scene ? [{ bus: "page", label: "Scene", word: "bus", spatial: false }] : [];
+  if (!sound) return options.scene ? [{ bus: "page", label: "Scene", word: "bus", spatial: false, own: true }] : [];
   const { inside } = options;
   const up = parents(sound);
   const carries = spatialBuses(sound, options.spatial ?? []);
@@ -105,8 +107,8 @@ export function mixStrips(sound: SoundData | undefined, order: readonly string[]
       if (bus) strips.push({ bus, select: at, label: at, word: "group", enter: at, spatial: carried(bus, at) });
     }
   }
-  if (inside && levelBus) strips.push({ bus: levelBus, select: levelBus, label: levelBus, word: "bus", spatial: carried(levelBus, inside) });
-  else if (!inside && options.scene) strips.push({ bus: "page", label: "Scene", word: "bus", spatial: carried("page") });
+  if (inside && levelBus) strips.push({ bus: levelBus, select: levelBus, label: levelBus, word: "bus", spatial: carried(levelBus, inside), own: true });
+  else if (!inside && options.scene) strips.push({ bus: "page", label: "Scene", word: "bus", spatial: carried("page"), own: true });
   return strips;
 }
 
@@ -117,4 +119,167 @@ export function masterCeiling(...graphs: (SoundData | undefined)[]): number {
     if (typeof value === "number" && Number.isFinite(value)) return Math.min(0, Math.max(-24, value));
   }
   return -1;
+}
+
+// ── Slice 2: the strips edit the graph (#435) – every edit is a new SoundData, written through Logic's own path ──
+
+/** A linear gain as the fader and the *gain* readout write it: 0 dB is 1 (the top, M5), `-inf` is silence */
+export function gainFromDb(db: number): number {
+  if (!Number.isFinite(db)) return db > 0 ? 1 : 0;
+  return Math.min(1, +Math.pow(10, db / 20).toFixed(6));
+}
+
+/** A typed dB value: a number (a true minus too), or `-inf` for silence; null when it is neither */
+export function parseDb(text: string): number | null {
+  const t = text.trim().replace(/[−–]/g, "-").replace(/\s*db$/i, "");
+  if (/^-\s*inf(inity)?$/i.test(t) || t === "-∞") return -Infinity;
+  if (!/^[-+]?(\d+([.,]\d*)?|[.,]\d+)$/.test(t)) return null;
+  return Number(t.replace(",", "."));
+}
+
+/** The port a strip's *out* leaves from: a group's strip its group's `out`, a bus its own `out`; none for the level's own bus */
+export function stripOutlet(strip: MixStrip): SoundPort | undefined {
+  if (strip.own) return;
+  return { at: strip.enter ?? strip.bus, item: "out" };
+}
+
+const sameEnd = (a: SoundPort, b: SoundPort) => a.at === b.at && a.item === b.item;
+
+/** The bus's route: its one plain audio link out of `from` (the first; further audio links from it are sends – Mix B) */
+export function mixRoute(sound: SoundData, from: SoundPort): SoundData["links"][number] | undefined {
+  return sound.links.find(link => !("event" in link.from) && sameEnd(link.from, from) && link.depth === undefined &&
+    signalAt(sound, resolveSoundPort(link.to, sound.compounds) ?? link.to) === "audio");
+}
+
+/** Every module inside a group, through nested groups */
+function membersOf(sound: SoundData, group: string, seen = new Set<string>()): Set<string> {
+  for (const member of sound.compounds?.[group]?.members ?? []) {
+    if (seen.has(member)) continue;
+    seen.add(member);
+    if (sound.compounds?.[member]) membersOf(sound, member, seen);
+  }
+  return seen;
+}
+
+/** Whether wiring `from` into `to` would close an audio loop: `to` already reaches `from` along the audio wires */
+export function closesLoop(sound: SoundData, from: SoundPort, to: SoundPort): boolean {
+  const next = new Map<string, string[]>();
+  for (const link of sound.links) {
+    if ("event" in link.from) continue;
+    const a = resolveSoundPort(link.from, sound.compounds), b = resolveSoundPort(link.to, sound.compounds);
+    if (!a || !b || signalAt(sound, b) !== "audio") continue;
+    next.set(a.at, [...next.get(a.at) ?? [], b.at]);
+  }
+  const source = resolveSoundPort(from, sound.compounds)?.at ?? from.at;
+  const own = new Set([source, from.at, ...(sound.compounds?.[from.at] ? membersOf(sound, from.at) : [])]);
+  const start = resolveSoundPort(to, sound.compounds)?.at ?? to.at;
+  const queue = [start], seen = new Set(queue);
+  while (queue.length) {
+    const at = queue.shift()!;
+    if (own.has(at)) return true;
+    for (const to of next.get(at) ?? []) if (!seen.has(to)) { seen.add(to); queue.push(to); }
+  }
+  return false;
+}
+
+export interface MixOut { key: string; label: string; to: SoundPort }
+
+/**
+ * Where a strip's bus may go (*out*): Master, the scene's bus (in a scene's graph) and every other strip of the level whose
+ * bus would not close a loop – a group by its `in`. The strip's own route comes first when it goes somewhere else.
+ */
+export function mixOutChoices(sound: SoundData, strip: MixStrip, strips: readonly MixStrip[], options: { scene?: string | null; inside?: string } = {}): MixOut[] {
+  const from = stripOutlet(strip);
+  if (!from) return [];
+  const choices: MixOut[] = [{ key: "master", label: "Master", to: { at: "master", item: "in" } }];
+  if (options.scene) choices.push({ key: "page", label: "Scene", to: { at: "page", item: "in" } });
+  for (const other of strips) {
+    if (other === strip || other.bus === "page") continue;
+    const to: SoundPort | undefined = other.enter
+      ? (sound.compounds?.[other.enter]?.interface.in ? { at: other.enter, item: "in" } : undefined)
+      : { at: other.bus, item: "in" };
+    if (to && !closesLoop(sound, from, to)) choices.push({ key: `${to.at}|${to.item}`, label: other.label, to });
+  }
+  const route = mixRoute(sound, from);
+  if (route && !choices.some(choice => sameEnd(choice.to, route.to))) {
+    choices.unshift({ key: `${route.to.at}|${route.to.item}`, label: route.to.at, to: route.to });
+  }
+  return choices;
+}
+
+/** The bus's route replaced: its one plain out link now goes to `to` (added when it had none; a duplicate is dropped) */
+export function withMixRoute(sound: SoundData, from: SoundPort, to: SoundPort): SoundData {
+  const route = mixRoute(sound, from);
+  const link = { from, to };
+  const exists = sound.links.some(other => other !== route && !("event" in other.from) && sameEnd(other.from, from) && sameEnd(other.to, to));
+  if (route) return { ...sound, links: exists ? sound.links.filter(other => other !== route) : sound.links.map(other => other === route ? link : other) };
+  return exists ? sound : { ...sound, links: [...sound.links, link] };
+}
+
+/** A value of a bus module set (`null`: back to its default, the key removed) */
+export function withBusValue(sound: SoundData, bus: string, key: string, value: number | boolean | null): SoundData {
+  const module = sound.modules[bus];
+  if (module?.module !== "bus") return sound;
+  const values = { ...module.values };
+  if (value === null) delete values[key];
+  else values[key] = value;
+  const { values: _old, ...rest } = module;
+  return { ...sound, modules: { ...sound.modules, [bus]: Object.keys(values).length ? { ...rest, values } : rest } };
+}
+
+/** Whether a wire owns the bus's gain: a control link into its `gain` (M12) */
+export function gainDriven(sound: SoundData | undefined, bus: string): boolean {
+  return !!sound?.links.some(link => {
+    const to = resolveSoundPort(link.to, sound.compounds);
+    return to?.at === bus && to.item === "gain";
+  });
+}
+
+/**
+ * *+ Bus* (#435): a new `bus` module with a fresh identity on the open level, wired to the level's end – the group's own bus
+ * inside a group, the scene's bus in a scene, Master on the experience. `taken` tells a key already used elsewhere.
+ */
+export function addMixBus(sound: SoundData, id: string, options: { scene?: string | null; inside?: string; taken?: (key: string) => boolean } = {}): { sound: SoundData; at: string } {
+  let at = "bus";
+  for (let index = 2; sound.modules[at] || sound.compounds?.[at] || options.taken?.(at); index++) at = `bus-${index}`;
+  const { inside } = options;
+  const group = inside ? sound.compounds?.[inside] : undefined;
+  const end = inside ? ownBus(sound, inside) : undefined;
+  const to: SoundPort | undefined = inside ? (end ? { at: end, item: "in" } : undefined) : options.scene ? { at: "page", item: "in" } : { at: "master", item: "in" };
+  return { at, sound: {
+    ...sound,
+    modules: { ...sound.modules, [at]: { id, module: "bus" } },
+    links: to ? [...sound.links, { from: { at, item: "out" }, to }] : sound.links,
+    ...(inside && group && { compounds: { ...sound.compounds, [inside]: { ...group, members: [...group.members, at] } } }),
+  } };
+}
+
+/** What a strip's controls show, read from the graph (no state of its own) */
+export interface MixStripValues {
+  /** A bus module the strip edits (not the scene's bus) */
+  controls: boolean;
+  gain: number;
+  mute: boolean;
+  solo: boolean;
+  /** A wire owns the gain (M12) */
+  driven: boolean;
+  outs: MixOut[];
+  /** The key of the choice the bus's route takes now */
+  route?: string;
+  /** The level's own bus: where it goes, fixed */
+  fixedOut?: string;
+}
+
+export function mixStripValues(sound: SoundData | undefined, strip: MixStrip, strips: readonly MixStrip[],
+  options: { scene?: string | null; inside?: string } = {}): MixStripValues {
+  const module = sound?.modules[strip.bus];
+  const values = module?.module === "bus" ? module.values : undefined;
+  const gain = typeof values?.gain === "number" ? values.gain : 1;
+  const base = { controls: module?.module === "bus", gain, mute: values?.mute === true, solo: values?.solo === true, driven: gainDriven(sound, strip.bus), outs: [] };
+  if (strip.own) return { ...base, fixedOut: strip.bus === "page" ? "Master" : options.inside ? `${options.inside} out` : "Master" };
+  if (!sound) return base;
+  const outs = mixOutChoices(sound, strip, strips, options);
+  const from = stripOutlet(strip);
+  const route = from && mixRoute(sound, from);
+  return { ...base, outs, route: route ? outs.find(choice => choice.to.at === route.to.at && choice.to.item === route.to.item)?.key : undefined };
 }

@@ -835,6 +835,7 @@ export class ArScene implements IArScene {
       fireSound: this.sound.fire,
       soundValue: this.sound.read,
       soundMeter: this.sound.meter,
+      soundBusHeard: this.sound.heard,
       soundSpatialSources: () => this.sound.spatialSources(),
       soundOutputMode: this.sound.outputMode,
     };

@@ -3,10 +3,12 @@
   import type { AssetKnobBinding } from "#lib/logic/sound-face.js";
   import { loadSamplePeaks } from "./sample-waveform.js";
 
-  let { label, value, min: declaredMin, max: declaredMax, step = .01, integer = false, unit: declaredUnit = "", asset, reset, compact = false, showLabel = !compact, range, read, onreset, onchange }: {
+  let { label, value, min: declaredMin, max: declaredMax, step = .01, integer = false, unit: declaredUnit = "", asset, reset, compact = false, showLabel = !compact, range, read, format, onreset, onchange }: {
     asset?: AssetKnobBinding; label: string; value: number; min: number; max: number; step?: number; integer?: boolean; unit?: string;
     reset?: number; compact?: boolean; showLabel?: boolean; range?: [number, number]; read?: () => number | undefined;
     onreset?: () => void; onchange: (value: number) => void;
+    /** How the value reads instead of the number and unit (a bus gain in dB, #435) */
+    format?: (value: number) => string;
   } = $props();
 
   let element: HTMLElement;
@@ -47,7 +49,7 @@
     return `M ${a.x} ${a.y} A ${radius} ${radius} 0 ${end - start > 2 / 3 ? 1 : 0} 1 ${b.x} ${b.y}`;
   }
 
-  const display = $derived(String(Number((shown * secondsPerUnit).toPrecision(6))) + (unit ? " " + unit : ""));
+  const display = $derived(format ? format(shown) : String(Number((shown * secondsPerUnit).toPrecision(6))) + (unit ? " " + unit : ""));
   let live = $state<number>();
   $effect(() => {
     const sample = read;

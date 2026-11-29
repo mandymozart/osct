@@ -45,7 +45,7 @@
   import SignalPin from "./SignalPin.svelte";
   import { soundRanges } from "#lib/logic/sound-ranges.js";
   import { soundReadings } from "#lib/logic/live.js";
-  import { masterCeiling, mixStrips, type MixStrip } from "#lib/logic/mix.js";
+  import { addMixBus, masterCeiling, mixStrips, mixStripValues, stripOutlet, withBusValue, withMixRoute, type MixOut, type MixStrip } from "#lib/logic/mix.js";
   import MixTray, { type MixLevel } from "./mix/MixTray.svelte";
 
   /**
@@ -218,10 +218,38 @@
     for (let at = inside; at && !chain.includes(at); at = Object.entries(groups).find(([, g]) => g.members.includes(at!))?.[0]) chain.unshift(at);
     return [...levels, ...chain.map(id => ({ key: "group:" + id, label: id, go: () => (inside = id) }))];
   });
-  const mixGains = $derived(Object.fromEntries(strips.map(strip => {
-    const gain = soundData()?.modules[strip.bus]?.values?.gain;
-    return [strip.bus, typeof gain === "number" ? gain : 1];
-  })));
+  // Slice 2: the strips edit the graph – through the same path as a knob on a card (`logicEdit.setSound`: the stage tunes
+  // the bus at once, the draft saves a moment after the last change)
+  const mixValues = $derived(Object.fromEntries(strips.map(strip =>
+    [strip.bus, mixStripValues(soundData(), strip, strips, { scene: soundScene() ?? null, inside })])));
+  const mixEdit = (next: SoundData) => {
+    if (!editable) return say(readOnlyHint ?? "Open an editable Logic level.", true);
+    logicEdit.setSound(soundScene(), next);
+  };
+  const mixValue = (strip: MixStrip, key: "gain" | "mute" | "solo", value: number | boolean | null) => {
+    const sound = soundData();
+    if (sound) mixEdit(withBusValue(sound, strip.bus, key, value));
+  };
+  const mixOut = (strip: MixStrip, choice: MixOut) => {
+    const sound = soundData(), from = stripOutlet(strip);
+    if (sound && from) mixEdit(withMixRoute(sound, from, choice.to));
+  };
+  const mixAdd = () => {
+    if (!editable) return say(readOnlyHint ?? "Open an editable Logic level.", true);
+    const doc = soundScene();
+    const result = addMixBus(soundData() ?? { modules: {}, links: [] }, newBusId(),
+      { scene: doc ?? null, inside, taken: key => view.nodes.some(node => node.soundAddress === key) });
+    logicEdit.setSound(doc, result.sound);
+    selection.selectSound(result.at, doc);
+    const level = levelKey, id = `sound:${result.at}`;
+    void tick().then(() => {
+      if (levelKey === level && flow.boxes.some(box => box.id === id)) canvasRef?.selectBoxes?.([id], false, true);
+    });
+  };
+  const mixProbe = (bus: string, experience: boolean, driven: boolean) => ({
+    heard: stage?.soundBusHeard?.(bus, experience),
+    live: driven ? stage?.soundValue(bus, "gain", experience) : undefined,
+  });
   const mixSelected = $derived(selection.sound && selection.sound.scene === soundScene() ? selection.sound.at : null);
   const selectStrip = (strip: MixStrip) => { if (strip.select) selection.selectSound(strip.select, soundScene()); };
   const levelKey = $derived(encodeLogicLocation(context, inside));
@@ -1169,7 +1197,7 @@
 </script>
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class="logic" onkeydown={keydown} onpointermovecapture={e => (pointer = { x: e.clientX, y: e.clientY })}>
+<div class="logic" class:mixing={mixOn} onkeydown={keydown} onpointermovecapture={e => (pointer = { x: e.clientX, y: e.clientY })}>
   <div class="bar">
     <button type="button" class="icon-button" disabled={!up && !inside} onclick={goUp} aria-label="Up one level" title="Up one level (Backspace)"
       data-help-name="Up one level" data-help="Goes to the level above: from a target's entity to its scene, from a scene to its group or the experience. Backspace or Alt+↑ too."><Icon name="up" /></button>
@@ -1269,7 +1297,8 @@
     <p class="muted small">Loading the graph…</p>
   {/if}
   {#if mixOn}
-    <MixTray {strips} levels={mixLevels} scope={soundScene() ?? "experience"} experience={!soundScene()} selected={mixSelected} gains={mixGains}
+    <MixTray {strips} levels={mixLevels} scope={soundScene() ?? "experience"} experience={!soundScene()} selected={mixSelected} values={mixValues} {editable}
+      probe={mixProbe} onvalue={mixValue} onout={mixOut} onadd={mixAdd}
       ceiling={masterCeiling(logic.sound, soundScene() ? soundData() : undefined)} outputMode={stage?.soundOutputMode?.() ?? "speakers"}
       open={(at, experience, frames) => stage ? stage.soundMeter(at, experience, frames) : Promise.resolve(undefined)}
       onselect={selectStrip} onenter={group => (inside = group)} />
@@ -1317,7 +1346,13 @@
 
 <style>
   .sound-depth { display: flex; align-items: center; gap: .5rem; padding: .25rem .5rem; }
-  .logic { display: flex; flex-direction: column; gap: .375rem; min-height: 0; flex: 1; padding: .375rem .5rem .5rem; }
+  .logic { display: flex; flex-direction: column; gap: .375rem; min-height: 0; flex: 1; padding: .375rem .5rem .5rem; container: logic / inline-size; }
+  /* #435 on a phone (M2): in a narrow Logic panel the Mix takes the panel – the canvas steps back while the Mix is on,
+     the strips scroll sideways with Master pinned, the tray scrolls up and down in the panel's height */
+  @container logic (max-width: 32rem) {
+    .logic.mixing > :global(:not(.bar, .mix, .issues)) { display: none; }
+    .logic.mixing > :global(.mix) { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+  }
   .bar { display: flex; align-items: center; gap: .375rem; flex-wrap: wrap; }
   .crumbs { display: flex; align-items: center; gap: .125rem; min-width: 0; flex: 1; overflow: hidden; white-space: nowrap; }
   .crumb { border: 0; background: none; padding: 0 .25rem; height: var(--control-height); color: var(--muted); font: inherit; cursor: pointer; overflow: hidden; text-overflow: ellipsis; max-width: 12rem; }

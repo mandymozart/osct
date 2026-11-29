@@ -185,7 +185,8 @@ export const SOUND_MODULES: Readonly<Record<string, SoundModuleSpec>> = {
   vca: { description: "Controls the gain of incoming audio", interface: {
     in: input, gain: control(0, 1, 1), out: output,
   } },
-  bus: { description: "Mixes incoming audio and holds playback", interface: {
+  // Mute and Solo (schema 6.19, #435): authored values of the graph the preview and the reader play – the Mix's switches
+  bus: { fields: { mute: { kind: "toggle", label: "Mute" }, solo: { kind: "toggle", label: "Solo" } }, description: "Mixes incoming audio and holds playback", interface: {
     in: input, gain: control(0, 1, 1), hold: event, resume: event, out: output,
   } },
   master: { description: "Experience output with limiting", interface: {

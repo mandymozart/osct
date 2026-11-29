@@ -157,7 +157,7 @@
       {#each group.ports as port (port.name)}
         {@const {name,spec} = port}
         {@const {value, reset, asset} = setting(name, spec)}
-        <div class="dial" class:stick-axis={module.module === "stick" && (name === "x" || name === "y")}><FaceControl kind="knob" label={controls?.[name]?.label ?? name} {spec} {value} {reset} {asset} range={at ? rangeFor(at, name, value) : undefined}
+        <div class="dial" class:stick-axis={module.module === "stick" && (name === "x" || name === "y")}><FaceControl kind="knob" label={controls?.[name]?.label ?? name} {spec} {value} {reset} {asset} db={module.module === "bus" && name === "gain"} range={at ? rangeFor(at, name, value) : undefined}
           read={() => read?.(name)} inherit={() => set(name, null)} change={v => set(name, v)} fire={() => ontrigger?.(name)} />
           {@render socket(port)}
         </div>

@@ -33,10 +33,13 @@
     /** Additional numeric constraints for the scrub field; an error leaves the last valid value in place. */
     validate?: (value: number) => string | null;
     disabled?: boolean;
+    /** How the value reads and is typed, when not a plain number (the Mix's dB: `-inf` for silence, #435) */
+    format?: (value: number) => string;
+    parse?: (text: string) => number | null;
     oninput?: (value: number) => void;
     onchange?: (value: number) => void;
   }
-  let { value, ui, min, max, step = 1, precise = false, fallback, unit = "", prefix = "", label, strict = false, positive = false, integer = false, validate, disabled = false, oninput, onchange }: Props = $props();
+  let { value, ui, min, max, step = 1, precise = false, fallback, unit = "", prefix = "", label, strict = false, positive = false, integer = false, validate, disabled = false, format, parse, oninput, onchange }: Props = $props();
 
   const SCRUB_START_PX = 4;
   const PX_PER_STEP = 2;
@@ -50,7 +53,8 @@
   let press: { pointerId: number; x: number; y: number; start: number; scrubbing: boolean } | null = null;
 
   const decimals = $derived(String(step).split(".")[1]?.length ?? 0);
-  const shown = $derived(precise ? String(value) : (+value.toFixed(Math.max(decimals, 0))).toString());
+  const shown = $derived(format ? format(value) : precise ? String(value) : (+value.toFixed(Math.max(decimals, 0))).toString());
+  const read = (t: string) => (parse ?? parseNumber)(t);
   const canReset = $derived(fallback !== undefined && Math.abs(fallback - value) > 1e-9);
 
   $effect(() => {
@@ -85,7 +89,8 @@
 
   const onPointerDown = (event: PointerEvent) => {
     if (event.button !== 0 || disabled) return;
-    press = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, start: value, scrubbing: false };
+    // A scrub from an endless value (`-inf` dB) starts at the lower bound
+    press = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, start: Number.isFinite(value) ? value : min ?? 0, scrubbing: false };
   };
   const onPointerMove = (event: PointerEvent) => {
     if (!press || press.pointerId !== event.pointerId) return;
@@ -125,16 +130,16 @@
   const beginTyping = () => {
     if (typing) return;
     typingStart = value;
-    text = String(value);
+    text = format ? format(value) : String(value);
     typing = true;
   };
   const onKey = (event: KeyboardEvent) => {
     if (event.key === "ArrowUp" || event.key === "ArrowDown") {
       event.preventDefault();
       const factor = event.shiftKey ? 10 : event.altKey ? 0.1 : 1;
-      commit(value + (event.key === "ArrowUp" ? 1 : -1) * step * factor);
+      commit((Number.isFinite(value) ? value : min ?? 0) + (event.key === "ArrowUp" ? 1 : -1) * step * factor);
       typingStart = value;
-      text = String(value);
+      text = format ? format(value) : String(value);
       input?.select();
     } else if (event.key === "Enter") {
       event.preventDefault();
@@ -150,7 +155,7 @@
   const onTyped = () => {
     // A keyboard user can Tab straight into the field without a pointer gesture.
     if (!typing) { typing = true; typingStart = value; }
-    const v = parseNumber(text);
+    const v = read(text);
     if (v === null) {
       problem = text.trim() ? "not a number" : "";
       return;
@@ -162,7 +167,7 @@
   };
   const commitTyped = () => {
     if (!typing) return;
-    const v = parseNumber(text);
+    const v = read(text);
     if (v === null || problemOf(v)) return revertTyped();
     typing = false;
     // Only pointer/keyboard steps need rounding. Typed values already passed validation.

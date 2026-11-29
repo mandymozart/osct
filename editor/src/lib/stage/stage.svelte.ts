@@ -526,6 +526,10 @@ export class Stage {
     return this.core.soundMeter(at, experience, windowFrames);
   }
 
+  soundBusHeard(at: string, experience: boolean): boolean | undefined {
+    return this.core.soundBusHeard(at, experience);
+  }
+
   soundSpatialSources(): string[] {
     return this.core.soundSpatialSources();
   }

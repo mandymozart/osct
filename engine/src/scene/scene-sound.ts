@@ -576,6 +576,13 @@ export class SceneSound {
     return address === undefined ? undefined : graph!.observeBusPeaks(address, windowFrames);
   };
 
+  /** Whether a bus of the open graph is heard now: the solo and mute rule's result (#435: the Mix dims the others) */
+  readonly heard: SceneInspection["soundBusHeard"] = (at, experience) => {
+    const graph = experience ? this.experienceSound : this.sceneSound;
+    const address = graph?.busAddress(at);
+    return address === undefined ? undefined : graph!.busEligible(address);
+  };
+
   /** The placed sources of the open scene the host renders spatially (#435: the Mix's 3D marker) */
   spatialSources(): string[] {
     const sceneId = this.host.content?.sceneId;

@@ -1,10 +1,13 @@
 <script lang="ts">
   import type { FaceControl, InterfaceItem } from "@shared/types/sound";
   import type { AssetKnobBinding } from "#lib/logic/sound-face.js";
+  import { formatDb, gainDb } from "@engine/audio/meters";
   import Knob from "./Knob.svelte";
   import ScrubNumber from "../ScrubNumber.svelte";
-  let { kind, label, spec, value, reset = spec.default ?? 0, compact = false, asset, range, read, inherit, change, fire }: {
+  let { kind, label, spec, value, reset = spec.default ?? 0, compact = false, db = false, asset, range, read, inherit, change, fire }: {
     kind: FaceControl; label: string; spec: InterfaceItem; value: number;
+    /** A bus's gain: the knob reads in dB as the Mix does (0.5 is −6.0 dB, #435) */
+    db?: boolean;
     asset?: AssetKnobBinding; inherit?: () => void; reset?: number; compact?: boolean; range?: [number, number];
     read?: (samples?: Float32Array<ArrayBuffer>) => number | undefined; change: (value: number) => void; fire: () => void;
   } = $props();
@@ -44,7 +47,7 @@
 </script>
 {#if kind === "knob"}
   <Knob showLabel {asset} {label} {value} {min} {max} {compact} {range} {read} {reset} onreset={spec.defaultFrom ? inherit : undefined} unit={spec.unit} integer={spec.integer}
-    {step} onchange={change}/>
+    {step} format={db ? (v: number) => `${formatDb(gainDb(v))} dB` : undefined} onchange={change}/>
 {:else if kind === "button"}
   <button type="button" aria-label={"Fire "+label} onclick={fire}>▶</button>
 {:else if kind === "pills"}
