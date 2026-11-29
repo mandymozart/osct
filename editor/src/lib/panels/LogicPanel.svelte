@@ -175,9 +175,13 @@
   const view = $derived.by(() => {
     const view = projected, sound = soundData();
     if (!sound) return view;
-    const nested = compoundView(view,sound,inside);
-    // #435: a placed source the scene renders in 3D shows the marker on its card, as its bus's strip does
-    for (const node of nested.nodes) node.spatial = !!node.soundAddress && spatialSources.includes(node.soundAddress);
+    const compound = compoundView(view,sound,inside);
+    // #435: a placed source the scene renders in 3D shows the marker on its card, as its bus's strip does. A card whose
+    // marker changes is a new object (#458): a box keeps its card, so a mutated one would not draw the marker.
+    const nested = { ...compound, nodes: compound.nodes.map(node => {
+      const spatial = !!node.soundAddress && spatialSources.includes(node.soundAddress);
+      return !!node.spatial === spatial ? node : { ...node, spatial };
+    }) };
     const faces = (soundScene() ? logic.scenes.find(s=>s.id===soundScene())?.canvas : logic.canvas)?.faces;
     for (const node of nested.nodes) if (node.exposedItems) {
       node.face = faces?.[node.id]?.node;
