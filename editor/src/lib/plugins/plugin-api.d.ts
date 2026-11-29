@@ -617,6 +617,10 @@ interface InterfaceItem {
 	/** Another inlet supplies the default until this inlet is set or wired. */
 	defaultFrom?: string;
 	accepts?: "one" | "many";
+	/** How a link without a range moves this control (#472). `linear` (the default) adds depth × signal × the range;
+	 * `octaves` multiplies the value by 2^(depth × signal × log2(max / min) / 2), so a full-depth bipolar signal spans
+	 * the whole range from its geometric middle. Needs `min` > 0. Links with a range stay in the control's units. */
+	modulation?: "linear" | "octaves";
 }
 declare const FACE_CONTROLS: readonly [
 	"none",

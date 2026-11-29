@@ -16,7 +16,7 @@ if (sha256(historical) !== initialDigest) throw new Error("The historical factor
 const current = JSON.parse(await readFile(manifestPath, "utf8"));
 const starting = JSON.parse(historical);
 const manifest = {
-  id: "osct", version: "1.2.0", author: "Mandy Mozart",
+  id: "osct", version: "1.3.0", author: "Mandy Mozart",
   provenance: null, plugins: [], instruments: [], presets: [],
 };
 const vite = await createServer({

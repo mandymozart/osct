@@ -16,6 +16,10 @@ export interface InterfaceItem {
   /** Another inlet supplies the default until this inlet is set or wired. */
   defaultFrom?: string;
   accepts?: "one" | "many";
+  /** How a link without a range moves this control (#472). `linear` (the default) adds depth × signal × the range;
+   * `octaves` multiplies the value by 2^(depth × signal × log2(max / min) / 2), so a full-depth bipolar signal spans
+   * the whole range from its geometric middle. Needs `min` > 0. Links with a range stay in the control's units. */
+  modulation?: "linear" | "octaves";
 }
 export const FACE_CONTROLS = ["none", "knob", "scrub", "button", "pills", "toggle", "wave", "scope", "level", "steps"] as const;
 export type FaceControl = typeof FACE_CONTROLS[number];
@@ -196,6 +200,10 @@ export function soundSpecProblems(type: string, spec: unknown): string[] {
     if ([port.min, port.max, port.default].some(v => v !== undefined && !Number.isFinite(v)) ||
         (port.min ?? -Infinity) > (port.max ?? Infinity) ||
         (port.default !== undefined && (port.default < (port.min ?? -Infinity) || port.default > (port.max ?? Infinity)))) return [`Invalid bounds for "${name}"`];
+    if (port.modulation !== undefined && (!["linear", "octaves"].includes(String(port.modulation)) || (port.modulation === "octaves"
+        && (port.signal !== "control" || port.direction === "out" || !((port.min ?? 0) > 0) || !((port.max ?? 1) > (port.min ?? 0)))))) {
+      return [`Invalid modulation for "${name}"`];
+    }
     if (port.defaultFrom !== undefined) {
       const base = spec.interface[port.defaultFrom];
       if (!isObject(base) || base.signal !== "control" || base.direction === "out" || port.defaultFrom === name) return [`Invalid default inlet for "${name}"`];

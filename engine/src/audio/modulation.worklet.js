@@ -1,5 +1,5 @@
 import { randomLfoValue } from "./random-lfo";
-import { controlMapping, modulatedValue } from "./control-mapping";
+import { controlMapping, modulatedValue, octaveLink } from "./control-mapping";
 
 /** Runs exclusively on the audio rendering thread. Phase is in cycles at the next sample. */
 class SoundLfo extends AudioWorkletProcessor {
@@ -45,6 +45,7 @@ class SoundInlet extends AudioWorkletProcessor {
     super();
     const { routes, target, base } = options.processorOptions;
     this.maps = routes.map(({link, source, bipolar}) => controlMapping(link, source, target, bipolar));
+    this.octaves = routes.map(({link}) => octaveLink(link, target));
     this.target = target;
     this.base = base;
     this.port.onmessage = ({data}) => { this.base = data; };
@@ -52,9 +53,12 @@ class SoundInlet extends AudioWorkletProcessor {
   process(inputs, [output]) {
     const samples = output[0];
     for (let i = 0; i < samples.length; i++) {
-      let sum = 0;
-      for (let j = 0; j < this.maps.length; j++) sum += this.maps[j](inputs[j][0]?.[i] ?? 0);
-      samples[i] = modulatedValue(this.target, this.base, sum);
+      let sum = 0, octaves = 0;
+      for (let j = 0; j < this.maps.length; j++) {
+        const value = this.maps[j](inputs[j][0]?.[i] ?? 0);
+        if (this.octaves[j]) octaves += value; else sum += value;
+      }
+      samples[i] = modulatedValue(this.target, this.base, sum, octaves);
     }
     return true;
   }

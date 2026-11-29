@@ -11,7 +11,7 @@ import { masterOutputNode, type MasterLimiterFactory } from "./master-output";
 import type { BusChannel, BusSendTap } from "./bus-channel";
 import { busAddress, resolveBusEligibility, type BusAddress, type BusRoute, type BusScope } from "./bus-routing";
 import { observeStereoPeaks, type PeakMeter } from "./peak-meter";
-import { controlMapping, modulatedValue } from "./control-mapping";
+import { controlMapping, modulatedValue, octaveLink } from "./control-mapping";
 import { resolveSoundPreset } from "@shared/types/resolve-sound-preset";
 import { PRESET_INLET, soundPresetKey } from "@shared/types/sound-presets";
 import type { SoundPresetDocument, SoundPresetRef } from "@shared/types/sound-presets";
@@ -112,7 +112,8 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
   const futureVoices = new Map<string, Set<() => void>>();
   const refreshAll = () => futureVoices.forEach(callbacks => callbacks.forEach(refresh => refresh()));
   const cleanup: (() => void)[] = [];
-  const inlets = new Map<string, Map<string, { item: InterfaceItem; sum: number; previous?: number }>>();
+  /** Linear sums in units of the control's scale, and octave sums for unranged links into octave controls. */
+  const inlets = new Map<string, Map<string, { item: InterfaceItem; sum: number; octaves: number; previous?: number; previousOctaves?: number }>>();
   const oscillators = new Map<string, NonNullable<ReturnType<typeof nativeLfo>>>();
   const nativeRoutes = new Map<string, { at: string; item: string; routes: NativeRoute[] }>();
   const updateNative: (() => void)[] = [];
@@ -164,7 +165,7 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
     });
     for (const { module, inlet, item, value } of targets) {
       module.settings[item] = value;
-      const live = modulatedValue(inlet.item, value, inlet.previous ?? 0);
+      const live = modulatedValue(inlet.item, value, inlet.previous ?? 0, inlet.previousOctaves ?? 0);
       module.live.values[item] = inlet.item.integer ? Math.round(live) : live;
     }
     activePresets.set(at, pin);
@@ -216,10 +217,12 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
       const base = module.settings[name];
       const fallback = inlet.item.defaultFrom
         ? module.live.values[inlet.item.defaultFrom] : inlet.item.default ?? 0;
-      module.live.values[name] = modulatedValue(inlet.item, typeof base === "number" ? base : fallback, inlet.sum);
+      module.live.values[name] = modulatedValue(inlet.item, typeof base === "number" ? base : fallback, inlet.sum, inlet.octaves);
       if (inlet.item.integer) module.live.values[name] = Math.round(module.live.values[name]);
       inlet.previous = inlet.sum;
+      inlet.previousOctaves = inlet.octaves;
       inlet.sum = 0;
+      inlet.octaves = 0;
       if (sceneLevel && at === "master" && name === "gain") smooth(sceneLevel.gain, module.live.values[name], context);
     }
   };
@@ -276,7 +279,7 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
     // Sample the other targets and the voice from the projected phase, then leave the live state as it was.
     const saved = projected.size ? [...plan.members].map(at => ({
       values: modules.get(at) && { ...modules.get(at)!.live.values }, at,
-      previous: [...inlets.get(at)?.values() ?? []].map(inlet => [inlet, inlet.previous] as const),
+      previous: [...inlets.get(at)?.values() ?? []].map(inlet => [inlet, inlet.previous, inlet.previousOctaves] as const),
     })) : [];
     let primary: PreparedSound | undefined;
     try {
@@ -289,7 +292,7 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
     } finally {
       for (const { at, values, previous } of saved) {
         if (values) Object.assign(modules.get(at)!.live.values, values);
-        for (const [inlet, value] of previous) inlet.previous = value;
+        for (const [inlet, value, octaves] of previous) { inlet.previous = value; inlet.previousOctaves = octaves; }
       }
     }
     if (!primary) {
@@ -360,7 +363,7 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
       live.set(id, state);
       inlets.set(id, new Map(Object.entries(spec.interface)
         .filter(([, item]) => item.signal === "control" && item.direction !== "out")
-        .map(([name, item]) => [name, { item, sum: 0 }])));
+        .map(([name, item]) => [name, { item, sum: 0, octaves: 0 }])));
 
     }
     const wired = new Map<string, Set<string>>();
@@ -380,7 +383,7 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
       const runtime: Runtime = {tick:() => binding.update(state.values),dispose() {}};
       modules.set(at,{spec,settings:{},live:state,runtime});
       live.set(at,state);
-      inlets.set(at,new Map(items.map(([name,item]) => [name,{item,sum:0}])));
+      inlets.set(at,new Map(items.map(([name,item]) => [name,{item,sum:0,octaves:0}])));
     }
     const finalInput = modules.get("master")!.runtime.input!;
     sessionOutput.connect(sceneLevel ?? finalInput);
@@ -489,8 +492,11 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
           const dest = inlets.get(to.at)!.get(to.item)!;
           const map = controlMapping(link, outlet, inlet, source.spec === SOUND_MODULES.lfo || source.spec === SOUND_MODULES.stick);
           const oscillator = from.item === source.runtime.oscillatorOutlet ? oscillators.get(from.at) : undefined;
-          controls.push({ from: from.at, item: from.item, to: to.at,
-            sample: value => { dest.sum += map(value ?? oscillator?.randomValue() ?? source.live.values[from.item]); } });
+          const octaves = octaveLink(link, inlet);
+          controls.push({ from: from.at, item: from.item, to: to.at, sample: value => {
+            const mapped = map(value ?? oscillator?.randomValue() ?? source.live.values[from.item]);
+            if (octaves) dest.octaves += mapped; else dest.sum += mapped;
+          } });
         }
       }
       occupied.add(key);

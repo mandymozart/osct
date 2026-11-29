@@ -76,7 +76,8 @@ export function register(api: PluginApi) {
     interface: {
       in: { signal: "audio" },
       trigger: { signal: "event" },
-      cut: { signal: "control", min: 200, max: 12000, default: 12000, unit: "Hz" },
+      // The donor modulates the cutoff on its log range: an LFO at depth d moves it by d · log2(60) / 2 octaves.
+      cut: { signal: "control", min: 200, max: 12000, default: 12000, unit: "Hz", modulation: "octaves" },
       res: { signal: "control", min: .3, max: 12, default: .7 },
       env: { signal: "control", min: -1, max: 1, default: 0 },
       edecay: { signal: "control", min: .02, max: 2, default: .3, unit: "s" },

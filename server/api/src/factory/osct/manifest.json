@@ -1,6 +1,6 @@
 {
   "id": "osct",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "author": "Mandy Mozart",
   "provenance": {
     "sama": {
@@ -916,8 +916,8 @@
       "kind": "plugin",
       "label": "sama Filter",
       "entry": "plugins/sama-filter/index.ts",
-      "sourceSha256": "4a595ef352a21d72e652fd3907411feb3513dc99d98418b51b7cd4773980dbdd",
-      "codeSha256": "9ce3316ccc4f1c4904a46aaf6c23f79ec4e299c1503e386a305fa5e1cea11ef8",
+      "sourceSha256": "4d10a36ad8190ed57ca5ef9fb403cbbc1a713f70ee8822451a1772fde8ce3ec6",
+      "codeSha256": "fb64b79604a5b5ffd3199e715447aa3019ef93da9fe168814b5ef88e0ed69760",
       "spec": {
         "label": "sama Filter",
         "description": "Resonant low-pass with a trigger envelope that sweeps the cutoff by up to four octaves.",
@@ -933,7 +933,8 @@
             "min": 200,
             "max": 12000,
             "default": 12000,
-            "unit": "Hz"
+            "unit": "Hz",
+            "modulation": "octaves"
           },
           "res": {
             "signal": "control",

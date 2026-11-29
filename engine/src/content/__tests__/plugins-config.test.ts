@@ -53,7 +53,7 @@ describe("plugins in the configuration", () => {
     const recorded = { id: "tint", src: "/assets/content/plugins/tint/plugin.js", api: "1.2", registered: { components: { tint: TINT }, nodeTypes: { sparkle: SPARKLE }, passes: {} } };
     const at2_14 = (extra: Record<string, unknown>, components?: unknown[]) => {
       const c = config(extra, components);
-      return { ...c, version: { ...c.version, schema: "6.16" } };
+      return { ...c, version: { ...c.version, schema: "6.17" } };
     };
     const withNode = (node: Record<string, unknown>, plugins: unknown[], schema = "2.14") => ({ ...at2_14({ plugins }), version: { version: "x", timestamp: "t", schema }, entities: { fx: { assets: [], ...node } } });
 
