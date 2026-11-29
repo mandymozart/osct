@@ -105,6 +105,31 @@ output with the envelope on `cv` matches the analytical carrier to 2e-5 (linear 
 approximation); two instances sum to their solo renders within 6e-8; the LFO on a VCA gain matches its model to 4e-8 with
 its retrigger on the exact frame, and an LFO vibrato on `pitch` with a second LFO on `amount` to 3e-5.
 
+## What loads when (#477)
+
+The engine's audio code is split so a reader that needs no sound downloads none of it:
+
+| Piece | Where | Loads |
+| --- | --- | --- |
+| `audio/context.ts` (the shared `AudioContext`, `acquireAudio`, sample cache, UI cues) | the reader's first code | always – FeedbackService resumes the context on the first tap anywhere (the cold unlock, inside the gesture) and plays the UI cues |
+| `scene/scene-sound.ts` + `audio/*` (graph builder, built-in modules, transport, master limiter and modulation worklets, spatial renderer) | chunk `scene-sound` | reader: only when `contentHasSound(config)` (`content/has-sound.ts`) finds a sound graph with a module (experience or scene `logic.sound`), a node's `sound` component or a `spatialAudio` – requested in the first idle moment after the configuration loaded (`prefetchSceneSound`, at most 1.5 s), so it is there long before the scanner and the first sound; the scene waits for it if it is not. Editor and Claw proof: imported eagerly |
+| `audio/plugin-sound-registry.ts` | with the plugin loader | always: a plugin registers its sound modules at once; a graph that places them is built once the chunk is there. A plugin that only declares `soundModules` does not load the engine |
+| the worklets (`modulation.worklet`, the limiter's source) | added on the scene's audio unlock | only by a lease that carries the engine (`acquireAudio(soundGraphEngine)`); the UI cues' lease only resumes |
+
+Haptics (#443): an experience graph whose only modules are `haptic` placements wired from unqualified `ui.*` cues does not
+load the engine – FeedbackService reads those routes from the document (`authoredHaptic`) and vibrates with Sounds off and
+without the chunk. A haptic reached by anything else (a sampler's event, an LFO, a qualified cue) or placed in a scene
+graph needs the running graph and loads it; its vibration reaches FeedbackService through the haptic sink.
+
+Without the engine `ArScene` runs a `SilentSceneSound` (`scene/scene-sound-api.ts`): nothing listens or sounds, no feedback
+owner is bound (the UI cues play their defaults), and `inspect()` offers no sound handles. Frame-exact scheduling (#450) is
+untouched: the engine is the same code, only loaded later.
+
+Per-module chunks: not split. The whole engine chunk is 71.1 kB raw / 23.9 kB gzip; the largest built-in module is the
+sampler at 4.2 kB minified (the oscillator 2.9, the module table 3.5, the envelope 1.7). The threshold for a module of its
+own is 10 kB gzip – a module's share below it costs less than its own request, and a graph's modules have to be there
+synchronously when it is built (the frame-exact start), so a split would also mean awaiting each placed type first.
+
 ## Feedback cues and a target's own find cue
 
 The reader's feedback cues – `tick` (scene switcher), `tap` (a button or link), `found` (a known target found again) and

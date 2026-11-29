@@ -101,19 +101,20 @@
     background: repeating-linear-gradient(135deg, var(--muted) 0 1px, transparent 1px 3px); opacity: .5; }
   .stop { position: absolute; left: -1px; width: calc(var(--bars, .6875rem) + .5rem); border-top: 2px solid var(--text); margin-top: -1px; z-index: 2; }
   .guide { position: absolute; left: -.375rem; width: calc(var(--bars, .6875rem) + .375rem); border-top: 1px solid var(--signal-accent); z-index: 4; }
-  .tri { position: absolute; left: var(--bars, .6875rem); width: var(--tri-w); height: var(--tri-h); margin-top: calc(var(--tri-h) / -2);
-    z-index: 5; overflow: visible; transform-origin: 0 50%; transition: transform .1s; }
+  /* Hovered or held, the triangle grows by a second fixed size, not a transform: a scale with a transition gave it a
+     compositing layer of its own for each hover, above the stage's WebGL canvas (#477, the black flash over the stage) */
+  .tri { --size: 1; position: absolute; left: var(--bars, .6875rem); width: calc(var(--tri-w) * var(--size)); height: calc(var(--tri-h) * var(--size));
+    margin-top: calc(var(--tri-h) * var(--size) / -2); z-index: 5; overflow: visible; }
   .tri path { fill: var(--text); stroke: var(--text); stroke-width: 1; stroke-linejoin: round; }
   /* M12 in the knob's identity (D4: the control signal's green), in the gutter beside the triangle, never on the bars */
   .range { position: absolute; left: calc(var(--bars, .6875rem) + var(--tri-w) + 2px); width: 2px; background: var(--signal-control); z-index: 3; }
   .now { position: absolute; left: calc(var(--bars, .6875rem) + var(--tri-w) + 3px - .25rem); width: .5rem; height: .5rem; margin-top: -.25rem;
     border-radius: 50%; background: var(--signal-control); z-index: 4; }
-  @media (hover: hover) { .fader:not(.disabled):hover .tri { transform: scale(1.25); } }
-  .fader.dragging .tri { transform: scale(1.25); }
+  @media (hover: hover) { .fader:not(.disabled):hover .tri { --size: 1.25; } }
+  .fader.dragging .tri { --size: 1.25; }
   .fader.dragging .tri path { fill: var(--signal-accent); stroke: var(--signal-accent); }
   .fader:focus-visible .tri { outline: 2px solid var(--signal-accent); outline-offset: 2px; }
   .fader.quiet .tri path { fill: var(--muted); stroke: var(--muted); }
-  @media (prefers-reduced-motion: reduce) { .tri { transition: none; } }
   @media (pointer: coarse) {
     .fader { --column: 2.75rem; --tri-w: 16px; --tri-h: 18px; }
   }

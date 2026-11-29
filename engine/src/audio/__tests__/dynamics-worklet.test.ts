@@ -2,6 +2,7 @@ import { runInNewContext } from "node:vm";
 import { expect, it, vi } from "vitest";
 import { processorSource } from "../dynamics-worklet";
 import { acquireAudio } from "../context";
+import { soundGraphEngine } from "../graph-engine";
 
 it("waits for one limiter registration before releasing either graph lease", async () => {
   let complete!: () => void;
@@ -14,8 +15,8 @@ it("waits for one limiter registration before releasing either graph lease", asy
     close = close;
   });
   vi.stubGlobal("AudioWorkletNode", class {});
-  const scene = acquireAudio()!;
-  const experience = acquireAudio()!;
+  const scene = acquireAudio(soundGraphEngine)!;
+  const experience = acquireAudio(soundGraphEngine)!;
   try {
     const pending = [scene.unlock(), experience.unlock()];
     expect(scene.running).toBe(true);
@@ -34,6 +35,29 @@ it("waits for one limiter registration before releasing either graph lease", asy
     vi.unstubAllGlobals();
   }
   expect(close).toHaveBeenCalledOnce();
+});
+
+it("a lease without the sound engine (the reader's UI sounds) only resumes: no worklet, no graph (#477)", async () => {
+  const addModule = vi.fn(async (_url: string) => {});
+  const resume = vi.fn(async () => {});
+  vi.stubGlobal("AudioContext", class {
+    state = "suspended";
+    audioWorklet = { addModule };
+    resume = resume;
+    close = async () => {};
+  });
+  const ui = acquireAudio()!;
+  try {
+    const pending = ui.unlock();
+    expect(resume).toHaveBeenCalledOnce();
+    await pending;
+    expect(addModule).not.toHaveBeenCalled();
+    expect(ui.graphReady).toBe(false);
+    expect(() => ui.graph({ modules: {}, links: [] }, { sample: vi.fn() })).toThrow("unlocked");
+  } finally {
+    ui.release();
+    vi.unstubAllGlobals();
+  }
 });
 
 it("runs the registered worklet with a left-only key, applying the same gain to both programme channels", () => {

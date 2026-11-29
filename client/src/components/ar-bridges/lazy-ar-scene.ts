@@ -1,5 +1,7 @@
 import { type ArSceneEvents, type ArStatus, type EntityData, ErrorCode, type IArScene, type PassData, type SceneInspection, ArState } from "@/types";
 import { Emitter } from "@engine/utils/emitter";
+import { getHasSound } from "@engine/content/game-config";
+import { loadSceneSound, type SceneSoundModule } from "@engine/scene/sound-loader";
 
 type ArModule = typeof import("./ar");
 
@@ -18,6 +20,25 @@ const AR_EVENTS = Object.keys({
   scanning: true,
   subtitle: true,
 } satisfies Record<keyof ArSceneEvents, true>) as Array<keyof ArSceneEvents>;
+
+/**
+ * The scene's sound engine – only for content with sound (#477): its own chunk, asked for ahead by `prefetchSceneSound`
+ * (main.ts, once the configuration is loaded), so it is there before the first gesture. Null: the scene stays silent.
+ */
+const sceneSound = (): Promise<SceneSoundModule | null> => (getHasSound() ? loadSceneSound() : Promise.resolve(null));
+
+/**
+ * Fetch the sound engine's chunk ahead – right after the configuration loaded, for content with sound only (#477). In the
+ * first idle moment (at the latest after 1.5 s): the chunk brings three.js along (the AR chunk needs it too), which should
+ * not hold up the first page. The scanner opens much later; the audio context itself is resumed by the first tap anywhere
+ * (FeedbackService), so the cold unlock never waits for this chunk.
+ */
+export const prefetchSceneSound = (): void => {
+  if (!getHasSound()) return;
+  const load = () => void loadSceneSound().catch(error => console.warn("[ArScene] Could not preload the sound engine:", error));
+  if (typeof window.requestIdleCallback === "function") window.requestIdleCallback(load, { timeout: 1500 });
+  else window.setTimeout(load, 0);
+};
 
 /**
  * Load the AR chunk (three.js and the scene; the 8th Wall engine's own files load with the first start).
@@ -153,9 +174,9 @@ export class LazyArScene implements IArScene {
   private create(): Promise<IArScene> {
     if (!this.creating) {
       this.emitter.emit("status", "loading");
-      this.creating = loadArModule().then(({ createReaderScene }) => {
+      this.creating = Promise.all([loadArModule(), sceneSound()]).then(([{ createReaderScene }, soundEngine]) => {
         if (this.disposed) throw new Error("AR bridge was detached");
-        const arScene = createReaderScene(this.container, this.navigate);
+        const arScene = createReaderScene(this.container, this.navigate, soundEngine ?? undefined);
         // Forward the real scene's events
         AR_EVENTS.forEach(event =>
           arScene.on(event, ((...args: unknown[]) =>

@@ -1,7 +1,8 @@
 import type { SoundData } from "@shared/types/sound";
 import * as THREE from "three";
 import type { ReaderVisits } from "./reader-visits";
-import { SceneSound, sameVisualEntity, type SceneSpatialAudio } from "./scene-sound";
+import type { SceneSound, SceneSpatialAudio } from "./scene-sound";
+import { type SceneSoundModule, SilentSceneSound, sameVisualEntity } from "./scene-sound-api";
 import { Box3, Group, type Matrix4, type Object3D, SRGBColorSpace, type Texture, TextureLoader, Vector3 } from "three";
 import {
   type ArError, ArSceneError, type ArSceneEvents, type ArStatus, type EntityData, ErrorCode, type GraphicsSettings, type GraphicsSource, type IArScene, type TextureQuality, type MediaQuality, type PassData, type SceneInspection, ArState, type Target,
@@ -13,7 +14,7 @@ import { focusAtTap } from "../utils/camera-request";
 import { Emitter } from "../utils/emitter";
 import { getPreparedWindow, isGrowingWindow, scenesByDistance, subscribePreparedWindow } from "../utils/prepared-scenes";
 import { AssetStore } from "./assets";
-import { deviceHints, wantedTextureSize } from "./model-textures";
+import { deviceHints, wantedTextureSize } from "./texture-size";
 import { chooseMediaSrc, mediaHints } from "./media-levels";
 import { isLevelledKind } from "@shared/types/media-levels";
 import { type AnimationKind, celebrate, type Celebration, type LookPlace, together } from "./celebration";
@@ -83,6 +84,13 @@ export interface ArSceneOptions {
   /** Optional local renderer selection for a placed scene sampler. */
   spatialAudio?: SceneSpatialAudio;
   /**
+   * The sound engine (`./scene-sound`, #477): the editor passes it always (it edits sound), the reader only for an
+   * experience with sound (`contentHasSound`; its own chunk, `loadSceneSound`). None: the scene is silent.
+   */
+  soundEngine?: SceneSoundModule;
+  /** Keep the canvas's drawing buffer between draws (the editor's on-demand stage, #477 – see `ArView`) */
+  preserveDrawingBuffer?: boolean;
+  /**
    * Where a rule's `goto` goes (content schema 5.0, #334): the address (`scene:<id>`, `shared/types/address.ts`) – the
    * reader opens the scene through its router, the editor's stage switches or logs. None: a goto only logs a note.
    */
@@ -132,7 +140,7 @@ export class ArScene implements IArScene {
   private subtitles = new Subtitles(() => this.options.subtitleLanguage?.() ?? "en", text => this.emitter.emit("subtitle", text));
   private graphicsCleanup: (() => void) | null = null;
   private content: SceneContent | null = null;
-  private readonly sound: SceneSound;
+  private readonly sound: SceneSound | SilentSceneSound;
   private found = new Set<string>();
   /** Tracking runs for `content` (camera on, its targets loaded) */
   private started = false;
@@ -169,7 +177,7 @@ export class ArScene implements IArScene {
 
   constructor(private container: HTMLElement, private options: ArSceneOptions) {
     const scene = this;
-    this.sound = new SceneSound({
+    this.sound = !options.soundEngine ? new SilentSceneSound() : new options.soundEngine.SceneSound({
       get content() { return scene.content; },
       get view() { return scene.view; },
       get found() { return scene.found; },
@@ -549,7 +557,7 @@ export class ArScene implements IArScene {
   /** The one view and its tracker, created on the first call */
   private async ensureView(): Promise<{ view: ArView; tracker: IImageTracker }> {
     if (!this.view) {
-      const view = new ArView(this.container, camera => this.tracker?.fit(camera));
+      const view = new ArView(this.container, camera => this.tracker?.fit(camera), this.options.preserveDrawingBuffer);
       this.view = view;
       view.setPostProcessing(this.postProcessing);
       if (this.shading) view.scene.userData.shading = this.shading;
@@ -842,16 +850,25 @@ export class ArScene implements IArScene {
       nodeTimeline: (targetId, path) => this.content?.anchors.find(a => a.target.id === targetId)?.entity?.timelines?.[path.join(".")] ?? null,
       hitTest: (clientX, clientY) => this.hitTest(clientX, clientY),
       tap: targetId => this.tapTarget(targetId),
-      unlockSound: () => this.sound.unlockSound(),
-      fireSound: this.sound.fire,
-      soundValue: this.sound.read,
-      soundMeter: this.sound.meter,
-      soundBusHeard: this.sound.heard,
-      soundSpatialSources: () => this.sound.spatialSources(),
-      soundOutputMode: this.sound.outputMode,
-      setSoundOutputMode: mode => this.sound.setOutputMode(mode),
-      soundSpatialPoses: this.sound.spatialPoses,
-      soundSpatialDistanceModel: this.sound.spatialDistanceModel,
+      ...this.soundInspection(),
+    };
+  }
+
+  /** The sound's handles for the editor and the proofs – none while the scene is silent (no sound engine, #477) */
+  private soundInspection(): Partial<SceneInspection> {
+    const sound = this.sound;
+    if (sound instanceof SilentSceneSound) return {};
+    return {
+      unlockSound: () => sound.unlockSound(),
+      fireSound: sound.fire,
+      soundValue: sound.read,
+      soundMeter: sound.meter,
+      soundBusHeard: sound.heard,
+      soundSpatialSources: () => sound.spatialSources(),
+      soundOutputMode: sound.outputMode,
+      setSoundOutputMode: mode => sound.setOutputMode(mode),
+      soundSpatialPoses: sound.spatialPoses,
+      soundSpatialDistanceModel: sound.spatialDistanceModel,
     };
   }
 

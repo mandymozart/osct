@@ -1,4 +1,4 @@
-import { pluginSoundFactories } from "../audio/sound";
+import { pluginSoundFactories } from "../audio/plugin-sound-registry";
 import type { SoundFactory } from "../audio/runtime";
 import { pluginSoundSpecs, soundSpecProblems, type SoundModuleSpec } from "@shared/types/sound";
 import * as THREE from "three";

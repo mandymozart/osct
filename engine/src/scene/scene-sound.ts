@@ -13,27 +13,21 @@ import { numericPassInputs, numericPluginInputs } from "@shared/types/plugin-inp
 import { resolveSoundPort, type SoundPort } from "@shared/types/sound";
 import type { SoundOptions, SoundParameterBinding } from "../audio/sound";
 import { acquireAudio, type AudioLease } from "../audio/context";
+import { soundGraphEngine } from "../audio/graph-engine";
 import type { SoundInstance } from "../audio/sound";
 import type { SpatialAudioPose, SpatialAudioPoses, SpatialAudioRendererFactory, SpatialAudioRoute } from "../audio/spatial-audio";
 import { CLAW_DISTANCE_MODEL, createClawSpatialAudio, type ClawOutputMode, type ClawSpatialAudio } from "../audio/claw-spatial-audio";
 import { selectedVideoAsset } from "../audio/playback-binding";
 import { soundHoses } from "./sound-hoses";
-import { hitSoundPore, soundDriveClips, soundNodes, spatialSourceOf, type SoundNode } from "./sound-nodes";
+import { hitSoundPore, soundNodes, spatialSourceOf, type SoundNode } from "./sound-nodes";
 import { hapticDestination, soundBusIdentities, soundModuleSpec, type SoundData, type SoundModuleData, type SoundEvent } from "@shared/types/sound";
 import { createSoundGesture } from "./sound-gesture";
 import { selectSoundPreset } from "@shared/types/resolve-sound-preset";
 import type { SoundPresetRef } from "@shared/types/sound-presets";
 import { bindFeedbackOwner, FEEDBACK_SOURCES, FeedbackRoutes } from "./feedback-route";
 import { listensToFound } from "@shared/types/find-cue";
-
-/** Content objects may be parsed again after a PUT. Member order does not affect a link or a compound. */
-function sameData(a: unknown, b: unknown): boolean {
-  if (a === b) return true;
-  if (!a || !b || typeof a !== "object" || typeof b !== "object" || Array.isArray(a) !== Array.isArray(b)) return false;
-  const left = a as Record<string, unknown>, right = b as Record<string, unknown>;
-  const keys = Object.keys(left);
-  return keys.length === Object.keys(right).length && keys.every(key => Object.prototype.hasOwnProperty.call(right, key) && sameData(left[key], right[key]));
-}
+import { sameData } from "./scene-sound-api";
+export { sameVisualEntity } from "./scene-sound-api";
 
 function sameSource(before: SoundModuleData, after: SoundModuleData): boolean {
   const video = (module: SoundModuleData) => module.videoPlacement && [module.videoPlacement.scene, module.videoPlacement.target, module.videoPlacement.nodeId].join("|");
@@ -57,16 +51,6 @@ function tuneModule(graph: SoundInstance | undefined, at: string, before: SoundM
   const values = Object.fromEntries(Object.entries(after.values ?? {}).filter(([key, value]) => before.values?.[key] !== value));
   const removed = Object.keys(before.values ?? {}).filter(key => !Object.prototype.hasOwnProperty.call(after.values ?? {}, key));
   if (Object.keys(values).length || removed.length) graph.tune(at, values, removed);
-}
-
-/** A placed sound edit leaves the playing 3D entity, its video and its tracking lifecycle alone. */
-export function sameVisualEntity(a: EntityData, b: EntityData): boolean {
-  if (a === b) return true;
-  const { components: ac, children: ak, spatialAudio: as, ...av } = a;
-  const { components: bc, children: bk, spatialAudio: bs, ...bv } = b;
-  if (a.type === "model" && !sameData(soundDriveClips(a), soundDriveClips(b))) return false;
-  return sameData(av, bv) && sameData(ac?.filter(part => part.type !== "sound") ?? [], bc?.filter(part => part.type !== "sound") ?? []) &&
-    (ak?.length ?? 0) === (bk?.length ?? 0) && (ak ?? []).every((child, i) => sameVisualEntity(child, bk![i]));
 }
 
 const emptyGraph: SoundData = { modules: {}, links: [] };
@@ -234,7 +218,7 @@ export class SceneSound {
   async unlockSound(): Promise<void> {
     if (!(this.sceneSoundData || this.experienceSoundData)) return;
     try {
-      this.audio ??= acquireAudio();
+      this.audio ??= acquireAudio(soundGraphEngine);
       if (!this.audio) return;
       const lease = this.audio;
       await lease.unlock();
