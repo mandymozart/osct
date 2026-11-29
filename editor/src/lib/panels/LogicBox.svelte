@@ -27,8 +27,6 @@
     /** An event box the stage can fire now (#334): a ▶ on its head, on devices that hover */
     assign?: (box: FlowBox, item: string) => boolean;
     rangeFor?: (at: string, item: string, base: number) => [number, number] | undefined;
-    /** A bus card's strip colour (1–6), the same stripe as its Mix strip (#435 slice 3) */
-    stripeFor?: (at: string) => number | undefined;
     onsound?: (box: FlowBox, item: string | StickPosition, value?: number | null) => void;
     readLevel?: (id: string) => string | undefined;
     readsound?: (box: FlowBox, item: string, samples?: Float32Array<ArrayBuffer>) => number | undefined;
@@ -47,7 +45,7 @@
   import { Handle, Position, useUpdateNodeInternals, useViewport } from "@xyflow/svelte";
   import { contentUrl } from "@engine/content/game-config";
   import Icon from "#lib/components/Icon.svelte";
-  import { BOX_HEAD, DISPLAY_ROW, DIVIDER, PORT_ROW, WAVEFORM_ROW, handleId, rowsOf, waveformRows, type FlowPort } from "#lib/logic/flow.js";
+  import { BOX_HEAD, DISPLAY_ROW, DIVIDER, PORT_ROW, WAVEFORM_ROW, boxColour, handleId, rowsOf, waveformRows, type FlowPort } from "#lib/logic/flow.js";
   import { LABEL_ZOOM, SIGNAL_STYLES, signalToken } from "#lib/logic/signals.js";
 
   /**
@@ -115,7 +113,8 @@
   const word = $derived(pill ? "group" : box.stub ? "stub" : KIND_WORD[node!.kind] ?? node!.kind);
   const icon = $derived(pill ? "folder" : box.stub ? "link" : KIND_ICON[node!.kind] ?? "node");
   /** The kind's colour: a signal's token, a folded group's own colour, or muted */
-  const kind = $derived(pill ? pill.colour : box.colour ? `var(${signalToken(box.colour)})` : "var(--muted)");
+  // The one colour function the Mix strip uses too (#435 slice 4: a strip has its card's colour)
+  const kind = $derived(boxColour(box));
   /** A handle while a wire is dragged: it takes the wire, or it fades */
   const lit = (id: string) => (data.takes ? (data.takes.has(id) ? " takes" : " refuses") : "");
   const pinClass = (p: FlowPort, extra = "") => `pin shape-${SIGNAL_STYLES[p.deck].shape} sig-${p.deck}${p.kind ? ` kind-${p.kind}` : ""}${extra}${lit(handleId(p))}`;
@@ -261,9 +260,6 @@
     <Handle type="source" position={Position.Left} id="ref:l:{row.id}" class="ref-anchor" style="top: {displayTop(i) + DISPLAY_ROW / 2}px" isConnectable={false} />
     <Handle type="source" position={Position.Right} id="ref:r:{row.id}" class="ref-anchor" style="top: {displayTop(i) + DISPLAY_ROW / 2}px" isConnectable={false} />
   {/each}
-  {#if node?.soundModule?.module === "bus" && node.soundAddress && data.stripeFor?.(node.soundAddress)}
-    <i class="bus-stripe" style:background="var(--strip-{data.stripeFor(node.soundAddress)})" aria-hidden="true"></i>
-  {/if}
   <!-- The reference lines' anchors on the head: the far end of a line (every box), its start while the box is folded -->
   <Handle type="target" position={Position.Left} id="ref:l" class="ref-anchor" style="top: {BOX_HEAD / 2}px" isConnectable={false} />
   <Handle type="target" position={Position.Right} id="ref:r" class="ref-anchor" style="top: {BOX_HEAD / 2}px" isConnectable={false} />
@@ -276,8 +272,6 @@
   .sound-control { pointer-events: auto; position: relative; z-index: 1; }
   .stick-pad { position: absolute; left: 50%; transform: translate(-50%, -50%); }
   /* The deck's node card (node_card.rs): radius 0.54rem, the control fill, one 1px border in the kind's colour at 55 %, no shadow */
-  /* A bus's strip colour (#435 slice 3, RULES #38 D4): the SCUTOONS deck's stripe at the foot, inset, as on its Mix strip */
-  .bus-stripe { position: absolute; left: .5rem; right: .5rem; bottom: 3px; height: 3px; pointer-events: none; }
   .box {
     position: relative; box-sizing: border-box; display: flex; flex-direction: column; border-radius: .54rem;
     background: var(--control-background); border: 1px solid color-mix(in srgb, var(--kind) 55%, transparent); color: var(--text); font-size: .75rem; cursor: pointer;

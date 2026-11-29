@@ -64,6 +64,7 @@
   import type { TabSpec } from "#lib/components/float-tabs.js";
   import HistoryPanel from "#lib/panels/HistoryPanel.svelte";
   import LogicPanel from "#lib/panels/LogicPanel.svelte";
+  import MixPanel from "#lib/panels/mix/MixPanel.svelte";
   import LogPanel from "#lib/panels/LogPanel.svelte";
   import StageVariables from "#lib/panels/StageVariables.svelte";
   import type { LogicPick } from "#lib/logic/types.js";
@@ -109,6 +110,7 @@
     { id: "info", name: "Info", icon: "info", home: "info", about: "The name and description of the control under the pointer or in focus." },
     { id: "history", name: "History", icon: "history", home: "history", about: "Every saved change of the experience: filter by scene, kind or person; revert one, or jump back to a point (#312)." },
     { id: "logic", name: "Logic", icon: "nodes", home: "logic", about: "The experience's logic as a graph, one level at a time (#239, #334): the experience, a group, a scene, a target's entity – a click selects, a double-click opens a level." },
+    { id: "mix", name: "Mix", icon: "mix", home: "mix", about: "The buses of the Mix's open level, one strip each in the canvas's order, and Master: meters, faders, balance, Mute and Solo, out (#435). Its level tabs move it; while Logic is open the two follow each other. A strip is its bus's card – the Inspector shows it." },
   ];
   /**
    * `?render[=view]` (#89, render-view.ts): the stage alone at a view preset, for the MCP server's `render_scene` – no
@@ -166,6 +168,9 @@
       place: at("bottom-right", 0, 0, { closed: true }), size: { w: 28, h: 20 }, min: { w: 16, h: 8 } },
     { id: "logic", name: "Logic", icon: "nodes", about: "The experience's logic as a graph, one level at a time (#239, #334): the experience, a group, a scene, a target's entity – a click selects, a double-click opens a level.",
       place: at("bottom-right", 0, 0, { closed: true }), size: { w: 48, h: 24 }, min: { w: 18, h: 10 } },
+    // The Mix (#435 slice 4, Tilman 2026-11-29: "i always considered the mixer its own panel"): a panel of its own
+    { id: "mix", name: "Mix", icon: "mix", about: "The buses of the Mix's open level, one strip each in the canvas's order, and Master: meters, faders, balance, Mute and Solo, out (#435). Its level tabs move it; while Logic is open the two follow each other. A strip is its bus's card – the Inspector shows it.",
+      place: at("top-right", 25, 2.5, { closed: true }), size: { w: 40, h: 28 }, min: { w: 14, h: 12 } },
   ];
   /**
    * The panels and their tabs (#318), remembered per workspace with the layout; a layout stored before #318 keeps its
@@ -1366,6 +1371,9 @@
     <HistoryPanel current={sceneId} />
   {:else if t === "logic"}
     <LogicPanel {experienceId} {sceneId} {stage} onpick={pickLogic} onmove={moveToLogic} />
+  {:else if t === "mix"}
+    <!-- A strip selected: the Inspector shows its bus (a strip is its card), with Logic closed too -->
+    <MixPanel {experienceId} {sceneId} {stage} onpick={() => floats.showTab("inspector")} />
   {:else}
     <!-- A revert written (#312): the forms start again from the draft -->
     <div class="float-body inspector">{#key panelsRevision}{@render panelTabs(t)}{/key}</div>

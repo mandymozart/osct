@@ -4,7 +4,8 @@
  * strips from the level's sound graph – their order is the canvas's, left to right – and which buses carry a spatial
  * source. The tray (`panels/mix/MixTray.svelte`) draws them; the meters come from `mix-meters.svelte.ts`.
  */
-import { BUS_STRIP_COLOURS, nextBusStrip, resolveSoundPort, soundModuleSpec, type SoundData, type SoundPort } from "@shared/types/sound";
+import { resolveSoundPort, soundModuleSpec, type SoundData, type SoundPort } from "@shared/types/sound";
+import { boxColour, type FlowBox } from "./flow";
 
 export interface MixStrip {
   /** The strip's key and the bus its meter reads (a group's strip: the group's own bus) */
@@ -20,8 +21,6 @@ export interface MixStrip {
   spatial: boolean;
   /** The level's own bus (the scene's *Scene*, a group's own bus): its out is the level's, one level up */
   own?: boolean;
-  /** The bus's strip colour, 1–6 (the SCUTOONS six, `--strip-N`): its `strip`, else its place among the level's strips; none on the level's own bus */
-  stripe?: number;
 }
 
 /** The group each module or group sits in */
@@ -109,10 +108,6 @@ export function mixStrips(sound: SoundData | undefined, order: readonly string[]
       if (bus) strips.push({ bus, select: at, label: at, word: "group", enter: at, spatial: carried(bus, at) });
     }
   }
-  strips.forEach((strip, index) => {
-    const own = sound.modules[strip.bus]?.strip;
-    strip.stripe = typeof own === "number" && own >= 1 && own <= BUS_STRIP_COLOURS ? own : index % BUS_STRIP_COLOURS + 1;
-  });
   if (inside && levelBus) strips.push({ bus: levelBus, select: levelBus, label: levelBus, word: "bus", spatial: carried(levelBus, inside), own: true });
   else if (!inside && options.scene) strips.push({ bus: "page", label: "Scene", word: "bus", spatial: carried("page"), own: true });
   return strips;
@@ -242,10 +237,22 @@ export function gainDriven(sound: SoundData | undefined, bus: string): boolean {
 }
 
 /**
+ * A strip's colour (#435 slice 4 – Tilman 2026-11-29: *"no specific bus colors unless they are different types of nodes. I
+ * want that to be in sync."*): exactly its card's on the Logic canvas (`boxColour`, the one function both draw from) – the
+ * bus's card, a group's card, the scene's bus or Master; undefined (neutral) when the level shows no card for it.
+ */
+export function stripColour(boxes: readonly Pick<FlowBox, "node" | "stub" | "colour" | "pill">[], address: string): string | undefined {
+  const box = boxes.find(box => !box.stub && box.node?.soundAddress === address);
+  return box ? boxColour(box) : undefined;
+}
+
+/**
  * *+ Bus* (#435): a new `bus` module with a fresh identity on the open level, wired to the level's end – the group's own bus
  * inside a group, the scene's bus in a scene, Master on the experience. `taken` tells a key already used elsewhere.
  */
-export function addMixBus(sound: SoundData, id: string, options: { scene?: string | null; inside?: string; taken?: (key: string) => boolean } = {}): { sound: SoundData; at: string } {
+export function addMixBus(sound: SoundData, id: string, options: {
+  scene?: string | null; inside?: string; taken?: (key: string) => boolean;
+} = {}): { sound: SoundData; at: string } {
   let at = "bus";
   for (let index = 2; sound.modules[at] || sound.compounds?.[at] || options.taken?.(at); index++) at = `bus-${index}`;
   const { inside } = options;
@@ -254,7 +261,7 @@ export function addMixBus(sound: SoundData, id: string, options: { scene?: strin
   const to: SoundPort | undefined = inside ? (end ? { at: end, item: "in" } : undefined) : options.scene ? { at: "page", item: "in" } : { at: "master", item: "in" };
   return { at, sound: {
     ...sound,
-    modules: { ...sound.modules, [at]: { id, strip: nextBusStrip(sound.modules), module: "bus" } },
+    modules: { ...sound.modules, [at]: { id, module: "bus" } },
     links: to ? [...sound.links, { from: { at, item: "out" }, to }] : sound.links,
     ...(inside && group && { compounds: { ...sound.compounds, [inside]: { ...group, members: [...group.members, at] } } }),
   } };

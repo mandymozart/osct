@@ -16,7 +16,7 @@
    * module through `onvalue` / `onout` – the strip keeps no value of its own.
    */
   let { label, word, spatial = false, master = false, selected = false, selectable = true, reading, gain, ceiling, outputMode, enter,
-    controls = false, editable = false, live, range, stripe, heard, mute = false, solo = false, pan = 0, outs = [], route, fixedOut,
+    controls = false, editable = false, live, range, colour, heard, mute = false, solo = false, pan = 0, outs = [], route, fixedOut,
     onselect, onclear, onenter, onvalue, onout }: {
     label: string;
     word?: string;
@@ -34,8 +34,13 @@
     live?: number;
     /** The gains the wires can reach (linear), when one owns the gain */
     range?: readonly [number, number];
-    /** The bus's strip colour, 1–6 (`--strip-N`): a stripe at the foot, as the SCUTOONS deck draws it; none on Master and Scene */
-    stripe?: number;
+    /**
+     * The strip's colour: exactly its card's on the Logic canvas (`stripColour` → `boxColour`; Tilman 2026-11-29: *"no
+     * specific bus colors unless they are different types of nodes. I want that to be in sync."*). The head takes it as
+     * the card's head does, the body faintly – one column (*"the entire strip should have the color with the header bar"*);
+     * none: neutral
+     */
+    colour?: string;
     /** The engine's solo and mute rule: false dims the strip */
     heard?: boolean;
     mute?: boolean;
@@ -68,7 +73,7 @@
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions, a11y_no_noninteractive_element_interactions -->
-<div class="strip" class:master class:selected class:dim role="group" aria-label="{label} strip" onclick={() => { if (selectable) onselect?.(); }}>
+<div class="strip" class:master class:selected class:dim class:coloured={!!colour} style:--kind={colour} role="group" aria-label="{label} strip" onclick={() => { if (selectable) onselect?.(); }}>
   <!-- design review 2026-11-29: no "group" / "bus" word in the head (a group keeps its ›); the full name in the title -->
   <div class="head" title={master ? "Master" : `${label}${word ? ` (${word === "bus" ? "this level's own bus" : "a group"})` : ""}`}>
     <b>{label}</b>
@@ -102,10 +107,13 @@
         format={formatDb} parse={parseDb} validate={v => v > 0 ? "0 dB is the top" : null}
         oninput={db => setGain(gainFromDb(db))} />
     </div>
+    <!-- The *now* line is kept on every strip (empty while no wire drives the gain): M/S and out stay in one row across strips -->
     {#if live !== undefined}
-      <div class="readout now" data-help-name="now" data-help="A wire owns this bus's gain (a control wire into its gain): now is where the wire has it at this moment – the outlined cap on the fader. The fader and gain stay the authored value the wire moves from.">
+      <div class="readout now" data-help-name="now" data-help="A wire owns this bus's gain (a control wire into its gain): now is where the wire has it at this moment – the green marker beside the fader. The fader and gain stay the authored value the wire moves from.">
         <span>now</span>{formatDb(gainDb(live))} dB
       </div>
+    {:else}
+      <div class="readout now-space" aria-hidden="true"></div>
     {/if}
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
@@ -115,6 +123,9 @@
       <LetterButton letter="S" name="Solo" label="Solo {label}" pressed={solo} disabled={!editable} onchange={on => onvalue?.("solo", on || null)}
         help="Solo: only soloed buses are heard, with what keeps them audible – the buses they run or send into (the scene's bus, Master) and the ones that feed them. Several solos add up; Mute still wins. A strip that is not heard dims; its fader and Mute keep their values. Saved with the graph, as the reader plays it." />
     </div>
+  {:else}
+    <!-- No controls (the scene's bus, Master): the gain, now and M/S rows' room, so out lines up with the other strips -->
+    <div class="controls-space" aria-hidden="true"></div>
   {/if}
   {#if !master && (fixedOut || controls)}
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
@@ -135,20 +146,25 @@
       <span>out</span>{outputMode === "headphones" ? "Headphones" : "Speaker"}
     </div>
   {/if}
-  {#if stripe && !master}<i class="stripe" style:background="var(--strip-{stripe})" aria-hidden="true"></i>{/if}
 </div>
 
 <style>
+  /* a short panel scrolls the strips up and down: no row of a strip shrinks */
+  .strip > :global(*) { flex-shrink: 0; }
   .strip { position: relative; flex: none; width: 6rem; display: flex; flex-direction: column; border-right: 1px solid var(--line); background: var(--surface); cursor: pointer; }
-  .stripe { position: absolute; left: .5rem; right: .5rem; bottom: 3px; height: 3px; pointer-events: none; }
+  /* Its card's colour (RULES #38 D4, Tilman 2026-11-29): the head as the card's head, the body faintly – one column; the
+     meter's track stays the surface, so its zones read on every colour */
+  .strip.coloured { background: color-mix(in srgb, var(--kind) 6%, var(--surface)); }
+  .strip.coloured :global(.bar), .strip.coloured :global(.lamp:not(.on)) { background: var(--surface); }
   .strip.master { width: 6.5rem; border-right: 0; border-left: 2px solid var(--selected-background); position: sticky; right: 0; z-index: 5; cursor: default; }
-  .strip.selected { background: var(--within-background); outline: 2px solid var(--signal-accent); outline-offset: -2px; z-index: 1; }
-  /* the bars, the lamp and the balance rail share the selected ground's tone: one step darker keeps them visible */
-  .strip.selected :global(.bar), .strip.selected :global(.lamp:not(.on)), .strip.selected :global(.balance:not(.locked) .rail) { background: var(--pressed-background); }
-  /* D4 (M3): the head tinted like its Logic card – a bus card's kind colour is its audio outlet's */
-  .head { --kind: var(--signal-audio); height: 1.75rem; display: flex; align-items: center; gap: .25rem; padding: 0 .5rem; white-space: nowrap;
-    border-bottom: 1px solid color-mix(in srgb, var(--kind) 22%, var(--line)); background: color-mix(in srgb, var(--kind) 9%, var(--surface-head)); }
-  .master .head { --kind: var(--muted); }
+  .strip.selected { outline: 2px solid var(--signal-accent); outline-offset: -2px; z-index: 1; }
+  /* selected without a colour of its own (the scene's bus): the ground darkens a step, the bars and the rail a step more */
+  .strip.selected:not(.coloured) { background: var(--within-background); }
+  .strip.selected:not(.coloured) :global(.bar), .strip.selected:not(.coloured) :global(.lamp:not(.on)), .strip.selected:not(.coloured) :global(.balance:not(.locked) .rail) { background: var(--pressed-background); }
+  /* D4 (M3): the head tinted exactly as its Logic card's head (the kind's colour at 9 %, a line at 22 %) */
+  .head { height: 1.75rem; display: flex; align-items: center; gap: .25rem; padding: 0 .5rem; white-space: nowrap;
+    border-bottom: 1px solid color-mix(in srgb, var(--kind) 22%, transparent); background: color-mix(in srgb, var(--kind) 9%, var(--control-background)); }
+  .strip { --kind: var(--muted); }
   .head b { font-weight: 600; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
     .s3d { flex: none; font: 600 .625rem/1 var(--font); font-style: normal; padding: 2px 3px; border: 1px solid var(--muted); color: var(--text); letter-spacing: .02em; cursor: help; }
   .enter { border: 0; background: none; color: var(--muted); font: inherit; padding: 0 .125rem; cursor: pointer; }
@@ -160,7 +176,7 @@
   @media (hover: hover) { button.readout:hover { background: var(--hover-background); } }
   .readout.max.clip { color: var(--danger); font-weight: 600; }
   .readout.gain { background: var(--control-background); padding: 0 .375rem; margin-top: .125rem; }
-  .readout.mode { margin-bottom: .5rem; }
+  .readout.mode { height: 1.75rem; margin-top: .25rem; margin-bottom: .5rem; }
   .readout:last-child { margin-bottom: .5rem; }
   .readout.gain :global(.scrub) { flex: 1; min-width: 0; margin-left: .25rem; }
   .readout.gain :global(.frame) { height: 1.25rem; background: transparent; border: 0; }
@@ -169,6 +185,9 @@
   .readout.now, .readout.now span { color: var(--signal-control); }
   /* The M and S buttons side by side (DESIGN §9's exception for the mixer, Tilman 2026-11-29) */
   .ms { display: flex; gap: .25rem; margin: .375rem .5rem 0; }
+  .now-space { pointer-events: none; }
+  /* gain (1.25rem + .125rem above) + now (1.25rem) + M/S (1.25rem + .375rem above) */
+  .controls-space { height: 4.25rem; flex: none; }
   /* The scene's bus and Master have no balance: the space keeps its meter in line with the others */
   .balance-space { height: 1.875rem; margin-top: .25rem; flex: none; }
   .out { height: 1.75rem; margin: .25rem .5rem .5rem; display: flex; align-items: center; }
@@ -181,6 +200,7 @@
     .strip { width: 6.5rem; }
     .out, .out select { height: 2.75rem; }
     .balance-space { height: 4.75rem; }
+    .controls-space { height: 7.25rem; }
     .readout.gain, .readout.gain :global(.frame) { height: 2.75rem; }
   }
 </style>

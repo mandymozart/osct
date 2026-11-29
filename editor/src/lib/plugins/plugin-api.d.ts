@@ -682,12 +682,6 @@ interface SoundModuleData {
 	 * without one is addressed by its key, as before.
 	 */
 	id?: string;
-	/**
-	 * A `bus` module's strip colour (schema 7.0, #435 slice 3): 1–6, one of the SCUTOONS deck's six strip colours, the
-	 * stripe at the foot of its Mix strip and on its card. Written when the bus is made (the first unused, then round the
-	 * list) and kept when the buses are reordered; a bus without one takes its place in the level's order.
-	 */
-	strip?: number;
 	src?: string;
 	module: string;
 	providerRef?: SoundProviderRef;

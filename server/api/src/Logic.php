@@ -162,10 +162,6 @@ final class Logic
                 if (isset($busIds[$module->id])) $fail("$path.modules.$id.id: another bus of this graph has the identity \"{$module->id}\".");
                 $busIds[$module->id] = true;
             }
-            // A bus's strip colour (schema 7.0, #435 slice 3): one of the six SCUTOONS strip colours, a bus module only
-            if (property_exists($module, 'strip') && (($module->module ?? null) !== 'bus' || !is_int($module->strip) || $module->strip < 1 || $module->strip > 6)) {
-                $fail("$path.modules.$id.strip: expected a strip colour from 1 to 6 (a bus module only).");
-            }
         }
         if (property_exists($value, 'compounds')) {
             if (!$value->compounds instanceof stdClass) $fail("$path.compounds must contain named modules.");

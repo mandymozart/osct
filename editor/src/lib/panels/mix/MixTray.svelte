@@ -1,5 +1,5 @@
 <script lang="ts" module>
-  /** A tab of the Mix's head: a level above (or the open one) that moves Logic there */
+  /** A tab of the Mix's head: a level above, the open one, a group entered – a click opens it in the Mix (and in Logic, while it is open) */
   export interface MixLevel { key: string; label: string; go?: () => void }
 </script>
 
@@ -10,15 +10,19 @@
   import MixStrip from "./MixStrip.svelte";
 
   /**
-   * The Mix tray under the Logic canvas (#435, option A – `agents/design/mix.html#a`): the head with the levels as tabs,
-   * one strip per bus of the open Logic level in canvas order (the level's own bus last) and Master pinned at the right;
-   * the strips scroll sideways. It owns the one meter reader while it is shown – closing the tray, hiding Logic or a
-   * hidden page stops it. It keeps no state of its own: strips, selection and values are Logic's; every control writes the
-   * graph through Logic (`onvalue`, `onout`, `onadd`). While shown it also reads, ten times a second, what the engine has
-   * now: whether each bus is heard (the solo rule – a strip not heard dims) and where a wire has a driven gain (M12).
+   * The Mix's body (#435, option A – `agents/design/mix.html#a`; its own panel since slice 4, `MixPanel.svelte`): a bar
+   * with the levels as tabs and *+ Bus*, one strip per bus of the open level in canvas order (the level's own bus last)
+   * and Master pinned at the right. The strips scroll sideways with an edge fade – in a narrow panel (or with a finger)
+   * that is simply the panel being narrow. It owns the one meter reader while it is mounted – the panel closed, folded,
+   * behind another tab, or a hidden page stops it. It keeps no state of its own: every control writes the graph through
+   * `onvalue`, `onout`, `onadd`. While shown it also reads, ten times a second, what the engine has now: whether each bus
+   * is heard (the solo rule – a strip not heard dims) and where a wire has a driven gain (M12).
    */
-  let { strips, levels, scope, experience, selected, values, editable, ceiling, outputMode, open, probe, range, onselect, onenter, onvalue, onout, onadd }: {
+  let { strips, colours = {}, masterColour, levels, scope, experience, selected, values, editable, notice, ceiling, outputMode, open, probe, range, onselect, onenter, onvalue, onout, onadd }: {
     strips: StripModel[];
+    /** Each strip's colour by bus key – its card's on the Logic canvas (`stripColour`) */
+    colours?: Record<string, string | undefined>;
+    masterColour?: string;
     levels: MixLevel[];
     /** The open graph: the scene's id, or the experience – a scene switched closes its meters */
     scope: string;
@@ -27,6 +31,8 @@
     /** Each strip's controls, read from the graph, by bus key */
     values: Record<string, MixStripValues | undefined>;
     editable: boolean;
+    /** Why nothing here can be changed, or why the last change was refused */
+    notice?: string | null;
     ceiling: number;
     outputMode: "speakers" | "headphones";
     open: OpenMeter;
@@ -43,7 +49,8 @@
 
   const meters = new MixMeters((at, exp, frames) => open(at, exp, frames));
   const keyOf = (bus: string) => `${scope}|${bus}`;
-  const MASTER = "master|out";
+  /** Master's meter is the scope's too: another scene closes it with the others and opens it again */
+  const MASTER = $derived(`${scope}|master`);
   let hidden = $state(typeof document !== "undefined" && document.visibilityState === "hidden");
   const targets = $derived<MeterTarget[]>(hidden ? [] : [
     ...strips.map(strip => ({ key: keyOf(strip.bus), at: strip.bus, experience })),
@@ -93,11 +100,11 @@
 
 <section class="mix" aria-label="Mix">
   <div class="head">
-    <span class="title" data-help-name="Mix" data-help="The buses of the open Logic level, one strip each in the canvas's order (the level's own bus last), and Master at the right. Each strip's meter reads after its fader. A strip is its bus's card: selecting one selects the other, and the Inspector shows it.">Mix</span>
-    <nav class="levels" aria-label="Mix levels">
+    <nav class="levels" aria-label="Mix levels" data-help-name="Mix levels"
+      data-help="The Mix's open level and the ones above it: the experience, a group of scenes, a scene, and the sound groups entered. A tab opens its level in the Mix – and in Logic while the Logic panel is open (the two follow each other). A group strip's › enters the group.">
       {#each levels as level, i (level.key)}
         {#if i < levels.length - 1}
-          <button type="button" class="level" onclick={level.go} title="Open this level in Logic">{level.label}</button>
+          <button type="button" class="level" onclick={level.go} title="Open this level">{level.label}</button>
         {:else}
           <span class="level on" aria-current="location">{level.label}</span>
         {/if}
@@ -109,11 +116,12 @@
         data-help="Adds a bus to this level, wired to the level's end (the group's own bus, the scene's bus, or Master on the experience), and selects it. Wire sounds into it on the canvas.">+ Bus</button>
     {/if}
   </div>
+  {#if notice}<p class="notice small muted" role="status">{notice}</p>{/if}
   <div class="strips" bind:this={scroller} onscroll={edges}>
     <i class="fade left" class:on={fade.left} aria-hidden="true"></i>
     {#each strips as strip (strip.bus)}
       {@const v = values[strip.bus]}
-      <MixStrip label={strip.label} word={strip.word} stripe={strip.stripe} spatial={strip.spatial} enter={strip.enter} selectable={!!strip.select}
+      <MixStrip label={strip.label} word={strip.word} colour={colours[strip.bus]} spatial={strip.spatial} enter={strip.enter} selectable={!!strip.select}
         selected={!!strip.select && selected === strip.select} reading={meters.readings[keyOf(strip.bus)]} gain={v?.gain}
         controls={v?.controls} {editable} mute={v?.mute} solo={v?.solo} pan={v?.pan} outs={v?.outs} route={v?.route} fixedOut={v?.fixedOut}
         heard={now[strip.bus]?.heard} live={v?.driven ? now[strip.bus]?.live : undefined} range={v?.driven ? range?.(strip.bus, v.gain) : undefined}
@@ -130,20 +138,22 @@
       {/if}
     </div>
     <i class="fade right" class:on={fade.right} aria-hidden="true"></i>
-    <MixStrip label="Master" master selectable={false} reading={meters.readings[MASTER]} {ceiling} {outputMode} onclear={() => meters.clear(MASTER)} />
+    <MixStrip label="Master" master colour={masterColour} selectable={false} reading={meters.readings[MASTER]} {ceiling} {outputMode} onclear={() => meters.clear(MASTER)} />
   </div>
 </section>
 
 <style>
-  .mix { display: flex; flex-direction: column; flex: none; border-top: 1px solid var(--line); margin: 0 -.5rem; background: var(--surface); min-width: 0; }
+  .mix { display: flex; flex-direction: column; flex: 1; min-height: 0; background: var(--surface); min-width: 0; }
   .head { height: 1.75rem; display: flex; align-items: center; gap: .5rem; padding: 0 .5rem; background: var(--surface-head); border-bottom: 1px solid var(--line); white-space: nowrap; min-width: 0; }
-  .title { font-weight: 600; }
+    .notice { margin: 0; padding: .125rem .5rem; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
   .levels { display: flex; gap: .125rem; min-width: 0; overflow: hidden; }
   .level { height: 1.25rem; padding: 0 .375rem; display: inline-flex; align-items: center; color: var(--muted); border: 0; background: none; font: inherit; cursor: pointer;
     overflow: hidden; text-overflow: ellipsis; max-width: 10rem; }
   @media (hover: hover) { button.level:hover { color: var(--text); background: var(--hover-background); } }
   .level.on { color: var(--text); background: var(--pressed-background); cursor: default; }
-  .strips { display: flex; align-items: stretch; overflow-x: auto; overflow-y: hidden; min-width: 0; }
+  .strips { flex: 1; min-height: 0; display: flex; align-items: flex-start; overflow: auto; min-width: 0; }
+  /* every strip as tall as the panel's room (their rows align from the top, DESIGN §9) */
+  .strips > :global(.strip) { align-self: stretch; }
   .fade { position: sticky; flex: none; width: 1rem; z-index: 6; pointer-events: none; opacity: 0; transition: opacity .15s; }
   .fade.on { opacity: 1; }
   .fade.left { left: 0; margin-right: -1rem; background: linear-gradient(90deg, var(--surface), transparent); }

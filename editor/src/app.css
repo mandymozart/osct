@@ -46,12 +46,6 @@
   --wire-halo: #ffffff;
   --signal-control: #2f9e4a;
   --signal-audio: #0089a8;
-  /*
-   * The Mix's six strip colours (#435 slice 3, Tilman 2026-11-29: "i suggest the sctuoons six colors =)"): SCUTOONS's
-   * `strips` in C:/Development/scutoons/kit/tokens.toml ("a mixer strip's stripe, round the list") – keep the two in step.
-   * A bus's stripe at the foot of its strip and on its card only (RULES #38, D4); never the only cue, the name is there.
-   */
-  --strip-1: #00a6cc; --strip-2: #e08e1c; --strip-3: #9a52e6; --strip-4: #3aa84a; --strip-5: #e8577a; --strip-6: #c9b42e;
   --signal-picture: #3a63c9;
   --signal-address: #8a4fd0;
   --signal-vote: #b07800;
@@ -91,7 +85,6 @@
     --wire-halo: #141414;
     --signal-control: #46d36a;
     --signal-audio: #19b8d8;
-    /* the SCUTOONS `strips`, night (see the day's) */ --strip-1: #00d1ff; --strip-2: #f0a030; --strip-3: #b36bff; --strip-4: #4cc35a; --strip-5: #ff6b8a; --strip-6: #e6d24a;
     --signal-picture: #6f9bff;
     --signal-address: #b46bff;
     --signal-vote: #ffb020;
@@ -123,7 +116,6 @@
   --wire-halo: #141414;
   --signal-control: #46d36a;
   --signal-audio: #19b8d8;
-  /* the SCUTOONS `strips`, night (see the day's) */ --strip-1: #00d1ff; --strip-2: #f0a030; --strip-3: #b36bff; --strip-4: #4cc35a; --strip-5: #ff6b8a; --strip-6: #e6d24a;
   --signal-picture: #6f9bff;
   --signal-address: #b46bff;
   --signal-vote: #ffb020;

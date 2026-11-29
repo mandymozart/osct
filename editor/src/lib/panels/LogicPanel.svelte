@@ -8,7 +8,7 @@
   import { connectSound, deleteSoundSelection, editSoundLink, graphSoundCard } from "#lib/logic/sound.js";
   import { plugins as soundPlugins } from "#lib/plugins.svelte.js";
   import { pluginSoundFactories } from "@engine/audio/sound";
-  import { newBusId, nextBusStrip, pluginSoundSpecs, soundModuleSpec, FACE_CONTROLS, type FaceItem, type SoundLink, type SoundData, type SoundModuleData, type SoundProviderRef } from "@shared/types/sound";
+  import { newBusId, pluginSoundSpecs, soundModuleSpec, FACE_CONTROLS, type FaceItem, type SoundLink, type SoundData, type SoundModuleData, type SoundProviderRef } from "@shared/types/sound";
   import { nodeAt, withNode } from "#lib/values.js";
   import { onMount, tick, untrack, type Component } from "svelte";
   import { page } from "$app/state";
@@ -45,8 +45,7 @@
   import SignalPin from "./SignalPin.svelte";
   import { soundRanges } from "#lib/logic/sound-ranges.js";
   import { soundReadings } from "#lib/logic/live.js";
-  import { addMixBus, masterCeiling, mixStrips, mixStripValues, stripOutlet, withBusValue, withMixRoute, type MixOut, type MixStrip } from "#lib/logic/mix.js";
-  import MixTray, { type MixLevel } from "./mix/MixTray.svelte";
+  import { mixLevel } from "#lib/logic/mix-level.svelte.js";
 
   /**
    * The **Logic** panel (#239, #334 L-T3 – research §6): the experience's logic as a graph, **one level at a time** – the
@@ -130,7 +129,16 @@
     const scene = asked && sceneOfContext(asked.context);
     return asked && (scene === null || scene === sceneId) ? asked : null;
   });
-  let context = $state<Context>(untrack(() => fromUrl?.context ?? { level: "scene", scene: sceneId }));
+  /**
+   * Opened while the Mix panel shows (#435 slice 4): Logic starts at the Mix's level – the two follow each other while
+   * both are open; else the URL's level
+   */
+  const fromMix = untrack(() => {
+    const at = mixLevel.mixShown ? mixLevel.level(experienceId) : null;
+    const scene = at && sceneOfContext(at.context);
+    return at && (scene === null || scene === sceneId) ? at : null;
+  });
+  let context = $state<Context>(untrack(() => fromMix?.context ?? fromUrl?.context ?? { level: "scene", scene: sceneId }));
   /** The search's pick: drawn marked until the level changes */
   let flash = $state<string | null>(null);
   /** The view moves with the selection elsewhere (§6.3, the reverse) */
@@ -148,20 +156,12 @@
     if (stage) onmove(stageMove(next));
   };
 
-  let inside = $state<string | undefined>(untrack(() => fromUrl?.inside));
+  let inside = $state<string | undefined>(untrack(() => fromMix ? fromMix.inside : fromUrl?.inside));
   $effect(() => {
     if (inside && content.experienceId === experienceId && !content.loading && !soundData()?.compounds?.[inside]) {
       inside = undefined;
     }
   });
-  // ── The Mix (#435): a tray under the canvas, a view of the open level's buses ──
-  const MIX_KEY = "osct-editor-logic-mix";
-  /** Off by default; on is kept in this browser (per person) */
-  let mixOn = $state(untrack(() => readStored(MIX_KEY) === "on"));
-  const setMix = (on: boolean) => {
-    mixOn = on;
-    writeStored(MIX_KEY, on ? "on" : null);
-  };
   /** The placed sources the preview renders spatially – read again when the stage (re)loads a scene */
   const spatialSources = $derived.by(() => {
     void stage?.status;
@@ -206,56 +206,21 @@
     return logic.scenes.find(s => s.id === at.scene)?.canvas;
   });
   const flow = $derived(flowOf(view, levelCanvas));
-  /** The level's sound cards left to right (the canvas's order), for the Mix's strips */
-  const mixOrder = $derived(flow.boxes.filter(box => box.node?.soundAddress && !box.stub).sort((a, b) => a.x - b.x || a.y - b.y).map(box => box.node!.soundAddress!));
-  /** Each bus card's strip colour, the same as its Mix strip's (#435 slice 3): stored, else its place in the level */
-  const stripes = $derived(new Map(mixStrips(soundData(), mixOrder, { inside }).flatMap(strip => strip.select && strip.stripe ? [[strip.bus, strip.stripe] as const] : [])));
-  const stripeFor = (at: string) => stripes.get(at);
-  const strips = $derived(mixOn ? mixStrips(soundData(), mixOrder, { inside, scene: soundScene() ?? null, spatial: spatialSources }) : []);
-  const mixLevels = $derived.by((): MixLevel[] => {
-    if (!mixOn) return [];
-    const levels: MixLevel[] = view.levels.map(level => ({ key: encodeContext(level), label: levelName(logic, level),
-      go: () => { if (sameContext(level, context)) inside = undefined; else go(level); } }));
-    const chain: string[] = [];
-    const groups = soundData()?.compounds ?? {};
-    for (let at = inside; at && !chain.includes(at); at = Object.entries(groups).find(([, g]) => g.members.includes(at!))?.[0]) chain.unshift(at);
-    return [...levels, ...chain.map(id => ({ key: "group:" + id, label: id, go: () => (inside = id) }))];
-  });
-  // Slice 2: the strips edit the graph – through the same path as a knob on a card (`logicEdit.setSound`: the stage tunes
-  // the bus at once, the draft saves a moment after the last change)
-  const mixValues = $derived(Object.fromEntries(strips.map(strip =>
-    [strip.bus, mixStripValues(soundData(), strip, strips, { scene: soundScene() ?? null, inside })])));
-  const mixEdit = (next: SoundData) => {
-    if (!editable) return say(readOnlyHint ?? "Open an editable Logic level.", true);
-    logicEdit.setSound(soundScene(), next);
-  };
-  const mixValue = (strip: MixStrip, key: "gain" | "mute" | "solo" | "pan", value: number | boolean | null) => {
-    const sound = soundData();
-    if (sound) mixEdit(withBusValue(sound, strip.bus, key, value));
-  };
-  const mixOut = (strip: MixStrip, choice: MixOut) => {
-    const sound = soundData(), from = stripOutlet(strip);
-    if (sound && from) mixEdit(withMixRoute(sound, from, choice.to));
-  };
-  const mixAdd = () => {
-    if (!editable) return say(readOnlyHint ?? "Open an editable Logic level.", true);
-    const doc = soundScene();
-    const result = addMixBus(soundData() ?? { modules: {}, links: [] }, newBusId(),
-      { scene: doc ?? null, inside, taken: key => view.nodes.some(node => node.soundAddress === key) });
-    logicEdit.setSound(doc, result.sound);
-    selection.selectSound(result.at, doc);
-    const level = levelKey, id = `sound:${result.at}`;
-    void tick().then(() => {
-      if (levelKey === level && flow.boxes.some(box => box.id === id)) canvasRef?.selectBoxes?.([id], false, true);
-    });
-  };
-  const mixProbe = (bus: string, experience: boolean, driven: boolean) => ({
-    heard: stage?.soundBusHeard?.(bus, experience),
-    live: driven ? stage?.soundValue(bus, "gain", experience) : undefined,
-  });
-  const mixSelected = $derived(selection.sound && selection.sound.scene === soundScene() ? selection.sound.at : null);
-  const selectStrip = (strip: MixStrip) => { if (strip.select) selection.selectSound(strip.select, soundScene()); };
   const levelKey = $derived(encodeLogicLocation(context, inside));
+  // The Mix panel's level follows Logic's (#435 slice 4) – and Logic goes where the Mix moved, while both are open
+  $effect(() => {
+    const [at, group] = [context, inside];
+    untrack(() => mixLevel.set(experienceId, at, group, "logic"));
+  });
+  $effect(() => {
+    const asked = mixLevel.by === "mix" ? mixLevel.level(experienceId) : null;
+    if (!asked) return;
+    untrack(() => {
+      if (sameContext(asked.context, context) && asked.inside === inside) return;
+      go(asked.context);
+      inside = asked.inside;
+    });
+  });
 
   // ── Live feedback (#334, Tilman 2026-11-21): the stage's new lines light their wires and boxes for a moment ──
   const LIVE_KEY = "osct-editor-logic-trace";
@@ -819,11 +784,10 @@
   };
   const addSound = (type: string, pin?: Pin | null, graphOnly = false) => {
     const providerRef = soundProvider(type);
-    // A bus gets its stable identity and its strip colour once, here (#435): the Mix and the host address it by the id, a
-    // rename keeps it; the colour is the first of the six the graph does not use yet
+    // A bus gets its stable identity once, here (#435): the Mix and the host address it by the id, a rename keeps it
     const doc = soundScene();
     const sound = soundData() ?? { modules: {}, links: [] };
-    const module: SoundModuleData = { ...(type === "bus" && { id: newBusId(), strip: nextBusStrip(sound.modules) }), module: type, ...(providerRef && { providerRef }) };
+    const module: SoundModuleData = { ...(type === "bus" && { id: newBusId() }), module: type, ...(providerRef && { providerRef }) };
     const target = selection.target;
     const path = selection.node;
     const root = doc && target && stage ? stage.treeOf(target) : undefined;
@@ -1201,7 +1165,7 @@
 </script>
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class="logic" class:mixing={mixOn} onkeydown={keydown} onpointermovecapture={e => (pointer = { x: e.clientX, y: e.clientY })}>
+<div class="logic" onkeydown={keydown} onpointermovecapture={e => (pointer = { x: e.clientX, y: e.clientY })}>
   <div class="bar">
     <button type="button" class="icon-button" disabled={!up && !inside} onclick={goUp} aria-label="Up one level" title="Up one level (Backspace)"
       data-help-name="Up one level" data-help="Goes to the level above: from a target's entity to its scene, from a scene to its group or the experience. Backspace or Alt+↑ too."><Icon name="up" /></button>
@@ -1242,10 +1206,6 @@
     <button type="button" class="pill" disabled={!editable || !pinnedHere} onclick={() => canvasOp({ edit: "tidy" })}
       title={editable ? (pinnedHere ? "Lay the level out again: every box you placed goes back into the layout" : "Nothing placed by hand at this level") : readOnlyHint ?? ""}
       data-help-name="Tidy" data-help="A box dragged by its head stays where you let it go (on the 1rem grid). Tidy drops those places at this level: the automatic layout places every box again.">Tidy</button>
-    <label class="setting mix-switch">
-      <Toggle on={mixOn} label="Mix" onchange={setMix} help="On: the Mix opens under the canvas – one strip per bus of this level, in the canvas's order, the level's own bus last and Master at the right, each with its meter. Kept in this browser." />
-      <span>Mix</span>
-    </label>
     <!-- The view's settings (#334, Tilman 2026-11-21: "clearly a setting for this view, not an action"): Follow and Trace -->
     <button bind:this={viewButton} type="button" class="icon-button" aria-haspopup="true" aria-label="View settings" title="View settings: Follow, Trace"
       onclick={() => viewPop?.togglePopover()} data-help-name="View settings" data-help="The Logic view's own settings: Follow (the view moves to what is selected elsewhere) and Trace (the stage's events light their wires; kept in this browser)."><Icon name="more" /></button>
@@ -1289,7 +1249,7 @@
       onblank={() => { if (context.level === "experience") selection.selectExperience(); else selection.clear(pane); }}
       onselect={(ids: string[], wires: string[]) => { picked = ids; pickedWires = wires; }} onmenu={openMenu}
       takesfrom={takesFrom} onrefused={refused} onwiredrop={wireDrop} onexpose={exposeMenu}
-      {rangeFor} {stripeFor} assign={assigning ? assignFace : undefined} onsound={editFaceValue} readsound={(box: FlowBox,item: string,samples?: Float32Array<ArrayBuffer>) => {
+      {rangeFor} assign={assigning ? assignFace : undefined} onsound={editFaceValue} readsound={(box: FlowBox,item: string,samples?: Float32Array<ArrayBuffer>) => {
         const p = box.node?.exposedItems?.[item]?.port;
         return box.node?.soundAddress ? stage?.soundValue(p?.at ?? box.node.soundAddress,p?.item ?? item,!soundScene(),samples) : undefined;
       }}
@@ -1299,13 +1259,6 @@
       ongrouprename={(group: string, label: string) => canvasOp({ edit: "renameGroup", group, label })} onnoteedit={noteText} />
   {:else}
     <p class="muted small">Loading the graph…</p>
-  {/if}
-  {#if mixOn}
-    <MixTray {strips} levels={mixLevels} scope={soundScene() ?? "experience"} experience={!soundScene()} selected={mixSelected} values={mixValues} {editable}
-      probe={mixProbe} range={(bus, gain) => rangeFor(bus, "gain", gain)} onvalue={mixValue} onout={mixOut} onadd={mixAdd}
-      ceiling={masterCeiling(logic.sound, soundScene() ? soundData() : undefined)} outputMode={stage?.soundOutputMode?.() ?? "speakers"}
-      open={(at, experience, frames) => stage ? stage.soundMeter(at, experience, frames) : Promise.resolve(undefined)}
-      onselect={selectStrip} onenter={group => (inside = group)} />
   {/if}
   {#if issues.length}
     <section class="issues small" class:open={issuesShown} aria-label="Issues">
@@ -1350,13 +1303,7 @@
 
 <style>
   .sound-depth { display: flex; align-items: center; gap: .5rem; padding: .25rem .5rem; }
-  .logic { display: flex; flex-direction: column; gap: .375rem; min-height: 0; flex: 1; padding: .375rem .5rem .5rem; container: logic / inline-size; }
-  /* #435 on a phone (M2): in a narrow Logic panel the Mix takes the panel – the canvas steps back while the Mix is on,
-     the strips scroll sideways with Master pinned, the tray scrolls up and down in the panel's height */
-  @container logic (max-width: 32rem) {
-    .logic.mixing > :global(:not(.bar, .mix, .issues)) { display: none; }
-    .logic.mixing > :global(.mix) { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
-  }
+  .logic { display: flex; flex-direction: column; gap: .375rem; min-height: 0; flex: 1; padding: .375rem .5rem .5rem; }
   .bar { display: flex; align-items: center; gap: .375rem; flex-wrap: wrap; }
   .crumbs { display: flex; align-items: center; gap: .125rem; min-width: 0; flex: 1; overflow: hidden; white-space: nowrap; }
   .crumb { border: 0; background: none; padding: 0 .25rem; height: var(--control-height); color: var(--muted); font: inherit; cursor: pointer; overflow: hidden; text-overflow: ellipsis; max-width: 12rem; }

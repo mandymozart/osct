@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import type { SoundData } from "@shared/types/sound";
-import { nextBusStrip } from "@shared/types/sound";
-import { addMixBus, balanceText, closesLoop, gainDriven, gainFromDb, masterCeiling, mixOutChoices, mixRoute, mixStrips, mixStripValues, ownBus, panFromBalance, parseBalance, parseDb, spatialBuses, withBusValue, withMixRoute } from "../mix";
+import { flowOf, boxColour } from "../flow";
+import { project } from "../project";
+import { compoundView } from "../sound-compound";
+import { addMixBus, balanceText, stripColour, closesLoop, gainDriven, gainFromDb, masterCeiling, mixOutChoices, mixRoute, mixStrips, mixStripValues, ownBus, panFromBalance, parseBalance, parseDb, spatialBuses, withBusValue, withMixRoute } from "../mix";
 import { MixMeters } from "../mix-meters.svelte";
 import type { PeakMeter, StereoPeakReading } from "@engine/audio/peak-meter";
 
@@ -181,8 +183,7 @@ describe("the Mix edits the graph (#435, slice 2)", () => {
   it("adds a bus with a fresh id wired to the level's end: the scene's bus, Master, a group's own bus", () => {
     const scene = addMixBus(sound, "bus-new1", { scene: "lab" });
     expect(scene.at).toBe("bus");
-    expect(scene.sound.modules.bus).toEqual({ id: "bus-new1", strip: 1, module: "bus" });
-    expect(addMixBus(scene.sound, "bus-new2", {}).sound.modules["bus-2"].strip).toBe(2);
+    expect(scene.sound.modules.bus).toEqual({ id: "bus-new1", module: "bus" });
     expect(scene.sound.links.at(-1)).toEqual({ from: { at: "bus", item: "out" }, to: { at: "page", item: "in" } });
     expect(addMixBus(scene.sound, "bus-new2", {}).at).toBe("bus-2");
     expect(addMixBus({ modules: {}, links: [] }, "bus-x", {}).sound.links[0].to.at).toBe("master");
@@ -208,16 +209,45 @@ describe("the Mix's balance bar (#435, slice 3, M14)", () => {
   });
 });
 
-describe("the strip colours (#435 slice 3, the SCUTOONS six)", () => {
-  it("gives a new bus the first unused colour, then round the list", () => {
-    const bus = (strip?: number) => ({ module: "bus", ...(strip && { strip }) });
-    expect(nextBusStrip({ a: bus(1), b: bus(3), lfo: { module: "lfo" } })).toBe(2);
-    expect(nextBusStrip(Object.fromEntries([1, 2, 3, 4, 5, 6, 1].map((n, i) => [`b${i}`, bus(n)])))).toBe(2);
+describe("a strip has its card's colour (#435 slice 4 – Tilman: \"I want that to be in sync\")", () => {
+  // The scene as the canvas projects it: buses, the group Space with its own bus, the scene's bus and Master as cards
+  const level = { level: "scene", scene: "lab" } as const;
+  const boxes = (graph: SoundData, inside?: string) =>
+    flowOf(compoundView(project({ scenes: [{ id: "lab", label: "Lab", targets: [], sound: graph }] }, level), graph, inside)).boxes;
+  const synced = (graph: SoundData, inside?: string) => {
+    const shown = boxes(graph, inside);
+    const order = shown.flatMap(box => box.node?.soundAddress && !box.stub ? [box.node.soundAddress] : []);
+    const strips = mixStrips(graph, order, { inside, scene: "lab" });
+    const card = (at: string) => shown.find(box => !box.stub && box.node?.soundAddress === at)!;
+    return { strips, card, shown };
+  };
+
+  it("gives every strip – a bus, a group, the scene's bus, Master – exactly its card's colour", () => {
+    const graph: SoundData = { ...sound, links: [...sound.links, { from: { at: "page", item: "out" }, to: { at: "master", item: "in" } }] };
+    const { strips, card, shown } = synced(graph);
+    const kinds = new Set<string>();
+    for (const strip of strips) {
+      const at = strip.select ?? strip.bus;
+      expect(card(at), at).toBeTruthy();
+      expect(stripColour(shown, at)).toBe(boxColour(card(at)));
+      kinds.add(strip.word ?? "bus");
+    }
+    expect([...kinds].sort()).toEqual(["bus", "group"]);
+    expect(strips.some(strip => strip.bus === "page")).toBe(true);
+    expect(stripColour(shown, "master")).toBe(boxColour(card("master")));
+    // inside the group: its inner buses and its own bus
+    const inner = synced(graph, "Space");
+    for (const strip of inner.strips) expect(stripColour(inner.shown, strip.select ?? strip.bus)).toBe(boxColour(inner.card(strip.select ?? strip.bus)));
   });
 
-  it("reads a bus's stored colour, else its place among the strips; the level's own bus has none", () => {
-    const graph = { modules: { A: { module: "bus", strip: 5 }, B: { module: "bus" }, C: { module: "bus" } }, links: [] };
-    const strips = mixStrips(graph, ["A", "B", "C"], { scene: "lab" });
-    expect(strips.map(strip => [strip.label, strip.stripe])).toEqual([["A", 5], ["B", 2], ["C", 3], ["Scene", undefined]]);
+  it("moves with the card: a node type's colour changes both, and no card means neutral", () => {
+    const { card, shown } = synced(sound);
+    const bus = card("sama");
+    const moved = shown.map(box => (box === bus ? { ...box, colour: "control" as const } : box));
+    expect(stripColour(moved, "sama")).toBe("var(--signal-control)");
+    expect(stripColour(moved, "sama")).toBe(boxColour({ ...bus, colour: "control" }));
+    expect(stripColour(shown, "nowhere")).toBeUndefined();
+    // a stub (a far end of a wire) is not the card
+    expect(stripColour([{ node: bus.node, stub: { id: "x" } as never, colour: "far" }], "sama")).toBeUndefined();
   });
 });

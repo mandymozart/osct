@@ -1246,15 +1246,11 @@ try {
     $soundPath = '/editor/experiences/sound-proof';
     [$status] = importing($api, 'sound-proof', $editor, json_encode(['create' => true, 'configuration' => $soundBook], $flags));
     check($status === 200 || $status === 201, 'import disposable sound book');
-    // A bus's strip colour (schema 7.0, #435 slice 3): 1–6 on a bus module only
+    // A bus's id and pan (schema 7.0, #435); the six strip colours of slice 3 were dropped (Tilman, 2026-11-29)
     $busGraph = static fn(array $bus): array => ['logic' => ['rules' => [], 'sound' => ['modules' => ['Sama' => $bus], 'links' => []]]];
     $soundScene = $soundBook['scenes'][0]['id'];
-    [$status] = call($api, 'PUT', "$soundPath/scenes/$soundScene", $busGraph(['module' => 'bus', 'id' => 'bus-sama', 'strip' => 3, 'values' => ['pan' => -0.2]]), $editor);
-    check($status === 200, 'a bus with strip colour 3 is saved');
-    [$status] = call($api, 'PUT', "$soundPath/scenes/$soundScene", $busGraph(['module' => 'bus', 'strip' => 7]), $editor);
-    check($status === 422 || $status === 400, 'a strip colour outside 1–6 is refused');
-    [$status] = call($api, 'PUT', "$soundPath/scenes/$soundScene", $busGraph(['module' => 'vca', 'strip' => 1]), $editor);
-    check($status === 422 || $status === 400, 'a strip colour on another module is refused');
+    [$status] = call($api, 'PUT', "$soundPath/scenes/$soundScene", $busGraph(['module' => 'bus', 'id' => 'bus-sama', 'values' => ['pan' => -0.2]]), $editor);
+    check($status === 200, 'a bus with an id and a pan is saved');
     [$status] = call($api, 'PUT', "$soundPath/scenes/$soundScene", ['logic' => $graph('sceneSample')], $editor);
     check($status === 200, 'the scene graph back');
     $soundSpec = (object) ['description' => 'Sample', 'src' => 'audio', 'interface' => (object) [

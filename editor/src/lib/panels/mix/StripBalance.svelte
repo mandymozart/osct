@@ -5,8 +5,9 @@
   /**
    * A strip's balance (#435, M14 option a – RME TotalMix's bar; M10: the word is *balance*): a thin horizontal bar with a
    * centre notch, filled from the centre to the handle, and the readout under it (`L20`, `<C>`, `R35`) that can be typed.
-   * It writes the bus's `pan` (−1 … 1) in whole steps: a sideways drag moves it from where it is (Shift: fine), a double
-   * click or Home centres it, Left / Right step 1, Page 10. `locked` (a bus that carries spatial sources) draws it dashed at
+   * It writes the bus's `pan` (−1 … 1) in whole steps: a sideways drag moves it from where it is, one step per `STEP_PX`
+   * pixels whatever the strip's width (Shift: ten times finer, from where it is when Shift changes), a double click or Home
+   * centres it, Left / Right step 1, Page 10. `locked` (a bus that carries spatial sources) draws it dashed at
    * centre with the *3D* marker and takes no input; the stored `pan` stays untouched.
    */
   let { pan, label, disabled = false, locked = false, hint, onvalue }: {
@@ -24,9 +25,11 @@
   const steps = $derived(locked ? 0 : Math.round(pan * 100));
   const x = $derived(50 + steps / 2);
   const inert = $derived(disabled || locked);
-  let bar = $state<HTMLElement>();
   let dragging = $state(false);
-  let press: { id: number; x: number; start: number } | null = null;
+  /** A drag: pixels per step – C to L100 is 100 px (slice 3 moved 2.5 steps per px on a 6rem strip: too twitchy) */
+  const STEP_PX = 1;
+  const FINE = 10;
+  let press: { id: number; x: number; start: number; fine: boolean } | null = null;
 
   const set = (value: number) => {
     const next = Math.max(-100, Math.min(100, Math.round(value)));
@@ -35,14 +38,16 @@
   const down = (e: PointerEvent) => {
     if (inert || e.button !== 0) return;
     e.stopPropagation();
-    press = { id: e.pointerId, x: e.clientX, start: steps };
+    press = { id: e.pointerId, x: e.clientX, start: steps, fine: e.shiftKey };
     dragging = true;
     (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
   };
   const move = (e: PointerEvent) => {
-    if (!press || press.id !== e.pointerId || !bar) return;
-    const width = bar.getBoundingClientRect().width || 1;
-    set(press.start + (e.clientX - press.x) * 200 / width * (e.shiftKey ? .1 : 1));
+    if (!press || press.id !== e.pointerId) return;
+    const perPx = (fine: boolean) => 1 / STEP_PX / (fine ? FINE : 1);
+    // Shift pressed or let go mid-drag: go on from where the handle is, without a jump
+    if (e.shiftKey !== press.fine) press = { ...press, x: e.clientX, start: press.start + (e.clientX - press.x) * perPx(press.fine), fine: e.shiftKey };
+    set(press.start + (e.clientX - press.x) * perPx(press.fine));
   };
   const up = (e: PointerEvent) => {
     if (!press || press.id !== e.pointerId) return;
@@ -65,7 +70,8 @@
     ? `${hint}: a source with a spatial route runs into this bus, so its place comes from the scene, not from a balance here. The bar stays at centre and takes no input; a pan stored on the bus is kept.`
     : "The bus's balance (its pan), as in RME TotalMix: it turns one side of the bus's stereo image down – it does not move a sound. Drag sideways (Shift: fine), Left / Right step 1, Page 10, Home or a double click centres it. Type L20, R35, C or a number from −100 to 100 in the readout."}>
   <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-  <div class="bar" class:dragging class:disabled bind:this={bar} role="slider" tabindex={inert ? -1 : 0} aria-label="{label} balance"
+  <div class="row">
+  <div class="bar" class:dragging class:disabled role="slider" tabindex={inert ? -1 : 0} aria-label="{label} balance"
     aria-valuemin={-100} aria-valuemax={100} aria-valuenow={steps} aria-valuetext={locked ? `centre, locked: ${hint}` : balanceText(steps)}
     aria-disabled={inert} onpointerdown={down} onpointermove={move} onpointerup={up} onpointercancel={up} onkeydown={key}
     ondblclick={e => { e.stopPropagation(); if (!inert) set(0); }}>
@@ -74,10 +80,12 @@
     <i class="notch"></i>
     <i class="handle" style:left="{x}%"></i>
   </div>
+  {#if locked}<i class="s3d" aria-hidden="true">3D</i>{/if}
+  </div>
   <div class="readout">
     <span class="word">balance</span>
     {#if locked}
-      <span class="fixed">&lt;C&gt; <i class="s3d">3D</i></span>
+      <span class="fixed">&lt;C&gt;</span>
     {:else}
       <ScrubNumber value={steps} label="{label} balance" step={1} min={-100} max={100} integer {disabled}
         format={balanceText} parse={parseBalance} validate={v => Math.abs(v) > 100 ? "L100 … R100" : null}
@@ -88,7 +96,8 @@
 
 <style>
   .balance { height: 1.875rem; margin: .25rem .5rem 0; display: flex; flex-direction: column; justify-content: flex-end; }
-  .bar { position: relative; height: .625rem; flex: none; cursor: ew-resize; touch-action: none; outline: none; }
+  .row { display: flex; align-items: center; gap: .25rem; flex: none; }
+  .bar { position: relative; height: .625rem; flex: 1; min-width: 0; cursor: ew-resize; touch-action: none; outline: none; }
   .rail { position: absolute; left: 0; right: 0; top: 3px; height: 4px; background: var(--within-background); }
   .notch { position: absolute; left: calc(50% - .5px); top: 0; width: 1px; height: 100%; background: var(--muted); }
   .amount { position: absolute; top: 3px; height: 4px; background: var(--text); }
@@ -103,7 +112,8 @@
   .readout { height: 1rem; display: flex; align-items: center; justify-content: space-between; font-size: .6875rem; white-space: nowrap; }
   .word { color: var(--muted); font-size: .625rem; }
   .fixed { color: var(--muted); display: inline-flex; align-items: center; gap: .25rem; }
-  .s3d { font: 600 .625rem/1 var(--font); font-style: normal; padding: 1px 2px; border: 1px solid var(--muted); color: var(--text); }
+  /* locked: the 3D marker at the bar's end, so the readout keeps room for "balance" and "<C>" */
+  .s3d { flex: none; font: 600 .5625rem/1 var(--font); font-style: normal; padding: 1px 2px; border: 1px solid var(--muted); color: var(--text); }
   .readout :global(.scrub) { flex: 0 1 3rem; min-width: 0; }
   .readout :global(.frame) { height: 1rem; background: transparent; border: 0; }
   .readout :global(input) { text-align: right; font-size: .6875rem; padding: 0; }

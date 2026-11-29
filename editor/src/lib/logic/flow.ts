@@ -3,7 +3,7 @@ import { soundFaceItems } from "./sound-face";
 import type { LogicCanvas, LogicCanvasPoint } from "@engine/types";
 import { LOGIC_SIZE, layoutLogic, type LayoutSize } from "./layout";
 import { neverFires, stubNeverFires } from "./navigation";
-import { CARD_HEAD, CARD_W, GRID, GROUP_COLOURS, PIN_ROW, deckSignal, snap, snapUp, type DeckSignal } from "./signals";
+import { CARD_HEAD, CARD_W, GRID, GROUP_COLOURS, PIN_ROW, deckSignal, signalToken, snap, snapUp, type DeckSignal } from "./signals";
 import { typeWords } from "./spec-ports";
 import type { Context, DisplayRow, GraphNode, PortKind, PortSpec, Signal, Stub, View } from "./types";
 
@@ -245,6 +245,15 @@ export const kindColour = (node: GraphNode | null, ports: readonly FlowPort[] = 
   if (node.kind === "scene" || node.kind === "group") return "scene";
   return ports.find(p => p.dir === "out" && p.id !== "do")?.deck ?? null;
 };
+
+/**
+ * The colour a box is drawn in (its head's tint, its border, its icon): a folded group's own colour, else its kind's signal
+ * token, else muted. The Logic card and the Mix strip both take it from here (#435 slice 4, Tilman 2026-11-29: *"no
+ * specific bus colors unless they are different types of nodes. I want that to be in sync."*) – a node type's colour moves
+ * both.
+ */
+export const boxColour = (box: Pick<FlowBox, "colour" | "pill">): string =>
+  box.pill ? box.pill.colour : box.colour ? `var(${signalToken(box.colour)})` : "var(--muted)";
 
 /** The frame round boxes: their bounds padded (1rem at the sides and below, 2rem on top for the head) */
 export const frameOf = (boxes: readonly { x: number; y: number; w: number; h: number }[]): { x: number; y: number; w: number; h: number } => {
