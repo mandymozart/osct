@@ -32,7 +32,12 @@ export interface Runtime {
   controlValue?(item: string, frame: number): number | undefined;
   /** Optional display telemetry, read on demand and separate from the module's wireable ports. */
   read?(name: string): number | undefined;
-  fire?(item: string): void;
+  /**
+   * An event on a named inlet. `live` (since 4.6, #438) says whether this delivery may still sound: a sampler that waits
+   * for its decode checks it again before it starts the voice (the caller's authority, the graph's hold, mute and
+   * disposal). Without a wait it can be ignored.
+   */
+  fire?(item: string, live?: () => boolean): void;
   prepareTrigger?(frame: number, payload?: unknown): import("./transport").PreparedSound | undefined;
   /**
    * Prepare a scheduled edge on a named event inlet other than `trigger` (an envelope's gateOn/gateOff, an LFO's
@@ -54,7 +59,7 @@ interface ModuleOptions {
   src?: string;
   /**
    * The delivery URL for a levelled sample, chosen by the reader's quality policy (#437). The built-in and the fixture
-   * sampler read it once, when they are built.
+   * sampler ask it again for every play (#438): each play keeps the rendition it was admitted with.
    * @since 4.6
    */
   sampleSource?: () => string;

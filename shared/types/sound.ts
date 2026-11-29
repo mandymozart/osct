@@ -54,6 +54,12 @@ export interface SoundModuleSpec extends Pick<NodeTypeSpec, "src"> {
   displays?: Record<string, SampleWaveformDisplay>;
   fields?: Record<string, { kind: "audio" | "toggle" | "choice" | "vibrationPattern"; label: string; options?: string[] } | { kind: "number"; label: string; min: number; max: number; default: number }>;
   interface: Record<string, InterfaceItem>;
+  /**
+   * The public event inlets a rule or a plugin's `sound.play` / `sound.stop` fire directly (#438): an address names the
+   * module, never a port. Without it the module cannot be played or stopped by address.
+   * @since 4.6
+   */
+  transport?: Partial<Record<"play" | "stop", string>>;
 }
 export interface SoundPore {
   item: string;
@@ -251,11 +257,14 @@ export const SOUND_MODULES: Readonly<Record<string, SoundModuleSpec>> = {
     freq: control(.05, 4, .6, "Hz"), amp: control(0, 1, .6), phase: control(0, 1, 0),
     offset: control(-1, 1, 0), rate: { ...control(.05, 4, .6, "Hz"), defaultFrom: "freq" }, out: { ...numberOutput, min: -1, max: 1 },
   } },
-  sampler: { fields: { sample: { kind: "audio", label: "Sample" } }, description: "Plays a sample on each trigger", interface: {
+  // stop and loop (schema 7.0, #438): stop ends the sampler's voices and the plays still waiting for their decode; with
+  // loop on, a trigger repeats start … start + length until a stop (one loop at a time, ending with its release).
+  // Rules and plugins address it directly: play fires trigger, stop fires stop (`transport`).
+  sampler: { fields: { sample: { kind: "audio", label: "Sample" }, loop: { kind: "toggle", label: "Loop" } }, description: "Plays a sample on each trigger", interface: {
     pitch: control(-24, 24, 0, "st"), start: control(0, 1, 0), length: control(.05, 4, 1.8, "s"),
     pan: control(-1, 1, 0), volume: control(0, 1, .7), attack: control(.002, 1, .01, "s"),
-    release: control(.01, 2, .15, "s"), trigger: event, reverse: event, out: output,
-  } },
+    release: control(.01, 2, .15, "s"), trigger: event, reverse: event, stop: event, out: output,
+  }, transport: { play: "trigger", stop: "stop" } },
   // The oscillator and the envelope (schema 7.0, #440): built in, so every experience can play them without a plugin.
   // osc: monophonic; frequency = pitch × 2^((semi × 100 + fine) / 1200); length runs from onset to the automatic gate-off,
   // stop releases at once; a retrigger retires the previous voice with a 2 ms taper. Pulse is a 50 % square, noise white.
@@ -319,6 +328,11 @@ export function soundSpecProblems(type: string, spec: unknown): string[] {
     }
   }
   if (spec.src !== undefined && spec.src !== "audio") return ["A sound module source must take audio"];
+  if (spec.transport !== undefined && (!isObject(spec.transport) || Object.entries(spec.transport).some(([op, item]) =>
+    (op !== "play" && op !== "stop") || typeof item !== "string" || !Object.prototype.hasOwnProperty.call(spec.interface, item) ||
+    (spec.interface as Record<string, InterfaceItem>)[item].signal !== "event" || (spec.interface as Record<string, InterfaceItem>)[item].direction === "out"))) {
+    return ["A sound module's transport names its event inlets for play and stop"];
+  }
   if (spec.fields !== undefined && (!isObject(spec.fields) || Object.entries(spec.fields).some(([key, field]) =>
     !isObject(field) || typeof field.label !== "string" || !["audio","toggle","choice","number","vibrationPattern"].includes(String(field.kind)) ||
     (field.kind === "number" && (!finite(field.min) || !finite(field.max) || !finite(field.default) || field.min >= field.max || field.default < field.min || field.default > field.max)) ||
