@@ -610,7 +610,7 @@ Tilman: *"make it a real import/export feature … zip file is the goal. self co
 between installations … basic pdf import or image import with drag and drop for quick starters … part of the New experience
 or start experience section … a page that is eventually publically available"* (white label, #44/#53). Concept:
 `agents/research/2026-11-22-import-export-package.md`; drafts: `agents/design/import-export.html` (8 frames). Builds on #322.
-- [ ] Tilman's decisions 1–10 (concept §5; summary in #346) – then tickets P1–P11 (§6).
+- [x] Tilman's decisions (2026-11-29): *"Yes, all ten"*, with *"no limit on pages"* for the PDF start (concept §7). Tickets re-scoped after #348 (concept §8) and filed under #346.
 
 ## 2026-11-22 – Animus XR: an XR experience provider product of Tilman's own, white label; first use case free poster XR (#347)
 
