@@ -20,23 +20,26 @@ import { type PassData, type PassSpec, resolvePass } from "../../types/index";
  * raises the alpha where it darkens – the picture below shows through less).
  */
 
-/** What a pass factory gets */
+/** What a pass factory gets @since 1.1 */
 export interface PassContext<P = Record<string, unknown>> {
   /**
    * The pass's parameters with the spec's defaults filled in – a `texture` parameter as a three.js texture (a Library
    * picture, a procedural texture of a plugin) or null for none
+   * @since 1.1
    */
   params: P;
-  /** The app's three.js (one instance – a plugin never imports three itself) */
+  /** The app's three.js (one instance – a plugin never imports three itself) @since 1.1 */
   three: typeof THREE;
-  /** three's `ShaderPass` (`new ShaderPass({ uniforms, vertexShader, fragmentShader })`) */
+  /** three's `ShaderPass` (`new ShaderPass({ uniforms, vertexShader, fragmentShader })`) @since 1.1 */
   ShaderPass: typeof ShaderPass;
-  /** The canvas size in CSS px and the renderer's pixel ratio */
+  /** The canvas size in CSS px and the renderer's pixel ratio @since 1.1 */
   size: Vector2;
+  /** @since 1.1 */
   pixelRatio: number;
   /**
    * A full-screen shader pass from a fragment shader: `tDiffuse` (the image so far) and `vUv` are defined, the
    * vertex shader is the standard one; `uniforms` are added to it
+   * @since 1.1
    */
   shaderPass(fragmentShader: string, uniforms?: Record<string, { value: unknown }>): ShaderPass;
 }
@@ -46,14 +49,17 @@ export interface PassContext<P = Record<string, unknown>> {
  * `render` gets the seconds since the last frame as its fourth argument (an animated grain counts its time with it). A
  * feedback buffer the factory makes (`api.feedback`) belongs to the pass: it steps while the pass runs and
  * goes with it.
+ * @since 1.1
  */
 export interface PostPass extends Pass {
+  /** @since 1.1 */
   update?(params: Record<string, unknown>): void;
   /**
    * The AR layer's coverage (its alpha) while the image holds more than the AR layer – the editor's stage, where the
    * desk stands in for the camera picture, or the look-around world and sky under the scene; `null` while the image
    * is the AR layer alone. A pass that reaches the AR layer only (the grade with `reach: ar`) limits itself to it with
    * this.
+   * @since 1.1
    */
   setMask?(mask: THREE.Texture | null): void;
 }

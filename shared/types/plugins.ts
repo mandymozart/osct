@@ -6,36 +6,12 @@
  * (`engine/src/scene/plugins.ts`): registries for components and material layers, the app's three.js.
  *
  * The API is versioned apart from the content schema: `PLUGIN_API_VERSION` MAJOR.MINOR – a plugin built against
- * another MAJOR is not loaded (logged); MINOR adds. 1.1 added `api.events`, `api.vars`, `api.progress`, `api.scene`,
- * the component context's `children` and the hook `onUnlocked`; 1.2 `api.registerNodeType` (a node type of the
- * plugin's own, `./node-types.ts`); 1.3 a parameter's optional `label` (the words the editor's row shows,
- * `./components.ts` – content schema 2.15); 1.4 `api.registerMaterial` and `api.registerTexture` (a whole material, a
- * procedural texture – `./materials.ts`) and the parameter kind `texture` (content schema 2.17); 1.5 `api.loadText` (a
- * text file – a shader of the Library – by its URL, content schema 2.18); 1.6 `api.feedback` (a GPU feedback buffer the
- * engine steps every frame) and `api.shadertoy` (a Shadertoy pass as its fragment) – content schema 2.20; neither is a
- * registration (no type, no spec), so nothing of them is recorded; 1.7 `api.loadModel` (a model file by its URL) and the
- * parameter kind `model` (a Library model picked in the editor – content schema 2.28); 1.8 `api.registerAppearance` (a look an entity
- * appears with, `./appearance.ts` – content schema 2.29); **2.0** (#319, no alias): the scene names – `api.scene`
- * (was `api.spread`), the core event `sceneChanged { sceneId, previous }` (was `spreadChanged`), the variable scope `scene`
- * (was `spread`), a target's and an entry's `sceneId` (was `spreadId`), `progress.completion(sceneId?)` / `counts(sceneId?)`,
- * the AR scene's state event `arState` (was `sceneState`) – a plugin built against 1.x is not loaded until it is built again.
- * **3.0** (#320, no alias): the variable scope `experience` (was `book`) in `api.vars.get/set/all`, behaviour rules' `scope`
- * and `varChanged` – a plugin built against 2.x is not loaded until it is built again. **3.1** (content schema 5.1, #334
- * L-T6): `api.p` – typed parameter builders (`./spec-builders.ts`) that write the same parameter objects; the register
- * functions infer a handler's `params` from the spec; a spec's optional `actions`, `events` and `uses` (`SpecLogic`,
- * `./components.ts`) – a handler's `emit` for the declared events and an instance's `onAction` for the declared verbs; a
- * number parameter's `slider` (soft range) and `integer`.
- * **4.0** (content schema 6.0, #341, no alias – Tilman: "i think it is listen"): a spec's bus use names what its code
- * listens to `uses.listens` (was `uses.hears`) – a plugin built against 3.x is not loaded until it is built again.
- * **4.1** (content schema 6.3, #361): `api.registerCardLook` – how the marginalia card is picked up, in code
- * (`./card-look.ts`); recorded as `registered.cardLooks`.
- * **4.2** (#376): a look's context knows where it plays – `target` (its printed image as a URL, size, proportions),
- * `source` (the experience's look or the entity's own `reveal` / `found` / `lost` component) and `node` – and gains
- * `shown(value)` (what the code on the entity sees, in place of `visible`) and `overlay(object)` (the look's own objects
- * on the page, kept out of contact shadows and picking). Additive: 4.1 plugins run unchanged.
- *
- * A MINOR only adds. What a newer way replaces stays as an alias, marked `@deprecated` in the API (the Code tab strikes
- * it through) and listed in docs/plugins.md "Deprecated", until a MAJOR takes it out (RULES #41).
+ * another MAJOR is not loaded (logged). What each version brought is `PLUGIN_API_HISTORY` below; every member of the
+ * API says it too (`@since X.Y` in its comment), and the documentation site shows both (the reference and its
+ * "Changes by version" page). A MINOR only adds. What a newer way replaces stays as an alias, marked `@deprecated` in
+ * the API (the Code tab strikes it through), recorded in `PLUGIN_API_DEPRECATED` and listed in docs/plugins.md
+ * "Deprecated", until a MAJOR takes it out (RULES #41; `editor/src/lib/plugins/__tests__/plugin-api-history.test.ts`
+ * keeps the three in step).
  *
  * What a plugin registers is recorded by the content build (content schema 2.14, #90): it runs every plugin once with a
  * recording API and writes the specs into the plugin's `registered` – so the guard, the editor's API, the MCP server and
@@ -52,7 +28,55 @@ import { isBuiltInPassType, type PassSpec } from "./passes";
 import { materialSpecProblems, textureSpecProblems, type MaterialSpec, type TextureSpec } from "./materials";
 import { isObject } from "../guards/primitives";
 
-export const PLUGIN_API_VERSION = "4.2";
+export const PLUGIN_API_VERSION = "4.3";
+
+/** One version of the plugin API: what it brought, in the words of its documentation (`code` in backticks) */
+export interface PluginApiVersion {
+  version: string;
+  /** The content schema it came with, where one did */
+  schema?: string;
+  /** The issue */
+  issue?: number;
+  /** A MAJOR: what a plugin built against the last one must change before it loads again */
+  breaking?: string;
+  summary: string;
+}
+
+/**
+ * Every version of the plugin API, the newest first – the documentation site's "Changes by version" page, the MCP's
+ * `describe_content_model` and the `@since` tags of the members are checked against it
+ */
+export const PLUGIN_API_HISTORY: readonly PluginApiVersion[] = [
+  { version: "4.3", issue: 378, summary: "three.js's types under the API's name: `import type { Mesh, ShaderMaterial } from \"osct-plugin-api\"` types what a plugin builds with `api.three`. Every member says since when it is there (`@since`); deprecated ones say what replaces them (`@deprecated`)." },
+  { version: "4.2", issue: 376, summary: "A look's context knows where it plays: `target` (its printed image as a URL, size, proportions), `source` (the experience's look or the entity's own `reveal` / `found` / `lost` component) and `node`, with `shown(value)` (what the code on the entity sees) and `overlay(object)` (the look's own objects on the page, kept out of contact shadows and picking)." },
+  { version: "4.1", schema: "6.3", issue: 361, summary: "`api.registerCardLook`: how the marginalia card is picked up, in code." },
+  { version: "4.0", schema: "6.0", issue: 341, breaking: "A spec's bus use names what its code listens to `uses.listens` (was `uses.hears`).", summary: "An event is listened to: `uses.listens`." },
+  { version: "3.1", schema: "5.1", issue: 334, summary: "`api.p`: typed parameter builders, and the register functions infer a handler's `params` from the spec. A spec's optional `actions`, `events` and `uses` (`SpecLogic`), the context's `emit` for the declared events and an instance's `onAction` for the declared verbs; a number parameter's `slider` and `integer`." },
+  { version: "3.0", issue: 320, breaking: "The variable scope `experience` (was `book`) in `api.vars.get` / `set` / `all`, behaviour rules' `scope` and `varChanged`.", summary: "The variable scope `experience`." },
+  { version: "2.0", issue: 319, breaking: "The scene names: `api.scene` (was `api.spread`), the core event `sceneChanged { sceneId, previous }` (was `spreadChanged`), the variable scope `scene` (was `spread`), a target's and an entry's `sceneId` (was `spreadId`), `progress.completion(sceneId?)` / `counts(sceneId?)`, the AR scene's state event `arState` (was `sceneState`).", summary: "Scenes, not spreads." },
+  { version: "1.8", schema: "2.29", summary: "`api.registerAppearance`: a look an entity appears and disappears with, in code." },
+  { version: "1.7", schema: "2.28", summary: "`api.loadModel` (a model file by its URL) and the parameter kind `model` (a Library model picked in the editor)." },
+  { version: "1.6", schema: "2.20", summary: "`api.feedback` (a GPU feedback buffer the engine steps every frame) and `api.shadertoy` (a Shadertoy pass as its fragment)." },
+  { version: "1.5", schema: "2.18", summary: "`api.loadText`: a text file – a shader of the Library – by its URL." },
+  { version: "1.4", schema: "2.17", summary: "`api.registerMaterial` and `api.registerTexture` (a whole material, a procedural texture) and the parameter kind `texture`." },
+  { version: "1.3", schema: "2.15", summary: "A parameter's optional `label`: the words the editor's row shows." },
+  { version: "1.2", schema: "2.13", summary: "`api.registerNodeType`: a node type of the plugin's own." },
+  { version: "1.1", summary: "`api.events`, `api.vars`, `api.progress` and the open scene (`api.scene`), the component context's `children` and the hook `onUnlocked`; `api.registerPass`." },
+  { version: "1.0", schema: "2.4", summary: "`api.registerComponent`, `api.registerLayer`, `api.three` and `api.log`." },
+];
+
+/** A part of the plugin API a newer way replaces: kept as an alias until a MAJOR takes it out (RULES #41) */
+export interface PluginApiDeprecation {
+  /** `Declaration.member` as the reference names it (`AppearanceContext.visible`) */
+  member: string;
+  /** The version that deprecated it */
+  since: string;
+  /** What to write instead */
+  use: string;
+}
+
+/** What is deprecated now – the same rows as docs/plugins.md "Deprecated" and the `@deprecated` tags of the types */
+export const PLUGIN_API_DEPRECATED: readonly PluginApiDeprecation[] = [];
 
 /**
  * What a plugin registered, as the content build recorded it (schema 2.14); a missing kind = none of it. Since schema 5.1

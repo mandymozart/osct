@@ -8,6 +8,26 @@ Sections per version: *Added*, *Changed*, *Fixed*, *Removed* (only those that ap
 1.1.2 are in the git history.
 
 
+## 6.27.0 – 2026-11-29
+
+### Added
+- **The plugin API says since when** (plugin API 4.3, #378): every member carries the version it came with – the Code
+  tab's hover shows it, and the plugin API reference shows it as a badge next to each member. A deprecated member is
+  struck through there with what to write instead. A new page, **Plugin API changes** (`/docs/api/plugins/changes/`),
+  lists what each version brought, what each MAJOR changed and what it deprecated.
+- **three.js's types from the plugin API**: `import type { Mesh, ShaderMaterial } from "osct-plugin-api"` types what a
+  plugin builds with `api.three`, so a plugin no longer needs `any` for it (docs/plugins.md "Typing what you build").
+- **Agents see the same**: `describe_content_model` lists the deprecated parts of the plugin API with their replacements
+  (`pluginApiDeprecated`) next to its version, and the MCP's plugin hint says to write against that version with three's
+  types.
+
+### Changed
+- The plugin API's version history moved from a comment into `PLUGIN_API_HISTORY` (`shared/types/plugins.ts`), which
+  the changes page is generated from; a test fails when a member has no `@since`, or when a deprecated member is missing
+  from docs/plugins.md "Deprecated".
+- Content schema 6.6 for plugin API 4.3: no field of the content changed, and an app of 6.5 runs a plugin built
+  against 4.3 (what 4.3 adds is types only).
+
 ## 6.26.1 – 2026-11-29
 
 ### Fixed

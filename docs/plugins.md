@@ -19,6 +19,34 @@ card look" below).
 **Plugin API 4.2** (#376): a look's context knows its target, who named it and its node, with `shown()` and
 `overlay()` ("Where it plays, and its own objects on the page" below). Additive – 4.1 plugins run unchanged.
 
+**Plugin API 4.3** (#378): three.js's types come from the API itself – `import type { Mesh, ShaderMaterial } from
+"osct-plugin-api"` ("Typing what you build" below). Every member of the API says since which version it is there
+(`@since` – the Code tab's hover, the [reference](/docs/api/plugins/reference/)'s badge), and the
+[changes by version](/docs/api/plugins/changes/) list what each version brought. Additive – 4.2 plugins run unchanged.
+
+## Typing what you build
+
+`api.three` is the app's three.js; its types come with the plugin API under the same module name, so what a plugin
+builds is typed without importing three (which the build refuses) and without `any`:
+
+```ts
+import type { Mesh, PluginApi, ShaderMaterial } from "osct-plugin-api";
+
+export const register = (api: PluginApi): void => {
+  let wave: Mesh | null = null;
+  api.registerComponent("wave", { description: "A plane that waves.", params: {} }, ({ placed }) => {
+    const material: ShaderMaterial = new api.three.ShaderMaterial({ vertexShader: VERTEX, fragmentShader: FRAGMENT });
+    wave = new api.three.Mesh(new api.three.PlaneGeometry(1, 1, 32, 32), material);
+    placed.add(wave);
+    return { dispose: () => { wave?.removeFromParent(); material.dispose(); } };
+  });
+};
+```
+
+`import type` only: the values are `api.three`'s. The rest of the API is typed too – `api.scene`, `api.events`,
+`api.vars` need no cast (`(api as any).scene` hides a mistake the Code tab would show). A member struck through in the
+Code tab is deprecated: its hover names what to write instead ("Deprecated" below).
+
 ## The shape
 
 ```ts
@@ -998,7 +1026,14 @@ update may change what they lean on.
 
 The plugin API deprecates, it does not break (RULES #41): what a newer way replaces keeps working as an alias, marked
 `@deprecated` in the types (the Code tab strikes it through, its hover names the replacement), until a MAJOR of the
-plugin API takes it out. Listed here with the version that deprecated it.
+plugin API takes it out. Listed here with the version that deprecated it; the
+[reference](/docs/api/plugins/reference/) strikes it through, the [changes by version](/docs/api/plugins/changes/) name
+it under that version, and an agent reads the same list in `describe_content_model` (`pluginApiDeprecated`).
+
+For the API's maintainers: a member is deprecated with `@deprecated <what to use> (since X.Y)` in its comment in the
+engine's source and a row in `PLUGIN_API_DEPRECATED` (`shared/types/plugins.ts`) and here; every member carries
+`@since X.Y`, and each version is an entry of `PLUGIN_API_HISTORY`. `plugin-api-history.test.ts` (editor) fails when one
+of them is missing (RULES #41).
 
 | Deprecated | Since | Use instead |
 | --- | --- | --- |

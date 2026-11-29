@@ -18,9 +18,11 @@
 import { type ComponentParamSpec, paramProblems, type SpecLogic } from "./components";
 import { isObject } from "../guards/primitives";
 
-/** Schema 5.1: `actions`, `events`, `uses` (`SpecLogic`) as a component's */
+/** Schema 5.1: `actions`, `events`, `uses` (`SpecLogic`) as a component's @since 1.1 */
 export interface PassSpec extends SpecLogic {
+  /** @since 1.1 */
   description: string;
+  /** @since 1.1 */
   params: Record<string, ComponentParamSpec>;
 }
 

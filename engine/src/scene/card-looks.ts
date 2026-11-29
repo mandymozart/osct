@@ -23,50 +23,56 @@ import { CardFlight, defaultCardBack, endDistance } from "./card-flight";
  *   });
  */
 
-/** What a card look's factory gets, once per flight */
+/** What a card look's factory gets, once per flight @since 4.1 */
 export interface CardLookContext<P = Record<string, unknown>> {
-  /** The look's parameters with the spec's defaults filled in */
+  /** The look's parameters with the spec's defaults filled in @since 4.1 */
   params: P;
-  /** The app's three.js (one instance – a plugin never imports three itself) */
+  /** The app's three.js (one instance – a plugin never imports three itself) @since 4.1 */
   three: typeof THREE;
   /**
    * The AR camera. The three.js camera stays at the origin and looks down −z; the page's anchor is placed relative to it
    * (1 unit = the target's width). Read its matrices every frame: the projection follows the screen
+   * @since 4.1
    */
   camera: PerspectiveCamera;
-  /** The AR scene: add the card's objects here and remove them in `dispose` */
+  /** The AR scene: add the card's objects here and remove them in `dispose` @since 4.1 */
   scene: Object3D;
   /**
    * The page the card leaves: the target's anchor – x to the right, y to the top of the page, z out of it, its scale the
    * target's width. It follows the page while the page is found (`found()`), else it keeps its last pose
+   * @since 4.1
    */
   anchor: Object3D;
-  /** Whether the page is still found right now */
+  /** Whether the page is still found right now @since 4.1 */
   found(): boolean;
-  /** The printed picture (the target's image) – the engine owns the textures: never dispose them */
+  /** The printed picture (the target's image) – the engine owns the textures: never dispose them @since 4.1 */
   front: Texture;
-  /** The card's back: the book's cover, else a default pattern */
+  /** The card's back: the book's cover, else a default pattern @since 4.1 */
   back: Texture;
-  /** The entry's own picture in full resolution, to show once the card has landed – null when it is the printed one */
+  /**
+   * The entry's own picture in full resolution, to show once the card has landed – null when it is the printed one
+   * @since 4.1
+   */
   reveal: Texture | null;
-  /** The picture's height / width */
+  /** The picture's height / width @since 4.1 */
   aspect: number;
   /**
    * How far in front of the camera a card `width` wide (and `width · aspect` high) fills `fill` of the screen in both
    * directions – where the built-in flight lands (`fill` default 0.62)
+   * @since 4.1
    */
   landing(width: number, fill?: number): number;
-  /** Let the phone vibrate (where it can; nothing elsewhere) */
+  /** Let the phone vibrate (where it can; nothing elsewhere) @since 4.1 */
   vibrate(pattern: number | number[]): void;
 }
 
-/** One running flight of a card look */
+/** One running flight of a card look @since 4.1 */
 export interface CardLookRun {
-  /** ms of the whole flight – the entry opens when it is over, over the card, which stays a moment longer */
+  /** ms of the whole flight – the entry opens when it is over, over the card, which stays a moment longer @since 4.1 */
   duration: number;
-  /** One frame: `t` from 0 to 1 over `duration`, `delta` the seconds since the last frame */
+  /** One frame: `t` from 0 to 1 over `duration`, `delta` the seconds since the last frame @since 4.1 */
   update(t: number, delta: number): void;
-  /** Remove and free what the look created (the engine frees the textures) */
+  /** Remove and free what the look created (the engine frees the textures) @since 4.1 */
   dispose?(): void;
 }
 
