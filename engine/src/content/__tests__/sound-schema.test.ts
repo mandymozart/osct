@@ -31,6 +31,17 @@ describe("sound content", () => {
     expect(soundModuleProblems({ module: "bus", values: { mute: 1 } }, "m")).toEqual(["m.values.mute: unknown setting"]);
     expect(soundModuleProblems({ module: "vca", values: { solo: true } }, "m")).toEqual(["m.values.solo: unknown setting"]);
   });
+  it("accepts a bus's pan as a control from −1 to 1 (7.0, #435 slice 3: the Mix's balance) and refuses it out of range", () => {
+    expect(soundModuleProblems({ module: "bus", values: { pan: -.2 } }, "m")).toEqual([]);
+    expect(soundModuleProblems({ module: "bus", values: { pan: 1.5 } }, "m")).toEqual(["m.values.pan: expected a number from -1 to 1"]);
+    expect(soundModuleProblems({ module: "bus", values: { pan: "L20" } }, "m")).toEqual(["m.values.pan: expected a number from -1 to 1"]);
+  });
+  it("accepts a bus's strip colour 1–6 (7.0, #435 slice 3: the SCUTOONS six) and refuses it elsewhere", () => {
+    expect(soundModuleProblems({ module: "bus", id: "bus-a", strip: 6 }, "m")).toEqual([]);
+    expect(soundModuleProblems({ module: "bus", strip: 7 }, "m")).toEqual(["m.strip: expected a strip colour from 1 to 6 (a bus module only)"]);
+    expect(soundModuleProblems({ module: "bus", strip: 1.5 }, "m")).toEqual(["m.strip: expected a strip colour from 1 to 6 (a bus module only)"]);
+    expect(soundModuleProblems({ module: "lfo", strip: 1 }, "m")).toEqual(["m.strip: expected a strip colour from 1 to 6 (a bus module only)"]);
+  });
   it("checks the proof weave with addressed nodes, events, a page bus, and several inputs", () => {
     expect(soundProblems(weave, "sound", nodes)).toEqual([]);
   });

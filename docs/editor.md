@@ -822,8 +822,8 @@ The **Mix** switch in Logic's bar opens a tray under the canvas (kept in this br
 view of the `bus` modules of the open Logic level and keeps nothing of its own (`logic/mix.ts`, `panels/mix/`):
 
 - **One strip per bus** in the canvas's order, left to right; a group with a bus of its own is one strip (its name opens
-  the group, *group* beside it); the level's own bus comes last – the scene's bus as *Scene*, inside a group the group's
-  own bus (*bus*). **Master** stays pinned at the right for any number of buses; the strips scroll sideways. A level
+  the group, › on its head); the level's own bus comes last – the scene's bus as *Scene*, inside a group the group's
+  own bus (the head's title says which; the heads carry no *group* / *bus* word since slice 3). **Master** stays pinned at the right for any number of buses; the strips scroll sideways. A level
   without buses of its own shows *No buses. All sound goes direct to Master.* and *+ Bus* (a scene keeps its *Scene*
   strip beside the line).
 - **The head's tabs** are Logic's levels and the groups entered; a tab moves Logic there, so the Mix always shows the
@@ -834,8 +834,8 @@ view of the `bus` modules of the open Logic level and keeps nothing of its own (
   highest level since it was cleared; it turns red once above 0 dBFS and the lamp above the meter lights; a click clears
   it and nothing else.
 - **3D**: a bus that a placed source with a spatial route runs into first (directly, through effects or a group) shows *3D*
-  on its head, and the source's card shows it too, with the hint *Spatial sources are placed by the scene*. The Mix has
-  no pan control. Master shows the preview's output setting, *Headphones* or *Speaker*, read-only.
+  on its head, and the source's card shows it too, with the hint *Spatial sources are placed by the scene*; its balance is
+  locked (below). Master shows the preview's output setting, *Headphones* or *Speaker*, read-only.
 - **Selection** is Logic's: a click on a strip selects its card (`selection.selectSound`), a card selected on the canvas
   or elsewhere marks its strip, and the Inspector shows that module.
 - **One meter reader**, owned by the visible tray (`logic/mix-meters.svelte.ts`): a peak meter per strip through the
@@ -849,16 +849,30 @@ The strips edit the graph (slice 2). Every control writes the bus module through
 the same as a knob on the card): the preview tunes the bus at once, the draft saves a moment after the last change (one
 save for a whole drag), and Undo, the History and the reader see an ordinary graph edit. The Mix keeps no second state.
 
-- **The fader** is the bus's `gain` on the meter's scale and ends at the 0 dB line (a bus's gain ends at 1, M5); drag the
-  cap (Shift: fine), the arrow keys step 0.5 dB (Page 6 dB), Home is 0 dB, End silence, a double click 0 dB.
+- **The fader** (slice 3, M13 b – Ableton's form) is a triangle on the meter itself, no track: the bars and a gutter right
+  of them are the handle, the triangle in the gutter points at the bus's `gain` on the meter's scale. It stops at the
+  0 dB mark (a 2px line across the bars; the hatch above it is where the meter runs on to +3 and the fader does not – a
+  bus's gain ends at 1, M5). Drag the triangle or the meter (Shift: fine), the arrow keys step 0.5 dB (Page 6 dB), Home is
+  0 dB, End silence, a double click 0 dB. Hover lights the gutter, a drag turns the triangle the accent colour and draws a
+  hairline across the meter, focus rings the triangle, a strip that is not heard greys it. On touch the gutter is 44px
+  and the triangle 16 × 18px.
 - **gain** is a `ScrubNumber` in dB, apart from *max*: type a value (0 dB is the top, `-inf` is silence) or slide on it.
   The card's and the Inspector's gain knob of a bus read in dB too, so gain 0.5 reads −6.0 dB in all three.
-- **A driven gain** (M12): when a control wire runs into the bus's gain, the fader stays; its white cap is the authored
-  value, an outlined cap and a bar follow where the wire has it now (the engine's live value, `stage.soundValue`), and
-  *now* reads it. A scene held in the preview (its page not found) does not move its wires, so *now* reads the authored
+- **A driven gain** (M12): when a control wire runs into the bus's gain, the fader stays; its triangle is the authored
+  value. The gutter carries the gain knob's identity: a 2px control-green line over the range the wires can reach
+  (`soundRanges`, as the knob's outer rail) and a filled green marker where the wire has it now (the engine's live
+  value, `stage.soundValue`); nothing driven is drawn over the bars. *now* reads it. A scene held in the preview (its page not found) does not move its wires, so *now* reads the authored
   value there.
-- **Mute** and **Solo** are the editor's switch (M4) and write the bus's `mute` and `solo` values (schema 7.0; the
-  Inspector shows them as switches as well). Solo follows Reaper's rule (M11, `engine/src/audio/bus-routing.ts`): a bus is
+- **balance** (slice 3, M14 a – RME TotalMix's bar, M10's word) sits above the meter: a thin bar with a centre notch,
+  filled from the centre to the handle, and its readout `L20` / `<C>` / `R35`. It writes the bus's `pan` (−1 … 1, schema
+  7.0) in whole steps: drag sideways (Shift: fine), Left / Right step 1, Page 10, Home or a double click centres it (the
+  value removed), and the readout can be typed (`L20`, `R35`, `C`, −20). It turns one side of the bus's stereo image
+  down; it does not move a sound. On a bus that carries spatial sources it is dashed at centre with *3D* and the hint
+  *Spatial sources are placed by the scene*, and takes no input – a stored `pan` is kept. The Inspector shows `pan` as a
+  knob, the card as an inlet that can be wired.
+- **M** and **S** (slice 3, M4; Tilman 2026-11-29) are small lettered buttons side by side, as in other audio software
+  (DESIGN §9's exception for the mixer): `aria-pressed`, *Mute* / *Solo* in the Info view; pressed fills with the text
+  colour. They write the bus's `mute` and `solo` values (schema 7.0; the Inspector shows them as switches). Solo follows Reaper's rule (M11, `engine/src/audio/bus-routing.ts`): a bus is
   heard if it is soloed, feeds a soloed bus or is fed by one – so soloing a bus keeps its send targets, the scene's bus and
   Master. A strip the engine does not hear (`busEligible`, read ten times a second while the tray is shown) dims; its
   fader and Mute keep their values. Mute dims its strip the same way.
@@ -871,7 +885,14 @@ save for a whole drag), and Undo, the History and the reader see an ordinary gra
 - Adding, rewiring or removing a bus on the canvas shows in the tray at once, and the reverse: both are views of one graph.
 - **On a phone** the editor keeps its floating panels: in a Logic panel narrower than 32rem the Mix takes the panel while
   it is on (the canvas steps back; switch the Mix off to see it), the strips scroll sideways with Master pinned, and on a
-  touch screen the switches, *out* and the gain field have the touch height (2.75rem).
+  touch screen M, S, *out*, the balance bar and the gain field have the touch height (2.75rem).
+- **Strip colours** (slice 3; Tilman 2026-11-29: *"i suggest the sctuoons six colors =)"*): a bus's `strip` (1–6, schema
+  7.0) is one of the SCUTOONS deck's six strip colours (`--strip-1` … `--strip-6`, from `scutoons/kit/tokens.toml`),
+  drawn as the deck draws it – a 3px stripe at the foot of the strip, inset – and the same stripe on the bus's card. A new
+  bus takes the first unused, then round the list; a bus without one takes its place in the level's order. Master and
+  the level's own bus have none. The name stays the cue; the head keeps the audio tint, wires their signal colours.
+- *max* is a button (*Clear max*); a bus that never had signal reads `-inf` and draws no peak line. Strips scrolled out of
+  view fade at the tray's edges.
 
 ### The experience search
 

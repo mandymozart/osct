@@ -273,6 +273,13 @@ RULES #32 (the Scutoons dogma, the editor tokens):
   The button is the hit area: `--control-height` high and at least as wide (44px on touch), the track at its start. Choices stay `Segmented`, actions stay buttons, open / closed
   stays the chevron. The reader's dev tools use the same shape in their green (`debugSwitch`: a `#0f0`
   track, filled while on, the knob `#070` → black), the reader's settings `<gold-switch>`.
+- **Exception: the mixer's M and S** (Tilman, 2026-11-29, #435 slice 3: *"S and M (solo and mute as small buttons not the
+  slider checkbox. more like in every other audio software"*). In the Mix strip only, Mute and Solo are small lettered
+  buttons side by side (`components/LetterButton.svelte`), not switches: a `<button aria-pressed>` with the letter, 1.25rem
+  high (44 × 44px on touch), `--control-background` with a `--line` border at rest; pressed fills with `--text` and the
+  letter turns `--surface` – no hue (RULES #38), it inverts with the scheme as the switch's track does. The Info view names
+  them *Mute* and *Solo*; assistive technology hears *Mute Sama*. It is the one place a boolean is not the switch, as
+  D4 (RULES #38) is the one place the mixer takes colour. Every other on/off stays the `Toggle`.
 - Applied so far: each post-processing pass (head toggle); the #241 rows (`agents/MEMORY.md`, 2026-10-31). The other
   section toggles are follow-ups (`agents/MEMORY.md`, 2026-10-31, #233).
 

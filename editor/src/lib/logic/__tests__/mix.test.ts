@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { SoundData } from "@shared/types/sound";
-import { addMixBus, closesLoop, gainDriven, gainFromDb, masterCeiling, mixOutChoices, mixRoute, mixStrips, mixStripValues, ownBus, parseDb, spatialBuses, withBusValue, withMixRoute } from "../mix";
+import { nextBusStrip } from "@shared/types/sound";
+import { addMixBus, balanceText, closesLoop, gainDriven, gainFromDb, masterCeiling, mixOutChoices, mixRoute, mixStrips, mixStripValues, ownBus, panFromBalance, parseBalance, parseDb, spatialBuses, withBusValue, withMixRoute } from "../mix";
 import { MixMeters } from "../mix-meters.svelte";
 import type { PeakMeter, StereoPeakReading } from "@engine/audio/peak-meter";
 
@@ -180,12 +181,43 @@ describe("the Mix edits the graph (#435, slice 2)", () => {
   it("adds a bus with a fresh id wired to the level's end: the scene's bus, Master, a group's own bus", () => {
     const scene = addMixBus(sound, "bus-new1", { scene: "lab" });
     expect(scene.at).toBe("bus");
-    expect(scene.sound.modules.bus).toEqual({ id: "bus-new1", module: "bus" });
+    expect(scene.sound.modules.bus).toEqual({ id: "bus-new1", strip: 1, module: "bus" });
+    expect(addMixBus(scene.sound, "bus-new2", {}).sound.modules["bus-2"].strip).toBe(2);
     expect(scene.sound.links.at(-1)).toEqual({ from: { at: "bus", item: "out" }, to: { at: "page", item: "in" } });
     expect(addMixBus(scene.sound, "bus-new2", {}).at).toBe("bus-2");
     expect(addMixBus({ modules: {}, links: [] }, "bus-x", {}).sound.links[0].to.at).toBe("master");
     const inner = addMixBus(sound, "bus-in", { inside: "Space" });
     expect(inner.sound.compounds!.Space.members).toContain("bus");
     expect(inner.sound.links.at(-1)!.to).toEqual({ at: "space", item: "in" });
+  });
+});
+
+describe("the Mix's balance bar (#435, slice 3, M14)", () => {
+  it("reads and types TotalMix's letters", () => {
+    expect([balanceText(-20), balanceText(0), balanceText(35), balanceText(-0.4)]).toEqual(["L20", "<C>", "R35", "<C>"]);
+    expect([parseBalance("L20"), parseBalance("r35"), parseBalance("C"), parseBalance("<C>"), parseBalance("−20"), parseBalance("35")]).toEqual([-20, 35, 0, 0, -20, 35]);
+    expect(parseBalance("left")).toBeNull();
+  });
+
+  it("writes the bus's pan in whole steps, centre as no value", () => {
+    expect([panFromBalance(-20), panFromBalance(35.4), panFromBalance(0), panFromBalance(140)]).toEqual([-.2, .35, null, 1]);
+    const bus = { modules: { room: { module: "bus" as const, values: { pan: .35 } } }, links: [] };
+    const strip = { bus: "room", select: "room", label: "room", spatial: false };
+    expect(mixStripValues(bus, strip, [strip]).pan).toBe(.35);
+    expect(withBusValue(bus, "room", "pan", null).modules.room).toEqual({ module: "bus" });
+  });
+});
+
+describe("the strip colours (#435 slice 3, the SCUTOONS six)", () => {
+  it("gives a new bus the first unused colour, then round the list", () => {
+    const bus = (strip?: number) => ({ module: "bus", ...(strip && { strip }) });
+    expect(nextBusStrip({ a: bus(1), b: bus(3), lfo: { module: "lfo" } })).toBe(2);
+    expect(nextBusStrip(Object.fromEntries([1, 2, 3, 4, 5, 6, 1].map((n, i) => [`b${i}`, bus(n)])))).toBe(2);
+  });
+
+  it("reads a bus's stored colour, else its place among the strips; the level's own bus has none", () => {
+    const graph = { modules: { A: { module: "bus", strip: 5 }, B: { module: "bus" }, C: { module: "bus" } }, links: [] };
+    const strips = mixStrips(graph, ["A", "B", "C"], { scene: "lab" });
+    expect(strips.map(strip => [strip.label, strip.stripe])).toEqual([["A", 5], ["B", 2], ["C", 3], ["Scene", undefined]]);
   });
 });

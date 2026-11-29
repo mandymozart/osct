@@ -1246,6 +1246,17 @@ try {
     $soundPath = '/editor/experiences/sound-proof';
     [$status] = importing($api, 'sound-proof', $editor, json_encode(['create' => true, 'configuration' => $soundBook], $flags));
     check($status === 200 || $status === 201, 'import disposable sound book');
+    // A bus's strip colour (schema 7.0, #435 slice 3): 1–6 on a bus module only
+    $busGraph = static fn(array $bus): array => ['logic' => ['rules' => [], 'sound' => ['modules' => ['Sama' => $bus], 'links' => []]]];
+    $soundScene = $soundBook['scenes'][0]['id'];
+    [$status] = call($api, 'PUT', "$soundPath/scenes/$soundScene", $busGraph(['module' => 'bus', 'id' => 'bus-sama', 'strip' => 3, 'values' => ['pan' => -0.2]]), $editor);
+    check($status === 200, 'a bus with strip colour 3 is saved');
+    [$status] = call($api, 'PUT', "$soundPath/scenes/$soundScene", $busGraph(['module' => 'bus', 'strip' => 7]), $editor);
+    check($status === 422 || $status === 400, 'a strip colour outside 1–6 is refused');
+    [$status] = call($api, 'PUT', "$soundPath/scenes/$soundScene", $busGraph(['module' => 'vca', 'strip' => 1]), $editor);
+    check($status === 422 || $status === 400, 'a strip colour on another module is refused');
+    [$status] = call($api, 'PUT', "$soundPath/scenes/$soundScene", ['logic' => $graph('sceneSample')], $editor);
+    check($status === 200, 'the scene graph back');
     $soundSpec = (object) ['description' => 'Sample', 'src' => 'audio', 'interface' => (object) [
         'trigger' => ['signal' => 'event'], 'out' => ['signal' => 'audio', 'direction' => 'out']]];
     $factory = '({ context, sample, src }) => { const output = context.createGain(); return { output, async fire() { if (!src) return; const buffer = await sample(src); const player = context.createBufferSource(); player.buffer = buffer; player.connect(output); player.start(); }, dispose() { output.disconnect(); } }; }';

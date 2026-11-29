@@ -17,7 +17,7 @@
    * graph through Logic (`onvalue`, `onout`, `onadd`). While shown it also reads, ten times a second, what the engine has
    * now: whether each bus is heard (the solo rule – a strip not heard dims) and where a wire has a driven gain (M12).
    */
-  let { strips, levels, scope, experience, selected, values, editable, ceiling, outputMode, open, probe, onselect, onenter, onvalue, onout, onadd }: {
+  let { strips, levels, scope, experience, selected, values, editable, ceiling, outputMode, open, probe, range, onselect, onenter, onvalue, onout, onadd }: {
     strips: StripModel[];
     levels: MixLevel[];
     /** The open graph: the scene's id, or the experience – a scene switched closes its meters */
@@ -32,9 +32,11 @@
     open: OpenMeter;
     /** What the engine has now for a bus: heard (solo and mute), and its gain where a wire drives it */
     probe: (bus: string, experience: boolean, driven: boolean) => { heard?: boolean; live?: number };
+    /** The gains a wire can reach on a driven bus (linear, low and high) – the knob's `soundRanges` */
+    range?: (bus: string, gain: number) => readonly [number, number] | undefined;
     onselect: (strip: StripModel) => void;
     onenter: (group: string) => void;
-    onvalue: (strip: StripModel, key: "gain" | "mute" | "solo", value: number | boolean | null) => void;
+    onvalue: (strip: StripModel, key: "gain" | "mute" | "solo" | "pan", value: number | boolean | null) => void;
     onout: (strip: StripModel, choice: MixOut) => void;
     onadd: () => void;
   } = $props();
@@ -67,6 +69,24 @@
     const timer = setInterval(read, PROBE_MS);
     return () => clearInterval(timer);
   });
+
+  /** A sideways edge fade where strips are scrolled out of view (design review, 2026-11-29) */
+  let scroller = $state<HTMLElement>();
+  let fade = $state({ left: false, right: false });
+  const edges = () => {
+    if (!scroller) return;
+    const { scrollLeft, scrollWidth, clientWidth } = scroller;
+    const next = { left: scrollLeft > 1, right: scrollLeft + clientWidth < scrollWidth - 1 };
+    if (next.left !== fade.left || next.right !== fade.right) fade = next;
+  };
+  $effect(() => {
+    if (!scroller || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(edges);
+    observer.observe(scroller);
+    void strips;
+    edges();
+    return () => observer.disconnect();
+  });
 </script>
 
 <svelte:document onvisibilitychange={() => (hidden = document.visibilityState === "hidden")} />
@@ -89,13 +109,14 @@
         data-help="Adds a bus to this level, wired to the level's end (the group's own bus, the scene's bus, or Master on the experience), and selects it. Wire sounds into it on the canvas.">+ Bus</button>
     {/if}
   </div>
-  <div class="strips">
+  <div class="strips" bind:this={scroller} onscroll={edges}>
+    <i class="fade left" class:on={fade.left} aria-hidden="true"></i>
     {#each strips as strip (strip.bus)}
       {@const v = values[strip.bus]}
-      <MixStrip label={strip.label} word={strip.word} spatial={strip.spatial} enter={strip.enter} selectable={!!strip.select}
+      <MixStrip label={strip.label} word={strip.word} stripe={strip.stripe} spatial={strip.spatial} enter={strip.enter} selectable={!!strip.select}
         selected={!!strip.select && selected === strip.select} reading={meters.readings[keyOf(strip.bus)]} gain={v?.gain}
-        controls={v?.controls} {editable} mute={v?.mute} solo={v?.solo} outs={v?.outs} route={v?.route} fixedOut={v?.fixedOut}
-        heard={now[strip.bus]?.heard} live={v?.driven ? now[strip.bus]?.live : undefined}
+        controls={v?.controls} {editable} mute={v?.mute} solo={v?.solo} pan={v?.pan} outs={v?.outs} route={v?.route} fixedOut={v?.fixedOut}
+        heard={now[strip.bus]?.heard} live={v?.driven ? now[strip.bus]?.live : undefined} range={v?.driven ? range?.(strip.bus, v.gain) : undefined}
         onselect={() => onselect(strip)} onclear={() => meters.clear(keyOf(strip.bus))} onenter={() => strip.enter && onenter(strip.enter)}
         onvalue={(key, value) => onvalue(strip, key, value)} onout={choice => onout(strip, choice)} />
     {/each}
@@ -108,6 +129,7 @@
         </div>
       {/if}
     </div>
+    <i class="fade right" class:on={fade.right} aria-hidden="true"></i>
     <MixStrip label="Master" master selectable={false} reading={meters.readings[MASTER]} {ceiling} {outputMode} onclear={() => meters.clear(MASTER)} />
   </div>
 </section>
@@ -122,6 +144,12 @@
   @media (hover: hover) { button.level:hover { color: var(--text); background: var(--hover-background); } }
   .level.on { color: var(--text); background: var(--pressed-background); cursor: default; }
   .strips { display: flex; align-items: stretch; overflow-x: auto; overflow-y: hidden; min-width: 0; }
+  .fade { position: sticky; flex: none; width: 1rem; z-index: 6; pointer-events: none; opacity: 0; transition: opacity .15s; }
+  .fade.on { opacity: 1; }
+  .fade.left { left: 0; margin-right: -1rem; background: linear-gradient(90deg, var(--surface), transparent); }
+  /* just left of the pinned Master (6.5rem) */
+  .fade.right { right: 6.5rem; margin-left: -1rem; background: linear-gradient(270deg, var(--surface), transparent); }
+  @media (prefers-reduced-motion: reduce) { .fade { transition: none; } }
   .gap { flex: 1; min-width: .75rem; display: flex; align-items: center; justify-content: center; padding: .5rem; }
   .empty { display: flex; flex-direction: column; align-items: center; gap: .625rem; text-align: center; }
   .empty p { margin: 0; }

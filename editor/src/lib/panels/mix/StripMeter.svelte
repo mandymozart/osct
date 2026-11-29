@@ -5,7 +5,7 @@
 
   /**
    * A strip's meter section (#435, the deck's model – `@engine/audio/meters`): the dB scale, one bar per channel (L, R)
-   * after the fader, linear in dB from −48 to +3 with silence at the floor, a peak line that falls back in 0.25 s, the
+   * after the fader (5px; Master 7px), linear in dB from −48 to +3 with silence at the floor, a peak line that falls back in 0.25 s, the
    * clip lamp above (lit once *max* went above 0 dBFS), the 0 dB line across, and on Master the limiter's ceiling.
    */
   let { reading, ceiling, labels = false, children }: {
@@ -14,7 +14,7 @@
     ceiling?: number;
     /** Master: L and R under the bars */
     labels?: boolean;
-    /** The fader beside the bars (slice 2), on the same scale – the 0 dB line runs across both */
+    /** The fader on the bars (M13 b), on the same scale – the 0 dB line runs across both */
     children?: Snippet;
   } = $props();
 
@@ -35,8 +35,9 @@
       <span class:unity={mark === 0} style:top="{top(mark)}%">{mark === 0 ? "0" : `−${-mark}`}</span>
     {/each}
   </div>
+  <div class="bars">
   {#each channels as channel, i (i)}
-    <div class="channel" class:wide={!labels}>
+    <div class="channel" class:wide={labels}>
       <i class="lamp" class:on={lit}></i>
       <div class="bar">
         <i class="fill" style:clip-path="inset({channel.fill}% 0 0 0)"></i>
@@ -46,20 +47,24 @@
       {#if labels}<span class="lr">{i ? "R" : "L"}</span>{/if}
     </div>
   {/each}
+  </div>
   {@render children?.()}
 </div>
 
 <style>
   /* D4 (M3): the deck's three zones; the editor's signal colours stand in for the deck's (theme-aware) */
   .meter { --ok: var(--signal-control); --hot: var(--signal-vote); --clip: var(--danger);
+    --bars: calc(.625rem + 1px); /* two 5px bars and the 1px between – the fader (M13 b) sits on them */
     position: relative; height: 10rem; margin: .375rem .5rem .125rem; display: flex; gap: .25rem; justify-content: center; }
+  .bars { display: flex; gap: 1px; }
   .meter::before { content: ""; position: absolute; left: -.25rem; right: -.25rem; z-index: 2; pointer-events: none;
     top: calc(.375rem + (100% - 1.375rem) * var(--unity)); border-top: 1px solid color-mix(in srgb, var(--text) 70%, transparent); }
   .scale { position: relative; width: 1.375rem; margin: .375rem 0 1rem; font-size: .625rem; color: var(--muted); }
   .scale span { position: absolute; right: .125rem; line-height: .625rem; transform: translateY(-50%); }
   .scale span.unity { color: var(--text); font-weight: 600; }
-  .channel { position: relative; width: .5rem; display: flex; flex-direction: column; }
-  .channel.wide { width: .25rem; }
+  .channel { position: relative; width: .3125rem; display: flex; flex-direction: column; }
+  /* Master: 7px bars with L and R under them */
+  .channel.wide { width: .4375rem; }
   .lamp { height: .25rem; flex: none; margin-bottom: .125rem; background: var(--within-background); }
   .lamp.on { background: var(--clip); }
   .bar { position: relative; flex: 1; margin-bottom: 1rem; background: var(--within-background); }
@@ -69,5 +74,5 @@
   .peak.hot { background: var(--hot); }
   .peak.clip { background: var(--clip); }
   .ceiling { position: absolute; left: -3px; right: -3px; border-top: 1px dashed var(--text); z-index: 2; }
-  .lr { position: absolute; bottom: 0; left: -.25rem; right: -.25rem; text-align: center; font-size: .5625rem; line-height: .625rem; color: var(--muted); }
+  .lr { position: absolute; bottom: 0; left: -.25rem; right: -.25rem; text-align: center; font-size: .625rem; line-height: .625rem; color: var(--muted); }
 </style>

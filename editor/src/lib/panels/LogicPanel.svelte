@@ -8,7 +8,7 @@
   import { connectSound, deleteSoundSelection, editSoundLink, graphSoundCard } from "#lib/logic/sound.js";
   import { plugins as soundPlugins } from "#lib/plugins.svelte.js";
   import { pluginSoundFactories } from "@engine/audio/sound";
-  import { newBusId, pluginSoundSpecs, soundModuleSpec, FACE_CONTROLS, type FaceItem, type SoundLink, type SoundData, type SoundModuleData, type SoundProviderRef } from "@shared/types/sound";
+  import { newBusId, nextBusStrip, pluginSoundSpecs, soundModuleSpec, FACE_CONTROLS, type FaceItem, type SoundLink, type SoundData, type SoundModuleData, type SoundProviderRef } from "@shared/types/sound";
   import { nodeAt, withNode } from "#lib/values.js";
   import { onMount, tick, untrack, type Component } from "svelte";
   import { page } from "$app/state";
@@ -208,6 +208,9 @@
   const flow = $derived(flowOf(view, levelCanvas));
   /** The level's sound cards left to right (the canvas's order), for the Mix's strips */
   const mixOrder = $derived(flow.boxes.filter(box => box.node?.soundAddress && !box.stub).sort((a, b) => a.x - b.x || a.y - b.y).map(box => box.node!.soundAddress!));
+  /** Each bus card's strip colour, the same as its Mix strip's (#435 slice 3): stored, else its place in the level */
+  const stripes = $derived(new Map(mixStrips(soundData(), mixOrder, { inside }).flatMap(strip => strip.select && strip.stripe ? [[strip.bus, strip.stripe] as const] : [])));
+  const stripeFor = (at: string) => stripes.get(at);
   const strips = $derived(mixOn ? mixStrips(soundData(), mixOrder, { inside, scene: soundScene() ?? null, spatial: spatialSources }) : []);
   const mixLevels = $derived.by((): MixLevel[] => {
     if (!mixOn) return [];
@@ -226,7 +229,7 @@
     if (!editable) return say(readOnlyHint ?? "Open an editable Logic level.", true);
     logicEdit.setSound(soundScene(), next);
   };
-  const mixValue = (strip: MixStrip, key: "gain" | "mute" | "solo", value: number | boolean | null) => {
+  const mixValue = (strip: MixStrip, key: "gain" | "mute" | "solo" | "pan", value: number | boolean | null) => {
     const sound = soundData();
     if (sound) mixEdit(withBusValue(sound, strip.bus, key, value));
   };
@@ -816,10 +819,11 @@
   };
   const addSound = (type: string, pin?: Pin | null, graphOnly = false) => {
     const providerRef = soundProvider(type);
-    // A bus gets its stable identity once, here (#435): the Mix and the host address it by it, a rename keeps it
-    const module: SoundModuleData = { ...(type === "bus" && { id: newBusId() }), module: type, ...(providerRef && { providerRef }) };
+    // A bus gets its stable identity and its strip colour once, here (#435): the Mix and the host address it by the id, a
+    // rename keeps it; the colour is the first of the six the graph does not use yet
     const doc = soundScene();
     const sound = soundData() ?? { modules: {}, links: [] };
+    const module: SoundModuleData = { ...(type === "bus" && { id: newBusId(), strip: nextBusStrip(sound.modules) }), module: type, ...(providerRef && { providerRef }) };
     const target = selection.target;
     const path = selection.node;
     const root = doc && target && stage ? stage.treeOf(target) : undefined;
@@ -1285,7 +1289,7 @@
       onblank={() => { if (context.level === "experience") selection.selectExperience(); else selection.clear(pane); }}
       onselect={(ids: string[], wires: string[]) => { picked = ids; pickedWires = wires; }} onmenu={openMenu}
       takesfrom={takesFrom} onrefused={refused} onwiredrop={wireDrop} onexpose={exposeMenu}
-      {rangeFor} assign={assigning ? assignFace : undefined} onsound={editFaceValue} readsound={(box: FlowBox,item: string,samples?: Float32Array<ArrayBuffer>) => {
+      {rangeFor} {stripeFor} assign={assigning ? assignFace : undefined} onsound={editFaceValue} readsound={(box: FlowBox,item: string,samples?: Float32Array<ArrayBuffer>) => {
         const p = box.node?.exposedItems?.[item]?.port;
         return box.node?.soundAddress ? stage?.soundValue(p?.at ?? box.node.soundAddress,p?.item ?? item,!soundScene(),samples) : undefined;
       }}
@@ -1298,7 +1302,7 @@
   {/if}
   {#if mixOn}
     <MixTray {strips} levels={mixLevels} scope={soundScene() ?? "experience"} experience={!soundScene()} selected={mixSelected} values={mixValues} {editable}
-      probe={mixProbe} onvalue={mixValue} onout={mixOut} onadd={mixAdd}
+      probe={mixProbe} range={(bus, gain) => rangeFor(bus, "gain", gain)} onvalue={mixValue} onout={mixOut} onadd={mixAdd}
       ceiling={masterCeiling(logic.sound, soundScene() ? soundData() : undefined)} outputMode={stage?.soundOutputMode?.() ?? "speakers"}
       open={(at, experience, frames) => stage ? stage.soundMeter(at, experience, frames) : Promise.resolve(undefined)}
       onselect={selectStrip} onenter={group => (inside = group)} />

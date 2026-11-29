@@ -4,7 +4,7 @@
  * strips from the level's sound graph – their order is the canvas's, left to right – and which buses carry a spatial
  * source. The tray (`panels/mix/MixTray.svelte`) draws them; the meters come from `mix-meters.svelte.ts`.
  */
-import { resolveSoundPort, soundModuleSpec, type SoundData, type SoundPort } from "@shared/types/sound";
+import { BUS_STRIP_COLOURS, nextBusStrip, resolveSoundPort, soundModuleSpec, type SoundData, type SoundPort } from "@shared/types/sound";
 
 export interface MixStrip {
   /** The strip's key and the bus its meter reads (a group's strip: the group's own bus) */
@@ -20,6 +20,8 @@ export interface MixStrip {
   spatial: boolean;
   /** The level's own bus (the scene's *Scene*, a group's own bus): its out is the level's, one level up */
   own?: boolean;
+  /** The bus's strip colour, 1–6 (the SCUTOONS six, `--strip-N`): its `strip`, else its place among the level's strips; none on the level's own bus */
+  stripe?: number;
 }
 
 /** The group each module or group sits in */
@@ -107,6 +109,10 @@ export function mixStrips(sound: SoundData | undefined, order: readonly string[]
       if (bus) strips.push({ bus, select: at, label: at, word: "group", enter: at, spatial: carried(bus, at) });
     }
   }
+  strips.forEach((strip, index) => {
+    const own = sound.modules[strip.bus]?.strip;
+    strip.stripe = typeof own === "number" && own >= 1 && own <= BUS_STRIP_COLOURS ? own : index % BUS_STRIP_COLOURS + 1;
+  });
   if (inside && levelBus) strips.push({ bus: levelBus, select: levelBus, label: levelBus, word: "bus", spatial: carried(levelBus, inside), own: true });
   else if (!inside && options.scene) strips.push({ bus: "page", label: "Scene", word: "bus", spatial: carried("page"), own: true });
   return strips;
@@ -248,7 +254,7 @@ export function addMixBus(sound: SoundData, id: string, options: { scene?: strin
   const to: SoundPort | undefined = inside ? (end ? { at: end, item: "in" } : undefined) : options.scene ? { at: "page", item: "in" } : { at: "master", item: "in" };
   return { at, sound: {
     ...sound,
-    modules: { ...sound.modules, [at]: { id, module: "bus" } },
+    modules: { ...sound.modules, [at]: { id, strip: nextBusStrip(sound.modules), module: "bus" } },
     links: to ? [...sound.links, { from: { at, item: "out" }, to }] : sound.links,
     ...(inside && group && { compounds: { ...sound.compounds, [inside]: { ...group, members: [...group.members, at] } } }),
   } };
@@ -261,6 +267,8 @@ export interface MixStripValues {
   gain: number;
   mute: boolean;
   solo: boolean;
+  /** The bus's balance (its `pan`, −1 … 1; 0 is centre) – slice 3, M14 */
+  pan: number;
   /** A wire owns the gain (M12) */
   driven: boolean;
   outs: MixOut[];
@@ -275,11 +283,36 @@ export function mixStripValues(sound: SoundData | undefined, strip: MixStrip, st
   const module = sound?.modules[strip.bus];
   const values = module?.module === "bus" ? module.values : undefined;
   const gain = typeof values?.gain === "number" ? values.gain : 1;
-  const base = { controls: module?.module === "bus", gain, mute: values?.mute === true, solo: values?.solo === true, driven: gainDriven(sound, strip.bus), outs: [] };
+  const pan = typeof values?.pan === "number" && Number.isFinite(values.pan) ? Math.max(-1, Math.min(1, values.pan)) : 0;
+  const base = { controls: module?.module === "bus", gain, mute: values?.mute === true, solo: values?.solo === true, pan, driven: gainDriven(sound, strip.bus), outs: [] };
   if (strip.own) return { ...base, fixedOut: strip.bus === "page" ? "Master" : options.inside ? `${options.inside} out` : "Master" };
   if (!sound) return base;
   const outs = mixOutChoices(sound, strip, strips, options);
   const from = stripOutlet(strip);
   const route = from && mixRoute(sound, from);
   return { ...base, outs, route: route ? outs.find(choice => choice.to.at === route.to.at && choice.to.item === route.to.item)?.key : undefined };
+}
+
+// ── Slice 3: the balance bar (M14, RME TotalMix's letters) – the bus's `pan` shown as whole steps L100 … <C> … R100 ──
+
+/** A balance in whole steps (−100 … 100) as TotalMix reads it: `L20`, `<C>`, `R35` */
+export function balanceText(steps: number): string {
+  const v = Math.round(steps);
+  return v === 0 ? "<C>" : `${v < 0 ? "L" : "R"}${Math.abs(v)}`;
+}
+
+/** A typed balance: `L20`, `R35`, `C` (or `<C>`), or a number (−20, 35); null when it is none of these */
+export function parseBalance(text: string): number | null {
+  const t = text.trim().replace(/[−–]/g, "-").toUpperCase();
+  if (t === "C" || t === "<C>") return 0;
+  const lettered = /^([LR])\s*(\d+([.,]\d*)?)$/.exec(t);
+  if (lettered) return (lettered[1] === "L" ? -1 : 1) * Number(lettered[2].replace(",", "."));
+  if (!/^[-+]?(\d+([.,]\d*)?|[.,]\d+)$/.test(t)) return null;
+  return Number(t.replace(",", "."));
+}
+
+/** What the bar writes for whole steps: the bus's `pan` (−1 … 1), or null at centre (the default, the key removed) */
+export function panFromBalance(steps: number): number | null {
+  const v = Math.max(-100, Math.min(100, Math.round(steps)));
+  return v === 0 ? null : v / 100;
 }

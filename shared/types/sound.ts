@@ -87,6 +87,12 @@ export interface SoundModuleData {
    * without one is addressed by its key, as before.
    */
   id?: string;
+  /**
+   * A `bus` module's strip colour (schema 7.0, #435 slice 3): 1–6, one of the SCUTOONS deck's six strip colours, the
+   * stripe at the foot of its Mix strip and on its card. Written when the bus is made (the first unused, then round the
+   * list) and kept when the buses are reordered; a bus without one takes its place in the level's order.
+   */
+  strip?: number;
   src?: string;
   module: string;
   providerRef?: SoundProviderRef;
@@ -187,7 +193,7 @@ export const SOUND_MODULES: Readonly<Record<string, SoundModuleSpec>> = {
   } },
   // Mute and Solo (schema 6.19, #435): authored values of the graph the preview and the reader play – the Mix's switches
   bus: { fields: { mute: { kind: "toggle", label: "Mute" }, solo: { kind: "toggle", label: "Solo" } }, description: "Mixes incoming audio and holds playback", interface: {
-    in: input, gain: control(0, 1, 1), hold: event, resume: event, out: output,
+    in: input, gain: control(0, 1, 1), pan: control(-1, 1, 0), hold: event, resume: event, out: output,
   } },
   master: { description: "Experience output with limiting", interface: {
     in: input, gain: control(0, 1, 1),
@@ -263,8 +269,21 @@ const itemSpec = (spec: SoundModuleSpec | undefined, item: string): InterfaceIte
 
 /** A bus id: a letter, then up to 63 letters, digits, `_` or `-` (`newBusId` writes `bus-` and 12 random characters). */
 export const BUS_ID_PATTERN = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
+/** How many strip colours a bus can take (`strip`, 1 … 6): the SCUTOONS deck's six (#435 slice 3) */
+export const BUS_STRIP_COLOURS = 6;
 
 /** A fresh bus identity: never derived from the module's name, so a namesake gets its own. */
+/**
+ * The strip colour a new bus takes (#435 slice 3, the deck's rule for groups): the first of the six no bus of the graph
+ * uses yet, else round the list by how many buses there are.
+ */
+export function nextBusStrip(modules: Record<string, SoundModuleData>): number {
+  const buses = Object.values(modules).filter(module => module.module === "bus");
+  const used = new Set(buses.map(module => module.strip));
+  for (let strip = 1; strip <= BUS_STRIP_COLOURS; strip++) if (!used.has(strip)) return strip;
+  return buses.length % BUS_STRIP_COLOURS + 1;
+}
+
 export function newBusId(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(12));
   return "bus-" + Array.from(bytes, byte => "abcdefghijklmnopqrstuvwxyz0123456789"[byte % 36]).join("");
@@ -284,6 +303,9 @@ export function soundModuleProblems(value: unknown, at: string, meshes?: Readonl
   const problems: string[] = [];
   if (value.id !== undefined && (value.module !== "bus" || typeof value.id !== "string" || !BUS_ID_PATTERN.test(value.id))) {
     problems.push(`${at}.id: expected a bus identity (a bus module only)`);
+  }
+  if (value.strip !== undefined && (value.module !== "bus" || !Number.isInteger(value.strip) || (value.strip as number) < 1 || (value.strip as number) > BUS_STRIP_COLOURS)) {
+    problems.push(`${at}.strip: expected a strip colour from 1 to ${BUS_STRIP_COLOURS} (a bus module only)`);
   }
   if (value.providerRef !== undefined && !isSoundProviderRef(value.providerRef)) {
     problems.push(`${at}.providerRef: expected a factory item or project plugin identity`);
