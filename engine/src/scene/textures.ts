@@ -17,17 +17,27 @@ import { playMedia } from "./media";
  * use: the use owns it (its `update` runs every frame, it is disposed with the node).
  */
 
-/** What a procedural texture's `draw` gets: its parameters resolved (the spec's defaults filled in), three.js */
+/**
+ * What a procedural texture's `draw` gets: its parameters resolved (the spec's defaults filled in), three.js
+ * @since 1.4
+ */
 export interface TextureContext<P = Record<string, unknown>> {
+  /** @since 1.4 */
   params: P;
-  /** The app's three.js (one instance – plugins never import three themselves) */
+  /** The app's three.js (one instance – plugins never import three themselves) @since 1.4 */
   three: typeof THREE;
 }
 
-/** What `draw` returns: the texture and, for an animated one, an `update` every frame; `dispose` frees what it made beside it */
+/**
+ * What `draw` returns: the texture and, for an animated one, an `update` every frame; `dispose` frees what it made beside it
+ * @since 1.4
+ */
 export interface TextureInstance {
+  /** @since 1.4 */
   texture: Texture;
+  /** @since 1.4 */
   update?(delta: number): void;
+  /** @since 1.4 */
   dispose?(): void;
 }
 

@@ -38,9 +38,11 @@ export const MOMENTS = ["reveal", "found", "lost"] as const;
 export type Moment = (typeof MOMENTS)[number];
 export const isMoment = (value: unknown): value is Moment => typeof value === "string" && (MOMENTS as readonly string[]).includes(value);
 
-/** Schema 5.1: `actions`, `events`, `uses` (`SpecLogic`) as a component's */
+/** Schema 5.1: `actions`, `events`, `uses` (`SpecLogic`) as a component's @since 1.8 */
 export interface AppearanceSpec extends SpecLogic {
+  /** @since 1.8 */
   description: string;
+  /** @since 1.8 */
   params: Record<string, ComponentParamSpec>;
 }
 

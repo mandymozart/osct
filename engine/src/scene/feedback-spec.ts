@@ -17,43 +17,62 @@ export const MAX_FEEDBACK_CHANNELS = 4;
 /** What a channel reads: the buffer's own previous frame, another buffer's current one, a texture, or nothing */
 export type FeedbackChannel = "self" | Feedback | Texture | null;
 
+/** @since 1.6 */
 export interface FeedbackOptions {
-  /** Pixels across and down (1…2048) */
+  /** Pixels across and down (1…2048) @since 1.6 */
   width: number;
+  /** @since 1.6 */
   height: number;
-  /** GLSL ES 3.0 with `void main()` writing `gl_FragColor`; the prelude declares the `i…` uniforms and `vUv` */
+  /**
+   * GLSL ES 3.0 with `void main()` writing `gl_FragColor`; the prelude declares the `i…` uniforms and `vUv`
+   * @since 1.6
+   */
   fragment: string;
-  /** The plugin's own uniforms (`{ name: { value } }`), declared in its fragment – kept by reference, change `.value` */
+  /**
+   * The plugin's own uniforms (`{ name: { value } }`), declared in its fragment – kept by reference, change `.value`
+   * @since 1.6
+   */
   uniforms?: Record<string, { value: unknown }>;
-  /** `iChannel0…3` in order; default `["self"]` (Buffer A reading itself) */
+  /** `iChannel0…3` in order; default `["self"]` (Buffer A reading itself) @since 1.6 */
   channels?: FeedbackChannel[];
-  /** The target's precision: `half` (default), `float` or `byte`; falls back where the device cannot render into it */
+  /**
+   * The target's precision: `half` (default), `float` or `byte`; falls back where the device cannot render into it
+   * @since 1.6
+   */
   type?: FeedbackType;
-  /** Sampling of the buffer's texture: `linear` (default) or `nearest` */
+  /** Sampling of the buffer's texture: `linear` (default) or `nearest` @since 1.6 */
   filter?: "linear" | "nearest";
-  /** Outside 0…1: `clamp` (default) or `repeat` */
+  /** Outside 0…1: `clamp` (default) or `repeat` @since 1.6 */
   wrap?: "clamp" | "repeat";
 }
 
-/** The handle `api.feedback` returns */
+/** The handle `api.feedback` returns @since 1.6 */
 export interface Feedback {
-  /** The buffer's current frame – the last step's output; with ping-pong another texture after every step */
+  /** The buffer's current frame – the last step's output; with ping-pong another texture after every step @since 1.6 */
   readonly texture: Texture;
-  /** `{ value: texture }`, kept current by every step: put it into a ShaderMaterial's uniforms and it follows */
+  /**
+   * `{ value: texture }`, kept current by every step: put it into a ShaderMaterial's uniforms and it follows
+   * @since 1.6
+   */
   readonly uniform: { value: Texture };
-  /** Every uniform of the pass (the engine's `i…` and the plugin's own) */
+  /** Every uniform of the pass (the engine's `i…` and the plugin's own) @since 1.6 */
   readonly uniforms: Record<string, { value: unknown }>;
+  /** @since 1.6 */
   readonly width: number;
+  /** @since 1.6 */
   readonly height: number;
-  /** The precision it got (after a fallback) */
+  /** The precision it got (after a fallback) @since 1.6 */
   readonly type: FeedbackType;
-  /** Steps done (`iFrame` of the next step) */
+  /** Steps done (`iFrame` of the next step) @since 1.6 */
   readonly frame: number;
-  /** Stop stepping by hand (it also pauses by itself while its node is hidden) */
+  /** Stop stepping by hand (it also pauses by itself while its node is hidden) @since 1.6 */
   paused: boolean;
-  /** Start again: `iFrame` and `iTime` back to 0 (the pass's own start, e.g. `if (iFrame < 10)`, runs again) */
+  /**
+   * Start again: `iFrame` and `iTime` back to 0 (the pass's own start, e.g. `if (iFrame < 10)`, runs again)
+   * @since 1.6
+   */
   reset(): void;
-  /** Free its render targets and its material; it never steps again */
+  /** Free its render targets and its material; it never steps again @since 1.6 */
   dispose(): void;
 }
 

@@ -32,15 +32,21 @@ export type VarScope = BehaviourScope;
 export const AR_STATES = ["running", "paused", "stopped"] as const;
 export type ArStateName = (typeof AR_STATES)[number];
 
-/** The core events: the scene emits them, plugins subscribe */
+/** The core events: the scene emits them, plugins subscribe @since 1.1 */
 export interface CoreEvents {
+  /** @since 1.1 */
   targetFound: { targetId: string };
+  /** @since 1.1 */
   targetLost: { targetId: string };
-  /** The first find of a target (the app's progress tells the scene through `celebrate`) */
+  /** The first find of a target (the app's progress tells the scene through `celebrate`) @since 1.1 */
   targetUnlocked: { targetId: string };
+  /** @since 1.1 */
   targetTapped: { targetId: string };
+  /** @since 2.0 */
   sceneChanged: { sceneId: string; previous: string | null };
+  /** @since 2.0 */
   arState: { state: ArStateName };
+  /** @since 1.1 */
   varChanged: { name: string; scope: VarScope; value: VarValue | undefined; previous: VarValue | undefined };
 }
 
@@ -74,40 +80,51 @@ export interface ProgressReader {
   };
 }
 
-/** `api.events` */
+/** `api.events` @since 1.1 */
 export interface PluginEvents {
-  /** Listen to a core event or a scene event; returns the unsubscribe (a plugin's listeners go when it is uninstalled) */
+  /**
+   * Listen to a core event or a scene event; returns the unsubscribe (a plugin's listeners go when it is uninstalled)
+   * @since 1.1
+   */
   on<E extends keyof CoreEvents>(event: E, listener: EventListener<CoreEvents[E]>): () => void;
+  /** @since 1.1 */
   on(event: string, listener: EventListener): () => void;
-  /** Emit a scene event (any name that is not a core event) to every plugin on the stage */
+  /** Emit a scene event (any name that is not a core event) to every plugin on the stage @since 1.1 */
   emit(event: string, payload?: unknown): void;
 }
 
-/** `api.vars` */
+/** `api.vars` @since 1.1 */
 export interface PluginVars {
-  /** The value in `scope`, or without one the innermost definition (scene → stage → session → experience) */
+  /** The value in `scope`, or without one the innermost definition (scene → stage → session → experience) @since 1.1 */
   get(name: string, scope?: VarScope): VarValue | undefined;
-  /** Set (or delete with `null`) a variable in a scope – `scene` by default */
+  /** Set (or delete with `null`) a variable in a scope – `scene` by default @since 1.1 */
   set(name: string, value: VarValue | null, scope?: VarScope): void;
-  /** Listen to every change of a variable (in any scope) */
+  /** Listen to every change of a variable (in any scope) @since 1.1 */
   on(name: string, listener: (value: VarValue | undefined, previous: VarValue | undefined, scope: VarScope) => void): () => void;
-  /** Every variable of a scope */
+  /** Every variable of a scope @since 1.1 */
   all(scope: VarScope): Record<string, VarValue>;
 }
 
-/** `api.progress` – read-only */
+/** `api.progress` – read-only @since 1.1 */
 export interface PluginProgress {
+  /** @since 1.1 */
   unlocked(targetId: string): boolean;
+  /** @since 1.1 */
   consulted(entryId: string): boolean;
-  /** Unlocked targets of a scene (the whole experience without an id) as 0–1; a scene without targets counts as complete */
+  /**
+   * Unlocked targets of a scene (the whole experience without an id) as 0–1; a scene without targets counts as complete
+   * @since 1.1
+   */
   completion(sceneId?: string): number;
+  /** @since 1.1 */
   counts(sceneId?: string): { unlocked: number; targets: number };
 }
 
-/** `api.scene` */
+/** `api.scene` @since 1.1 */
 export interface PluginScene {
-  /** The current scene as the engine knows it, null before the first scene */
+  /** The current scene as the engine knows it, null before the first scene @since 1.1 */
   readonly current: Scene | null;
+  /** @since 1.1 */
   get(sceneId: string): Scene | undefined;
 }
 

@@ -4,6 +4,19 @@ Decisions and context that are not obvious from the code. Newest first.
 Add new entries at the top with a date. Tick `[x]` open items when resolved and note the
 outcome in the line (or move it into a dated decision block).
 
+## 2026-11-29 – Plugin API 4.3: since and deprecated per member, one history, three's types (#378)
+- The plugin API's version history has one owner: `PLUGIN_API_HISTORY` in `shared/types/plugins.ts` (the long comment
+  above `PLUGIN_API_VERSION` is gone). The changes page (`/docs/api/plugins/changes/`) is generated from it, the members'
+  `@since` must name one of its versions, and `PLUGIN_API_DEPRECATED` is the list `describe_content_model` serves.
+- `@since` was back-filled from the history of `plugin-api.d.ts` (44 commits since 1.1): the first version a
+  `Declaration.member` appears in; members present before 1.1 (`engine/src/scene/plugins.ts` at `b6f1e377~1`) are 1.0.
+  A declaration renamed at a MAJOR (`PluginSpread` → `PluginScene`) keeps its members' first version; a renamed member
+  (`api.spread` → `api.scene`) is since the MAJOR that named it.
+- three's types are re-exported with `export type * from "three"` in `engine/src/scene/plugins.ts` (the content build
+  maps `osct-plugin-api` there) and in the d.ts entry – types only; values stay `api.three`.
+- Nothing is deprecated yet: the "Deprecated" table and `PLUGIN_API_DEPRECATED` are empty, the test keeps them and the
+  `@deprecated` tags in step from the first one on.
+
 ## 2026-11-25 – Plugin API 4.2: a look's context, and deprecation instead of breaking (#376)
 - Kévin's `pushWave` (staging, plugin `pushwave`) is the experience's `reveal` look, on purpose – Tilman confirmed the
   experience-wide override is intended; it is not on p10-3 (that is only the landing's hero). It worked through engine

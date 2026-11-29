@@ -147,10 +147,14 @@ export type AssetType = (typeof ASSET_TYPES)[number];
  * **6.5** (#376): plugin API 4.2 (`PLUGIN_API_VERSION`) – a plugin of the content may be built against it (a look that
  * reads its target, `shown()`, `overlay()`). No field of the content changed; an app of 6.4 runs a 4.2 plugin as long as
  * the look does not call what 4.1 does not have.
+ *
+ * **6.6** (#378): plugin API 4.3 – three's types under the API's name, `@since` / `@deprecated` per member and
+ * `PLUGIN_API_HISTORY` / `PLUGIN_API_DEPRECATED`. Types and documentation only: no field of the content changed, and a
+ * plugin built against 4.3 runs on a 6.5 app (the types are gone once bundled).
  * Every change in shared/ needs a bump: shared/content-schema.json locks the checksum of shared/ to this
  * version (scripts: `npm run schema:lock`, checked by a test).
  */
-export const CONTENT_SCHEMA_VERSION = "6.5";
+export const CONTENT_SCHEMA_VERSION = "6.6";
 /** The oldest content schema MAJOR this contract reads – 6: no 5.x content is read (6.0 renamed a spec's `uses.hears` to `uses.listens`) */
 export const OLDEST_READABLE_SCHEMA_MAJOR = 6;
 
