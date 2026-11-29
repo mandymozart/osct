@@ -4,6 +4,12 @@ Decisions and context that are not obvious from the code. Newest first.
 Add new entries at the top with a date. Tick `[x]` open items when resolved and note the
 outcome in the line (or move it into a dated decision block).
 
+## 2026-11-29 · Mix face: Ableton fader, TotalMix balance, M/S buttons, spatial map (#435)
+
+- Tilman, 2026-11-29: "meter option b / pan option A / the spatial map / S and M (solo and mute as small buttons not the slider checkbox. more like in every other audio software".
+- M13 = b: Ableton's exact form – the triangle sits on the meter, no separate track. M14 = a: the TotalMix balance bar above the meter, locked at centre on buses with spatial sources. M15: the spatial map, its own ticket after #458 (#474).
+- M4 changed: Mute and Solo are small lettered **M** / **S** buttons as in audio software, not the editor's switch – an exception to DESIGN §9 for the mixer, like D4 for colour.
+
 ## 2026-11-29 · Binaural later; schema MAJOR for bus mute/solo (#373, #435)
 
 - Tilman, 2026-11-29: "binaural render we keep for later." Headphone mode stays the existing Claw renderer (#424–#427); no binaural/HRTF renderer for Tokyo.
