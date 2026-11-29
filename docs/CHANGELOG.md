@@ -12,7 +12,7 @@ Sections per version: *Added*, *Changed*, *Fixed*, *Removed* (only those that ap
 
 ### Added
 
-- Save named presets for Library instruments and recall them per placement from the Inspector, a control thread or a Logic rule (#431).
+- Save named presets for Library instruments and recall them per placement from the Inspector, a control thread or a Logic rule (#431). A rule writes the recall as `{ "@preset": { at, preset } }` (content schema 6.14).
 
 - Save a woven sound group as a named Library instrument, choose its audio output and controls, and place independent copies on Logic (#430).
 - Stick cards in Logic have an XY pad beside the knobs. Drag or tap to set both axes, and follow their effective positions as the patch modulates them (#456).
