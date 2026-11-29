@@ -58,6 +58,16 @@
     },
     "description": "Low-frequency oscillator",
     "interface": {
+      "fade": {
+        "signal": "control",
+        "min": 0,
+        "max": 60,
+        "default": 0,
+        "unit": "s"
+      },
+      "retrigger": {
+        "signal": "event"
+      },
       "freq": {
         "signal": "control",
         "min": 0.05,
@@ -166,6 +176,135 @@
       }
     }
   },
+  "osc": {
+    "fields": {
+      "wave": {
+        "kind": "choice",
+        "label": "Wave",
+        "options": [
+          "sine",
+          "triangle",
+          "saw",
+          "pulse",
+          "noise"
+        ]
+      }
+    },
+    "description": "Monophonic oscillator with a timed gate",
+    "interface": {
+      "trigger": {
+        "signal": "event"
+      },
+      "stop": {
+        "signal": "event"
+      },
+      "pitch": {
+        "signal": "control",
+        "min": 1,
+        "max": 20000,
+        "default": 440,
+        "unit": "Hz",
+        "modulation": "octaves"
+      },
+      "semi": {
+        "signal": "control",
+        "min": -48,
+        "max": 48,
+        "default": 0,
+        "unit": "st"
+      },
+      "fine": {
+        "signal": "control",
+        "min": -100,
+        "max": 100,
+        "default": 0,
+        "unit": "cents"
+      },
+      "length": {
+        "signal": "control",
+        "min": 0.002,
+        "max": 60,
+        "default": 0.5,
+        "unit": "s"
+      },
+      "attack": {
+        "signal": "control",
+        "min": 0,
+        "max": 10,
+        "default": 0.01,
+        "unit": "s"
+      },
+      "release": {
+        "signal": "control",
+        "min": 0,
+        "max": 10,
+        "default": 0.1,
+        "unit": "s"
+      },
+      "out": {
+        "signal": "audio",
+        "direction": "out"
+      }
+    }
+  },
+  "env": {
+    "fields": {
+      "curve": {
+        "kind": "choice",
+        "label": "Curve",
+        "options": [
+          "linear",
+          "curved"
+        ]
+      }
+    },
+    "description": "Gate-driven attack, decay, sustain and release",
+    "interface": {
+      "gateOn": {
+        "signal": "event"
+      },
+      "gateOff": {
+        "signal": "event"
+      },
+      "attack": {
+        "signal": "control",
+        "min": 0,
+        "max": 60,
+        "default": 0.01,
+        "unit": "s"
+      },
+      "decay": {
+        "signal": "control",
+        "min": 0,
+        "max": 60,
+        "default": 0.1,
+        "unit": "s"
+      },
+      "sustain": {
+        "signal": "control",
+        "min": 0,
+        "max": 1,
+        "default": 0.7
+      },
+      "release": {
+        "signal": "control",
+        "min": 0,
+        "max": 60,
+        "default": 0.15,
+        "unit": "s"
+      },
+      "value": {
+        "signal": "control",
+        "direction": "out",
+        "min": 0,
+        "max": 1
+      },
+      "signal": {
+        "signal": "audio",
+        "direction": "out"
+      }
+    }
+  },
   "video": {
     "description": "Audio from a video node",
     "interface": {
@@ -218,6 +357,16 @@
         "signal": "audio"
       },
       "gain": {
+        "signal": "control",
+        "min": 0,
+        "max": 1,
+        "default": 1
+      },
+      "cv": {
+        "signal": "audio",
+        "accepts": "one"
+      },
+      "amount": {
         "signal": "control",
         "min": 0,
         "max": 1,
