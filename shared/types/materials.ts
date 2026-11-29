@@ -26,18 +26,21 @@ import { CAMEL_CASE_NAME, isObject } from "../guards/primitives";
 /** A material's or a procedural texture's type: `camelCase`, letters and digits */
 export const MATERIAL_TYPE_PATTERN = CAMEL_CASE_NAME;
 
-/** Schema 5.1: `actions`, `events`, `uses` (`SpecLogic`) as a component's */
+/** Schema 5.1: `actions`, `events`, `uses` (`SpecLogic`) as a component's @since 1.4 */
 export interface MaterialSpec extends SpecLogic {
+  /** @since 1.4 */
   description: string;
-  /** The node types it applies to (none = every node with meshes) – built-in types or a plugin's */
+  /** The node types it applies to (none = every node with meshes) – built-in types or a plugin's @since 1.4 */
   nodeTypes?: readonly string[];
-  /** Its parameters, set in the node's `material.params` */
+  /** Its parameters, set in the node's `material.params` @since 1.4 */
   params: Record<string, ComponentParamSpec>;
 }
 
+/** @since 1.4 */
 export interface TextureSpec extends SpecLogic {
+  /** @since 1.4 */
   description: string;
-  /** Its parameters, set in a texture value `{ type, …parameters }` (a plain type takes the defaults) */
+  /** Its parameters, set in a texture value `{ type, …parameters }` (a plain type takes the defaults) @since 1.4 */
   params: Record<string, ComponentParamSpec>;
 }
 

@@ -39,6 +39,7 @@
     ]],
     ["Reference", [
       ["/docs/api/plugins/reference/", "Plugin API reference"],
+      ["/docs/api/plugins/changes/", "Plugin API changes"],
       ["/docs/api/mcp/reference/", "MCP tools reference"],
       ["/docs/api/content/", "Content model reference"],
     ]],

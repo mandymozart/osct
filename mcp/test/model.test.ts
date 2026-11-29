@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ENTITY_TYPES, PLUGIN_API_VERSION } from "../../shared/types/game-config";
+import { ENTITY_TYPES, PLUGIN_API_DEPRECATED, PLUGIN_API_VERSION } from "../../shared/types/game-config";
 import { checkEntity, checkPasses, describeContentModel, knownPluginTypes, unknownComponentTypes, usesPluginPasses, usesPluginTypes, type ExperienceModel } from "../src/model.ts";
 import { pluginTypes } from "../../shared/api/rules";
 import { RULES } from "../src/resources.ts";
@@ -145,6 +145,7 @@ describe("describeContentModel – the contract as an agent reads it", () => {
     const model = describeContentModel() as any;
     expect(model.contentSchema).toMatch(/^\d+\.\d+$/);
     expect(model.pluginApi).toBe(PLUGIN_API_VERSION);
+    expect(model.pluginApiDeprecated).toEqual(PLUGIN_API_DEPRECATED.map(({ member, since, use }) => ({ member, since, use })));
     expect(model.entity.nodeTypes).toEqual([...ENTITY_TYPES]);
     expect(model.entity.nodeTypes).toEqual(expect.arrayContaining(["group", "model", "video", "image", "text"]));
     expect(Object.keys(model.filters.types)).toEqual(["chromaKey"]);

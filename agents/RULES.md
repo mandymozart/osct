@@ -521,3 +521,6 @@ issues cite them (`RULES #10`), so a new rule gets the next free number and a re
     MAJOR takes a deprecated way out – after checking the experiences' plugins on staging for it (`list_plugins`,
     `get_plugin`) and telling their authors. That includes documented conventions plugins rely on (`userData.shown`,
     `userData.shading`), not only the `api` object.
+    Every member carries `@since X.Y` (a version of `PLUGIN_API_HISTORY`, `shared/types/plugins.ts`); a deprecated one
+    `@deprecated <what to use> (since X.Y)` and a row in `PLUGIN_API_DEPRECATED` – `plugin-api-history.test.ts` (editor)
+    fails when a member has no `@since` or the tags, the record and docs/plugins.md "Deprecated" disagree (#378).

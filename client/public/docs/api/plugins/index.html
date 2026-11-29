@@ -17,7 +17,7 @@
   <h1>Plugin API</h1>
   <p class="lead">A plugin is one TypeScript file that exports <code>register(api)</code>. It adds things the content can then use by name: components, node types, materials, textures, passes and looks.</p>
   <nav id="toc" aria-label="On this page"></nav>
-  <p>Write and try plugins in the <a href="/docs/guide/code/">Code tab</a>. This page describes plugin API 3.1 and how its parts fit together. Every member with its signature is in the <a href="/docs/api/plugins/reference/">Plugin API reference</a>.</p>
+  <p>Write and try plugins in the <a href="/docs/guide/code/">Code tab</a>. This page describes how the parts of the plugin API fit together. Every member with its signature and the version it came with is in the <a href="/docs/api/plugins/reference/">Plugin API reference</a>; what each version brought is in <a href="/docs/api/plugins/changes/">Plugin API changes</a>.</p>
 
   <h2 id="shape">The shape</h2>
   <pre><code>import type { PluginApi } from "osct-plugin-api";
@@ -39,6 +39,10 @@
   };</code></pre>
   <p><code>register</code> runs once when the plugin loads. After a Run, <i>spin</i> is under <i>add component</i> in the Inspector, with a <i>speed</i> row.</p>
   <div class="note"><p><b>Never import anything</b> but types. three.js is <code>api.three</code>. A plugin that imports a module is refused.</p></div>
+
+  <h2 id="types">Types and versions</h2>
+  <p>three.js's types come with the API (API 4.3): <code>import type { Mesh, ShaderMaterial } from "osct-plugin-api"</code> types what you build with <code>api.three</code> – no <code>any</code>, no <code>InstanceType&lt;typeof three.Mesh&gt;</code>. The rest of the API is typed as well; <code>(api as any)</code> only hides mistakes.</p>
+  <p>Every member says since which version it is there (<code>@since</code> in the Code tab's hover, a badge in the reference). The API deprecates, it does not break: a part a newer way replaces keeps working, is struck through in the Code tab and the reference with what to write instead, and goes only with a MAJOR (<a href="/docs/api/plugins/changes/">Plugin API changes</a>).</p>
 
   <h2 id="register">What a plugin can register</h2>
   <div class="table"><table>

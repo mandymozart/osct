@@ -89,7 +89,9 @@ declare const MOMENTS: readonly [
 ];
 type Moment = (typeof MOMENTS)[number];
 interface AppearanceSpec extends SpecLogic {
+	/** @since 1.8 */
 	description: string;
+	/** @since 1.8 */
 	params: Record<string, ComponentParamSpec>;
 }
 /**
@@ -107,12 +109,13 @@ interface AppearanceSpec extends SpecLogic {
  * value it had (a warning). Schema 5.1 (#334, plugin API 3.1): its optional `slider` `[lo, hi]` is the **soft** range – the
  * span the editor's control offers first, inside min … max – and `integer: true` takes whole numbers only (min, max and
  * default whole too). The plugin API's builders (`api.p`, `./spec-builders.ts`) write these objects.
+ * @since 1.1
  */
 export type ComponentParamSpec = ParamText & ({
 	kind: "color";
 	default: string;
 } | {
-	kind: "number";
+	kind: "number"; /** The Inspector control it asks for (plugin API 4.4, #386) */
 	ui?: "scrub" | "knob" | "slider";
 	default: number;
 	min: number;
@@ -168,23 +171,34 @@ interface ParamText {
  * - `uses`: what its code listens to, emits, reads and sets of the bus and the variables, by name – the Logic view joins it to
  *   the rules (it reads the plugin's source only for a plugin that declares nothing).
  * The names are camelCase; an action is one of the node verbs, an event never a core event. An older app ignores the fields.
+ * @since 3.1
  */
 export interface SpecLogic {
+	/** @since 3.1 */
 	actions?: readonly string[];
+	/** @since 3.1 */
 	events?: readonly string[];
+	/** @since 3.1 */
 	uses?: SpecUses;
 }
-/** A spec's bus use: event names it listens to and emits, variable names it reads and sets */
+/** A spec's bus use: event names it listens to and emits, variable names it reads and sets @since 3.1 */
 export interface SpecUses {
+	/** @since 4.0 */
 	listens?: readonly string[];
+	/** @since 3.1 */
 	emits?: readonly string[];
+	/** @since 3.1 */
 	reads?: readonly string[];
+	/** @since 3.1 */
 	sets?: readonly string[];
 }
+/** @since 1.0 */
 export interface ComponentSpec extends SpecLogic {
+	/** @since 1.0 */
 	description: string;
-	/** The node types it applies to (none = every type) – built-in types or a plugin's (`registerNodeType`) */
+	/** The node types it applies to (none = every type) – built-in types or a plugin's (`registerNodeType`) @since 1.0 */
 	nodeTypes?: readonly NodeType[];
+	/** @since 1.0 */
 	params: Record<string, ComponentParamSpec>;
 }
 interface ComponentData {
@@ -226,9 +240,11 @@ interface MediaLevelData {
 	level: number;
 	src: string;
 }
-/** Schema 5.1: `actions`, `events`, `uses` (`SpecLogic`) as a component's */
+/** Schema 5.1: `actions`, `events`, `uses` (`SpecLogic`) as a component's @since 1.1 */
 export interface PassSpec extends SpecLogic {
+	/** @since 1.1 */
 	description: string;
+	/** @since 1.1 */
 	params: Record<string, ComponentParamSpec>;
 }
 interface PassData {
@@ -237,17 +253,20 @@ interface PassData {
 	enabled?: boolean;
 	[param: string]: unknown;
 }
-/** Schema 5.1: `actions`, `events`, `uses` (`SpecLogic`) as a component's */
+/** Schema 5.1: `actions`, `events`, `uses` (`SpecLogic`) as a component's @since 1.4 */
 export interface MaterialSpec extends SpecLogic {
+	/** @since 1.4 */
 	description: string;
-	/** The node types it applies to (none = every node with meshes) – built-in types or a plugin's */
+	/** The node types it applies to (none = every node with meshes) – built-in types or a plugin's @since 1.4 */
 	nodeTypes?: readonly string[];
-	/** Its parameters, set in the node's `material.params` */
+	/** Its parameters, set in the node's `material.params` @since 1.4 */
 	params: Record<string, ComponentParamSpec>;
 }
+/** @since 1.4 */
 export interface TextureSpec extends SpecLogic {
+	/** @since 1.4 */
 	description: string;
-	/** Its parameters, set in a texture value `{ type, …parameters }` (a plain type takes the defaults) */
+	/** Its parameters, set in a texture value `{ type, …parameters }` (a plain type takes the defaults) @since 1.4 */
 	params: Record<string, ComponentParamSpec>;
 }
 interface MaterialData {
@@ -322,18 +341,23 @@ interface LogicData {
 	sound?: SoundData;
 }
 interface ParamTextOptions {
+	/** @since 3.1 */
 	description: string;
+	/** @since 3.1 */
 	label?: string;
 }
 interface NumberOptions extends ParamTextOptions {
-	/** The hard limits: a value outside is refused */
+	/** The hard limits: a value outside is refused @since 3.1 */
 	min: number;
+	/** @since 3.1 */
 	max: number;
-	/** Default: `min` */
+	/** Default: `min` @since 3.1 */
 	default?: number;
+	/** @since 3.1 */
 	step?: number;
+	/** @since 3.1 */
 	unit?: string;
-	/** The soft range `[lo, hi]` the editor's control offers, inside min … max */
+	/** The soft range `[lo, hi]` the editor's control offers, inside min … max @since 3.1 */
 	slider?: readonly [
 		number,
 		number
@@ -364,38 +388,41 @@ type ChoiceParam<O extends readonly string[]> = ParamText & {
 };
 type FileKind = "image" | "video" | "model";
 declare const PARAM_BUILDERS: {
-	/** A number with hard limits `min` … `max`, an optional soft `slider` range, step and unit */
+	/** A number with hard limits `min` … `max`, an optional soft `slider` range, step and unit @since 3.1 */
 	number: (options: NumberOptions) => NumberParam;
-	/** A whole number (`integer: true`, step 1 unless given): min, max and default whole too */
+	/** A whole number (`integer: true`, step 1 unless given): min, max and default whole too @since 3.1 */
 	integer: (options: NumberOptions) => NumberParam;
-	/** True or false (default false) */
+	/** True or false (default false) @since 3.1 */
 	boolean: (options: ParamTextOptions & {
 		default?: boolean;
 	}) => BooleanParam;
-	/** A text (default "") */
+	/** A text (default "") @since 3.1 */
 	string: (options: ParamTextOptions & {
 		default?: string;
 	}) => StringParam;
-	/** One of the options (default the first); pass them `as const` or inline, and the handler sees their union */
+	/**
+	 * One of the options (default the first); pass them `as const` or inline, and the handler sees their union
+	 * @since 3.1
+	 */
 	choice: <const O extends readonly [
 		string,
 		...string[]
 	]>(options: O, more: ParamTextOptions & {
 		default?: O[number];
 	}) => ChoiceParam<O>;
-	/** A colour `#rrggbb` (default white) */
+	/** A colour `#rrggbb` (default white) @since 3.1 */
 	color: (options: ParamTextOptions & {
 		default?: string;
 	}) => ColorParam;
-	/** A picture: a Library image or video, a content file or a procedural texture (default "" = none) */
+	/** A picture: a Library image or video, a content file or a procedural texture (default "" = none) @since 3.1 */
 	texture: (options: ParamTextOptions & {
 		default?: string;
 	}) => TextureParam;
-	/** A model file (default "" = none) – load it with `api.loadModel(value)` */
+	/** A model file (default "" = none) – load it with `api.loadModel(value)` @since 3.1 */
 	model: (options: ParamTextOptions & {
 		default?: string;
 	}) => ModelParam;
-	/** A file: `model` → a model parameter, `image` / `video` → a texture parameter */
+	/** A file: `model` → a model parameter, `image` / `video` → a texture parameter @since 3.1 */
 	file: <K extends FileKind>(kind: K, options: ParamTextOptions & {
 		default?: string;
 	}) => K extends "model" ? ModelParam : TextureParam;
@@ -602,12 +629,19 @@ declare const NODE_SRC_KINDS: readonly [
 	"audio"
 ];
 export type NodeSrcKind = (typeof NODE_SRC_KINDS)[number];
-/** A node type's spec; schema 5.1 adds `actions`, `events` and `uses` (`SpecLogic`, the Logic view's ports) */
+/**
+ * A node type's spec; schema 5.1 adds `actions`, `events` and `uses` (`SpecLogic`, the Logic view's ports)
+ * @since 1.2
+ */
 export interface NodeTypeSpec extends SpecLogic {
+	/** @since 1.2 */
 	description: string;
-	/** The file its `src` takes (default `none`: the node has no file) */
+	/** The file its `src` takes (default `none`: the node has no file) @since 1.2 */
 	src?: NodeSrcKind;
-	/** Its parameters, set in the node's `params` (never `position`, `rotation` or `scale` – the placement's) */
+	/**
+	 * Its parameters, set in the node's `params` (never `position`, `rotation` or `scale` – the placement's)
+	 * @since 1.2
+	 */
 	params: Record<string, ComponentParamSpec>;
 }
 type SoundSignal = "control" | "audio" | "event";
@@ -765,7 +799,10 @@ interface Runtime {
 	connectInput?(name: string): AudioNode | undefined;
 	inputs?: Readonly<Record<string, AudioNode>>;
 	output?: AudioNode;
-	/** A sampler can publish its pre-pan tap once its decoded layout is known, before any voice starts. */
+	/**
+	 * A sampler can publish its pre-pan tap once its decoded layout is known, before any voice starts.
+	 * @since 4.6
+	 */
 	onSpatialTap?(ready: (tap: SpatialAudioTap) => void): void;
 	tick?(dt: number): void;
 	/** Optional display telemetry, read on demand and separate from the module's wireable ports. */
@@ -849,28 +886,34 @@ declare const AR_STATES: readonly [
 	"stopped"
 ];
 export type ArStateName = (typeof AR_STATES)[number];
-/** The core events: the scene emits them, plugins subscribe */
+/** The core events: the scene emits them, plugins subscribe @since 1.1 */
 export interface CoreEvents {
+	/** @since 1.1 */
 	targetFound: {
 		targetId: string;
 	};
+	/** @since 1.1 */
 	targetLost: {
 		targetId: string;
 	};
-	/** The first find of a target (the app's progress tells the scene through `celebrate`) */
+	/** The first find of a target (the app's progress tells the scene through `celebrate`) @since 1.1 */
 	targetUnlocked: {
 		targetId: string;
 	};
+	/** @since 1.1 */
 	targetTapped: {
 		targetId: string;
 	};
+	/** @since 2.0 */
 	sceneChanged: {
 		sceneId: string;
 		previous: string | null;
 	};
+	/** @since 2.0 */
 	arState: {
 		state: ArStateName;
 	};
+	/** @since 1.1 */
 	varChanged: {
 		name: string;
 		scope: VarScope;
@@ -879,40 +922,51 @@ export interface CoreEvents {
 	};
 }
 type EventListener$1<P = unknown> = (payload: P) => void;
-/** `api.events` */
+/** `api.events` @since 1.1 */
 export interface PluginEvents {
-	/** Listen to a core event or a scene event; returns the unsubscribe (a plugin's listeners go when it is uninstalled) */
+	/**
+	 * Listen to a core event or a scene event; returns the unsubscribe (a plugin's listeners go when it is uninstalled)
+	 * @since 1.1
+	 */
 	on<E extends keyof CoreEvents>(event: E, listener: EventListener$1<CoreEvents[E]>): () => void;
+	/** @since 1.1 */
 	on(event: string, listener: EventListener$1): () => void;
-	/** Emit a scene event (any name that is not a core event) to every plugin on the stage */
+	/** Emit a scene event (any name that is not a core event) to every plugin on the stage @since 1.1 */
 	emit(event: string, payload?: unknown): void;
 }
-/** `api.vars` */
+/** `api.vars` @since 1.1 */
 export interface PluginVars {
-	/** The value in `scope`, or without one the innermost definition (scene → stage → session → experience) */
+	/** The value in `scope`, or without one the innermost definition (scene → stage → session → experience) @since 1.1 */
 	get(name: string, scope?: VarScope): VarValue | undefined;
-	/** Set (or delete with `null`) a variable in a scope – `scene` by default */
+	/** Set (or delete with `null`) a variable in a scope – `scene` by default @since 1.1 */
 	set(name: string, value: VarValue | null, scope?: VarScope): void;
-	/** Listen to every change of a variable (in any scope) */
+	/** Listen to every change of a variable (in any scope) @since 1.1 */
 	on(name: string, listener: (value: VarValue | undefined, previous: VarValue | undefined, scope: VarScope) => void): () => void;
-	/** Every variable of a scope */
+	/** Every variable of a scope @since 1.1 */
 	all(scope: VarScope): Record<string, VarValue>;
 }
-/** `api.progress` – read-only */
+/** `api.progress` – read-only @since 1.1 */
 export interface PluginProgress {
+	/** @since 1.1 */
 	unlocked(targetId: string): boolean;
+	/** @since 1.1 */
 	consulted(entryId: string): boolean;
-	/** Unlocked targets of a scene (the whole experience without an id) as 0–1; a scene without targets counts as complete */
+	/**
+	 * Unlocked targets of a scene (the whole experience without an id) as 0–1; a scene without targets counts as complete
+	 * @since 1.1
+	 */
 	completion(sceneId?: string): number;
+	/** @since 1.1 */
 	counts(sceneId?: string): {
 		unlocked: number;
 		targets: number;
 	};
 }
-/** `api.scene` */
+/** `api.scene` @since 1.1 */
 export interface PluginScene {
-	/** The current scene as the engine knows it, null before the first scene */
+	/** The current scene as the engine knows it, null before the first scene @since 1.1 */
 	readonly current: Scene | null;
+	/** @since 1.1 */
 	get(sceneId: string): Scene | undefined;
 }
 /**
@@ -930,23 +984,26 @@ export interface PluginScene {
  * A pass that writes alpha 1 everywhere would cover the camera picture with black: a pass keeps the texel's alpha unless it means to shade the camera picture too (a vignette
  * raises the alpha where it darkens – the picture below shows through less).
  */
-/** What a pass factory gets */
+/** What a pass factory gets @since 1.1 */
 export interface PassContext<P = Record<string, unknown>> {
 	/**
 	 * The pass's parameters with the spec's defaults filled in – a `texture` parameter as a three.js texture (a Library
 	 * picture, a procedural texture of a plugin) or null for none
+	 * @since 1.1
 	 */
 	params: P;
-	/** The app's three.js (one instance – a plugin never imports three itself) */
+	/** The app's three.js (one instance – a plugin never imports three itself) @since 1.1 */
 	three: typeof THREE;
-	/** three's `ShaderPass` (`new ShaderPass({ uniforms, vertexShader, fragmentShader })`) */
+	/** three's `ShaderPass` (`new ShaderPass({ uniforms, vertexShader, fragmentShader })`) @since 1.1 */
 	ShaderPass: typeof ShaderPass;
-	/** The canvas size in CSS px and the renderer's pixel ratio */
+	/** The canvas size in CSS px and the renderer's pixel ratio @since 1.1 */
 	size: Vector2;
+	/** @since 1.1 */
 	pixelRatio: number;
 	/**
 	 * A full-screen shader pass from a fragment shader: `tDiffuse` (the image so far) and `vUv` are defined, the
 	 * vertex shader is the standard one; `uniforms` are added to it
+	 * @since 1.1
 	 */
 	shaderPass(fragmentShader: string, uniforms?: Record<string, {
 		value: unknown;
@@ -957,14 +1014,17 @@ export interface PassContext<P = Record<string, unknown>> {
  * `render` gets the seconds since the last frame as its fourth argument (an animated grain counts its time with it). A
  * feedback buffer the factory makes (`api.feedback`) belongs to the pass: it steps while the pass runs and
  * goes with it.
+ * @since 1.1
  */
 export interface PostPass extends Pass {
+	/** @since 1.1 */
 	update?(params: Record<string, unknown>): void;
 	/**
 	 * The AR layer's coverage (its alpha) while the image holds more than the AR layer – the editor's stage, where the
 	 * desk stands in for the camera picture, or the look-around world and sky under the scene; `null` while the image
 	 * is the AR layer alone. A pass that reaches the AR layer only (the grade with `reach: ar`) limits itself to it with
 	 * this.
+	 * @since 1.1
 	 */
 	setMask?(mask: THREE.Texture | null): void;
 }
@@ -979,32 +1039,42 @@ export type PassFactory<P = Record<string, unknown>> = (context: PassContext<P>)
  * arrive as three.js textures (`textures.ts`); `time` is a uniform the engine advances every frame, so a shader can use
  * it directly (`uniforms: { time }`).
  */
-/** What a material's `build` gets */
+/** What a material's `build` gets @since 1.4 */
 export interface MaterialContext<P = Record<string, unknown>> {
+	/** @since 1.4 */
 	node: EntityData;
-	/** The material's parameters with the spec's defaults filled in – a `texture` parameter as a three.js `Texture` (or null) */
+	/**
+	 * The material's parameters with the spec's defaults filled in – a `texture` parameter as a three.js `Texture` (or null)
+	 * @since 1.4
+	 */
 	params: P;
-	/** Seconds since the material was built, as a uniform the engine advances every frame (`uniforms: { time }`) */
+	/**
+	 * Seconds since the material was built, as a uniform the engine advances every frame (`uniforms: { time }`)
+	 * @since 1.4
+	 */
 	time: {
 		value: number;
 	};
 	/**
 	 * The picture of the material it replaces – an image's or video's texture, a model's base colour map – or null: a
 	 * material that keeps the node's own picture reads it here
+	 * @since 1.4
 	 */
 	map: Texture | null;
+	/** @since 1.4 */
 	target: Target;
-	/** The app's three.js (one instance – plugins never import three themselves) */
+	/** The app's three.js (one instance – plugins never import three themselves) @since 1.4 */
 	three: typeof THREE;
 }
-/** What `build` returns when it needs more than the material: hooks, as a node type's */
+/** What `build` returns when it needs more than the material: hooks, as a node type's @since 1.4 */
 export interface MaterialInstance {
+	/** @since 1.4 */
 	material: Material;
-	/** Every frame (seconds since the last one) – `time` advances by itself */
+	/** Every frame (seconds since the last one) – `time` advances by itself @since 1.4 */
 	update?(delta: number): void;
-	/** Other parameter values in place (the editor's live edit); false = the material is built anew */
+	/** Other parameter values in place (the editor's live edit); false = the material is built anew @since 1.4 */
 	tune?(params: Record<string, unknown>): boolean;
-	/** Free what the build made beside the material (the engine disposes the material) */
+	/** Free what the build made beside the material (the engine disposes the material) @since 1.4 */
 	dispose?(): void;
 }
 /** Builds the material: a three.js material, or a `MaterialInstance` with hooks */
@@ -1021,67 +1091,88 @@ export type MaterialBuild<P = Record<string, unknown>> = (context: MaterialConte
  * media, `media.ts`). A **procedural** texture is drawn per
  * use: the use owns it (its `update` runs every frame, it is disposed with the node).
  */
-/** What a procedural texture's `draw` gets: its parameters resolved (the spec's defaults filled in), three.js */
+/**
+ * What a procedural texture's `draw` gets: its parameters resolved (the spec's defaults filled in), three.js
+ * @since 1.4
+ */
 export interface TextureContext<P = Record<string, unknown>> {
+	/** @since 1.4 */
 	params: P;
-	/** The app's three.js (one instance – plugins never import three themselves) */
+	/** The app's three.js (one instance – plugins never import three themselves) @since 1.4 */
 	three: typeof THREE;
 }
-/** What `draw` returns: the texture and, for an animated one, an `update` every frame; `dispose` frees what it made beside it */
+/**
+ * What `draw` returns: the texture and, for an animated one, an `update` every frame; `dispose` frees what it made beside it
+ * @since 1.4
+ */
 export interface TextureInstance {
+	/** @since 1.4 */
 	texture: Texture;
+	/** @since 1.4 */
 	update?(delta: number): void;
+	/** @since 1.4 */
 	dispose?(): void;
 }
 /** Draws a procedural texture: a texture (a `CanvasTexture`, a `DataTexture`) or a `TextureInstance` */
 export type TextureDraw<P = Record<string, unknown>> = (context: TextureContext<P>) => TextureInstance | Texture | null | void;
 interface AppearanceTarget {
-	/** The target's id – the anchor's name */
+	/** The target's id – the anchor's name @since 4.2 */
 	id: string;
-	/** Its entry's id */
+	/** Its entry's id @since 4.2 */
 	entry: string;
-	/** The scene it lies on */
+	/** The scene it lies on @since 4.2 */
 	scene: string;
-	/** The printed image, as a URL to load (a content path resolved against the content's base) */
+	/** The printed image, as a URL to load (a content path resolved against the content's base) @since 4.2 */
 	imageSrc: string;
-	/** Its printed size in mm, when it has a place on a surface */
+	/** Its printed size in mm, when it has a place on a surface @since 4.2 */
 	width?: number;
+	/** @since 4.2 */
 	height?: number;
-	/** Height by width of the print – what 1 unit across the anchor is high; null when nothing says (no place) */
+	/**
+	 * Height by width of the print – what 1 unit across the anchor is high; null when nothing says (no place)
+	 * @since 4.2
+	 */
 	aspect: number | null;
 }
 interface AppearanceContext<P = Record<string, unknown>> {
 	/**
 	 * The entity on its anchor – its whole node tree. Its position, rotation and scale are its placement; whatever the
 	 * look sets on them is put back when the animation ends
+	 * @since 1.8
 	 */
 	object: Object3D;
-	/** The target's anchor: the page – x to the right, y to the top of the page, z out of it, 1 unit = the target's width */
+	/**
+	 * The target's anchor: the page – x to the right, y to the top of the page, z out of it, 1 unit = the target's width
+	 * @since 1.8
+	 */
 	anchor: Object3D;
-	/** The look's parameters with the spec's defaults filled in */
+	/** The look's parameters with the spec's defaults filled in @since 1.8 */
 	params: P;
-	/** What happens: the first find (`reveal`), a later one (`found`), the page is lost (`lost`) */
+	/** What happens: the first find (`reveal`), a later one (`found`), the page is lost (`lost`) @since 1.8 */
 	moment: Moment;
-	/** The app's three.js (one instance – a plugin never imports three itself) */
+	/** The app's three.js (one instance – a plugin never imports three itself) @since 1.8 */
 	three: typeof THREE;
 	/**
 	 * Copies of the entity's materials for this animation, on its meshes until it ends (a model's own materials are
 	 * shared with every entity of the same file – never change those): set opacity, colour or a shader of your own on these
+	 * @since 1.8
 	 */
 	materials(): Material[];
-	/** The target it plays on: its printed image and its proportions (plugin API 4.2) */
+	/** The target it plays on: its printed image and its proportions (plugin API 4.2) @since 4.2 */
 	target: AppearanceTarget;
 	/**
 	 * Who named the look (plugin API 4.2): `experience` – the experience's `appearance`, every target's moment; `entity` –
 	 * the node's own `reveal` / `found` / `lost` component, a local override for this entity or node
+	 * @since 4.2
 	 */
 	source: "experience" | "entity";
-	/** The node it animates, as a path of child indices from the entity's root (`""` = the root itself) */
+	/** The node it animates, as a path of child indices from the entity's root (`""` = the root itself) @since 4.2 */
 	node: string;
 	/**
 	 * How much of the entity the code on it should see (`userData.shown`, 0…1 – a contact shadow, the lights) from now
 	 * on, in place of `visible`: a look that keeps the entity hidden for a while, or grows it, says so here. `null` hands
 	 * it back to `visible`. Plugin API 4.2 – a look that writes `userData.shown` itself still works, but this is the way.
+	 * @since 4.2
 	 */
 	shown(value: number | null): void;
 	/**
@@ -1089,62 +1180,70 @@ interface AppearanceContext<P = Record<string, unknown>> {
 	 * the overlay layer (`OVERLAY_LAYER`), so the AR picture shows it but a contact shadow or the editor's picking does
 	 * not. Taken off the anchor when the animation ends; its geometry and materials are the look's to dispose. Returns
 	 * the object. Plugin API 4.2.
+	 * @since 4.2
 	 */
 	overlay<T extends Object3D>(object: T): T;
 }
 interface AppearanceRun {
-	/** ms */
+	/** ms @since 1.8 */
 	duration: number;
 	/**
 	 * Show the entity `visible` of the way there: 0 = nothing of it, 1 = as it is. `reveal` and `found` run from 0 to 1,
 	 * `lost` from 1 to 0 – a look that only says how the entity looks at `visible` covers all three
+	 * @since 1.8
 	 */
 	update(visible: number): void;
-	/** Free what the look created; the engine puts the placement and the materials back itself */
+	/** Free what the look created; the engine puts the placement and the materials back itself @since 1.8 */
 	dispose?(): void;
 }
 type AppearanceFactory<P = Record<string, unknown>> = (context: AppearanceContext<P>) => AppearanceRun;
 interface CardLookContext<P = Record<string, unknown>> {
-	/** The look's parameters with the spec's defaults filled in */
+	/** The look's parameters with the spec's defaults filled in @since 4.1 */
 	params: P;
-	/** The app's three.js (one instance – a plugin never imports three itself) */
+	/** The app's three.js (one instance – a plugin never imports three itself) @since 4.1 */
 	three: typeof THREE;
 	/**
 	 * The AR camera. The three.js camera stays at the origin and looks down −z; the page's anchor is placed relative to it
 	 * (1 unit = the target's width). Read its matrices every frame: the projection follows the screen
+	 * @since 4.1
 	 */
 	camera: PerspectiveCamera;
-	/** The AR scene: add the card's objects here and remove them in `dispose` */
+	/** The AR scene: add the card's objects here and remove them in `dispose` @since 4.1 */
 	scene: Object3D;
 	/**
 	 * The page the card leaves: the target's anchor – x to the right, y to the top of the page, z out of it, its scale the
 	 * target's width. It follows the page while the page is found (`found()`), else it keeps its last pose
+	 * @since 4.1
 	 */
 	anchor: Object3D;
-	/** Whether the page is still found right now */
+	/** Whether the page is still found right now @since 4.1 */
 	found(): boolean;
-	/** The printed picture (the target's image) – the engine owns the textures: never dispose them */
+	/** The printed picture (the target's image) – the engine owns the textures: never dispose them @since 4.1 */
 	front: Texture;
-	/** The card's back: the book's cover, else a default pattern */
+	/** The card's back: the book's cover, else a default pattern @since 4.1 */
 	back: Texture;
-	/** The entry's own picture in full resolution, to show once the card has landed – null when it is the printed one */
+	/**
+	 * The entry's own picture in full resolution, to show once the card has landed – null when it is the printed one
+	 * @since 4.1
+	 */
 	reveal: Texture | null;
-	/** The picture's height / width */
+	/** The picture's height / width @since 4.1 */
 	aspect: number;
 	/**
 	 * How far in front of the camera a card `width` wide (and `width · aspect` high) fills `fill` of the screen in both
 	 * directions – where the built-in flight lands (`fill` default 0.62)
+	 * @since 4.1
 	 */
 	landing(width: number, fill?: number): number;
-	/** Let the phone vibrate (where it can; nothing elsewhere) */
+	/** Let the phone vibrate (where it can; nothing elsewhere) @since 4.1 */
 	vibrate(pattern: number | number[]): void;
 }
 interface CardLookRun {
-	/** ms of the whole flight – the entry opens when it is over, over the card, which stays a moment longer */
+	/** ms of the whole flight – the entry opens when it is over, over the card, which stays a moment longer @since 4.1 */
 	duration: number;
-	/** One frame: `t` from 0 to 1 over `duration`, `delta` the seconds since the last frame */
+	/** One frame: `t` from 0 to 1 over `duration`, `delta` the seconds since the last frame @since 4.1 */
 	update(t: number, delta: number): void;
-	/** Remove and free what the look created (the engine frees the textures) */
+	/** Remove and free what the look created (the engine frees the textures) @since 4.1 */
 	dispose?(): void;
 }
 type CardLookFactory<P = Record<string, unknown>> = (context: CardLookContext<P>) => CardLookRun;
@@ -1156,48 +1255,67 @@ declare const FEEDBACK_TYPES: readonly [
 export type FeedbackType = (typeof FEEDBACK_TYPES)[number];
 /** What a channel reads: the buffer's own previous frame, another buffer's current one, a texture, or nothing */
 export type FeedbackChannel = "self" | Feedback | Texture | null;
+/** @since 1.6 */
 export interface FeedbackOptions {
-	/** Pixels across and down (1…2048) */
+	/** Pixels across and down (1…2048) @since 1.6 */
 	width: number;
+	/** @since 1.6 */
 	height: number;
-	/** GLSL ES 3.0 with `void main()` writing `gl_FragColor`; the prelude declares the `i…` uniforms and `vUv` */
+	/**
+	 * GLSL ES 3.0 with `void main()` writing `gl_FragColor`; the prelude declares the `i…` uniforms and `vUv`
+	 * @since 1.6
+	 */
 	fragment: string;
-	/** The plugin's own uniforms (`{ name: { value } }`), declared in its fragment – kept by reference, change `.value` */
+	/**
+	 * The plugin's own uniforms (`{ name: { value } }`), declared in its fragment – kept by reference, change `.value`
+	 * @since 1.6
+	 */
 	uniforms?: Record<string, {
 		value: unknown;
 	}>;
-	/** `iChannel0…3` in order; default `["self"]` (Buffer A reading itself) */
+	/** `iChannel0…3` in order; default `["self"]` (Buffer A reading itself) @since 1.6 */
 	channels?: FeedbackChannel[];
-	/** The target's precision: `half` (default), `float` or `byte`; falls back where the device cannot render into it */
+	/**
+	 * The target's precision: `half` (default), `float` or `byte`; falls back where the device cannot render into it
+	 * @since 1.6
+	 */
 	type?: FeedbackType;
-	/** Sampling of the buffer's texture: `linear` (default) or `nearest` */
+	/** Sampling of the buffer's texture: `linear` (default) or `nearest` @since 1.6 */
 	filter?: "linear" | "nearest";
-	/** Outside 0…1: `clamp` (default) or `repeat` */
+	/** Outside 0…1: `clamp` (default) or `repeat` @since 1.6 */
 	wrap?: "clamp" | "repeat";
 }
-/** The handle `api.feedback` returns */
+/** The handle `api.feedback` returns @since 1.6 */
 export interface Feedback {
-	/** The buffer's current frame – the last step's output; with ping-pong another texture after every step */
+	/** The buffer's current frame – the last step's output; with ping-pong another texture after every step @since 1.6 */
 	readonly texture: Texture;
-	/** `{ value: texture }`, kept current by every step: put it into a ShaderMaterial's uniforms and it follows */
+	/**
+	 * `{ value: texture }`, kept current by every step: put it into a ShaderMaterial's uniforms and it follows
+	 * @since 1.6
+	 */
 	readonly uniform: {
 		value: Texture;
 	};
-	/** Every uniform of the pass (the engine's `i…` and the plugin's own) */
+	/** Every uniform of the pass (the engine's `i…` and the plugin's own) @since 1.6 */
 	readonly uniforms: Record<string, {
 		value: unknown;
 	}>;
+	/** @since 1.6 */
 	readonly width: number;
+	/** @since 1.6 */
 	readonly height: number;
-	/** The precision it got (after a fallback) */
+	/** The precision it got (after a fallback) @since 1.6 */
 	readonly type: FeedbackType;
-	/** Steps done (`iFrame` of the next step) */
+	/** Steps done (`iFrame` of the next step) @since 1.6 */
 	readonly frame: number;
-	/** Stop stepping by hand (it also pauses by itself while its node is hidden) */
+	/** Stop stepping by hand (it also pauses by itself while its node is hidden) @since 1.6 */
 	paused: boolean;
-	/** Start again: `iFrame` and `iTime` back to 0 (the pass's own start, e.g. `if (iFrame < 10)`, runs again) */
+	/**
+	 * Start again: `iFrame` and `iTime` back to 0 (the pass's own start, e.g. `if (iFrame < 10)`, runs again)
+	 * @since 1.6
+	 */
 	reset(): void;
-	/** Free its render targets and its material; it never steps again */
+	/** Free its render targets and its material; it never steps again @since 1.6 */
 	dispose(): void;
 }
 /**
@@ -1246,45 +1364,55 @@ export type PluginParams<S> = ParamsOf<S, THREE.Texture | null>;
 /**
  * What a component's `apply` gets: the node, its parameters resolved, the node's objects, the target, three.js, and `emit`.
  * `P`, `E`: the parameters and the event names its spec declares (inferred by `registerComponent`)
+ * @since 1.0
  */
 export interface ComponentContext<P = Record<string, unknown>, E extends string = string> {
+	/** @since 1.0 */
 	node: EntityData;
-	/** The component's parameters with the spec's defaults filled in */
+	/** The component's parameters with the spec's defaults filled in @since 1.0 */
 	params: P;
-	/** The node's own object (a model's scene, a video's plane) – the placement group for a node without one */
+	/**
+	 * The node's own object (a model's scene, a video's plane) – the placement group for a node without one
+	 * @since 1.0
+	 */
 	object: Object3D;
-	/** The placement group around the node (its position / rotation / scale relative to the parent) */
+	/** The placement group around the node (its position / rotation / scale relative to the parent) @since 1.0 */
 	placed: Object3D;
-	/** The placement groups of the node's children, in content order (empty for a leaf) */
+	/** The placement groups of the node's children, in content order (empty for a leaf) @since 1.1 */
 	children: Object3D[];
+	/** @since 1.0 */
 	target: Target;
-	/** The app's three.js (one instance – plugins never import three themselves) */
+	/** The app's three.js (one instance – plugins never import three themselves) @since 1.0 */
 	three: typeof THREE;
 	/**
 	 * Emit one of the events its spec declares (`events`) on the bus, with the target's id (and the payload's fields) – a
 	 * rule listens to it by name. An event the spec does not declare is not sent (a warning)
+	 * @since 3.1
 	 */
 	emit(event: E, payload?: Record<string, unknown>): void;
 }
-/** The hooks a component returns; every one is optional. `P`, `A`: its spec's parameters and actions */
+/** The hooks a component returns; every one is optional. `P`, `A`: its spec's parameters and actions @since 1.0 */
 export interface ComponentInstance<P = Record<string, unknown>, A extends string = string> {
-	/** Every rendered frame while the scene runs (seconds since the last frame) */
+	/** Every rendered frame while the scene runs (seconds since the last frame) @since 1.0 */
 	update?(delta: number): void;
+	/** @since 1.0 */
 	onFound?(): void;
+	/** @since 1.0 */
 	onLost?(): void;
-	/** The target's first find (the app's progress decides; the scene is told through `celebrate`) */
+	/** The target's first find (the app's progress decides; the scene is told through `celebrate`) @since 1.1 */
 	onUnlocked?(): void;
-	/** A tap on the entity */
+	/** A tap on the entity @since 1.0 */
 	onTap?(): void;
-	/** The scene paused (consultation, overlays) */
+	/** The scene paused (consultation, overlays) @since 1.0 */
 	onPause?(): void;
-	/** Free what the component created */
+	/** Free what the component created @since 1.0 */
 	dispose?(): void;
-	/** Apply other parameter values in place (the editor's live edit); false = the node is built anew */
+	/** Apply other parameter values in place (the editor's live edit); false = the node is built anew @since 1.0 */
 	tune?(params: P): boolean;
 	/**
 	 * A rule's verb on the node, one of the spec's `actions` (`play: door` reaches a component of the node `door` that
 	 * declares `play`) – beside what the engine does itself (a model's clip, the node's visibility)
+	 * @since 3.1
 	 */
 	onAction?(action: A): void;
 }
@@ -1294,25 +1422,33 @@ export type ComponentApply<P = Record<string, unknown>, A extends string = strin
  * every pixel of the node's material after its own shading, in linear RGB. The spec's parameters arrive as
  * arguments in their order: number → float, boolean → float (0 / 1), color → vec3, choice → int (the index in its
  * options); string parameters are not passed. `time` is the seconds since the node was built.
+ * @since 1.0
  */
 export interface LayerDefinition {
+	/** @since 1.0 */
 	glsl: string;
 }
-/** What a node type's `build` gets: the node, its parameters resolved, its file loaded, the target, three.js, `emit` */
+/**
+ * What a node type's `build` gets: the node, its parameters resolved, its file loaded, the target, three.js, `emit`
+ * @since 1.2
+ */
 export interface NodeTypeContext<P = Record<string, unknown>, E extends string = string> {
+	/** @since 1.2 */
 	node: EntityData;
-	/** The node type's parameters (from the node's `params`) with the spec's defaults filled in */
+	/** The node type's parameters (from the node's `params`) with the spec's defaults filled in @since 1.2 */
 	params: P;
 	/**
 	 * The node's file, loaded – a model's `scene` and `animations`, a video's `element` and `texture`, an image's
 	 * `texture` – or undefined (a type without `src`, or the file did not load). It is shared with every node that uses
 	 * the same file: clone what you change (`asset.scene.clone()`), never dispose it.
+	 * @since 1.2
 	 */
 	asset?: LoadedAsset;
+	/** @since 1.2 */
 	target: Target;
-	/** The app's three.js (one instance – plugins never import three themselves) */
+	/** The app's three.js (one instance – plugins never import three themselves) @since 1.2 */
 	three: typeof THREE;
-	/** Emit one of the events its spec declares, as a component's `emit` */
+	/** Emit one of the events its spec declares, as a component's `emit` @since 3.1 */
 	emit(event: E, payload?: Record<string, unknown>): void;
 }
 /**
@@ -1320,50 +1456,65 @@ export interface NodeTypeContext<P = Record<string, unknown>, E extends string =
  * group, next to its children – and the hooks it needs (every one optional, as a component's). When the node carries a
  * material it replaces the material of every mesh of the object, except a mesh with `userData.keepMaterial =
  * true`.
+ * @since 1.2
  */
 export interface NodeTypeInstance<P = Record<string, unknown>, A extends string = string> {
+	/** @since 1.2 */
 	object: Object3D;
+	/** @since 1.2 */
 	update?(delta: number): void;
+	/** @since 1.2 */
 	onFound?(): void;
+	/** @since 1.2 */
 	onLost?(): void;
+	/** @since 1.2 */
 	onUnlocked?(): void;
+	/** @since 1.2 */
 	onTap?(): void;
+	/** @since 1.2 */
 	onPause?(): void;
-	/** Free what the build created (geometries, materials, textures of its own – not the shared asset) */
+	/** Free what the build created (geometries, materials, textures of its own – not the shared asset) @since 1.2 */
 	dispose?(): void;
-	/** Apply other parameter values in place (the editor's live edit); false = the node is built anew */
+	/** Apply other parameter values in place (the editor's live edit); false = the node is built anew @since 1.2 */
 	tune?(params: P): boolean;
-	/** A rule's verb on the node, one of the spec's `actions` (as a component's) */
+	/** A rule's verb on the node, one of the spec's `actions` (as a component's) @since 3.1 */
 	onAction?(action: A): void;
 }
 export type NodeTypeBuild<P = Record<string, unknown>, A extends string = string, E extends string = string> = (context: NodeTypeContext<P, E>) => NodeTypeInstance<P, A> | null | void;
+/** @since 1.0 */
 export interface PluginApi {
-	/** `PLUGIN_API_VERSION` */
+	/** `PLUGIN_API_VERSION` @since 1.0 */
 	readonly version: string;
+	/** @since 1.0 */
 	readonly three: typeof THREE;
 	/**
 	 * The parameter builders (API 3.1, `p.number({ min, max, slider? })`, `p.choice(["a", "b"])` …): they write the plain
 	 * parameter objects, and the register functions infer the handler's `params` from them
+	 * @since 3.1
 	 */
 	readonly p: ParamBuilders;
 	/**
 	 * A component: its spec (parameters, and optionally `actions`, `events`, `uses`) and `apply`, which gets the parameters
 	 * typed from the spec (`params.speed: number`), `emit` for the declared events and returns hooks (`onAction` for the
 	 * declared actions)
+	 * @since 1.0
 	 */
 	registerComponent<const S extends ComponentSpec>(type: string, spec: S, apply: ComponentApply<PluginParams<S>, ActionsOf<S>, EventsOf<S>>): void;
+	/** @since 1.0 */
 	registerLayer<const S extends ComponentSpec>(type: string, spec: S, layer: LayerDefinition): void;
 	/**
 	 * A node type of the plugin's own: `build` makes its three.js object with `api.three` (Points, a Sprite,
 	 * a Line, a mesh with its own material); the engine places it like every node – placement, children, components and
 	 * layers come with it. The spec declares its parameters (rows in the Entity panel, values in the node's `params`)
 	 * and the file its `src` takes (`glb`, `video`, `image` or `none`).
+	 * @since 1.2
 	 */
 	registerNodeType<const S extends NodeTypeSpec>(type: string, spec: S, build: NodeTypeBuild<PluginParams<S>, ActionsOf<S>, EventsOf<S>>): void;
 	/**
 	 * A post-processing pass of the plugin's own: its spec as the built-in passes have it, the factory builds the
 	 * three.js pass (`PassContext`: the resolved parameters, `shaderPass`, the canvas size). The content names it in
 	 * `passes: [{ type, … }]`; the plugin's pass leaves the registry when the plugin is uninstalled.
+	 * @since 1.1
 	 */
 	registerPass<const S extends PassSpec>(type: string, spec: S, factory: PassFactory<PluginParams<S>>): void;
 	/**
@@ -1371,21 +1522,27 @@ export interface PluginApi {
 	 * `MeshStandardMaterial` with a procedural texture – and may return `{ material, update, tune, dispose }`. A node names
 	 * it as `material: { type, params }`; it replaces the material of the node's meshes (a model's, a plane's, a plugin
 	 * node's), the node's layers still add on top. `time` in the context is a uniform the engine advances.
+	 * @since 1.4
 	 */
 	registerMaterial<const S extends MaterialSpec>(type: string, spec: S, build: MaterialBuild<PluginParams<S>>): void;
 	/**
 	 * A procedural texture: `draw` makes a three.js texture (a `CanvasTexture`, a `DataTexture`) and may
 	 * return `{ texture, update, dispose }` to animate it. Any spec's `texture` parameter takes it by its type – a
 	 * material's, a layer's, a component's, a node type's.
+	 * @since 1.4
 	 */
 	registerTexture<const S extends TextureSpec>(type: string, spec: S, draw: TextureDraw<ParamsOf<S>>): void;
-	/** Register an audio or control module. The factory gets one card's settings, live ports and audio context. */
+	/**
+	 * Register an audio or control module. The factory gets one card's settings, live ports and audio context.
+	 * @since 4.5
+	 */
 	registerSoundModule(type: string, spec: SoundModuleSpec, factory: SoundFactory): void;
 	/**
 	 * A look of the plugin's own: how an entity appears and disappears. The factory runs once per animation with the
 	 * entity, its anchor, the resolved parameters and the moment (`AppearanceContext`) and returns
 	 * `{ duration, update(visible), dispose? }` – `visible` runs from 0 to 1 on `reveal` and `found`, from 1 to 0 on
 	 * `lost`. The experience names it by its type in `appearance: { reveal, found, lost }`, in a built-in look's place.
+	 * @since 1.8
 	 */
 	registerAppearance<const S extends AppearanceSpec>(type: string, spec: S, factory: AppearanceFactory<ParamsOf<S>>): void;
 	/**
@@ -1394,21 +1551,23 @@ export interface PluginApi {
 	 * its camera, the page's anchor, the card's pictures and the resolved parameters (`CardLookContext`) and returns
 	 * `{ duration, update(t, delta), dispose? }` – `t` runs from 0 to 1 over `duration`. The experience names it in
 	 * `appearance.card`, in the built-in `cardFlight`'s place.
+	 * @since 4.1
 	 */
 	registerCardLook<const S extends AppearanceSpec>(type: string, spec: S, factory: CardLookFactory<ParamsOf<S>>): void;
-	/** Core events of the scene (read-only) and scene events of the content */
+	/** Core events of the scene (read-only) and scene events of the content @since 1.1 */
 	readonly events: PluginEvents;
-	/** Variables in the scopes scene, stage, session and experience */
+	/** Variables in the scopes scene, stage, session and experience @since 1.1 */
 	readonly vars: PluginVars;
-	/** The reader's progress: unlocked, consulted, completion (read-only) */
+	/** The reader's progress: unlocked, consulted, completion (read-only) @since 1.1 */
 	readonly progress: PluginProgress;
-	/** The current scene */
+	/** The current scene @since 2.0 */
 	readonly scene: PluginScene;
 	/**
 	 * A text file: a shader of the experience's Library by its URL (the Library shows it; a replace gives a new URL and
 	 * rewrites it in the sources that name it), or a content path (`/assets/content/…`). One request per URL however often
 	 * it is asked for; rejects on an HTTP error. A layer's GLSL is a string at register time – load files where a build
 	 * runs: a material's `build`, a pass's factory, a node type's `build` (set the shader when it arrives, `needsUpdate`).
+	 * @since 1.5
 	 */
 	loadText(url: string): Promise<string>;
 	/**
@@ -1417,6 +1576,7 @@ export interface PluginApi {
 	 * asked for; rejects on an HTTP error or a file that is no model. The model is shared by everyone who loads the same
 	 * file: clone what you change (`model.scene.clone()`, a geometry's `clone()`), never dispose it. It loads after the
 	 * build that asked for it returned – apply it when it arrives, and not at all once the node is disposed.
+	 * @since 1.7
 	 */
 	loadModel(url: string): Promise<PluginModel>;
 	/**
@@ -1426,28 +1586,43 @@ export interface PluginApi {
 	 * into a ShaderMaterial's uniforms, it follows every swap. Made in a node's build (a node type's, a component's, a
 	 * material's) it belongs to the node: it pauses while the node is hidden or its page is not in view, and goes with it.
 	 * Half-float targets by default, float on request – 8 bits where the device renders into neither (a warning).
+	 * @since 1.6
 	 */
 	feedback(options: FeedbackOptions): Feedback;
 	/**
 	 * A Shadertoy pass as `feedback`'s fragment: its `mainImage(out vec4, in vec2)` source unchanged, called with
 	 * Shadertoy's `fragCoord`; `iTime`, `iFrame`, `iResolution`, `iChannel0…3` are the buffer's. Throws without `mainImage`.
+	 * @since 1.6
 	 */
 	shadertoy(source: string): string;
-	/** To the console, prefixed with the plugin's id */
+	/** To the console, prefixed with the plugin's id @since 1.0 */
 	log(...args: unknown[]): void;
 }
 interface PluginModel {
+	/** @since 1.7 */
 	scene: THREE.Group;
+	/** @since 1.7 */
 	animations: THREE.AnimationClip[];
 }
-/** What a compiled plugin module exports */
+/** What a compiled plugin module exports @since 1.0 */
 export interface PluginModule {
+	/** @since 1.0 */
 	register?: (api: PluginApi) => void;
+	/** @since 1.0 */
 	default?: (api: PluginApi) => void;
 }
+export type * from "three";
 
 export {
+	AnimationClip,
 	EventListener$1 as EventListener,
+	Group,
+	Material,
+	Object3D,
+	PerspectiveCamera,
+	Texture,
+	Vector2,
+	VideoTexture,
 };
 
 export {};

@@ -41,10 +41,11 @@ import { CAMEL_CASE_NAME, isObject } from "../guards/primitives";
  * value it had (a warning). Schema 5.1 (#334, plugin API 3.1): its optional `slider` `[lo, hi]` is the **soft** range – the
  * span the editor's control offers first, inside min … max – and `integer: true` takes whole numbers only (min, max and
  * default whole too). The plugin API's builders (`api.p`, `./spec-builders.ts`) write these objects.
+ * @since 1.1
  */
 export type ComponentParamSpec = ParamText & (
   | { kind: "color"; default: string }
-  | { kind: "number"; ui?: "scrub" | "knob" | "slider"; default: number; min: number; max: number; step?: number; unit?: string; slider?: readonly [number, number]; integer?: boolean }
+  | { kind: "number"; /** The Inspector control it asks for (plugin API 4.4, #386) */ ui?: "scrub" | "knob" | "slider"; default: number; min: number; max: number; step?: number; unit?: string; slider?: readonly [number, number]; integer?: boolean }
   | { kind: "choice"; options: readonly string[]; default: string }
   | { kind: "boolean"; default: boolean }
   | { kind: "string"; default: string }
@@ -123,18 +124,26 @@ export const paramLabel = (name: string, spec?: { label?: string }): string => s
  * - `uses`: what its code listens to, emits, reads and sets of the bus and the variables, by name – the Logic view joins it to
  *   the rules (it reads the plugin's source only for a plugin that declares nothing).
  * The names are camelCase; an action is one of the node verbs, an event never a core event. An older app ignores the fields.
+ * @since 3.1
  */
 export interface SpecLogic {
+  /** @since 3.1 */
   actions?: readonly string[];
+  /** @since 3.1 */
   events?: readonly string[];
+  /** @since 3.1 */
   uses?: SpecUses;
 }
 
-/** A spec's bus use: event names it listens to and emits, variable names it reads and sets */
+/** A spec's bus use: event names it listens to and emits, variable names it reads and sets @since 3.1 */
 export interface SpecUses {
+  /** @since 4.0 */
   listens?: readonly string[];
+  /** @since 3.1 */
   emits?: readonly string[];
+  /** @since 3.1 */
   reads?: readonly string[];
+  /** @since 3.1 */
   sets?: readonly string[];
 }
 
@@ -195,10 +204,13 @@ export const specLogicOf = (spec: SpecLogic | undefined): { actions: string[]; e
 export const declaresLogic = (spec: SpecLogic | undefined): boolean =>
   !!spec && (spec.actions !== undefined || spec.events !== undefined || spec.uses !== undefined);
 
+/** @since 1.0 */
 export interface ComponentSpec extends SpecLogic {
+  /** @since 1.0 */
   description: string;
-  /** The node types it applies to (none = every type) – built-in types or a plugin's (`registerNodeType`) */
+  /** The node types it applies to (none = every type) – built-in types or a plugin's (`registerNodeType`) @since 1.0 */
   nodeTypes?: readonly NodeType[];
+  /** @since 1.0 */
   params: Record<string, ComponentParamSpec>;
 }
 

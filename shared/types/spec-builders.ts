@@ -25,21 +25,27 @@
 
 import type { ComponentParamSpec, ParamText } from "./components";
 
-/** What every builder takes besides its own options: the help text and the row's few words */
+/** What every builder takes besides its own options: the help text and the row's few words @since 3.1 */
 export interface ParamTextOptions {
+  /** @since 3.1 */
   description: string;
+  /** @since 3.1 */
   label?: string;
 }
 
+/** @since 3.1 */
 export interface NumberOptions extends ParamTextOptions {
-  /** The hard limits: a value outside is refused */
+  /** The hard limits: a value outside is refused @since 3.1 */
   min: number;
+  /** @since 3.1 */
   max: number;
-  /** Default: `min` */
+  /** Default: `min` @since 3.1 */
   default?: number;
+  /** @since 3.1 */
   step?: number;
+  /** @since 3.1 */
   unit?: string;
-  /** The soft range `[lo, hi]` the editor's control offers, inside min … max */
+  /** The soft range `[lo, hi]` the editor's control offers, inside min … max @since 3.1 */
   slider?: readonly [number, number];
 }
 
@@ -72,26 +78,29 @@ const numberParam = (options: NumberOptions, integer: boolean): NumberParam => (
   ...text(options),
 });
 
-/** The parameter builders (`api.p`) */
+/** The parameter builders (`api.p`) @since 3.1 */
 export const PARAM_BUILDERS = {
-  /** A number with hard limits `min` … `max`, an optional soft `slider` range, step and unit */
+  /** A number with hard limits `min` … `max`, an optional soft `slider` range, step and unit @since 3.1 */
   number: (options: NumberOptions): NumberParam => numberParam(options, false),
-  /** A whole number (`integer: true`, step 1 unless given): min, max and default whole too */
+  /** A whole number (`integer: true`, step 1 unless given): min, max and default whole too @since 3.1 */
   integer: (options: NumberOptions): NumberParam => numberParam(options, true),
-  /** True or false (default false) */
+  /** True or false (default false) @since 3.1 */
   boolean: (options: ParamTextOptions & { default?: boolean }): BooleanParam => ({ kind: "boolean", default: options.default ?? false, ...text(options) }),
-  /** A text (default "") */
+  /** A text (default "") @since 3.1 */
   string: (options: ParamTextOptions & { default?: string }): StringParam => ({ kind: "string", default: options.default ?? "", ...text(options) }),
-  /** One of the options (default the first); pass them `as const` or inline, and the handler sees their union */
+  /**
+   * One of the options (default the first); pass them `as const` or inline, and the handler sees their union
+   * @since 3.1
+   */
   choice: <const O extends readonly [string, ...string[]]>(options: O, more: ParamTextOptions & { default?: O[number] }): ChoiceParam<O> =>
     ({ kind: "choice", options, default: more.default ?? options[0], ...text(more) }),
-  /** A colour `#rrggbb` (default white) */
+  /** A colour `#rrggbb` (default white) @since 3.1 */
   color: (options: ParamTextOptions & { default?: string }): ColorParam => ({ kind: "color", default: options.default ?? "#ffffff", ...text(options) }),
-  /** A picture: a Library image or video, a content file or a procedural texture (default "" = none) */
+  /** A picture: a Library image or video, a content file or a procedural texture (default "" = none) @since 3.1 */
   texture: (options: ParamTextOptions & { default?: string }): TextureParam => ({ kind: "texture", default: options.default ?? "", ...text(options) }),
-  /** A model file (default "" = none) – load it with `api.loadModel(value)` */
+  /** A model file (default "" = none) – load it with `api.loadModel(value)` @since 3.1 */
   model: (options: ParamTextOptions & { default?: string }): ModelParam => ({ kind: "model", default: options.default ?? "", ...text(options) }),
-  /** A file: `model` → a model parameter, `image` / `video` → a texture parameter */
+  /** A file: `model` → a model parameter, `image` / `video` → a texture parameter @since 3.1 */
   file: <K extends FileKind>(kind: K, options: ParamTextOptions & { default?: string }): K extends "model" ? ModelParam : TextureParam =>
     ({ kind: kind === "model" ? "model" : "texture", default: options.default ?? "", ...text(options) }) as K extends "model" ? ModelParam : TextureParam,
 };

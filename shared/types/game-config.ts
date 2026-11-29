@@ -143,13 +143,18 @@ export type AssetType = (typeof ASSET_TYPES)[number];
  * `openOnPhone`, `shop`) and `experience.landing.shop` (up to 4 items: `label`, `url`, `image?`, `cover?`), and a landing
  * may hold them without a pick (`./landing.ts`). An app of 6.3 ignores both fields; it would refuse a landing without a
  * pick, which publish therefore leaves out of the readers' configuration (`landing.json` carries the texts and shop).
+ *
+ * **6.5** (#376): plugin API 4.2 (`PLUGIN_API_VERSION`) – a plugin of the content may be built against it (a look that
+ * reads its target, `shown()`, `overlay()`). No field of the content changed; an app of 6.4 runs a 4.2 plugin as long as
+ * the look does not call what 4.1 does not have.
+ *
+ * **6.6** (#378): plugin API 4.3 – three's types under the API's name, `@since` / `@deprecated` per member and
+ * `PLUGIN_API_HISTORY` / `PLUGIN_API_DEPRECATED`. Types and documentation only: no field of the content changed, and a
+ * plugin built against 4.3 runs on a 6.5 app (the types are gone once bundled).
  * Every change in shared/ needs a bump: shared/content-schema.json locks the checksum of shared/ to this
  * version (scripts: `npm run schema:lock`, checked by a test).
  */
-/** 6.5 (#379): optional logic.sound and node sound components.
- * 6.6 (#386): compound interfaces, control mappings, body gestures and editable faces.
- * 6.18 (#435, reserved with #387): a `bus` module's stable `id`, the address its Mix strip and the host's bus identities use.
- *
+/**
  * **7.0** (#435 – Tilman, 2026-11-29: "major bump please. of course."): a `bus` module's `mute` and `solo` values
  * (toggles), the Mix's M and S buttons; and its `pan` (a control inlet, −1 … 1, default 0 – the Mix's balance bar), folded
  * into 7.0 before it was released (slice 3; slice 3's `strip` colour was dropped again in slice 4 – a strip takes its card's
@@ -159,7 +164,14 @@ export type AssetType = (typeof ASSET_TYPES)[number];
  * (reserved as 6.11), was folded in before release as well, and so was #446's Output: the `master` module's `ceiling`
  * control inlet (−24 … 0 dB, default −1 – the shared output limiter's ceiling) – so a 7.0 app reads 6.x content as it is (`OLDEST_READABLE_SCHEMA_MAJOR`
  * stays 6) and no content needs rewriting: the server's `Migration7.php` only marks its 6.x experiences 7.0, an import
- * of a 6.x configuration is stored as 7.0, and a published 6.x version stays readable by a 7.0 app. */
+ * of a 6.x configuration is stored as 7.0, and a published 6.x version stays readable by a 7.0 app.
+ *
+ * History of 7.0: the sound work behind it was developed as 6.5 … 6.18 (6.5 #379 optional `logic.sound` and node sound
+ * components; 6.6 #386 compound interfaces, control mappings, body gestures and editable faces; 6.7–6.10 #402/#404/#405/#410
+ * sound plugins, audio sources, knob defaults, waveform displays; 6.12–6.17 #430/#431/#459/#472 Library instruments,
+ * presets, provider refs, trigger targets, octave modulation; 6.18 #435 a bus's stable `id`) while develop released its own
+ * 6.5 and 6.6 (plugin API 4.2 / 4.3, above). Those sound labels were never released; all of it ships as 7.0
+ * (docs/content.md "History of 7.0"). */
 export const CONTENT_SCHEMA_VERSION = "7.0";
 /**
  * The oldest content schema MAJOR this contract reads – 6: no 5.x content is read (6.0 renamed a spec's `uses.hears` to

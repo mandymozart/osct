@@ -36,6 +36,7 @@ import {
   type PassSpec,
   PLACEMENT_DEFAULTS,
   PLACEMENT_PARAMS,
+  PLUGIN_API_DEPRECATED,
   PLUGIN_API_VERSION,
   PLUGIN_ID_PATTERN,
   SURFACE_PLACE_KEYS,
@@ -299,6 +300,9 @@ export function describeContentModel(experience?: ExperienceModel): Record<strin
   return {
     contentSchema: CONTENT_SCHEMA_VERSION,
     pluginApi: PLUGIN_API_VERSION,
+    // What a plugin must not be written against any more (RULES #41): kept as aliases until a MAJOR, each with what to
+    // write instead – the same rows as docs/plugins.md "Deprecated" (osct://guides/plugins)
+    pluginApiDeprecated: PLUGIN_API_DEPRECATED.map(({ member, since, use }) => ({ member, since, use })),
     logic: {
       description:
         "A scene's and the experience's rules (content schema 5.0): logic = { rules: [{ on, when?, do }], canvas? } on a scene (live while the scene is open – put_scene logic) and on the experience (live for the whole session, across scene switches – the editor's Logic view, PUT /editor/experiences/{id}/logic). " +
@@ -488,7 +492,8 @@ export function describeContentModel(experience?: ExperienceModel): Record<strin
     },
     plugin: {
       description:
-        "A plugin (the Code tab) is a folder of files (#352): index.ts exports register(api), TypeScript files next to it are imported by ./name, shader files (.frag, .vert, .glsl, .wgsl) as strings (import WATER from \"./water.frag\") – put_plugin takes them all. api.registerLayer(type, spec, { glsl }) for a material layer, api.registerComponent(type, spec, apply) for code on a node, api.registerNodeType(type, spec, build) for a node type of its own, api.registerMaterial(type, spec, build) for a whole material (a ShaderMaterial …, plugin API 1.4), api.registerTexture(type, spec, draw) for a procedural texture, api.feedback({ width, height, fragment }) for a GPU feedback buffer the engine steps every frame and api.shadertoy(source) for a Shadertoy pass as its fragment (plugin API 1.6, in a build – nothing of it is recorded), api.three for three.js – never import three. The spec's params have kind (number | color | choice | boolean | string | texture | model), default, description and an optional label (the few words the editor's row shows, plugin API 1.3); nodeTypes narrows the node types. A parameter of kind model (plugin API 1.7, content schema 2.28) takes a model file – an uploaded glb / gltf asset's url or a /assets/content/… path, \"\" = none – which the plugin's code loads with api.loadModel(value). Plugin API 3.1 (content schema 5.1): api.p builds the params (p.number({ min, max, slider? }), p.integer, p.boolean, p.string, p.choice([…]), p.color, p.texture, p.model, p.file(kind)) and the handler's params are typed from them; min / max are hard limits, slider the soft range; a spec may declare actions (rule verbs it answers: play, pause, stop, show, hide – onAction), events (scene events it emits through its context's emit) and uses ({ listens, emits, reads, sets } – the Logic view's joins; plugin API 4.0, content schema 6.0: listens was hears). Read the resource osct://guides/plugins.",
+        "A plugin (the Code tab) is a folder of files (#352): index.ts exports register(api), TypeScript files next to it are imported by ./name, shader files (.frag, .vert, .glsl, .wgsl) as strings (import WATER from \"./water.frag\") – put_plugin takes them all. api.registerLayer(type, spec, { glsl }) for a material layer, api.registerComponent(type, spec, apply) for code on a node, api.registerNodeType(type, spec, build) for a node type of its own, api.registerMaterial(type, spec, build) for a whole material (a ShaderMaterial …, plugin API 1.4), api.registerTexture(type, spec, draw) for a procedural texture, api.feedback({ width, height, fragment }) for a GPU feedback buffer the engine steps every frame and api.shadertoy(source) for a Shadertoy pass as its fragment (plugin API 1.6, in a build – nothing of it is recorded), api.three for three.js – never import three. The spec's params have kind (number | color | choice | boolean | string | texture | model), default, description and an optional label (the few words the editor's row shows, plugin API 1.3); nodeTypes narrows the node types. A parameter of kind model (plugin API 1.7, content schema 2.28) takes a model file – an uploaded glb / gltf asset's url or a /assets/content/… path, \"\" = none – which the plugin's code loads with api.loadModel(value). Plugin API 3.1 (content schema 5.1): api.p builds the params (p.number({ min, max, slider? }), p.integer, p.boolean, p.string, p.choice([…]), p.color, p.texture, p.model, p.file(kind)) and the handler's params are typed from them; min / max are hard limits, slider the soft range; a spec may declare actions (rule verbs it answers: play, pause, stop, show, hide – onAction), events (scene events it emits through its context's emit) and uses ({ listens, emits, reads, sets } – the Logic view's joins; plugin API 4.0, content schema 6.0: listens was hears). Read the resource osct://guides/plugins. " +
+        `Write against plugin API ${PLUGIN_API_VERSION} (pluginApi): never a member of pluginApiDeprecated – each names what to write instead. Type what api.three builds with three's types from the API itself (import type { Mesh, ShaderMaterial } from "osct-plugin-api", plugin API 4.3), never any; api.scene, api.events and the rest are typed – no (api as any).`,
       idPattern: PLUGIN_ID_PATTERN.source,
     },
   };

@@ -41,12 +41,19 @@ export const NODE_SRC_ASSET_TYPES: Record<NodeSrcKind, readonly AssetType[]> = {
 /** The file the built-in node types take (none: group, text, light) */
 const BUILT_IN_SRC: Partial<Record<EntityType, NodeSrcKind>> = { model: "glb", video: "video", image: "image" };
 
-/** A node type's spec; schema 5.1 adds `actions`, `events` and `uses` (`SpecLogic`, the Logic view's ports) */
+/**
+ * A node type's spec; schema 5.1 adds `actions`, `events` and `uses` (`SpecLogic`, the Logic view's ports)
+ * @since 1.2
+ */
 export interface NodeTypeSpec extends SpecLogic {
+  /** @since 1.2 */
   description: string;
-  /** The file its `src` takes (default `none`: the node has no file) */
+  /** The file its `src` takes (default `none`: the node has no file) @since 1.2 */
   src?: NodeSrcKind;
-  /** Its parameters, set in the node's `params` (never `position`, `rotation` or `scale` – the placement's) */
+  /**
+   * Its parameters, set in the node's `params` (never `position`, `rotation` or `scale` – the placement's)
+   * @since 1.2
+   */
   params: Record<string, ComponentParamSpec>;
 }
 

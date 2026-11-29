@@ -194,7 +194,7 @@ theme, #52):
 9. **The public page's path**: `/start/` on each instance (recommended) · a separate marketing site that embeds it.
 10. **Phone preview without an account**: later, after the page (recommended) · part of the first public version.
 
-## 6. Tickets (after the decisions)
+## 6. Tickets (first cut – superseded by §8)
 
 | # | Ticket | Size | Depends on |
 |---|---|---|---|
@@ -209,3 +209,45 @@ theme, #52):
 | P9 | *Fetch as package* from another installation | S | P4 |
 | P10 | Docs: `docs/editor.md` (Start, import, export), the docs site's tutorials (#336), `docs/content.md` (package format) | S | P3–P7 |
 | P11 | Public `/start/` (white label): route without sign-in, local quick start, *Keep it* → sign-in → create; needs self sign-up (#53) | L | P7, decision 9, sign-up |
+
+## 7. Decisions (Tilman, 2026-11-29)
+
+*"Yes, all ten"* – every recommendation of §5 – with one change to 7: *"no limit on pages"*.
+
+1. The zip holds the configuration, the media and the readable source folder.
+2. Neutral format `xr-experience-package`, a plain `.zip`.
+3. A taken id: *as a new experience* by default, *replace* by choice with the comparison.
+4. URL / CDN import stays; *fetch as package* is added.
+5. No MCP package tools for now.
+6. pdf.js in the editor (loaded only by the PDF start).
+7. **No page limit** for a PDF – pages render one after another in a worker and upload as they go, so the browser never
+   holds them all; 60 images per drop stays a soft limit (more in a second drop).
+8. The demo as a template package on the CDN.
+9. The public page at `/start/` on each instance.
+10. The phone preview without an account comes later.
+
+## 8. After #348: what is already there, tickets as filed
+
+#348 (6.3.0, 2026-11-22, the same day as this concept) built part of it: the Experiences page with a context column
+(quick access, a book's sheet with *Export*, *Replace…*, versions), **New step by step** (`NewExperienceFlow.svelte`:
+Start → Name → Create, *Empty* or *From an export*), one import source (`ImportSource.svelte`: file, URL, published),
+the import's `rename` / `title` / `create` (= §2 "import as"), and the **export file** `<id>-<build>.osct.json`
+(`GET …/export/file`: an import body with the Code tab sources – its media stay URLs on the source's CDN).
+
+So the package **extends the export file** instead of standing beside it: the zip's `game.config.json` + `sources` are the
+export file's body, the media come along, and *Export* offers both (the `.osct.json` stays – small, for a transfer within
+reach of the same CDN). The drafts' right column is #348's context column; the Start cards become New's step 1.
+
+| Ticket | Was | Content |
+|---|---|---|
+| P1 | P1 | Package format in `shared/api/package.ts` (manifest, checks), writer and reader as pure modules shared by the editor and `osct package export/import`; round-trip test |
+| P2 | P2 (rest) | Server: an import whose files come from uploads (`files` map → asset URLs, RULES #36); the export read's list of builds if the sheet's versions do not already cover it |
+| P3 | P3 | Sheet *Export*: *with media (.zip)* beside the export file – streaming zip in the browser, progress, cancel, missing files listed |
+| P4 | P4 | `ImportSource` takes a `.zip`: manifest preview and checks, uploads with dedupe and resume, then the import as today (new / replace) |
+| P5 | P5 | New's step 1 as cards (Empty, From a PDF, From images, From an export, Template) and the Experiences page as a drop target |
+| P6 | P6 | From images |
+| P7 | P7 | From a PDF (pdf.js worker, no page limit, page format, page → scene rule into `shared/`) |
+| P8 | P8 | Template: the demo as a package on the CDN |
+| P9 | P9 | *Fetch as package* in `ImportSource`'s published / URL modes |
+| P10 | P10 | Docs: editor guide, docs site, `docs/content.md` package format |
+| P11 | P11 | Public `/start/` – waits for self sign-up (#53) |

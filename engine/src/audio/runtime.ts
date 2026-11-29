@@ -16,7 +16,10 @@ export interface Runtime {
   connectInput?(name: string): AudioNode | undefined;
   inputs?: Readonly<Record<string, AudioNode>>;
   output?: AudioNode;
-  /** A sampler can publish its pre-pan tap once its decoded layout is known, before any voice starts. */
+  /**
+   * A sampler can publish its pre-pan tap once its decoded layout is known, before any voice starts.
+   * @since 4.6
+   */
   onSpatialTap?(ready: (tap: SpatialAudioTap) => void): void;
   tick?(dt: number): void;
   /** Optional display telemetry, read on demand and separate from the module's wireable ports. */

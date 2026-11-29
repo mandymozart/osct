@@ -60,6 +60,18 @@ describe("plugin-api.d.ts", () => {
     expect(diagnosticsOf(NEW_PLUGIN_SOURCE, generated)).toEqual([]);
   });
 
+  it("gives three's types under its own name (API 4.3)", { timeout: compilerTimeout }, () => {
+    const source = `import type { Mesh, PluginApi, ShaderMaterial } from "osct-plugin-api";
+export const register = (api: PluginApi): void => {
+  const material: ShaderMaterial = new api.three.ShaderMaterial({ fragmentShader: "" });
+  const mesh: Mesh = new api.three.Mesh(new api.three.PlaneGeometry(1, 1), material);
+  api.log(mesh.uuid);
+};
+`;
+    expect(diagnosticsOf(source, generated)).toEqual([]);
+    expect(diagnosticsOf(source.replace("const mesh: Mesh", "const mesh: ShaderMaterial"), generated).length).toBeGreaterThan(0);
+  });
+
   it("reports a wrong use of the API", { timeout: compilerTimeout }, () => {
     const plugin = (body: string) => `import type { PluginApi } from "osct-plugin-api";\nexport const register = (api: PluginApi): void => { ${body} };\n`;
     expect(diagnosticsOf(plugin('api.registerLayer("x", { params: {} }, { glsl: "" });'), generated).some(p => p.includes("description"))).toBe(true);

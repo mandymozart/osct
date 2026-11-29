@@ -101,6 +101,25 @@ outcome in the line (or move it into a dated decision block).
   `agents/design/sound-lap1.html`.
 - No rule verb for sound in lap 1: a new enum value is a schema MAJOR (RULES #10); events reach the network as
   `event:<name>` links.
+## 2026-11-29 – Plugin API 4.3: since and deprecated per member, one history, three's types (#378)
+- The plugin API's version history has one owner: `PLUGIN_API_HISTORY` in `shared/types/plugins.ts` (the long comment
+  above `PLUGIN_API_VERSION` is gone). The changes page (`/docs/api/plugins/changes/`) is generated from it, the members'
+  `@since` must name one of its versions, and `PLUGIN_API_DEPRECATED` is the list `describe_content_model` serves.
+- `@since` was back-filled from the history of `plugin-api.d.ts` (44 commits since 1.1): the first version a
+  `Declaration.member` appears in; members present before 1.1 (`engine/src/scene/plugins.ts` at `b6f1e377~1`) are 1.0.
+  A declaration renamed at a MAJOR (`PluginSpread` → `PluginScene`) keeps its members' first version; a renamed member
+  (`api.spread` → `api.scene`) is since the MAJOR that named it.
+- three's types are re-exported with `export type * from "three"` in `engine/src/scene/plugins.ts` (the content build
+  maps `osct-plugin-api` there) and in the d.ts entry – types only; values stay `api.three`.
+- [ ] Held from the review (2026-11-29) until the next change that bumps the content schema anyway – they are in
+  `shared/types/plugins.ts`, and a wording fix alone would cost a schema version: `PLUGIN_API_HISTORY` 1.6 should say
+  that `api.feedback` / `api.shadertoy` are no registrations (no type, no spec), so nothing of them is recorded; 4.1 that
+  card looks are recorded as `registered.cardLooks`; 1.0 came with content schema **2.3** (`af331b92`), not 2.4. Then
+  `npm run plugin-api` in editor/ (the changes page).
+- Reviewed by the #378 reviewer session: passes. `registerPass` is rightly `@since 1.1` (it came in `e5b7c22c` without
+  a MINOR bump, never in 1.0). Open: the Code tab's hover with `@since` was not looked at in the running editor.
+- Nothing is deprecated yet: the "Deprecated" table and `PLUGIN_API_DEPRECATED` are empty, the test keeps them and the
+  `@deprecated` tags in step from the first one on.
 
 ## 2026-11-25 – Plugin API 4.2: a look's context, and deprecation instead of breaking (#376)
 - Kévin's `pushWave` (staging, plugin `pushwave`) is the experience's `reveal` look, on purpose – Tilman confirmed the
@@ -732,7 +751,7 @@ Tilman: *"make it a real import/export feature … zip file is the goal. self co
 between installations … basic pdf import or image import with drag and drop for quick starters … part of the New experience
 or start experience section … a page that is eventually publically available"* (white label, #44/#53). Concept:
 `agents/research/2026-11-22-import-export-package.md`; drafts: `agents/design/import-export.html` (8 frames). Builds on #322.
-- [ ] Tilman's decisions 1–10 (concept §5; summary in #346) – then tickets P1–P11 (§6).
+- [x] Tilman's decisions (2026-11-29): *"Yes, all ten"*, with *"no limit on pages"* for the PDF start (concept §7). Tickets re-scoped after #348 (concept §8) and filed under #346.
 
 ## 2026-11-22 – Animus XR: an XR experience provider product of Tilman's own, white label; first use case free poster XR (#347)
 

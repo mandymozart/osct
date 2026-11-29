@@ -54,12 +54,13 @@ reader's. The long walkthrough keeps its older, darker look until it is redone.
 ## Reference pages (generated)
 
 Since 2026-11-21 every API has reference pages, so a specific one is easy to find, and they are regenerated whenever
-an API changes. Three pages are written by generators from the code, never by
+an API changes. Four pages are written by generators from the code, never by
 hand (each says so in a comment at its top); the guides link to them and the search finds every row.
 
 | Page | Generator | Read from | Runs with |
 |---|---|---|---|
 | `/docs/api/plugins/reference/` | `editor/tools/docs-reference/plugin-api.mjs` | `editor/src/lib/plugins/plugin-api.d.ts` (the TypeScript compiler reads the interfaces, their members and their comments) | **`npm run plugin-api`** in `editor/` – the command that writes the declaration file from the engine writes the page in the same run, and its `--check` checks both; the editor build runs it too. `npm run docs-reference` writes the page alone |
+| `/docs/api/plugins/changes/` | the same (`generateChanges`) | `PLUGIN_API_HISTORY` and `PLUGIN_API_DEPRECATED` (`shared/types/plugins.ts`, read with the compiler) and the members' `@since` from the same declaration file | the same run as the reference |
 | `/docs/api/mcp/reference/` | `mcp/scripts/docs-reference.mjs` | the tools as the server registers them: its register functions run against a recorder (no server started, no API asked), each zod schema becomes the parameter table | **`npm run docs-reference`** in `mcp/` |
 | `/docs/api/content/` | `mcp/scripts/docs-model.mjs` (called by the same run) | `describeContentModel()` (`mcp/src/model.ts`, the contract in `shared/`) – what the tool `describe_content_model` answers | the same |
 
