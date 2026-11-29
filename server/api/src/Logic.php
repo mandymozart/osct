@@ -247,6 +247,10 @@ final class Logic
                     if (!$ok) $fail("$path.modules.$id.values.$key: expected mute or solo true / false, gain 0 … 1 or pan −1 … 1.");
                 }
             }
+            // The sampler's loop toggle (schema 7.0, #438): true / false, as SOUND_MODULES.sampler's field takes it
+            if ($module->module === 'sampler' && isset($module->values) && property_exists($module->values, 'loop') && !is_bool($module->values->loop)) {
+                $fail("$path.modules.$id.values.loop: expected true / false.");
+            }
             if (property_exists($module, 'providerRef') && !self::soundProviderRef($module->providerRef)) {
                 $fail("$path.modules.$id.providerRef: expected a factory item or project plugin identity.");
             }

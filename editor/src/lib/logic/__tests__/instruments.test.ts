@@ -98,10 +98,10 @@ describe("Library instruments", () => {
       expect(sources.get(leafA)?.output.connect).toHaveBeenCalledExactlyOnceWith(sinks.get("a"));
       expect(sources.get(leafB)?.output.connect).toHaveBeenCalledExactlyOnceWith(sinks.get("b"));
       callbacks.get("a")!();
-      expect(sources.get(leafA)?.fire).toHaveBeenCalledExactlyOnceWith("trigger");
+      expect(sources.get(leafA)?.fire).toHaveBeenCalledExactlyOnceWith("trigger", expect.any(Function));
       expect(sources.get(leafB)?.fire).not.toHaveBeenCalled();
       callbacks.get("b")!();
-      expect(sources.get(leafB)?.fire).toHaveBeenCalledExactlyOnceWith("trigger");
+      expect(sources.get(leafB)?.fire).toHaveBeenCalledExactlyOnceWith("trigger", expect.any(Function));
     } finally { runtime.dispose(); }
   });
 
@@ -126,8 +126,8 @@ describe("Library instruments", () => {
     const runtime = applySound(sound, { context, sample: vi.fn() });
     try {
       runtime.fire(a.at, "trigger");
-      expect(sources.get(`${a.at}~echo`)?.fire).toHaveBeenCalledExactlyOnceWith("trigger");
-      expect(sources.get(`${a.at}~lead`)?.fire).toHaveBeenCalledExactlyOnceWith("trigger");
+      expect(sources.get(`${a.at}~echo`)?.fire).toHaveBeenCalledExactlyOnceWith("trigger", expect.any(Function));
+      expect(sources.get(`${a.at}~lead`)?.fire).toHaveBeenCalledExactlyOnceWith("trigger", expect.any(Function));
       expect(sources.get(`${b.at}~lead`)?.fire).not.toHaveBeenCalled();
       expect(sources.get(`${b.at}~echo`)?.fire).not.toHaveBeenCalled();
     } finally { runtime.dispose(); }
