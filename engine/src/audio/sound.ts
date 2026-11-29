@@ -282,25 +282,31 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
     if (held || disposed) return;
     const handles: PreparedSound[] = [];
     const projected = new Map<string, Readonly<Record<string, number>>>();
-    for (const leaf of plan.sources) {
-      const handle = leaf.runtime.prepareTrigger!(frame, payload);
-      if (!handle) continue;
-      handles.push(handle);
-      if (handle.projected) projected.set(leaf.at, handle.projected);
-    }
-    // Sample the other targets and the voice from the projected phase, then leave the live state as it was.
-    const saved = projected.size ? [...plan.members].map(at => ({
+    const snapshot = () => [...plan.members].map(at => ({
       values: modules.get(at) && { ...modules.get(at)!.live.values }, at,
       previous: [...inlets.get(at)?.values() ?? []].map(inlet => [inlet, inlet.previous, inlet.previousOctaves] as const),
-    })) : [];
+    }));
+    let saved: ReturnType<typeof snapshot> = [];
     let primary: PreparedSound | undefined;
     try {
+      for (const leaf of plan.sources) {
+        const handle = leaf.runtime.prepareTrigger!(frame, payload);
+        if (!handle) continue;
+        handles.push(handle);
+        if (handle.projected) projected.set(leaf.at, handle.projected);
+      }
+      // Sample the other targets and the voice from the projected phase, then leave the live state as it was.
+      saved = projected.size ? snapshot() : [];
       if (projected.size) evaluate(plan.members, projected);
       for (const leaf of plan.rest) {
         const handle = leaf.runtime.prepareTrigger!(frame, payload);
         if (handle) handles.push(handle);
       }
       primary = plan.primary.runtime.prepareTrigger!(frame, payload);
+    } catch (error) {
+      // A leaf that throws prepares none of the occurrence: the handles the earlier leaves gave are taken back (#472)
+      for (const handle of handles) handle.cancel(frame);
+      throw error;
     } finally {
       for (const { at, values, previous } of saved) {
         if (values) Object.assign(modules.get(at)!.live.values, values);

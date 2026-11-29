@@ -7,6 +7,7 @@ import { SoundTransport, type PreparedSound, type ScheduledSubscription } from "
 // #472: an instrument's public trigger fans out to its trigger targets in donor onset order.
 const log: string[] = [];
 let declineVoice = false;
+let throwVoice = false;
 
 function mockContext() {
   const param = () => ({ value: 0, setValueAtTime: vi.fn(), setTargetAtTime: vi.fn(), linearRampToValueAtTime: vi.fn(), cancelScheduledValues: vi.fn() });
@@ -36,6 +37,7 @@ const factories: Record<string, Factory> = {
     fire: () => { log.push(`fire ${id} tone=${live.values.tone.toFixed(2)}`); },
     prepareTrigger: frame => {
       log.push(`prepare ${id} @${frame} tone=${live.values.tone.toFixed(2)}`);
+      if (throwVoice) throw new Error("voice failed to prepare");
       return declineVoice ? undefined : handle(id, { active: false });
     },
     dispose() {},
@@ -98,6 +100,7 @@ describe("instrument trigger targets", () => {
   beforeEach(() => {
     log.length = 0;
     declineVoice = false;
+    throwVoice = false;
     for (const [type, factory] of Object.entries(factories)) pluginSoundFactories.set(type, { owner: "test", spec: specs[type], factory });
   });
   afterEach(() => { for (const type of Object.keys(factories)) pluginSoundFactories.delete(type); });
@@ -163,6 +166,22 @@ describe("instrument trigger targets", () => {
     declineVoice = true;
     transport.enqueue({ ordinal: 2, event: "beat", frame: 20000 });
     expect(log).toEqual(["prepare a~lfo @20000", "prepare a~filter @20000", "prepare a~voice @20000 tone=0.10", "cancel a~lfo @20000", "cancel a~filter @20000"]);
+    instance.dispose();
+    transport.dispose();
+  });
+
+  it("takes back the earlier targets' prepared handles when a later target's prepare throws (#472)", () => {
+    const { instance, transport, at } = owner({ modules: {}, compounds: {}, links: [] });
+    instance.tick(.01);
+    instance.tick(.01);
+    at(4864);
+    log.length = 0;
+    throwVoice = true;
+    try { transport.enqueue({ ordinal: 1, event: "beat", frame: 12000 }); } catch { /* the transport's own handling */ }
+    expect(log.slice(0, 5)).toEqual(["prepare a~lfo @12000", "prepare a~filter @12000", "prepare a~voice @12000 tone=0.10",
+      "cancel a~lfo @12000", "cancel a~filter @12000"]);
+    // The projected phase is left behind too
+    expect(instance.read("a~voice", "tone")).toBeCloseTo(.9);
     instance.dispose();
     transport.dispose();
   });

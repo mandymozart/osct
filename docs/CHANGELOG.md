@@ -49,6 +49,7 @@ Sections per version: *Added*, *Changed*, *Fixed*, *Removed* (only those that ap
 - An experience with the OSCT factory installed publishes again (#459, #432): the factory's `lfo` and `sampler` originals only name the built-in modules, so the stage never runs them, the publish's prepare and the Publish dialog leave them out, the API skips them in an older editor's body and the Library closure never makes them providers â€“ also with a built-in sampler in the graph. A plugin whose saved run registered no sound is recorded as verified empty (not as no run), so the factory bundle installs onto a book of visual-only plugins (#387).
 - A Mix solo no longer silences a placed instrument that has a bus of its own (Sama's `<placement>~sum`, #435 with #430): a placement's inner buses follow its path â€“ heard when the strip it feeds is heard (or, fed straight into the scene's bus, like any direct source) and dimmed with that strip otherwise.
 - Publish's type check in a fresh editor session no longer fails with "TypeScript not registered!" until the Code panel has been opened: it waits for Monaco's lazy TypeScript setup (#352, #366).
+- A scheduled instrument trigger whose target fails to prepare takes back the onsets its earlier targets had already prepared, instead of leaving them to sound (#472).
 
 ## 6.28.5 – 2026-11-27
 
