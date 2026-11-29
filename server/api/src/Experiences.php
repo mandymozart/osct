@@ -966,6 +966,24 @@ final class Experiences
         Http::json(200, ['appearance' => $appearance]);
     }
 
+    public static function getSound(string $experienceId, ?string $sceneId = null): never
+    {
+        Editor::user();
+        $experience = self::experience($experienceId);
+        $owner = Editor::decode($experience['experience_json']);
+        if ($sceneId !== null) {
+            $row = Db::one('SELECT data_json FROM scenes WHERE experience_id = :experience AND id = :id', ['experience' => $experienceId, 'id' => $sceneId]);
+            if (!$row) throw new ApiError(404, 'not-found', 'No such scene.');
+            $owner = Editor::decode($row['data_json']);
+        }
+        $state = Logic::soundState($owner);
+        if (($_GET['validation'] ?? '') === '1') {
+            $state['providers'] = Plugins::soundAuthoringProviders($experienceId);
+            $state['declared'] = Editor::decode($experience['plugins_json'] ?? '[]') ?? [];
+        }
+        Http::json(200, $state);
+    }
+
     /**
      * PUT /editor/experiences/{id}/logic { logic: { rules, canvas? } | null } → 200 { logic }: the experience's rules (content
      * schema 5.0, #334, shared/types/logic.ts) – live for the whole session, across scene switches; they listen to the bus and
@@ -978,6 +996,20 @@ final class Experiences
         $user = Editor::user();
         self::experience($experienceId);
         $body = Editor::body();
+        if (property_exists($body, 'sound') || property_exists($body, 'expectedSoundRevision')) {
+            $state = Db::transaction(static function () use ($experienceId, $user, $body) {
+                $row = self::experience($experienceId, true);
+                $experience = Editor::decode($row['experience_json']);
+                if (Logic::replaceSound($experience, $body, $experienceId)) {
+                    $json = Editor::encode($experience);
+                    Db::run('UPDATE experiences SET experience_json = :experience WHERE id = :id', ['experience' => $json, 'id' => $experienceId]);
+                    self::touch($experienceId);
+                    self::change($experienceId, $user, 'logic', $experienceId, $row['experience_json'], $json);
+                }
+                return Logic::soundState($experience);
+            });
+            Http::json(200, $state);
+        }
         if (!property_exists($body, 'logic')) throw new ApiError(400, 'invalid-logic', 'Send { logic: { rules: [{ on, when?, do }], canvas? } } or { logic: null }.');
         $logic = $body->logic === null ? null : Logic::check($body->logic, 'experience');
         // As putPasses: the experience's JSON read, changed and written back in one transaction, the row locked

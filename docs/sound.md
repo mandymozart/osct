@@ -74,3 +74,19 @@ displays: {
 The source is the plugin's registered audio file. Only bind the controls and runtime readings the module provides. Start and playhead are fractions of the original recording. Length, attack and release are in seconds. Pitch is in semitones. A plugin can supply a position from its runtime `read` hook during playback and return `undefined` while idle.
 
 The Inspector shows the file beneath the sample picker. The region follows the start and length controls, including incoming modulation. The fade overlay shows the envelope and the playhead follows the sample being played. A card's face settings can show the same display in Logic or hide it in the Inspector. The display itself accepts no cables.
+
+## Authoring sound over MCP
+
+Read `get_sound` with `{ "experience": "demo", "scope": "scene", "scene": "the-switch" }`. For the experience graph use `"scope": "experience"` and omit `scene`. The result includes the stored graph and a sound-only revision. Send that revision as `expectedSoundRevision` to `put_sound`, together with the same scope and the complete replacement graph.
+
+A scene with an authored sampler on the third child of target `screen` can connect its output to Master with this graph:
+
+```json
+{"modules":{},"links":[{"from":{"at":"screen/2","item":"out"},"to":{"at":"master","item":"in"}}]}
+```
+
+The target's `components[i]` owns the sampler and its sample file. Read the authored target in `get_experience`. For an inline entity use `put_target`; for a shared `{ref}` read and update the shared entity using `get_entity` and `put_entity`. Copying the resolved preview back to the target would detach the shared entity.
+
+An explicit `null` removes sound. An empty `{"modules":{},"links":[]}` remains authored. An identical valid save keeps the revision, timestamp and history. A competing sound save returns `sound-conflict`: reread and reconcile the graphs. Rules, canvas notes and positions survive concurrent sibling edits. A missing, stale or ambiguous provider returns `sound-provider-unresolved`: check the type and provider, then Run its current saved source to record its Interface. Invalid cable or setting errors identify the authored path. No sound is played by these tools.
+
+For conditional sound writes, every compound alias resolves to its final module and inlet. An inlet declared `accepts: "one"` accepts one incoming cable across all of its aliases. Other inlets on the same module have their own counts. Object property order is immaterial to the revision, including numeric module IDs. Cable and member list order is preserved.
