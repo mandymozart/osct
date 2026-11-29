@@ -63,6 +63,30 @@ describe("inactive OSCT factory package", () => {
     for (const plugin of bundle.plugins.slice(0, 2)) expect(soundSpecProblems(plugin.type, plugin.spec)).not.toEqual([]);
   });
 
+  it("resolves every preset and the instrument without any sampler (#459 owner decision)", async () => {
+    const bundle = await validateFactoryPackage(product, { release: true });
+    const types = new Map(bundle.plugins.map(item => [item.id, item.type]));
+    const instrument = bundle.instruments![0];
+    const reached = new Set(instrument.requires.map(ref => types.get(ref.item)));
+    for (const preset of bundle.presets) {
+      expect(preset.requires.map(ref => ref.item)).toEqual(["sama-instrument"]);
+      for (const ref of preset.requires) expect(bundle.instruments!.some(item => item.id === ref.item)).toBe(true);
+    }
+    expect([...reached].filter(type => /sampl/i.test(String(type)))).toEqual([]);
+    expect(JSON.stringify(bundle.instruments) + JSON.stringify(bundle.presets)).not.toMatch(/nested sampler|recordings/i);
+    expect([bundle.author, ...Object.values(bundle.provenance ?? {}).map(entry => entry.author)].every(author => author === "Mandy Mozart")).toBe(true);
+  });
+
+  it("keeps the immutable 1.0.0 package bytes under their digest", async () => {
+    const { createHash } = await import("node:crypto");
+    const digest = "4e26e903a92d030199e12aaa5a941dbb8d0cd070abd1372b1c86d9c070ad0842";
+    const bytes = await readFile(join(repo, `server/api/src/factory-history/${digest}.json`));
+    expect(createHash("sha256").update(bytes).digest("hex")).toBe(digest);
+    const old = JSON.parse(bytes.toString("utf8")) as Manifest;
+    expect(old.version).toBe("1.0.0");
+    expect(old.plugins.map(item => item.id)).toEqual(["lfo", "sampler", "voice-sidechain"]);
+  });
+
   it("keeps display credit as a release gate", async () => {
     const root = await copyPackage();
     await edit(root, bundle => { bundle.author = null; });

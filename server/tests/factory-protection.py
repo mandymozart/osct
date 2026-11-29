@@ -372,7 +372,7 @@ class ProtectionTest(fixture.FactoryFixture):
         self.manifest.write_bytes(self.product_manifest)
         self.worker(update=True)
         scene={"id":"stage","label":"Stage","surfaces":[{"id":"wall","widthMm":460,"heightMm":320,"place":dict.fromkeys(["x","y","z","rx","ry","rz"],0)}],"logic":{"rules":[]}}
-        self.db.execute("UPDATE experiences SET title='one',experience_json=?,initial_scene='stage',content_schema='6.14' WHERE id='one'",(json.dumps({"id":"one","title":"one"}),))
+        self.db.execute("UPDATE experiences SET title='one',experience_json=?,initial_scene='stage',content_schema='6.15' WHERE id='one'",(json.dumps({"id":"one","title":"one"}),))
         self.db.execute("INSERT INTO scenes(experience_id,id,position,label,data_json) VALUES('one','stage',0,'Stage',?)",(json.dumps(scene),))
         self.db.commit()
         # A missing factory item is refused with its referring path, before anything is staged. Saving already refuses an

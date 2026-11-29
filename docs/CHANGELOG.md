@@ -14,6 +14,8 @@ Sections per version: *Added*, *Changed*, *Fixed*, *Removed* (only those that ap
 
 - Package the sama voice providers, effects, reusable instrument and eight presets in the OSCT 1.1.0 factory bundle. Installed code originals display their factory credit in the Library and can be placed in Logic or cloned into editable project code (#459).
 
+- A published edition carries a placed OSCT factory instrument and its presets frozen like Library ones; a missing factory item refuses the publish with its referring path, and a factory update that would retire an item still in use is refused. Sound modules may name their provider as `providerRef` (content schema 6.15, #459).
+
 - Publishing an experience with Library instruments carries exactly the instruments and presets its placements, preset slots and rules reach, refuses a missing one with its path, and commits the edition only if nothing was saved meanwhile. Earlier editions keep their own preset values (#432).
 
 - The Publish dialog prepares each publish first and lists the Library instruments and presets it will carry with the paths that reach them; a missing one is shown with its referring path and Publish stays off. Every publish names its prepared receipt (`POST …/publish` refuses one without, 400 `missing-publish-receipt`). An experience's export file carries the frozen Library closure of its draft, and importing it as a new experience recreates those instruments and presets and remaps every reference to them (#432).
