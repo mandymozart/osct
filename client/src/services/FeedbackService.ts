@@ -1,3 +1,4 @@
+import { actuateHaptic, dispatchAuthoredHaptic } from "./haptic-adapter";
 import { acquireAudio, type AudioLease } from "@engine/audio/context";
 import { routeFeedback } from "@engine/scene/feedback-route";
 import { isObject } from "@shared/guards/game-config";
@@ -121,15 +122,17 @@ export class FeedbackService {
   }
 
   private vibrate(event: FeedbackEvent): void {
-    if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
-      try {
-        navigator.vibrate(VIBRATION[event]);
-      } catch {
-        // Rejected before the first user gesture
-      }
-      return;
-    }
-    this.iosHaptic();
+    actuateHaptic(VIBRATION[event], this.nativeVibration(), () => this.iosHaptic());
+  }
+
+  private nativeVibration() {
+    return typeof navigator !== "undefined" && typeof navigator.vibrate === "function"
+      ? navigator.vibrate.bind(navigator) : undefined;
+  }
+
+  /** A prevalidated placement selected by the reader feedback route. No audio acquisition or stock cue. */
+  authoredHaptic(pattern: number[] | null, activated: boolean, event?: Event): void {
+    dispatchAuthoredHaptic(pattern, this.settings.haptics, activated, event, this.nativeVibration(), () => this.iosHaptic());
   }
 
   /** iOS 18+: toggling a hidden native switch plays the system haptic tick (no-op elsewhere) */
