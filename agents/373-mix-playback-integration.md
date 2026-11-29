@@ -147,3 +147,30 @@ Persisted scoped identity, routed duck and native stereo meter evidence remain a
 The factory bundle keeps the existing OSCT `sampler` as its single sampler. The eight sama presets use the sama synth and remain in scope with its voices and FX. “Nested sampler” was a #430 browser fixture. [Owner decision](https://github.com/mandymozart/osct/issues/459#issuecomment-7240722589)
 
 #431 usable tip `331355cc` adds ordinary links to `@preset` and persists `{preset:{at,preset}}`. Preserve that contract across combined changes. The final #431 evidence and release-coordinator review remain pending.
+
+### Round 4: Library lineage merge
+
+Merged `origin/feature/459-sama-factory` at `e66fb74b` (contains #430 `e6d978c0`, #431 `f9ddadfd`, #432 `9eaeaf25` and #459) as `0560e786`. Follow-up fix `cc6d1867`.
+
+| Conflict | Resolution |
+| --- | --- |
+| `engine/src/scene/scene-sound.ts` | Both option sets on both graphs. The experience graph keeps `scheduleEvent`, `busScope` and its initial `mute`, and adds `presetDiagnostic`. The scene graph keeps `scheduleEvent`, `busScope` and `spatialAudio`, and adds `presets` (experience projections) and `presetDiagnostic`. `syncPresets` and `recallPreset` came through the auto-merge unchanged. |
+| `engine/src/audio/sound.ts` | Union. `SoundOptions` has spatial/bus/limiter/transport plus `presets`/`presetDiagnostic`. `SoundInstance` has bus/peak observers plus `activePresets`. The inlet record carries `previous` for preset recall. Dispose clears channels, addresses and `activePresets`. The initial compound recall runs after spatial renderers, bus sends and native inlets are wired. The return object has `onset`, `direct`, the bus API, `recallPreset` and `syncPresets`. |
+| `engine/src/audio/__tests__/sound.test.ts` | Both import sets (`busAddress`, preset types, `selectSoundPreset`, `runRuleByHand` folded into the existing behaviour import) and both test blocks. |
+| `engine/src/scene/behaviour.ts` | The combined side's note (shows `sound <address>` for the runner-only action), with the Library side's `for…of` so a failed `@preset` stops the rest of its rule. `{"@preset":{at,preset}}` and the `sound` action both dispatch. |
+| `editor/src/lib/library.svelte.ts` | `modelSidecars`, `inventoryRead` and `factoryDocuments` all load. Kept #452's latest-request-wins counter instead of #430's same-experience `loadingId` dedupe. The dedupe could return a pre-upload inventory to the post-upload refresh and would skip #452's revalidating reread. The only cost is duplicate concurrent list requests. |
+| `server/api/src/Assets.php` | The list response carries `modelSidecars` and the optional `factoryDocuments`. The Library side's instrument/preset document endpoints are unchanged. |
+| `shared/api/editor.ts` | `AssetList` has both `modelSidecars?` and `factoryDocuments?`. |
+| `docs/CHANGELOG.md` (auto-merged) | Folded the duplicate `## Unreleased` into one. |
+
+**Contract clash found and fixed (`cc6d1867`):** the reader's rules are owned by #429 `ReaderVisits`, which built its rule hosts without `recallPreset`. Every reader `@preset` rule failed with "This rule does not own a sound graph". The editor stage (`ArScene.openLogic`) was unaffected. `ReaderVisits.bindPresets` now forwards recalls to `SceneSound.recallPreset`, which `ArScene` binds before `attach` and unbinds on detach. A scene rule's recall that fires before attachment waits in the visit's pending visual queue, which is dropped on navigation. An experience recall made before the first binding waits for it. Focused test: `engine/src/scene/__tests__/reader-visits.test.ts`. Not exercised: a cold reader in a browser with an attached camera.
+
+**Schema:** 6.15 from the Library side. The combined side had not bumped the content schema; its only `shared/` change is the API `modelSidecars` field. `npm run schema:lock` reports the lock up to date. `Editor::CONTENT_SCHEMA`, `docs/content.md` and `mcp/test/content.test.ts` already pin 6.15. The plugin API stubs regenerated unchanged.
+
+**Checks** on `cc6d1867` (logs in `%LOCALAPPDATA%/osct-workflow/373-integration-r4/`):
+- PHP API, SQLite: 1064 ok / 0 fail. `factory-install.py` 8/8 and `factory-protection.py` 8/8.
+- Editor: check 0 errors / 0 warnings, vitest 1329/1329 (158 files), `plugin-api --check` up to date.
+- Reader: fixture build, plus a forced rebuild with `content build --force`. tsc clean, vitest 1415/1415 (147 files).
+- Scripts: tsc clean, vitest 239/239 (30 files, `--maxWorkers=3`).
+- MCP (`npm ci` first): tsc clean, vitest 152/152.
+- MariaDB was not run here.

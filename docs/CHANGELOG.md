@@ -30,6 +30,7 @@ Sections per version: *Added*, *Changed*, *Fixed*, *Removed* (only those that ap
 
 ### Fixed
 
+- In the reader, a scene or experience rule's `@preset` reaches the open scene's sound graph. A scene rule that fires before the camera attaches waits for its visit (#373).
 - Firing a stage event shows its status over the Logic canvas, keeping the graph in place (#454).
 - Delete removes a selected standalone sound card and its incident wires, including a Stick just added to the graph (#455).
 
