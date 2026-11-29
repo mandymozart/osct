@@ -67,7 +67,7 @@
    */
   let {
     flow, live = null, level, selected, flash, editable, onpick, onenter, canconnect, onconnect, onselect, onblank, onmenu, takesfrom, onrefused, onwiredrop, onexpose, onplace, onfold,
-    rangeFor, assign, onsound, readsound, readLevel, fireable, onfire, ongroupfold, ongroupcolour, ongrouprename, onnoteedit,
+    rangeFor, assign, onsound, readsound, readLevel, outputReading, onheadphones, fireable, onfire, ongroupfold, ongroupcolour, ongrouprename, onnoteedit,
   }: {
     flow: Flow;
     /** What the stage lit just now (the panel's live feedback); null: nothing */
@@ -102,6 +102,9 @@
     rangeFor?: LogicBoxData["rangeFor"];
     onsound?: LogicBoxData["onsound"];
     readLevel?: (id: string) => string | undefined;
+    /** The Output's L/R meter and Headphones switch (#446) */
+    outputReading?: LogicBoxData["outputReading"];
+    onheadphones?: LogicBoxData["onheadphones"];
     readsound?: (box: FlowBox, item: string, samples?: Float32Array<ArrayBuffer>) => number | undefined;
     onfire?: (box: FlowBox) => void;
     /** Boxes dragged and let go: where they are now (box id → its place) */
@@ -192,7 +195,7 @@
       data: {
         box, selected: selected(box), flash: flash === box.id, dim: !!lit && !lit.has(box.id), hover: hovered === box.id, never: neverBox.has(box.id), editable,
         takes: dragging ? dragging.get(box.id) ?? NONE : null, live: live?.boxes.get(box.id) ?? null, onpick, onenter, onexpose, onfold,
-        fire: fireable?.(box) ?? false, onfire, rangeFor, assign, onsound, readsound, readLevel,
+        fire: fireable?.(box) ?? false, onfire, rangeFor, assign, onsound, readsound, readLevel, outputReading, onheadphones,
       },
     }));
     nodes = [...frames, ...boxes, ...notes];

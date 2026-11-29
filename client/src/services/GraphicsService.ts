@@ -9,6 +9,9 @@
  * - `mediaQuality`: which level of pictures, videos and sounds with levels is loaded (#331) – `auto` goes by the screen,
  *   the device and its connection, `low` / `medium` / `high` are the reader's own choice (`mediaSrc`). A change swaps
  *   the loaded media at once – a playing video or sound goes on at the same spot in the new quality (`AssetStore.refreshMedia`).
+ * - `headphones` (#446): the listener's output – on, sounds placed in the book render for headphones (binaural); off, for
+ *   the phone's speakers. One setting for the whole experience, applied at once with the renderer's 50 ms crossfade; the
+ *   content never carries it.
  *
  * Standalone (no store dependency), like `FeedbackService`.
  */
@@ -76,6 +79,8 @@ export class GraphicsService implements GraphicsSource {
           // Not chosen yet = `auto`: the key is only there once the reader chose
           ...(isTextureQuality(raw.textureQuality) ? { textureQuality: raw.textureQuality } : {}),
           ...(isMediaQuality(raw.mediaQuality) ? { mediaQuality: raw.mediaQuality } : {}),
+          // The listener's output (#446): only there once the reader turned Headphones on
+          ...(raw.headphones === true ? { headphones: true } : {}),
         };
       }
     } catch {

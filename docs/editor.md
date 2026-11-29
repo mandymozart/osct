@@ -912,6 +912,36 @@ save for a whole drag), and Undo, the History and the reader see an ordinary gra
 - *max* is a button (*Clear max*); a bus that never had signal reads `-inf` and draws no peak line. Strips scrolled out of
   view fade at the panel's edges.
 
+### The Output (#446)
+
+The experience's top Logic level has **one Output** at its right edge – the graph's Master drawn as the experience's
+output (`logic/output.ts`; it stays right of every other box wherever it is dragged). Its inlets: **direct** (what runs
+straight into Master – the legacy `master.in`), then **one named inlet per bus** of the experience, its *gain* (the
+master gain) and its *ceiling* (the shared output limiter's ceiling, −24 … 0 dB, default −1 – #442), under them an
+**L/R meter** after the limiter and the **Headphones / Speakers** state.
+
+- **Named inlets keyed by the bus's `id`** (#435): the port is `output:<id>`, so renaming a bus keeps its inlet and its
+  wires, adding a bus adds one, removing one takes only its own; a bus without an `id` (older content) is keyed by its
+  module key. Nothing about them is stored: a bus still routes to `master.in` – the card draws that route at the bus's
+  own inlet. Dragging a bus's own *out* onto its inlet makes that its route to Master (as the Mix's *out*; sends stay);
+  any other audio outlet dragged onto a bus's inlet enters that bus (`<bus>.in`, looked up by the id when written); a
+  wire that would close a loop is refused. Into *direct* it runs straight into Master.
+- **Master's values** – gain and ceiling – are the graph's own `master` module (`modules.master`, content schema 7.0),
+  made when one is first set; a graph without one plays with the defaults.
+- **Enter the Output** (its ›, a double-click, or the Mix's Master *Output ›*): the level `?logic=experience/module/master`
+  shows the real bus graph – every bus of the experience, the followers a bus feeds and the VCAs they drive (follower → VCA,
+  where authored), the sources wired straight into Master – then **Master → Limiter → Device out**. The limiter's row
+  shows its ceiling, the device out carries the **Headphones** switch. The Mix panel follows to the *Output* tab and shows
+  the experience's buses: it is the face's strip view. Bus gain (a card's knob or a strip's fader), master gain and the
+  ceiling are edited from there and write the experience's graph; reopening, leaving and scene switches keep the one
+  shared Master and limiter – the face draws the chain and builds no audio of its own (no second destination, one meter
+  tap after the limiter while the card or face is drawn).
+- **Headphones** is the listener's, not the experience's: in the editor it is your own preview setting (kept with the
+  other preview settings in this browser, `PreviewSettings.headphones`), in the reader its own setting (Info → Settings →
+  Graphics, *Headphones*). Switching it crossfades every spatial renderer (50 ms) and writes nothing into the experience.
+  The Mix's Master and the Spatial Source's Inspector show it read-only.
+
+
 ### The experience search
 
 The top bar's search (#237, `ExperienceSearch.svelte`, the logic in `experience-search.ts`) finds in the whole experience while an experience is

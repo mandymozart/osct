@@ -1262,6 +1262,14 @@ try {
     $soundScene = $soundBook['scenes'][0]['id'];
     [$status] = call($api, 'PUT', "$soundPath/scenes/$soundScene", $busGraph(['module' => 'bus', 'id' => 'bus-sama', 'values' => ['pan' => -0.2]]), $editor);
     check($status === 200, 'a bus with an id and a pan is saved');
+    // The Output's Master (#446, schema 7.0): the reserved address holds the master module, its gain and ceiling
+    $masterGraph = static fn(array $master): array => ['logic' => ['rules' => [], 'sound' => ['modules' => ['master' => $master], 'links' => []]]];
+    [$status] = call($api, 'PUT', "$soundPath/scenes/$soundScene", $masterGraph(['module' => 'master', 'values' => ['gain' => 0.8, 'ceiling' => -6]]), $editor);
+    check($status === 200, 'a Master with a gain and a ceiling is saved');
+    [$status] = call($api, 'PUT', "$soundPath/scenes/$soundScene", $masterGraph(['module' => 'bus']), $editor);
+    check($status === 400, 'the reserved master address refuses another module');
+    [$status] = call($api, 'PUT', "$soundPath/scenes/$soundScene", $masterGraph(['module' => 'master', 'values' => ['ceiling' => -30]]), $editor);
+    check($status === 400, 'a ceiling below −24 dB is refused');
     [$status] = call($api, 'PUT', "$soundPath/scenes/$soundScene", ['logic' => $graph('sceneSample')], $editor);
     check($status === 200, 'the scene graph back');
     $soundSpec = (object) ['description' => 'Sample', 'src' => 'audio', 'interface' => (object) [

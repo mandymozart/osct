@@ -152,6 +152,11 @@ export interface PreviewSettings {
   top: TopId;
   /** The size models with a texture set show their map at (the reader's texture quality, previewed) */
   textureQuality: TextureQuality;
+  /**
+   * The listener's output the preview renders spatial sources for (#446, the Output face's Headphones switch): this
+   * person's preview setting, like the reader's own Headphones setting – never written into the experience
+   */
+  headphones: boolean;
   /** 0 = still, 1 = a hand holding a phone */
   wobble: number;
   /**
@@ -225,7 +230,7 @@ export const isNodeHidden = (hidden: readonly string[], targetId: string, path: 
 const STORAGE_KEY = "osct-preview";
 
 const DEFAULTS: PreviewSettings = {
-  view: "reader", shading: "rendered", orbit: null, hdri: "wooden_studio_17", hdriOn: true, desk: true, meshLines: false, top: DEFAULT_TOP, textureQuality: "auto", wobble: 0, grid: false, gridMm: 10, origin: "top-left",
+  view: "reader", shading: "rendered", orbit: null, hdri: "wooden_studio_17", hdriOn: true, desk: true, meshLines: false, top: DEFAULT_TOP, textureQuality: "auto", headphones: false, wobble: 0, grid: false, gridMm: 10, origin: "top-left",
   axis: true, floorGrid: true, floorMm: 50, wallGrid: false, wallZ: -500, targetMarks: false, snap: false, snapTo: [...SNAP_TARGETS], snapMove: 1, snapRotate: 15, snapScale: 0.1,
 };
 
@@ -320,6 +325,7 @@ export const parseSettings = (parsed: unknown): PreviewSettings => {
     meshLines: stored.meshLines === true,
     top: storedTop(stored),
     textureQuality: isTextureQuality(stored.textureQuality) ? stored.textureQuality : DEFAULTS.textureQuality,
+    headphones: stored.headphones === true,
     wobble: typeof stored.wobble === "number" && Number.isFinite(stored.wobble) ? Math.min(1, Math.max(0, stored.wobble)) : 0,
     grid: stored.grid === true,
     gridMm: typeof stored.gridMm === "number" && Number.isFinite(stored.gridMm) ? clampGrid(stored.gridMm) : DEFAULTS.gridMm,

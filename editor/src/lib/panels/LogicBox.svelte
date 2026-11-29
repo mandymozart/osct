@@ -32,6 +32,9 @@
     readsound?: (box: FlowBox, item: string, samples?: Float32Array<ArrayBuffer>) => number | undefined;
     fire?: boolean;
     onfire?: (box: FlowBox) => void;
+    /** The Output (#446): the output's L/R reading after the limiter (linear), and the device out's Headphones switch */
+    outputReading?: () => { current: [number, number]; peak: [number, number] } | undefined;
+    onheadphones?: (on: boolean) => void;
   }
 </script>
 
@@ -77,7 +80,10 @@
   const box = $derived(data.box);
   const node = $derived(box.node);
   const pill = $derived(box.pill ?? null);
-  const enterable = $derived(!!node?.enter || !!box.stub || box.id.startsWith("compound:") && node?.detail !== "instrument");
+  const enterable = $derived(!!node?.enter || !!box.stub || node?.output === "card" || box.id.startsWith("compound:") && node?.detail !== "instrument");
+  /** An Output meter bar's length (%): −60 dBFS empty, 0 dBFS full */
+  const meterWidth = (level: number | undefined) => level && level > 0 ? Math.max(0, Math.min(100, (20 * Math.log10(level) + 60) / 60 * 100)) : 0;
+  const peakDb = (level: number | undefined) => level && level > 0 ? (20 * Math.log10(level)).toFixed(1) : "-inf";
   const rows = $derived(box.folded ? { ins: [], outs: [], count: 0 } : rowsOf(box.ports));
   /** The ports on the head: unnamed ones and a rule's +; folded, every port */
   const headIns = $derived(box.ports.filter(p => p.dir === "in" && !rows.ins.includes(p)));
@@ -256,7 +262,23 @@
     <span class="divider" style:top="{dividerTop}px" aria-hidden="true"></span>
   {/if}
   {#each displayRows as row, i (row.id)}
+    {#if node?.output && row.id === "meter"}
+      {@const reading = data.outputReading?.()}
+      <span class="display-row output-meter" style:top="{displayTop(i)}px" style:height="{DISPLAY_ROW}px" title="The output after the limiter, L and R (peak {peakDb(reading?.peak[0])} / {peakDb(reading?.peak[1])} dBFS)"
+        data-help-name="Output meter" data-help="The experience's output after the shared limiter, left and right: what the device plays. The Mix's Master strip shows the same meter.">
+        <i aria-hidden="true"><b style:width="{meterWidth(reading?.current[0])}%"></b></i><i aria-hidden="true"><b style:width="{meterWidth(reading?.current[1])}%"></b></i>
+      </span>
+    {:else if node?.output === "device" && row.id === "mode"}
+      <span class="display-row output-mode" style:top="{displayTop(i)}px" style:height="{DISPLAY_ROW}px">
+        <button type="button" class="nodrag headphones" aria-pressed={row.text === "Headphones"} onclick={e => { e.stopPropagation(); data.onheadphones?.(row.text !== "Headphones"); }}
+          ondblclick={e => e.stopPropagation()} title="Headphones: your preview renders spatial sources for headphones (off: speakers). Your own setting, as the reader's – not saved in the experience."
+          data-help-name="Headphones" data-help="How your preview renders spatial sources: for headphones (binaural) or for speakers. It is your own preview setting, like the reader's Headphones setting – the experience does not store it.">Headphones {row.text === "Headphones" ? "on" : "off"}</button>
+      </span>
+    {:else if node?.output}
+      <span class="display-row" style:top="{displayTop(i)}px" style:height="{DISPLAY_ROW}px" title={row.id === "mode" ? "The listener's output – set on the Output face's device out" : row.text}>{row.text}</span>
+    {:else}
     <span class="display-row" style:top="{displayTop(i)}px" style:height="{DISPLAY_ROW}px" title="{row.text} – from {label}'s code; click to open it in the Code tab">{row.text}</span>
+    {/if}
     <Handle type="source" position={Position.Left} id="ref:l:{row.id}" class="ref-anchor" style="top: {displayTop(i) + DISPLAY_ROW / 2}px" isConnectable={false} />
     <Handle type="source" position={Position.Right} id="ref:r:{row.id}" class="ref-anchor" style="top: {displayTop(i) + DISPLAY_ROW / 2}px" isConnectable={false} />
   {/each}
@@ -268,6 +290,11 @@
 </div>
 
 <style>
+  .output-meter { display: flex; flex-direction: column; justify-content: center; gap: 2px; }
+  .output-meter i { display: block; height: 3px; background: color-mix(in srgb, var(--muted) 30%, transparent); }
+  .output-meter b { display: block; height: 100%; background: var(--text); }
+  .output-mode .headphones { pointer-events: auto; font: inherit; font-size: .625rem; padding: 0 .375rem; border: 1px solid var(--muted); background: transparent; color: var(--text); border-radius: .25rem; cursor: pointer; }
+  .output-mode .headphones[aria-pressed="true"] { background: var(--selected-background); }
   .face-wave { position: absolute; left: .375rem; right: .375rem; padding: 2px 0; box-sizing: border-box; }
   .sound-control { pointer-events: auto; position: relative; z-index: 1; }
   .stick-pad { position: absolute; left: 50%; transform: translate(-50%, -50%); }

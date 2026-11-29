@@ -4,7 +4,7 @@ import type { ReaderVisits } from "./reader-visits";
 import { SceneSound, sameVisualEntity, type SceneSpatialAudio } from "./scene-sound";
 import { Box3, Group, type Matrix4, type Object3D, SRGBColorSpace, type Texture, TextureLoader, Vector3 } from "three";
 import {
-  type ArError, ArSceneError, type ArSceneEvents, type ArStatus, type EntityData, ErrorCode, type GraphicsSource, type IArScene, type TextureQuality, type MediaQuality, type PassData, type SceneInspection, ArState, type Target,
+  type ArError, ArSceneError, type ArSceneEvents, type ArStatus, type EntityData, ErrorCode, type GraphicsSettings, type GraphicsSource, type IArScene, type TextureQuality, type MediaQuality, type PassData, type SceneInspection, ArState, type Target,
 } from "../types/index";
 import { type AppearanceData, type ExperienceAppearance, entityMomentAppearance, type Moment, nodeMomentLook } from "@shared/types/appearance";
 import { contentUrl, entityAssets, getAssets, getExperience, getVariableTypes, getPasses, getPlugins, getScene, getScenes, getTarget, getTargets } from "../content/game-config";
@@ -189,6 +189,13 @@ export class ArScene implements IArScene {
     setMediaSound(options.sound);
     this.textureQuality = options.graphics?.getSettings().textureQuality;
     this.mediaQuality = options.graphics?.getSettings().mediaQuality;
+    this.applyOutputMode(options.graphics?.getSettings());
+  }
+
+  /** The listener's Headphones / Speakers setting (#446: the reader's settings, the editor's preview) – never the content's */
+  private applyOutputMode(settings: GraphicsSettings | undefined): void {
+    const mode = settings?.headphones ? "headphones" : "speakers";
+    if (this.sound.outputMode() !== mode) this.sound.setOutputMode(mode);
   }
 
   get status(): ArStatus {
@@ -550,7 +557,9 @@ export class ArScene implements IArScene {
       this.lookAround.debugTools = this.options.debug ?? false;
       // The reader changes the texture quality: the loaded models swap their maps; the media quality: the loaded pictures,
       // videos and sounds swap their level, a playing one goes on at the same time (#331)
+      this.applyOutputMode(this.options.graphics?.getSettings());
       this.graphicsCleanup = this.options.graphics?.subscribe(settings => {
+        this.applyOutputMode(settings);
         if (settings.mediaQuality !== this.mediaQuality) {
           this.mediaQuality = settings.mediaQuality;
           this.assets.refreshMedia();

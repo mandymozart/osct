@@ -52,6 +52,8 @@ export interface PortSpec {
   /** Hidden on the box until it is wired or exposed (the Blender way – unused ports hide) */
   hidden?: boolean;
   sound?: SoundPort | SoundEvent;
+  /** A word on what the port is, for its tooltip (the Output's named inlets, #446) */
+  detail?: string;
 }
 
 /** The families of node types; `free` is room for canvas nodes that no document projects (§5.7, none yet) */
@@ -139,11 +141,18 @@ export interface GraphNode {
   rows?: DisplayRow[];
   /** A plugin box: the events its `emits` outlet gives and its `listens` inlet takes (its declared uses) – a wire picks one */
   bus?: { emits: string[]; listens: string[] };
+  /**
+   * A box of the experience's Output (#446, `logic/output.ts`): the Output card on the top level (pinned to its right
+   * edge), and on the Output face Master, the limiter and the device out – its display rows are the L/R meter, the
+   * ceiling and the Headphones state
+   */
+  output?: "card" | "master" | "limiter" | "device";
 }
 
 /** A display row of a box: the verb (`reads`, `sets`, `drives`) and the names – the text `reads hasKey, scene` */
 export interface DisplayRow {
-  id: "reads" | "sets" | "drives" | "goto";
+  /** `meter`, `mode`, `ceiling`: the Output's rows (#446) – an L/R meter, the Headphones state, the limiter's ceiling */
+  id: "reads" | "sets" | "drives" | "goto" | "meter" | "mode" | "ceiling";
   names: string[];
 }
 

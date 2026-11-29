@@ -12,6 +12,8 @@
   "onionSkyLabel": "Ciel Onion",
   "surroundingsLabel": "Scène autour du livre",
   "graphicsDescription": "Le ciel Onion remplace le vrai ciel quand tu lèves les yeux. La scène autour du livre t'entoure pendant que tu scannes. Désactive-les si ton téléphone ralentit ou chauffe.",
+  "headphonesLabel": "Écouteurs",
+  "headphonesDescription": "Avec des écouteurs, les sons placés dans le livre viennent de leur place. Sans, ils sont mixés pour le haut-parleur du téléphone.",
   "textureQualityLabel": "Détail des modèles :",
   "textureQualityChange": "Changer",
   "textureQualityDescription": "Les modèles peuvent charger leurs surfaces avec plus ou moins de détails. Automatique choisit selon votre téléphone et votre connexion. Plus de détails, c'est plus long à charger ; choisissez moins si votre téléphone ralentit ou chauffe.",

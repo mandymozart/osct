@@ -68,9 +68,11 @@ export function projectSound(view: View, content: LogicContent): View {
     cards.set(id, { id, label: pass.type, kind: "node", detail: "Post-processing", pick: null, ports: pins });
     for (const pin of pins) ports.set(portKey(pin.sound!), [id, pin]);
   }
-  for (const [id, module] of Object.entries(sound.modules)) add(`sound:${id}`, id, module, id);
+  for (const [id, module] of Object.entries(sound.modules)) if (id !== "master") add(`sound:${id}`, id, module, id);
   if (scene) add("sound:page", "page", { module: "bus" }, scene.label || "Page", true);
-  add("sound:master", "master", { module: "master" }, "Master", !!scene);
+  // The graph's own Master (#446): its authored gain and ceiling, else the defaults
+  const master = sound.modules.master?.module === "master" ? sound.modules.master : { module: "master" };
+  add("sound:master", "master", master, "Master", !!scene);
   const edges: GraphEdge[] = [];
   sound.links.forEach((link, index) => {
     const key = portKey(link.from);

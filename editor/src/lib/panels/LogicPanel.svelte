@@ -46,6 +46,10 @@
   import { soundRanges } from "#lib/logic/sound-ranges.js";
   import { soundReadings } from "#lib/logic/live.js";
   import { mixLevel } from "#lib/logic/mix-level.svelte.js";
+  import { connectOutput, inletBus, outputCard, outputFaceView, withOutputValue, OUTPUT, type OutputMode } from "#lib/logic/output.js";
+  import { masterCeiling } from "#lib/logic/mix.js";
+  import { MixMeters } from "#lib/logic/mix-meters.svelte.js";
+  import { getPreview, subscribePreview, updatePreview } from "#lib/stage/preview.js";
 
   /**
    * The **Logic** panel (#239, #334 L-T3 – research §6): the experience's logic as a graph, **one level at a time** – the
@@ -158,10 +162,16 @@
 
   let inside = $state<string | undefined>(untrack(() => fromMix ? fromMix.inside : fromUrl?.inside));
   $effect(() => {
-    if (inside && content.experienceId === experienceId && !content.loading && !soundData()?.compounds?.[inside]) {
+    if (inside && content.experienceId === experienceId && !content.loading && !soundData()?.compounds?.[inside] && !atOutput) {
       inside = undefined;
     }
   });
+  /** The Output face is open (#446): the experience's level with its Master entered */
+  const atOutput = $derived(inside === OUTPUT && context.level === "experience");
+  /** The listener's output, this person's preview setting (#446) – the Output shows it, the face's device out switches it */
+  let outputMode = $state<OutputMode>(untrack(() => getPreview().headphones ? "headphones" : "speakers"));
+  $effect(() => subscribePreview(state => { outputMode = state.headphones ? "headphones" : "speakers"; }));
+  const setHeadphones = (on: boolean) => updatePreview({ headphones: on });
   /** The placed sources the preview renders spatially – read again when the stage (re)loads a scene */
   const spatialSources = $derived.by(() => {
     void stage?.status;
@@ -174,8 +184,8 @@
     node.soundAddress && node.soundModule ? [[node.soundAddress, node.soundModule] as const] : []))));
   const view = $derived.by(() => {
     const view = projected, sound = soundData();
-    if (!sound) return view;
-    const compound = compoundView(view,sound,inside);
+    if (!sound) return atOutput ? outputFaceView(view, { modules: {}, links: [] }, outputMode, masterCeiling(logic.sound)) : outputCard(view, { modules: {}, links: [] }, outputMode);
+    const compound = atOutput ? outputFaceView(view, sound, outputMode, masterCeiling(sound)) : outputCard(compoundView(view,sound,inside), sound, outputMode);
     // #435: a placed source the scene renders in 3D shows the marker on its card, as its bus's strip does. A card whose
     // marker changes is a new object (#458): a box keeps its card, so a mutated one would not draw the marker.
     const nested = { ...compound, nodes: compound.nodes.map(node => {
@@ -203,6 +213,19 @@
     return () => window.clearInterval(timer);
   });
   const readLevel = (id: string) => soundLevels[id];
+  // The Output's L/R meter (#446): the output after the limiter, open only while the Output card or face is drawn. A meter
+  // taps the output and has no destination of its own, so drawing the Output never adds a second one.
+  const outputShown = $derived(view.nodes.some(node => node.output === "card" || node.output === "master"));
+  let outputMeters = $state.raw<MixMeters | null>(null);
+  $effect(() => {
+    const source = stage;
+    if (!source || !outputShown) return;
+    const meters = new MixMeters((at, experience, frames) => source.soundMeter(at, experience, frames));
+    meters.set([{ key: "output", at: null, experience: true }]);
+    outputMeters = meters;
+    return () => { meters.stop(); if (outputMeters === meters) outputMeters = null; };
+  });
+  const outputReading = () => outputMeters?.readings.output;
   /** The level's canvas: its scene's (the scene and entity levels) or the experience's; the group level keeps none */
   const levelCanvas = $derived.by((): LogicCanvas | undefined => {
     const at = context;
@@ -335,6 +358,7 @@
     }
   };
   const enterBox = (box: FlowBox) => {
+    if (box.node?.output === "card") { inside = OUTPUT; return; }
     if (box.id.startsWith("compound:")) {
       const at = box.node?.soundAddress;
       if (at && !soundData()?.compounds?.[at]?.instrument) inside = at;
@@ -527,6 +551,9 @@
       const tree = stage.treeOf(pick.target);
       const entity = tree && nodeAt(tree,pick.path);
       if (tree && entity) void stage.override(pick.target,withNode(tree,pick.path,{ ...entity, components:entity.components?.map(c => c.type === "sound" ? { ...c, values:updateValues(c.values as SoundModuleData["values"]) } : c) }));
+    } else if (at === OUTPUT && typeof item === "string" && (item === "gain" || item === "ceiling")) {
+      // The Output's master gain and the limiter's ceiling (#446): the graph's own Master, made when first set
+      logicEdit.setSound(soundScene(), withOutputValue(graph, item, value ?? null));
     } else if (graph.modules[at]) {
       const mod = graph.modules[at];
       logicEdit.setSound(soundScene(),{ ...graph, modules:{ ...graph.modules,[at]:{ ...mod, values:updateValues(mod.values) } } });
@@ -571,6 +598,10 @@
       return { ...sound, compounds: { ...sound.compounds, [inside]: {
         ...group, interface: { ...group.interface, [alias]: port }
       } } };
+    }
+    // A named inlet of the Output (#446): a bus's route to Master, or a wire into that bus – found by its id now
+    if (inletBus(sound, to[1]) && source.sound && "item" in source.sound && source.dir === "out" && source.signal === "audio") {
+      return connectOutput(sound, source.sound, to[1]);
     }
     return connectSound(sound, source, target);
   };
@@ -1184,7 +1215,7 @@
           <span class="crumb current" aria-current="location">{levelName(logic, level)}</span>
         {/if}
       {/each}
-      {#if inside}<span class="sep">›</span><span class="crumb current">{inside}</span>{/if}
+      {#if inside}<span class="sep">›</span><span class="crumb current">{atOutput ? "Output" : inside}</span>{/if}
     </nav>
     <div class="search">
       <Icon name="search" />
@@ -1249,7 +1280,7 @@
   {:else if canvasError}
     <p class="danger small">The graph could not load: {canvasError}</p>
   {:else if Canvas}
-    <Canvas bind:this={canvasRef} {flow} {live} {readLevel} level={levelKey} selected={selectedBox} {flash} {editable} onpick={pickBox} onenter={enterBox} canconnect={canConnect}
+    <Canvas bind:this={canvasRef} {flow} {live} {readLevel} {outputReading} onheadphones={setHeadphones} level={levelKey} selected={selectedBox} {flash} {editable} onpick={pickBox} onenter={enterBox} canconnect={canConnect}
       onconnect={connectWire}
       onblank={() => { if (context.level === "experience") selection.selectExperience(); else selection.clear(pane); }}
       onselect={(ids: string[], wires: string[]) => { picked = ids; pickedWires = wires; }} onmenu={openMenu}

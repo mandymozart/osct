@@ -198,9 +198,10 @@ export const noteView = (context: Context): string | undefined =>
   context.level === "entity" ? `${context.target}${context.path.length ? `/${context.path.join(".")}` : ""}` : undefined;
 
 /** A port as drawn */
-const flowPort = ({ id, label, signal, dir, kind, type, owner }: PortSpec): FlowPort => ({
+const flowPort = ({ id, label, signal, dir, kind, type, owner, detail }: PortSpec): FlowPort => ({
   id, label, signal, deck: deckSignal(signal, type, kind), dir,
   ...(kind ? { kind, owner, detail: type ? typeWords(type) : kind === "action" ? "a rule's verb" : kind === "event" ? "an event, by name" : undefined } : {}),
+  ...(!kind && detail ? { detail } : {}),
 });
 
 const portsOf = (spec: readonly PortSpec[], used: readonly FlowPort[]): FlowPort[] => {
@@ -224,7 +225,8 @@ export const DISPLAY_ROW = 1.25 * GRID;
 export const DIVIDER = GRID / 4;
 
 /** A display row's words: `reads hasKey, scene`, `goes to 3–4` */
-export const rowText = (row: DisplayRow): string => `${row.id === "goto" ? "goes to" : row.id} ${row.names.join(", ")}`;
+export const rowText = (row: DisplayRow): string =>
+  row.id === "meter" || row.id === "mode" ? row.names.join(", ") : `${row.id === "goto" ? "goes to" : row.id} ${row.names.join(", ")}`;
 
 /** A box's height: its head, a row per named port and its display rows, grown to the grid (folded: the head alone) */
 export const boxHeight = (ports: readonly FlowPort[], folded = false, displayRows = 0, waveforms = 0): number => {
@@ -348,6 +350,12 @@ export const flowOf = (view: View, canvas: LogicCanvas | undefined = undefined, 
       w: CARD_W, h: boxHeight(ports, folded, rows.length, waveformRows(node, rowsOf(ports)).length), colour: kindColour(node, ports), pinned: !!positions[node.id], folded, rows,
     };
   });
+  // The experience's Output (#446) stands at the level's right edge: after every other box, wherever it was dragged
+  const outputBox = boxes.find(b => b.node?.output === "card");
+  if (outputBox && boxes.length > 1) {
+    const right = Math.max(...boxes.filter(b => b !== outputBox).map(b => b.x + b.w));
+    if (outputBox.x < right + size.gapX / 2) outputBox.x = snap(right + size.gapX);
+  }
   // A wire's colour is its source port's (a value's type: a number control, true / false a vote …)
   const portAt = new Map([...boxes, ...stubBoxes].flatMap(b => b.ports.map(p => [`${b.id}|${handleId(p)}`, p] as const)));
   for (const wire of wires) wire.deck = portAt.get(`${wire.source}|${wire.sourcePort}`)?.deck ?? wire.deck;

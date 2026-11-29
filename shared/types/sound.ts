@@ -189,8 +189,12 @@ export const SOUND_MODULES: Readonly<Record<string, SoundModuleSpec>> = {
   bus: { fields: { mute: { kind: "toggle", label: "Mute" }, solo: { kind: "toggle", label: "Solo" } }, description: "Mixes incoming audio and holds playback", interface: {
     in: input, gain: control(0, 1, 1), pan: control(-1, 1, 0), hold: event, resume: event, out: output,
   } },
+  // The Output (#446): `in` is the direct path (what is wired straight into Master, the legacy `master.in`); `ceiling` is
+  // the shared output limiter's ceiling in dBFS (#442, schema 7.0 – the engine read it before it could be authored).
+  // The Output face's named bus inlets are a projection keyed by each bus's `id` (`editor/src/lib/logic/output.ts`):
+  // a bus still routes to `master.in`, so nothing about them is stored here.
   master: { description: "Experience output with limiting", interface: {
-    in: input, gain: control(0, 1, 1),
+    in: input, gain: control(0, 1, 1), ceiling: control(-24, 0, -1, "dB"),
   } },
 };
 
@@ -364,7 +368,10 @@ export function soundProblems(value: unknown, at: string, nodes?: SoundNodes): s
   if (!isObject(value.modules)) problems.push(`${at}.modules: expected an object`);
   else for (const [id, module] of Object.entries(value.modules)) {
     const path = `${at}.modules.${id}`;
-    if (!id || modules.has(id) || nodes?.addresses.has(id)) problems.push(`${path}: duplicate or reserved module address`);
+    // The graph's own Master (#446): the reserved `master` address may hold the `master` module itself – its gain and the
+    // output limiter's ceiling; any other module there is refused
+    const ownMaster = id === "master" && isObject(module) && module.module === "master";
+    if (!id || (modules.has(id) && !ownMaster) || nodes?.addresses.has(id)) problems.push(`${path}: duplicate or reserved module address`);
     else if (isObject(module) && text(module.module)) modules.set(id, module.module);
     if (isObject(module) && typeof module.id === "string") {
       if (busIds.has(module.id)) problems.push(`${path}.id: another bus of this graph has the identity "${module.id}"`);

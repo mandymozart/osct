@@ -17,6 +17,8 @@
   import type { Context } from "#lib/logic/types.js";
   import type { LogicCanvas } from "@engine/types";
   import type { Stage } from "#lib/stage/stage.svelte.js";
+  import { OUTPUT } from "#lib/logic/output.js";
+  import { getPreview, subscribePreview } from "#lib/stage/preview.js";
   import MixTray, { type MixLevel } from "./MixTray.svelte";
 
   /**
@@ -55,6 +57,12 @@
   });
   const context = $derived<Context>(mixLevel.level(experienceId)?.context ?? { level: "scene", scene: sceneId });
   const inside = $derived(mixLevel.level(experienceId)?.inside);
+  /** The Output face (#446): the experience's level with Master entered – the Mix is its strip view, the experience's buses */
+  const atOutput = $derived(inside === OUTPUT && context.level === "experience");
+  const group = $derived(atOutput ? undefined : inside);
+  /** The listener's output, this person's preview setting – read-only on Master, switched on the Output face */
+  let outputMode = $state<"speakers" | "headphones">(untrack(() => getPreview().headphones ? "headphones" : "speakers"));
+  $effect(() => subscribePreview(state => { outputMode = state.headphones ? "headphones" : "speakers"; }));
   const move = (next: Context, group?: string) => mixLevel.set(experienceId, next, group, "mix");
   // Another scene opened: a scene's level of the scene left goes to the open one (its meters close with it)
   $effect(() => {
@@ -72,13 +80,13 @@
   }
   // A group gone (removed, ungrouped): the level's top again
   $effect(() => {
-    if (inside && content.experienceId === experienceId && !content.loading && !soundData()?.compounds?.[inside]) untrack(() => move(context));
+    if (inside && !atOutput && content.experienceId === experienceId && !content.loading && !soundData()?.compounds?.[inside]) untrack(() => move(context));
   });
 
   const projected = $derived.by(() => { void soundPlugins.version; return project(logic, context); });
   const view = $derived.by(() => {
     const sound = soundData();
-    return sound ? compoundView(projected, sound, inside) : projected;
+    return sound ? compoundView(projected, sound, group) : projected;
   });
   const levelCanvas = $derived.by((): LogicCanvas | undefined => {
     const at = context;
@@ -97,7 +105,7 @@
     void stage?.soundRevision;
     return stage?.soundSpatialSources?.() ?? [];
   });
-  const strips = $derived(mixStrips(soundData(), order, { inside, scene: soundScene() ?? null, spatial: spatialSources }));
+  const strips = $derived(mixStrips(soundData(), order, { inside: group, scene: soundScene() ?? null, spatial: spatialSources }));
   /** Each strip's colour: exactly its card's (`stripColour` → the canvas's `boxColour`); Master's its card's, if shown */
   const colours = $derived(Object.fromEntries(strips.map(strip => [strip.bus, stripColour(flow.boxes, strip.select ?? strip.bus)])));
   const masterColour = $derived(stripColour(flow.boxes, "master"));
@@ -110,6 +118,7 @@
       go: () => move(level) }));
     const chain: string[] = [];
     const groups = soundData()?.compounds ?? {};
+    if (atOutput) return [...tabs, { key: "output", label: "Output", go: () => move(context, OUTPUT) }];
     for (let at = inside; at && !chain.includes(at); at = Object.entries(groups).find(([, g]) => g.members.includes(at!))?.[0]) chain.unshift(at);
     // The open level's tab with a group entered goes back to the level's top
     const last = tabs.at(-1);
@@ -135,7 +144,7 @@
   $effect(() => () => clearTimeout(refusedTimer));
 
   const values = $derived(Object.fromEntries(strips.map(strip =>
-    [strip.bus, mixStripValues(soundData(), strip, strips, { scene: soundScene() ?? null, inside })])));
+    [strip.bus, mixStripValues(soundData(), strip, strips, { scene: soundScene() ?? null, inside: group })])));
   const edit = (next: SoundData) => {
     if (!editable) return refuse(readOnlyHint ?? "Open an editable level.");
     logicEdit.setSound(soundScene(), next);
@@ -152,7 +161,7 @@
     if (!editable) return refuse(readOnlyHint ?? "Open an editable level.");
     const doc = soundScene();
     const result = addMixBus(soundData() ?? { modules: {}, links: [] }, newBusId(), {
-      scene: doc ?? null, inside, taken: key => view.nodes.some(node => node.soundAddress === key),
+      scene: doc ?? null, inside: group, taken: key => view.nodes.some(node => node.soundAddress === key),
     });
     logicEdit.setSound(doc, result.sound);
     selection.selectSound(result.at, doc);
@@ -174,6 +183,6 @@
 
 <MixTray {strips} {colours} {masterColour} {levels} {scope} experience={!soundScene()} {selected} {values} {editable} notice={refused ?? readOnlyHint}
   {probe} range={(bus, gain) => rangeFor(bus, "gain", gain)} onvalue={setValue} onout={setOut} onadd={add}
-  ceiling={masterCeiling(logic.sound, soundScene() ? soundData() : undefined)} outputMode={stage?.soundOutputMode?.() ?? "speakers"}
+  ceiling={masterCeiling(logic.sound, soundScene() ? soundData() : undefined)} {outputMode} onoutput={() => move({ level: "experience" }, OUTPUT)}
   open={(at, experience, frames) => stage ? stage.soundMeter(at, experience, frames) : Promise.resolve(undefined)}
   onselect={select} onenter={group => move(context, group)} />

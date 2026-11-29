@@ -4,6 +4,20 @@ Decisions and context that are not obvious from the code. Newest first.
 Add new entries at the top with a date. Tick `[x]` open items when resolved and note the
 outcome in the line (or move it into a dated decision block).
 
+## 2026-11-29 · #446 the experience's Output: named bus inlets are a projection, Headphones is the listener's
+
+- **Named inlets without new data:** the Output's one inlet per bus is keyed by the bus's `id` (`output:<id>`, the key for
+  an id-less bus) and drawn from the graph – a bus still routes to `master.in`, so no schema field, no migration, and
+  rename/add/remove cannot reroute. A wire into a bus's inlet writes `<bus>.in` (looked up by id at write time); the
+  bus's own out writes its route to Master (`withMixRoute`). `master.in` stays *direct*.
+- **Master's values are authorable now:** the reserved `master` address may hold the `master` module (gain, `ceiling`
+  −24 … 0 dB) – the engine read `values.ceiling` since #442 but the contract refused both; `ceiling` folded into 7.0.
+- **Headphones is never content:** the editor's per-person `PreviewSettings.headphones` (stage → `GraphicsSource` →
+  `ArScene.applyOutputMode` → `SceneSound.setOutputMode`), the reader's `GraphicsSettings.headphones` (Settings →
+  Graphics). The Output face's device out switches it; Mix Master and the Inspector read it.
+- Open: the Output card's meter is a second output tap beside the Mix's Master meter while both are visible (no
+  destination; #409's one-poller rule was for the Mix). Fold them into one shared reader if it matters.
+
 ## 2026-11-29 · #458 reconciled into the combined #373 candidate: one output mode for the experience
 
 - **One output mode** (orchestrator's call, 2026-11-29 – physically one listener and one output device): Headphones /

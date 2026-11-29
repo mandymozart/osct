@@ -17,7 +17,7 @@
    */
   let { label, word, spatial = false, master = false, selected = false, selectable = true, reading, gain, ceiling, outputMode, enter,
     controls = false, editable = false, live, range, colour, heard, mute = false, solo = false, pan = 0, outs = [], route, fixedOut,
-    onselect, onclear, onenter, onvalue, onout }: {
+    onselect, onclear, onenter, onvalue, onout, onoutput }: {
     label: string;
     word?: string;
     spatial?: boolean;
@@ -58,6 +58,8 @@
     enter?: string;
     onselect?: () => void;
     onclear?: () => void;
+    /** Master: *Output ›* enters the experience's Output face (#446) */
+    onoutput?: () => void;
     onenter?: () => void;
     onvalue?: (key: "gain" | "mute" | "solo" | "pan", value: number | boolean | null) => void;
     onout?: (choice: MixOut) => void;
@@ -142,9 +144,13 @@
     </div>
   {/if}
   {#if master}
-    <div class="readout mode" data-help-name="Output" data-help="How the preview renders spatial sources: Headphones or Speaker. Read from the preview's setting; it is not set here.">
-      <span>out</span>{outputMode === "headphones" ? "Headphones" : "Speaker"}
+    <div class="readout mode" data-help-name="Output" data-help="How your preview renders spatial sources: Headphones or Speakers – your own preview setting, as the reader's own; the experience does not store it. Switch it on the Output face's device out (Output ›).">
+      <span>out</span>{outputMode === "headphones" ? "Headphones" : "Speakers"}
     </div>
+    {#if onoutput}
+      <button type="button" class="output-enter" onclick={e => { e.stopPropagation(); onoutput?.(); }}
+        data-help-name="Output ›" data-help="Opens the experience's Output face in Logic: the buses, Master, the limiter and the device out, with the Headphones switch.">Output ›</button>
+    {/if}
   {/if}
 </div>
 
@@ -176,6 +182,7 @@
   @media (hover: hover) { button.readout:hover { background: var(--hover-background); } }
   .readout.max.clip { color: var(--danger); font-weight: 600; }
   .readout.gain { background: var(--control-background); padding: 0 .375rem; margin-top: .125rem; }
+  .output-enter { margin: 0 .375rem .5rem; font: inherit; font-size: .6875rem; padding: .125rem .25rem; border: 1px solid var(--line); border-radius: .25rem; background: var(--control-background); color: var(--text); cursor: pointer; }
   .readout.mode { height: 1.75rem; margin-top: .25rem; margin-bottom: .5rem; }
   .readout:last-child { margin-bottom: .5rem; }
   .readout.gain :global(.scrub) { flex: 1; min-width: 0; margin-left: .25rem; }

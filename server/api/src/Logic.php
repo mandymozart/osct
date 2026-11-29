@@ -151,6 +151,17 @@ final class Logic
                 (property_exists($module, 'values') && !$module->values instanceof stdClass)) {
                 $fail("$path.modules.$id must be { module, values? }.");
             }
+            // The graph's own Master (#446, schema 7.0): the reserved address holds the master module only – its gain and
+            // the output limiter's ceiling (shared/types/sound.ts SOUND_MODULES.master)
+            if ((string) $id === 'master') {
+                if ($module->module !== 'master') $fail("$path.modules.master: the reserved address holds the master module only.");
+                foreach (get_object_vars($module->values ?? new stdClass()) as $key => $setting) {
+                    [$low, $high] = match ($key) { 'gain' => [0, 1], 'ceiling' => [-24, 0], default => [null, null] };
+                    if ($low === null || !(is_int($setting) || is_float($setting)) || $setting < $low || $setting > $high) {
+                        $fail("$path.modules.master.values.$key: expected gain 0 … 1 or ceiling −24 … 0 dB.");
+                    }
+                }
+            }
             if (property_exists($module, 'providerRef') && !self::soundProviderRef($module->providerRef)) {
                 $fail("$path.modules.$id.providerRef: expected a factory item or project plugin identity.");
             }

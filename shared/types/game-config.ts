@@ -155,13 +155,14 @@ export type AssetType = (typeof ASSET_TYPES)[number];
  * `strip` (1–6, one of the SCUTOONS deck's six strip colours) – both folded into 7.0 before it was released (slice 3). Planned as 6.19, but a 6.18 reader's guard refuses them as unknown settings (it has no
  * skip for a sound module's values), so a MAJOR (RULES #10): a 6.x app refuses 7.0 at startup. Nothing was renamed or
  * removed – the change only adds optional values; #458's Spatial Source, a group's `spatialAudio` with `widthMetres`
- * (reserved as 6.11), was folded in before release as well – so a 7.0 app reads 6.x content as it is (`OLDEST_READABLE_SCHEMA_MAJOR`
+ * (reserved as 6.11), was folded in before release as well, and so was #446's Output: the `master` module's `ceiling`
+ * control inlet (−24 … 0 dB, default −1 – the shared output limiter's ceiling) – so a 7.0 app reads 6.x content as it is (`OLDEST_READABLE_SCHEMA_MAJOR`
  * stays 6) and no content needs rewriting: the server's `Migration7.php` only marks its 6.x experiences 7.0, an import
  * of a 6.x configuration is stored as 7.0, and a published 6.x version stays readable by a 7.0 app. */
 export const CONTENT_SCHEMA_VERSION = "7.0";
 /**
  * The oldest content schema MAJOR this contract reads – 6: no 5.x content is read (6.0 renamed a spec's `uses.hears` to
- * `uses.listens`). 7.0 only added a bus's optional `mute`, `solo`, `pan` and `strip` and a group's optional `spatialAudio`,
+ * `uses.listens`). 7.0 only added a bus's optional `mute`, `solo`, `pan` and `strip`, a group's optional `spatialAudio` and Master's `ceiling`,
  * so 6.x content is read unchanged.
  */
 export const OLDEST_READABLE_SCHEMA_MAJOR = 6;

@@ -172,8 +172,9 @@ export class StageCore {
     const arScene = new ArScene(container, {
       // No surroundings on the stage; models with a texture set show the map size the view menu asks for (#260)
       graphics: {
-        getSettings: () => ({ onionSky: false, surroundings: false, textureQuality: getPreview().textureQuality }),
-        subscribe: listener => subscribePreview(state => listener({ onionSky: false, surroundings: false, textureQuality: state.textureQuality })),
+        // The Output face's Headphones switch (#446): this person's preview setting, the reader's own setting previewed
+        getSettings: () => ({ onionSky: false, surroundings: false, textureQuality: getPreview().textureQuality, headphones: getPreview().headphones }),
+        subscribe: listener => subscribePreview(state => listener({ onionSky: false, surroundings: false, textureQuality: state.textureQuality, headphones: state.headphones })),
       },
       createTracker: ({ container, options, scene }) => {
         const tracker = new MockTracker(container, options);

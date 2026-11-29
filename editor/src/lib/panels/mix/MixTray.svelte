@@ -18,7 +18,7 @@
    * `onvalue`, `onout`, `onadd`. While shown it also reads, ten times a second, what the engine has now: whether each bus
    * is heard (the solo rule – a strip not heard dims) and where a wire has a driven gain (M12).
    */
-  let { strips, colours = {}, masterColour, levels, scope, experience, selected, values, editable, notice, ceiling, outputMode, open, probe, range, onselect, onenter, onvalue, onout, onadd }: {
+  let { strips, colours = {}, masterColour, levels, scope, experience, selected, values, editable, notice, ceiling, outputMode, open, probe, range, onselect, onenter, onvalue, onout, onadd, onoutput }: {
     strips: StripModel[];
     /** Each strip's colour by bus key – its card's on the Logic canvas (`stripColour`) */
     colours?: Record<string, string | undefined>;
@@ -42,6 +42,8 @@
     range?: (bus: string, gain: number) => readonly [number, number] | undefined;
     onselect: (strip: StripModel) => void;
     onenter: (group: string) => void;
+    /** Master's *Output ›*: enter the Output face (#446) */
+    onoutput?: () => void;
     onvalue: (strip: StripModel, key: "gain" | "mute" | "solo" | "pan", value: number | boolean | null) => void;
     onout: (strip: StripModel, choice: MixOut) => void;
     onadd: () => void;
@@ -138,7 +140,7 @@
       {/if}
     </div>
     <i class="fade right" class:on={fade.right} aria-hidden="true"></i>
-    <MixStrip label="Master" master colour={masterColour} selectable={false} reading={meters.readings[MASTER]} {ceiling} {outputMode} onclear={() => meters.clear(MASTER)} />
+    <MixStrip label="Master" master colour={masterColour} selectable={false} reading={meters.readings[MASTER]} {ceiling} {outputMode} {onoutput} onclear={() => meters.clear(MASTER)} />
   </div>
 </section>
 
