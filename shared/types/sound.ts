@@ -117,6 +117,10 @@ export interface SoundInstrumentBinding {
   preset?: SoundPresetRef;
   /** Slot 0 is own values. Array entries are slots 1 onward; null keeps a retired slot reserved. */
   presetChoices?: Array<SoundPresetRef | null>;
+  /** Further event inlets inside the placement that a public event inlet also fires, by public item (#472).
+   * The ports name the placement's own modules. The engine fires modulation sources first, then re-evaluates the
+   * placement's modulation, then the other targets and last the inlet the public item resolves to. */
+  triggerTargets?: Record<string, SoundPort[]>;
 }
 
 export const instrumentReference = (binding: SoundInstrumentBinding): LibraryDocumentRef =>
@@ -393,6 +397,14 @@ export function soundProblems(value: unknown, at: string, nodes?: SoundNodes): s
             !binding.presetChoices.every(pin => pin === null || isSoundPresetRef(pin)))) {
             problems.push(`${where}.presetChoices: expected numbered preset slots`);
           }
+          if (binding.triggerTargets !== undefined) {
+            if (!isObject(binding.triggerTargets)) problems.push(`${where}.triggerTargets: expected event targets by public inlet`);
+            else for (const [key, ports] of Object.entries(binding.triggerTargets)) {
+              if (!bindings[key] || !Array.isArray(ports) || !ports.length || !ports.every(port => isObject(port) && text(port.at) && text(port.item))) {
+                problems.push(`${where}.triggerTargets.${key}: expected internal event inlets for a public port`);
+              }
+            }
+          }
         }
       }
       Object.defineProperty(compounds,id,{value:{members:group.members,interface:bindings,instrument:group.instrument},enumerable:true});
@@ -412,6 +424,31 @@ export function soundProblems(value: unknown, at: string, nodes?: SoundNodes): s
         const dest = resolveSoundPort(port,compounds);
         const spec = dest && soundModuleSpec(modules.get(dest.at) ?? "");
         if (!dest || (modules.has(dest.at) && (spec ? !spec.interface[dest.item] : !pendingSoundTypes.includes(modules.get(dest.at)!)))) problems.push(`${at}.compounds.${id}.interface.${name}: invalid interface item`);
+      }
+      if (isObject(group.instrument?.triggerTargets)) {
+        const inside = new Set<string>();
+        const collect = (child: string) => {
+          if (inside.has(child)) return;
+          inside.add(child);
+          if (Object.prototype.hasOwnProperty.call(compounds!, child)) compounds![child].members.forEach(collect);
+        };
+        group.members.forEach(collect);
+        for (const [name, ports] of Object.entries(group.instrument.triggerTargets)) {
+          if (!Array.isArray(ports)) continue;
+          const primary = resolveSoundPort({ at: id, item: name }, compounds);
+          const seen = new Set<string>(primary ? [JSON.stringify([primary.at, primary.item])] : []);
+          ports.forEach((port, index) => {
+            if (!isObject(port) || !text(port.at) || !text(port.item)) return;
+            const key = JSON.stringify([port.at, port.item]);
+            const spec = soundModuleSpec(modules.get(port.at) ?? "");
+            const item = spec?.interface[port.item];
+            if (!inside.has(port.at) || Object.prototype.hasOwnProperty.call(compounds!, port.at) || seen.has(key)
+              || (modules.has(port.at) && spec && (item?.signal !== "event" || item.direction === "out"))) {
+              problems.push(`${at}.compounds.${id}.instrument.triggerTargets.${name}[${index}]: expected another event inlet of the placement`);
+            }
+            seen.add(key);
+          });
+        }
       }
     }
   }

@@ -20,9 +20,13 @@ export function instrumentPorts(sound: SoundData, root: string) {
   });
 }
 
-function binding(ref: InstrumentRef, definition: InstrumentDefinition): SoundInstrumentBinding {
+/** `address` maps the definition's graph addresses to the placement's. */
+function binding(ref: InstrumentRef, definition: InstrumentDefinition, address: (id: string) => string): SoundInstrumentBinding {
+  const targets = definition.triggerTargets && Object.fromEntries(entries(definition.triggerTargets)
+    .map(([id, ports]) => [id, ports.map(port => ({ at: address(port.at), item: port.item }))]));
   return { id: ref.id, revision: ref.version, ...(ref.sha256 && { sha256: ref.sha256 }), ...(ref.ref && { ref: ref.ref }), name: definition.name, output: definition.output,
-    controls: Object.fromEntries(entries(definition.controls).map(([id, control]) => [id, { label: control.label, default: control.spec.default }])) };
+    controls: Object.fromEntries(entries(definition.controls).map(([id, control]) => [id, { label: control.label, default: control.spec.default }])),
+    ...(targets && { triggerTargets: targets }) };
 }
 
 function remapGraph(graph: SoundData, address: (id: string) => string): SoundData {
@@ -132,7 +136,7 @@ export function prepareInstrument(sound: SoundData, root: string, name: string, 
   const [problem] = instrumentProblems(definition);
   if (problem) throw new Error(problem);
   return { definition, fold: (ref: InstrumentRef): SoundData => ({ ...sound, links, compounds: {
-    ...draftCompounds, [root]: { ...compounds[root], instrument: binding(ref, definition) },
+    ...draftCompounds, [root]: { ...compounds[root], instrument: binding(ref, definition, id => [...addresses].find(([, local]) => local === id)?.[0] ?? id) },
   } }) };
 }
 
@@ -145,7 +149,7 @@ export function placeInstrument(sound: SoundData, ref: InstrumentRef, definition
   while ([...used].some(id => id === root || id.startsWith(`${root}~`))) root = `instrument-${crypto.randomUUID()}`;
   const translated = remapGraph(definition.graph, id => id === definition.root ? root : `${root}~${id}`);
   const compounds = { ...sound.compounds, ...translated.compounds };
-  compounds[root].instrument = binding(ref, definition);
+  compounds[root].instrument = binding(ref, definition, id => id === definition.root ? root : `${root}~${id}`);
   for (const control of Object.values(definition.controls)) {
     const module = translated.modules[`${root}~${control.target.at}`];
     module.values = { ...module.values, [control.target.item]: control.spec.default };

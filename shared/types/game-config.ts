@@ -148,7 +148,7 @@ export type AssetType = (typeof ASSET_TYPES)[number];
  */
 /** 6.5 (#379): optional logic.sound and node sound components.
  * 6.6 (#386): compound interfaces, control mappings, body gestures and editable faces. */
-export const CONTENT_SCHEMA_VERSION = "6.15";
+export const CONTENT_SCHEMA_VERSION = "6.16";
 /** The oldest content schema MAJOR this contract reads – 6: no 5.x content is read (6.0 renamed a spec's `uses.hears` to `uses.listens`) */
 export const OLDEST_READABLE_SCHEMA_MAJOR = 6;
 

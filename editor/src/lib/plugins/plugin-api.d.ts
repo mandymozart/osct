@@ -717,6 +717,10 @@ interface SoundInstrumentBinding {
 	preset?: SoundPresetRef;
 	/** Slot 0 is own values. Array entries are slots 1 onward; null keeps a retired slot reserved. */
 	presetChoices?: Array<SoundPresetRef | null>;
+	/** Further event inlets inside the placement that a public event inlet also fires, by public item (#472).
+	 * The ports name the placement's own modules. The engine fires modulation sources first, then re-evaluates the
+	 * placement's modulation, then the other targets and last the inlet the public item resolves to. */
+	triggerTargets?: Record<string, SoundPort[]>;
 }
 interface SoundData {
 	compounds?: Record<string, SoundCompound>;
@@ -728,6 +732,8 @@ interface SoundData {
 interface PreparedSound {
 	/** True while a delivered voice can still be stopped. */
 	readonly active?: boolean;
+	/** A modulation source's control outlets as they will read at the occurrence frame (#472, e.g. an LFO after its reset). */
+	readonly projected?: Readonly<Record<string, number>>;
 	cancel(effectiveFrame: number): void;
 }
 type Values = NonNullable<SoundModuleData["values"]>;

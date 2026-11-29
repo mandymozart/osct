@@ -105,6 +105,34 @@ describe("Library instruments", () => {
     } finally { runtime.dispose(); }
   });
 
+  it("carries trigger targets into each placement and fires them from the public trigger only (#472)", () => {
+    const voice = (synth: number) => ({ module: "instrumentTestVoice", values: { synth } });
+    const definition = { name: "Pair", root: "root", output: "sound", controls: {},
+      graph: { modules: { lead: voice(1), echo: voice(2) }, links: [],
+        compounds: { root: { members: ["lead", "echo"], interface: { sound: { at: "lead", item: "out" }, trigger: { at: "lead", item: "trigger" } } } } },
+      triggerTargets: { trigger: [{ at: "echo", item: "trigger" }] } };
+    expect(instrumentProblems(definition)).toEqual([]);
+    expect(instrumentProblems({ ...definition, triggerTargets: { trigger: [{ at: "lead", item: "trigger" }] } })).toHaveLength(1);
+    expect(instrumentProblems({ ...definition, triggerTargets: { trigger: [{ at: "echo", item: "out" }] } })).toHaveLength(1);
+    expect(instrumentProblems({ ...definition, triggerTargets: { sound: [{ at: "echo", item: "trigger" }] } })).toHaveLength(1);
+    const a = placeInstrument({ modules: {}, links: [] }, instrument, definition);
+    const b = placeInstrument(a.sound, instrument, definition);
+    const sound: SoundData = JSON.parse(JSON.stringify(b.sound));
+    expect(sound.compounds?.[a.at].instrument?.triggerTargets).toEqual({ trigger: [{ at: `${a.at}~echo`, item: "trigger" }] });
+    expect(soundProblems(sound, "logic.sound")).toEqual([]);
+    const foreign = JSON.parse(JSON.stringify(sound)) as SoundData;
+    foreign.compounds![a.at].instrument!.triggerTargets = { trigger: [{ at: `${b.at}~echo`, item: "trigger" }] };
+    expect(soundProblems(foreign, "logic.sound")).toHaveLength(1);
+    const runtime = applySound(sound, { context, sample: vi.fn() });
+    try {
+      runtime.fire(a.at, "trigger");
+      expect(sources.get(`${a.at}~echo`)?.fire).toHaveBeenCalledExactlyOnceWith("trigger");
+      expect(sources.get(`${a.at}~lead`)?.fire).toHaveBeenCalledExactlyOnceWith("trigger");
+      expect(sources.get(`${b.at}~lead`)?.fire).not.toHaveBeenCalled();
+      expect(sources.get(`${b.at}~echo`)?.fire).not.toHaveBeenCalled();
+    } finally { runtime.dispose(); }
+  });
+
   it("rejects ambiguous output, dependent nodes, recursive members and duplicate control targets before folding", () => {
     const original = graph();
     expect(() => prepareInstrument(original, "weave", "Voice", "", {})).toThrow("one public audio output");

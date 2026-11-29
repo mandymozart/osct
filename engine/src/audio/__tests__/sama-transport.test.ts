@@ -58,3 +58,36 @@ it("prepares two Sama placements on the occurrence's frame and leaves both silen
     voices.forEach(voice => voice.dispose());
   }
 });
+
+// #472: the Sama filter envelope and LFO reset prepare for the occurrence frame without touching the live state first.
+it("schedules the Sama filter sweep on its frame and defers the LFO reset to it", async () => {
+  const made: Record<string, Factory> = {};
+  const api = { registerSoundModule: (type: string, _spec: unknown, factory: Factory) => { made[type] = factory; } } as Parameters<typeof register>[0];
+  (await import("../../../../server/api/src/factory/osct/plugins/sama-filter/index")).register(api);
+  (await import("../../../../server/api/src/factory/osct/plugins/sama-lfo/index")).register(api);
+  const param = () => ({ value: 0, setValueAtTime: vi.fn(), setTargetAtTime: vi.fn(), linearRampToValueAtTime: vi.fn(), cancelScheduledValues: vi.fn(), cancelAndHoldAtTime: vi.fn() });
+  const clock = { currentTime: 0 };
+  const detune = param();
+  const context = { sampleRate: 48000, get currentTime() { return clock.currentTime; },
+    createBiquadFilter: () => ({ type: "", frequency: param(), Q: param(), detune, connect: vi.fn(), disconnect: vi.fn() }) } as unknown as AudioContext;
+  const filter = made.samaFilter({ context, id: "f", settings: {}, live: { fired: {}, values: { cut: 1500, res: .7, env: .5, edecay: .4 } }, sample: () => Promise.reject(new Error("none")) });
+  const lfoLive = { fired: {}, values: { shape: 0, rate: 2, fade: 0, amount: 1, retrig: 1, phase: 0, out: 0 } };
+  const lfo = made.samaLfo({ context, id: "l", settings: {}, live: lfoLive, sample: () => Promise.reject(new Error("none")) });
+  clock.currentTime = .5;
+  lfo.tick!(0);
+  const free = lfoLive.values.out;
+  const sweep = filter.prepareTrigger!(48000)!;
+  const reset = lfo.prepareTrigger!(48000)!;
+  expect(detune.setValueAtTime).toHaveBeenCalledWith(2400, 1);
+  expect(detune.linearRampToValueAtTime).toHaveBeenCalledWith(0, 1.4);
+  expect(reset.projected).toEqual({ out: 0 });
+  lfo.tick!(0);
+  expect(lfoLive.values.out).toBeCloseTo(free);
+  clock.currentTime = 1.125;
+  lfo.tick!(0);
+  expect(lfoLive.values.out).toBeCloseTo(Math.sin(2 * Math.PI * 2 * .125));
+  sweep.cancel(24000);
+  expect(detune.cancelScheduledValues).toHaveBeenCalledWith(1);
+  lfoLive.values.retrig = 0;
+  expect(lfo.prepareTrigger!(96000)).toBeUndefined();
+});

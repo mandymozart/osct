@@ -15,6 +15,8 @@ export interface InstrumentDefinition {
   root: string;
   output: string;
   controls: Record<string, InstrumentControl>;
+  /** Internal event inlets a public event inlet also fires, e.g. Sama's trigger → filter envelope and LFO reset (#472). */
+  triggerTargets?: Record<string, SoundPort[]>;
 }
 
 const has = (object: object | undefined, key: string): boolean => !!object && Object.prototype.hasOwnProperty.call(object, key);
@@ -84,6 +86,26 @@ export function instrumentProblems(value: unknown, path = "instrument"): string[
       || (spec.integer ?? false) !== (port.spec.integer ?? false) || typeof spec.default !== "number" || !Number.isFinite(spec.default)
       || spec.default < Number(spec.min) || spec.default > Number(spec.max) || (spec.integer && !Number.isInteger(spec.default))) {
       issues.push(`${at}.spec: expected the provider's control type and range with a valid default`);
+    }
+  }
+  if (value.triggerTargets !== undefined) {
+    if (!isObject(value.triggerTargets)) issues.push(`${path}.triggerTargets: expected event targets by public inlet`);
+    else for (const [id, ports] of Object.entries(value.triggerTargets)) {
+      const at = `${path}.triggerTargets.${id}`;
+      const primary = portOf(graph, { at: root, item: id });
+      if (!primary || primary.spec.signal !== "event" || primary.spec.direction === "out" || !Array.isArray(ports) || !ports.length) {
+        issues.push(`${at}: expected internal event inlets for a public event inlet`); continue;
+      }
+      const seen = new Set([JSON.stringify([primary.target.at, primary.target.item])]);
+      ports.forEach((port: unknown, index: number) => {
+        const target = isObject(port) && typeof port.at === "string" && typeof port.item === "string" && has(graph.modules, port.at)
+          ? portOf(graph, { at: port.at, item: port.item }) : undefined;
+        const key = target && JSON.stringify([target.target.at, target.target.item]);
+        if (!target || !key || seen.has(key) || target.spec.signal !== "event" || target.spec.direction === "out") {
+          issues.push(`${at}[${index}]: expected another internal event inlet`);
+        }
+        if (key) seen.add(key);
+      });
     }
   }
   return issues;

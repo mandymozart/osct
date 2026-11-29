@@ -470,7 +470,8 @@
     if (typeof item === "string") {
       if (assigning) { assignFace(box,"sound:"+item); return; }
       const inlet = exposed?.port.item ?? item;
-      if (value === undefined) { void stage?.fireSound(at,inlet,!soundScene()); return; }
+      // A compound's public event inlet fires through the placement, so an instrument's trigger targets fire with it (#472).
+      if (value === undefined) { void (exposed && node.soundAddress ? stage?.fireSound(node.soundAddress,item,!soundScene()) : stage?.fireSound(at,inlet,!soundScene())); return; }
       if (node.soundAddress && graph.compounds?.[node.soundAddress]?.instrument?.controls[item]) {
         const bound = setInstrumentValue(graph, node.soundAddress, item, value);
         if (bound) logicEdit.setSound(soundScene(), bound);

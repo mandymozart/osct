@@ -211,6 +211,15 @@ final class Logic
                             if ($pin !== null && !self::presetRef($pin)) $fail("$at.presetChoices[$i]: expected a preset identity and version.");
                         }
                     }
+                    if (property_exists($instrument, 'triggerTargets')) {
+                        if (!$instrument->triggerTargets instanceof stdClass) $fail("$at.triggerTargets: expected event targets by public inlet.");
+                        foreach ($instrument->triggerTargets as $key => $ports) {
+                            if (!isset($group->interface->$key) || !is_array($ports) || !$ports) $fail("$at.triggerTargets.$key: expected internal event inlets for a public port.");
+                            foreach ($ports as $i => $target) {
+                                if (!$port($target)) $fail("$at.triggerTargets.{$key}[$i]: expected { at, item }.");
+                            }
+                        }
+                    }
                 }
             }
             foreach ($value->compounds as $id => $_) {

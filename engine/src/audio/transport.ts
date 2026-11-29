@@ -10,6 +10,8 @@ export interface SoundOccurrence {
 export interface PreparedSound {
   /** True while a delivered voice can still be stopped. */
   readonly active?: boolean;
+  /** A modulation source's control outlets as they will read at the occurrence frame (#472, e.g. an LFO after its reset). */
+  readonly projected?: Readonly<Record<string, number>>;
   cancel(effectiveFrame: number): void;
 }
 

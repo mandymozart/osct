@@ -665,6 +665,23 @@ final class Assets
                 $fail("$at.spec", 'expected numeric range and default');
             }
         }
+        // #472: further internal event inlets a public event inlet also fires (Sama: filter envelope, LFO reset)
+        if (property_exists($value, 'triggerTargets')) {
+            if (!$value->triggerTargets instanceof stdClass) $fail('triggerTargets', 'expected event targets by public inlet');
+            foreach ($value->triggerTargets as $id => $ports) {
+                $at = "triggerTargets.$id";
+                $primary = $resolve($groups->$root->interface->$id ?? null, $at);
+                if (!is_array($ports) || !$ports) $fail($at, 'expected internal event inlets');
+                $seen = [json_encode([$primary->at, $primary->item]) => true];
+                foreach ($ports as $index => $port) {
+                    if (!$port instanceof stdClass || !is_string($port->at ?? null) || !isset($graph->modules->{$port->at})) $fail("{$at}[$index]", 'expected an internal module port');
+                    $target = $resolve($port, "{$at}[$index]");
+                    $key = json_encode([$target->at, $target->item]);
+                    if (isset($seen[$key])) $fail("{$at}[$index]", 'repeated event inlet');
+                    $seen[$key] = true;
+                }
+            }
+        }
         return $value;
     }
 
