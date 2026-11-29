@@ -51,7 +51,8 @@ import { collectFeedbacks, createFeedback, disposePluginFeedbacks, type Feedback
 /**
  * three.js's types, under the plugin API's name (API 4.3, #378): `import type { Mesh, ShaderMaterial } from
  * "osct-plugin-api"` types what a plugin builds with `api.three` – no `InstanceType<typeof three.Mesh>`, no `any`.
- * Types only: the values are `api.three`'s (a plugin never imports three itself)
+ * Types only: the values are `api.three`'s (a plugin never imports three itself). A name the API exports itself wins
+ * over three's: `EventListener` is the bus's (`api.events.on`), three's own is not reachable under this name
  */
 export type * from "three";
 

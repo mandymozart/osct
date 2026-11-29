@@ -14,6 +14,13 @@ outcome in the line (or move it into a dated decision block).
   (`api.spread` → `api.scene`) is since the MAJOR that named it.
 - three's types are re-exported with `export type * from "three"` in `engine/src/scene/plugins.ts` (the content build
   maps `osct-plugin-api` there) and in the d.ts entry – types only; values stay `api.three`.
+- [ ] Held from the review (2026-11-29) until the next change that bumps the content schema anyway – they are in
+  `shared/types/plugins.ts`, and a wording fix alone would cost a schema version: `PLUGIN_API_HISTORY` 1.6 should say
+  that `api.feedback` / `api.shadertoy` are no registrations (no type, no spec), so nothing of them is recorded; 4.1 that
+  card looks are recorded as `registered.cardLooks`; 1.0 came with content schema **2.3** (`af331b92`), not 2.4. Then
+  `npm run plugin-api` in editor/ (the changes page).
+- Reviewed by the #378 reviewer session: passes. `registerPass` is rightly `@since 1.1` (it came in `e5b7c22c` without
+  a MINOR bump, never in 1.0). Open: the Code tab's hover with `@since` was not looked at in the running editor.
 - Nothing is deprecated yet: the "Deprecated" table and `PLUGIN_API_DEPRECATED` are empty, the test keeps them and the
   `@deprecated` tags in step from the first one on.
 
