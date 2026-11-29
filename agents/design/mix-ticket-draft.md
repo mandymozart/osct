@@ -21,9 +21,12 @@ Part of #373 T12. Depends on #434 (bus state, solo rule, peaks, Master). Design:
 - [ ] Logic's head has a *Mix* switch. On, a tray opens under the canvas; the choice is kept per person. *(M2)*
 - [ ] The tray shows one strip per `bus` module of the open level in canvas order, the scene's own bus last as *Scene*,
       Master at the right. Master stays at the right for 0, 1 and 12 buses; the strips scroll sideways. *(M8, M9)*
-- [ ] A strip shows the name, a stereo meter and the held peak in dBFS. Scale −48 to 0 dB, `20 log10`, silence reads
-      −∞, a lamp above the meter lights when the held peak reaches 0. A click on *peak* resets the held value only; the
+- [ ] A strip shows the name and a stereo meter on the deck's model: −48 to +3 dB, linear in dB (`20 log10`), measured
+      after the fader, silence at the floor. A peak line falls back in 0.25 s; *max* shows the highest level since it
+      was cleared, turns red once above 0 dBFS with a lamp above the meter, and a click clears it and nothing else; the
       help says so. Master's meters are L and R after the limiter, with the ceiling as a line.
+- [ ] The Mix shows the open Logic level; its head lists the levels above as tabs that move Logic there. Inside a
+      group the strips are the group's inner buses, its own bus last. *(M8)*
 - [ ] A bus that carries a spatial source (a source with a spatial route wired into it, directly or through a group)
       shows *3D* on its head, with the hint *Spatial sources are placed by the scene*. The source's card on the canvas
       shows the same marker. The Mix has no pan control. *(M10)*
@@ -38,10 +41,13 @@ Part of #373 T12. Depends on #434 (bus state, solo rule, peaks, Master). Design:
 ## Slice 2 · the strips edit the graph (about 1 h)
 
 - [ ] The fader writes the bus's `gain` through the same path as a knob on the card: heard at once, autosaved once.
-      0 dB is marked and is the top. *(M5)* The *gain* readout is a `ScrubNumber` in dB, separate from *peak*. Gain 0.5
-      reads −6.0 dB in the Mix, on the card and after reopening.
-- [ ] *Mute* and *Solo* are the editor's switch and write the bus's `mute` and `solo`. *(M4)* A strip that is not heard
-      dims, from the engine's `busEligible`; its fader and Mute keep their values.
+      The 0 dB line runs across meter and fader and the fader ends there. *(M5)* The *gain* readout is a `ScrubNumber`
+      in dB, separate from *max*; typing a dB value sets it, `-inf` is silence. Gain 0.5 reads −6.0 dB in the Mix, on the card and after reopening.
+- [ ] A bus whose `gain` has a wire keeps its fader: the cap is the authored value, a second cap follows the live
+      value (`stage.soundValue`), *now* reads it. *(M12)*
+- [ ] *Mute* and *Solo* are the editor's switch and write the bus's `mute` and `solo`. *(M4)* Solo follows M11: soloing a bus keeps
+      its send targets, the scene's bus and its feeders heard. A strip that is not heard dims, from the engine's
+      `busEligible`; its fader and Mute keep their values.
 - [ ] *out* lists Master, the scene's bus and every bus that would not close a loop. Choosing one replaces the bus's one
       plain `out` link.
 - [ ] *+ Bus* adds a `bus` to the open level, wired to the level's end, selected.
