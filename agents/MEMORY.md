@@ -8,7 +8,7 @@ outcome in the line (or move it into a dated decision block).
 
 - Tilman, 2026-11-29: "tween are good like that / tail behavior deliberate / no per preset lanes". A preset switch moves each continuous value to its target by a tween, as a modulation would. A ringing tail morphs into the new preset's settings on purpose.
 - This replaces the per-preset lane rule in the #373 amendment §2 (issuecomment-7240367427: "the old lane drains with its own settings"). Per-placement tails stay independent (verified on #433). No per-preset FX lanes are built.
-- The tween and blending work itself is proposal #473, not started ("we will not touch this now"). Until then a hard switch changes the tail at once (#433: Chime → Tick, tail RMS −62.7 → −75.9 dB); the combined review treats that as known, not as a finding against the amendment.
+- The tween and blending work itself is proposal #473, scheduled after the Tokyo release (Tilman, 2026-11-29: "after tokio"). Until then a hard switch changes the tail at once (#433: Chime → Tick, tail RMS −62.7 → −75.9 dB); the combined review treats that as known, not as a finding against the amendment.
 - Limits recorded in #473: continuous controls only, Hz in octaves (#472), delay-time tween bends ringing echoes, reverb size needs a crossfade of two convolvers.
 
 ## 2026-11-26 · Sound module interiors (#386)
