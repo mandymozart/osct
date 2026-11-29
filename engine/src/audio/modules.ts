@@ -6,6 +6,7 @@ import { createBusChannel } from "./bus-channel";
 import { acquireMasterOutput, type MasterLimiterFactory } from "./master-output";
 import { oscillator } from "./oscillator";
 import { envelope } from "./envelope";
+import { haptic } from "./haptic";
 
 export function lfoWave(shape: unknown, phase: number, random: number): number {
   const cycle = ((phase % 1) + 1) % 1;
@@ -218,4 +219,4 @@ const stick: Factory = ({ live }) => ({
 
 const bus = ({ context, settings, live }: Parameters<Factory>[0]) => createBusChannel(context, settings, live);
 
-export const builtins = { macro, stick, lfo, sampler, osc: oscillator, env: envelope, video, follower, vca, bus, master };
+export const builtins = { macro, stick, lfo, sampler, osc: oscillator, env: envelope, video, follower, vca, bus, master, haptic };

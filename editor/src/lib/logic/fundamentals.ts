@@ -20,7 +20,7 @@ export interface Fundamental {
 /** In the order an author builds a voice: sources, shapers, routing, then controls */
 const LABELS: ReadonlyArray<readonly [string, string]> = [
   ["osc", "Oscillator"], ["sampler", "Sampler"], ["env", "Envelope"], ["lfo", "LFO"], ["vca", "VCA"], ["bus", "Bus"],
-  ["follower", "Follower"], ["video", "Video sound"], ["macro", "Macro"], ["stick", "XY stick"],
+  ["follower", "Follower"], ["video", "Video sound"], ["haptic", "Haptic"], ["macro", "Macro"], ["stick", "XY stick"],
 ];
 
 const firstOutlet = (type: string): DeckSignal | undefined => {

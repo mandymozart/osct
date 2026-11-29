@@ -31,7 +31,7 @@ const entities: Record<string, EntityData> = { A: shared, B: poster(false), C: s
 
 type Wire = { source: SoundEvent; fire: () => void; to?: SoundPort; stop: () => void };
 
-function stage(options: { authored?: boolean; visit?: { current: unknown } } = {}) {
+function stage(options: { authored?: boolean; haptic?: boolean; visit?: { current: unknown } } = {}) {
   const wires: Wire[] = [];
   const graphs: Array<{ fire: ReturnType<typeof vi.fn>; experience: boolean; listen: (...args: unknown[]) => () => void }> = [];
   graph.mockImplementation((_data: SoundData, opts: { listen: (...args: unknown[]) => () => void; nodes?: unknown }) => {
@@ -46,8 +46,10 @@ function stage(options: { authored?: boolean; visit?: { current: unknown } } = {
     container: document.createElement("div"), asset: () => undefined, passesOf: () => [], soundEnabled: () => true,
     entityOf: target => entities[target.id], visit: options.visit && (() => options.visit!.current),
   });
-  const experience: SoundData = { modules: { cue: { module: "sampler", values: { sample: "x.wav" } } },
-    links: options.authored ? [{ from: { event: "ui.found" }, to: { at: "cue", item: "trigger" } }] : [] };
+  const experience: SoundData = { modules: { cue: { module: "sampler", values: { sample: "x.wav" } },
+    ...options.haptic && { buzz: { module: "haptic", values: { pattern: "12,35,24" } } } },
+    links: [...options.authored ? [{ from: { event: "ui.found" }, to: { at: "cue", item: "trigger" } }] : [],
+      ...options.haptic ? [{ from: { event: "ui.tap" }, to: { at: "buzz", item: "trigger" } }] : []] };
   const scene: SoundData = { modules: {}, links: [{ from: { event: "targetFound" }, to: { at: "A/0", item: "trigger" } }] };
   sound.syncSound("s", scene, experience);
   /** Subscribe a compiled wire the way applySound does */
@@ -126,6 +128,18 @@ describe("the stage's feedback branch (#439)", () => {
     await bare.sound.unlockSound();
     expect(bare.sound.feedback.route("found", "B")).toBeNull();
     expect(bare.sound.feedback.route("found", "A")).toBe("placed");
+  });
+
+  it("never subscribes a ui.* haptic wire in the audio graph, and a haptic-only cue keeps its default sound (#443)", async () => {
+    const { sound, subscribe } = stage({ haptic: true });
+    await sound.unlockSound();
+    const buzz = subscribe(true, { event: "ui.tap" }, { at: "buzz", item: "trigger" });
+    expect(sound.feedback.route("tap", "")).toBeNull();
+    expect(buzz).not.toHaveBeenCalled();
+    // A remount (another unlock and graph) subscribes nothing either
+    sound.syncSound("s", undefined, undefined);
+    await sound.unlockSound();
+    expect(sound.feedback.route("tap", "")).toBeNull();
   });
 
   it("binds the router while the stage listens and releases it after", async () => {

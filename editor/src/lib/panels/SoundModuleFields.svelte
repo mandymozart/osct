@@ -16,6 +16,7 @@
   import Segmented from "#lib/components/Segmented.svelte";
   import Knob from "#lib/components/faces/Knob.svelte";
   import Toggle from "#lib/components/Toggle.svelte";
+  import { vibrationPattern } from "@shared/types/vibration-pattern";
 
   let { module, exposed, controls, face, read, at, sound, nodeSources = {}, cardColours = {}, stickDisabled = false, videos = [], onvideo, onchange, ontrigger, onlinks, onpickfile, onsrc }: {
     module: SoundModuleData;
@@ -110,6 +111,15 @@
     ...(registered?.src === "audio" && { src: { kind: "audio" as const, label: "Sample" } }),
     ...registered?.fields,
   }));
+  // A haptic's pattern (#443): saved only when the whole text is valid; empty = omitted (10 ms). Editing never vibrates.
+  let patternDraft = $state<{ key: string; text: string }>();
+  const draftKey = (key: string) => `${at ?? ""}:${key}`;
+  const patternInvalid = (key: string) => patternDraft?.key === draftKey(key) && !!patternDraft.text && !vibrationPattern({ pattern: patternDraft.text });
+  const commitPattern = (key: string, text: string) => {
+    patternDraft = { key: draftKey(key), text };
+    if (!text) set(key, null);
+    else if (vibrationPattern({ pattern: text })) set(key, text);
+  };
   const chooseFile = (key: string, url: string) => key === "src" && registered?.src ? onsrc?.(url) : set(key, url);
 </script>
 
@@ -148,6 +158,14 @@
       <Segmented options={field.options} value={String(value ?? field.options[0])} onchange={v => set(key, v)} />
     {:else if field.kind === "number"}
       <Knob label={field.label} showLabel={false} value={typeof value === "number" ? value : field.default} min={field.min} max={field.max} reset={field.default} onchange={v => set(key, v)} />
+    {:else if field.kind === "vibrationPattern"}
+      {@const current = patternDraft?.key === draftKey(key) ? patternDraft.text : typeof value === "string" ? value : ""}
+      <div class="pattern">
+        <input class="field" aria-label={field.label} placeholder="10" inputmode="numeric" spellcheck="false" value={current}
+          aria-invalid={patternInvalid(key)} title="Milliseconds on, off, on … – up to 15, an odd count, each 1–500, together at most 2000"
+          oninput={event => commitPattern(key, event.currentTarget.value)} />
+        {#if patternInvalid(key)}<small role="status">Not saved: 1–15 numbers (odd count), each 1–500 ms, together ≤ 2000 ms, separated by commas</small>{/if}
+      </div>
     {:else if field.kind === "toggle"}
       <Toggle label={field.label} on={value === true} onchange={v => set(key, v)} />
     {/if}
@@ -241,4 +259,6 @@
   .socket i.filled { background:var(--cable); box-shadow:inset 0 0 0 1.5px var(--surface); }
   .sound-row:has(.socket) { grid-template-columns:5rem minmax(0,1fr) auto; }
   select { width: 100%; }
+  .pattern { display: flex; flex-direction: column; gap: .15rem; min-width: 0; }
+  .pattern small { color: var(--danger, var(--muted)); font-size: .7rem; }
 </style>

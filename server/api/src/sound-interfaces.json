@@ -438,5 +438,19 @@
         "unit": "dB"
       }
     }
+  },
+  "haptic": {
+    "fields": {
+      "pattern": {
+        "kind": "vibrationPattern",
+        "label": "Pattern"
+      }
+    },
+    "description": "Vibrates the device on each trigger",
+    "interface": {
+      "trigger": {
+        "signal": "event"
+      }
+    }
   }
 }

@@ -116,6 +116,11 @@ The engine's audio code is split so a reader that needs no sound downloads none 
 | `audio/plugin-sound-registry.ts` | with the plugin loader | always: a plugin registers its sound modules at once; a graph that places them is built once the chunk is there. A plugin that only declares `soundModules` does not load the engine |
 | the worklets (`modulation.worklet`, the limiter's source) | added on the scene's audio unlock | only by a lease that carries the engine (`acquireAudio(soundGraphEngine)`); the UI cues' lease only resumes |
 
+Haptics (#443): an experience graph whose only modules are `haptic` placements wired from unqualified `ui.*` cues does not
+load the engine – FeedbackService reads those routes from the document (`authoredHaptic`) and vibrates with Sounds off and
+without the chunk. A haptic reached by anything else (a sampler's event, an LFO, a qualified cue) or placed in a scene
+graph needs the running graph and loads it; its vibration reaches FeedbackService through the haptic sink.
+
 Without the engine `ArScene` runs a `SilentSceneSound` (`scene/scene-sound-api.ts`): nothing listens or sounds, no feedback
 owner is bound (the UI cues play their defaults), and `inspect()` offers no sound handles. Frame-exact scheduling (#450) is
 untouched: the engine is the same code, only loaded later.
@@ -153,6 +158,42 @@ content the stage skips that wire's delivery for the marked target only – othe
 
 Still open (#428): the headless experience graph before the camera starts, so `ui.*` and the default cue sound through the
 graph from the first trusted tap.
+
+### The haptic module (#443)
+
+`haptic` is built in (schema 7.0): one event inlet, `trigger`, and no output – it vibrates the device and never sounds.
+Its one field, `pattern` (*Pattern* in the Inspector), is the vibration as canonical text: milliseconds on, off, on …,
+separated by single commas – `"12,35,24"` is 12 ms on, 35 ms off, 24 ms on.
+
+- **Limits.** 1–15 numbers, an odd count (it starts and ends on), each a whole number from 1 to 500 without leading zeros,
+  together at most 2000 ms. No spaces (also no trailing newline), signs, decimals or other digits. Only an **omitted**
+  `pattern` means the default, 10 ms; an empty, `null`, numeric or otherwise invalid value is refused – never quietly
+  replaced. The grammar is one parser in TypeScript (`shared/types/vibration-pattern.ts`) and one in PHP
+  (`server/api/src/Haptics.php`), both held to the shared vectors in `fixtures/haptics/pattern-vectors.json`: the
+  content guard, the editor's field (it saves only a valid text; an empty one removes the value), the API's sound writes
+  (`SoundAuthoring`) and publish (`invalid-haptic`) refuse what the reader would not play.
+- **Replacing a cue's vibration.** A wire from an unqualified `ui.tick`, `ui.tap`, `ui.found` or `ui.unlock` into a
+  haptic's `trigger` (also through a placement's aliased inlet) replaces that cue's stock vibration (tick 8, tap 10,
+  found 18, unlock 22-70-22-70-45 ms). It is compiled once from the loaded experience's data, not from the running audio
+  graph, so it works with the Sounds switch off and before any AudioContext exists. The feedback service keeps the
+  admission – the found cooldown per target, the vibration switch – and plays the authored pattern **instead of** the
+  stock one, inline on the click's own stack before the click's handlers run. The cue's sound is independent: with only a
+  haptic wired, the default WAV (or the target's find cue) still sounds. One haptic wire per cue: two, after aliases, are
+  refused at write and publish; a reader given such content (or an invalid pattern) vibrates nothing for that cue – it
+  never falls back to the stock pulse. The audio graph never subscribes these wires, so an unlock or a scan remount
+  cannot fire them a second time.
+- **Gestures.** Before the page's first trusted gesture an authored haptic is dropped, never queued. Where
+  `navigator.vibrate` is missing (iOS), the hidden-switch tick is used once, and only inside the trusted click being
+  handled – a deferred, synthetic or found callback cannot borrow it. A declined (`false`) or throwing native request ends
+  the request; nothing retries it. With the Sounds switch off, a tap creates no AudioContext.
+- **Other sources.** A haptic wired from any other event (a target's found, a sequencer) plays from the running sound
+  graph: its trigger hands the pattern, parsed when the graph was built, to the same feedback service (vibration switch
+  and first gesture apply; no switch fallback). The editor binds no haptic sink: an author's edits and *Fire* never vibrate
+  the device.
+
+Still open with #428: the cold reader that builds the experience's audio graph before the camera starts (haptics on
+other sources need the sound graph, so they are silent with the Sounds switch off), and the stock-vs-authored proof in a
+real browser beyond the headless check. Physical Android and iOS sign-off is #387.
 
 ## Sample waveform face
 

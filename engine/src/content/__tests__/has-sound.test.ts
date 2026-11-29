@@ -20,3 +20,14 @@ it("is true for a graph module in the experience or a scene, a sound component, 
   expect(contentHasSound({ ...base, entities: { lib: { type: "group", components: [{ type: "sound" }] } },
     scenes: [{ id: "a", targets: [{ id: "t", entity: { ref: "lib" } }] }] })).toBe(true);
 });
+
+it("haptics (#443): ui.* haptics of the experience graph need no engine; other sources and scene graphs do", () => {
+  const haptic = { module: "haptic", values: { pattern: "12,35,24" } };
+  const ui = { modules: { buzz: haptic }, links: [{ from: { event: "ui.tap" }, to: { at: "buzz", item: "trigger" } }] };
+  expect(contentHasSound({ ...base, experience: { logic: { sound: ui } } })).toBe(false);
+  expect(contentHasSound({ ...base, experience: { logic: { sound: { modules: { buzz: haptic }, links: [] } } } })).toBe(false);
+  expect(contentHasSound({ ...base, experience: { logic: { sound: { ...ui, links: [{ from: { event: "ui.tap", at: "x" }, to: { at: "buzz", item: "trigger" } }] } } } })).toBe(true);
+  expect(contentHasSound({ ...base, experience: { logic: { sound: { modules: { buzz: haptic, lfo: { module: "lfo" } },
+    links: [{ from: { at: "lfo", item: "out" }, to: { at: "buzz", item: "trigger" } }] } } } })).toBe(true);
+  expect(contentHasSound({ ...base, scenes: [{ id: "a", logic: { sound: ui } }] })).toBe(true);
+});
