@@ -151,8 +151,9 @@ export type AssetType = (typeof ASSET_TYPES)[number];
  * 6.18 (#435, reserved with #387): a `bus` module's stable `id`, the address its Mix strip and the host's bus identities use.
  *
  * **7.0** (#435 – Tilman, 2026-11-29: "major bump please. of course."): a `bus` module's `mute` and `solo` values
- * (toggles), the Mix's M and S buttons; its `pan` (a control inlet, −1 … 1, default 0 – the Mix's balance bar) and its
- * `strip` (1–6, one of the SCUTOONS deck's six strip colours) – both folded into 7.0 before it was released (slice 3). Planned as 6.19, but a 6.18 reader's guard refuses them as unknown settings (it has no
+ * (toggles), the Mix's M and S buttons; and its `pan` (a control inlet, −1 … 1, default 0 – the Mix's balance bar), folded
+ * into 7.0 before it was released (slice 3; slice 3's `strip` colour was dropped again in slice 4 – a strip takes its card's
+ * colour). Planned as 6.19, but a 6.18 reader's guard refuses them as unknown settings (it has no
  * skip for a sound module's values), so a MAJOR (RULES #10): a 6.x app refuses 7.0 at startup. Nothing was renamed or
  * removed – the change only adds optional values; #458's Spatial Source, a group's `spatialAudio` with `widthMetres`
  * (reserved as 6.11), was folded in before release as well, and so was #446's Output: the `master` module's `ceiling`
@@ -162,7 +163,7 @@ export type AssetType = (typeof ASSET_TYPES)[number];
 export const CONTENT_SCHEMA_VERSION = "7.0";
 /**
  * The oldest content schema MAJOR this contract reads – 6: no 5.x content is read (6.0 renamed a spec's `uses.hears` to
- * `uses.listens`). 7.0 only added a bus's optional `mute`, `solo`, `pan` and `strip`, a group's optional `spatialAudio` and Master's `ceiling`,
+ * `uses.listens`). 7.0 only added a bus's optional `mute`, `solo` and `pan`, a group's optional `spatialAudio` and Master's `ceiling`,
  * so 6.x content is read unchanged.
  */
 export const OLDEST_READABLE_SCHEMA_MAJOR = 6;
