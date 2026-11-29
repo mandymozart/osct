@@ -144,6 +144,11 @@ final class SoundAuthoring
                 // A numeric field (#441: a convolver's IR length, a reverb's size) within its declared range
                 if (($field->kind ?? '') === 'number' && (is_int($value) || is_float($value)) && $value >= ($field->min ?? INF) && $value <= ($field->max ?? -INF)) continue;
                 if (($field->kind ?? '') === 'choice' && in_array($value, $field->options ?? [], true)) continue;
+                // A haptic's vibration pattern (#443): the whole-string grammar of shared/types/vibration-pattern.ts
+                if (($field->kind ?? '') === 'vibrationPattern') {
+                    if (Haptics::validPattern($value)) continue;
+                    self::invalid("$path.values.$key", 'Invalid vibration pattern.');
+                }
                 if (($item->signal ?? '') !== 'control' || ($item->direction ?? 'in') !== 'in' || !(is_int($value) || is_float($value))
                     || $value < ($item->min ?? -INF) || $value > ($item->max ?? INF)) self::invalid("$path.values.$key", 'Unknown setting or value outside its saved Interface.');
             }
@@ -168,5 +173,6 @@ final class SoundAuthoring
             if (($target->accepts ?? '') === 'one' && isset($used[$destinationKey])) self::invalid("$path.to", "Module $destination->at inlet $destination->item accepts only one cable.");
             $used[$destinationKey] = true;
         }
+        foreach (Haptics::ambiguous($sound) as $source) self::invalid('logic.sound.links', "$source has more than one haptic wire – one replaces the cue's vibration.");
     }
 }

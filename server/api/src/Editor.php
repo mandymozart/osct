@@ -18,7 +18,7 @@ final class Editor
     /** The built-in component types (shared/types/components.ts `COMPONENTS`) – every other type is a plugin's */
     public const COMPONENT_TYPES = ['sound', 'animation', 'reveal', 'found', 'lost', 'behaviour'];
     /** shared/types/sound.ts SOUND_MODULES; checked by the PHP contract test. */
-    public const SOUND_MODULE_TYPES = ['macro', 'stick', 'lfo', 'sampler', 'osc', 'env', 'video', 'follower', 'vca', 'bus', 'master'];
+    public const SOUND_MODULE_TYPES = ['macro', 'stick', 'lfo', 'sampler', 'osc', 'env', 'video', 'follower', 'vca', 'bus', 'master', 'haptic'];
     /** A plugin's node type (shared/types/node-types.ts `NODE_TYPE_PATTERN`): camelCase letters and digits, at most 32 (entities.type) */
     public const PLUGIN_NODE_TYPE = '[a-z][a-zA-Z0-9]{0,31}';
     /** A plugin's material type (shared/types/materials.ts `MATERIAL_TYPE_PATTERN`): camelCase letters and digits, at most 40 */

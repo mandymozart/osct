@@ -865,7 +865,7 @@
   const soundTypes = $derived.by(() => {
     void soundPlugins.version;
     return [
-    ["macro", "Macro"], ["stick", "XY stick"], ["video", "Video sound"], ["follower", "Follower"], ["vca", "VCA"], ["osc", "Oscillator"], ["env", "Envelope"],
+    ["macro", "Macro"], ["stick", "XY stick"], ["video", "Video sound"], ["follower", "Follower"], ["vca", "VCA"], ["osc", "Oscillator"], ["env", "Envelope"], ["haptic", "Haptic"],
       ...Array.from(pluginSoundSpecs, ([type, spec]) => [type, spec.label ?? type]),
     ];
   });

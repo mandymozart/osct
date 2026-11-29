@@ -1,5 +1,6 @@
 import type { EntityData } from "../types/index";
 import { findCueLeaf } from "@shared/types/find-cue";
+import { hapticRoutes, type HapticRoute, type HapticRoutes, type SoundData } from "@shared/types/sound";
 
 /**
  * The sound branch of an admitted reader feedback occurrence (#439, with #428's authored-route part).
@@ -42,6 +43,35 @@ export function routeFeedback(cue: FeedbackCue, key = ""): FeedbackBranch | null
     console.warn("[feedback]", error);
     return null;
   }
+}
+
+/**
+ * The haptic branch of an admitted occurrence (#443): the experience graph's authored haptic for the cue, compiled from the
+ * graph's data once per document – no AudioContext, no unlock, sound on or off. FeedbackService asks before its stock
+ * vibration: a route replaces it (an invalid pattern, or two haptic wires for one cue, vibrates nothing – never the stock
+ * pulse); undefined = no authored haptic, the stock pattern plays. The audio graph never subscribes these wires again.
+ */
+const compiledHaptics = new WeakMap<SoundData, HapticRoutes>();
+const reportedHaptics = new WeakSet<SoundData>();
+export function authoredHaptic(cue: FeedbackCue, sound: SoundData | undefined): HapticRoute | undefined {
+  if (!sound) return;
+  let compiled = compiledHaptics.get(sound);
+  if (!compiled) {
+    compiled = hapticRoutes(sound);
+    compiledHaptics.set(sound, compiled);
+  }
+  const source = `ui.${cue}`;
+  if (compiled.ambiguous.has(source)) {
+    if (!reportedHaptics.has(sound)) console.warn(`[feedback] ${[...compiled.ambiguous].join(", ")}: more than one haptic wire – none vibrates`);
+    reportedHaptics.add(sound);
+    return { at: "", pattern: null };
+  }
+  const route = compiled.routes.get(source);
+  if (route && !route.pattern && !reportedHaptics.has(sound)) {
+    reportedHaptics.add(sound);
+    console.warn(`[feedback] ${source} → ${route.at}: invalid vibration pattern – it does not vibrate`);
+  }
+  return route;
 }
 
 /** One graph a branch delivers into */

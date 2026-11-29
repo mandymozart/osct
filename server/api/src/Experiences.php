@@ -1409,6 +1409,7 @@ final class Experiences
         if ($missing) throw new ApiError(409, 'unknown-sound-modules', 'No compiled plugin records the sound Interface for: ' . implode(', ', $missing) . '. Run the provider in the editor and include it in the publish.', ['soundModules' => $missing]);
         self::validateFollowerBindings($version['configuration']);
         self::validateFindCues($version['configuration']);
+        Haptics::validate($version['configuration']);
         $version = ContentVersion::withImpulseDeliveries($experienceId, $version);
         return PublishJob::start($experienceId, $env, $userId, $note, $version, $injected,
             $snapshot['managed'] ? $snapshot['receipt'] : null);

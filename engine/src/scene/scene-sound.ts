@@ -19,7 +19,7 @@ import { CLAW_DISTANCE_MODEL, createClawSpatialAudio, type ClawOutputMode, type 
 import { selectedVideoAsset } from "../audio/playback-binding";
 import { soundHoses } from "./sound-hoses";
 import { hitSoundPore, soundDriveClips, soundNodes, spatialSourceOf, type SoundNode } from "./sound-nodes";
-import { soundBusIdentities, soundModuleSpec, type SoundData, type SoundModuleData, type SoundEvent } from "@shared/types/sound";
+import { hapticDestination, soundBusIdentities, soundModuleSpec, type SoundData, type SoundModuleData, type SoundEvent } from "@shared/types/sound";
 import { createSoundGesture } from "./sound-gesture";
 import { selectSoundPreset } from "@shared/types/resolve-sound-preset";
 import type { SoundPresetRef } from "@shared/types/sound-presets";
@@ -173,7 +173,9 @@ export class SceneSound {
     found: target => this.host.found.has(target),
     sceneGraph: () => this.sceneSound,
     experienceGraph: () => this.experienceSound,
-    authored: source => !!this.experienceSoundData?.links.some(link => "event" in link.from && !link.from.at && link.from.event === source),
+    // A sound branch only: a `ui.<cue>` wire into a haptic is the reader's FeedbackService's own (#443), not a sound
+    authored: source => !!this.experienceSoundData?.links.some(link => "event" in link.from && !link.from.at && link.from.event === source
+      && !hapticDestination(this.experienceSoundData!, link.to)),
     unlock: () => this.unlockSound(),
     report: message => this.reportSound(message),
   });
@@ -374,6 +376,8 @@ export class SceneSound {
           this.reportSound(`${source.at ? source.at + " " : ""}${source.event}: a feedback cue is an unqualified source of the experience's sound`);
           return () => {};
         }
+        // Its haptic wire was compiled by the reader before the unlock (FeedbackService, #443): the graph never fires it again
+        if (to && this.experienceSoundData && hapticDestination(this.experienceSoundData, to)) return () => {};
         return this.feedback.subscribe(source.event, fire);
       }
       const core: Record<string, string> = { tap: "targetTapped", found: "targetFound", lost: "targetLost" };

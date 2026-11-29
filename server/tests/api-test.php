@@ -1440,6 +1440,40 @@ try {
         check($status === 200 && $connected['sound'] === $wired && (int)$audit()['changes_count'] === (int)$auditBefore['changes_count'] + 1, "$scope target and compound wires saved with one change");
         [, $readBack] = call($api, 'GET', $readPath, null, $editor);
         check($readBack === $connected, "$scope canonical saved graph reopens");
+        if ($scope === 'experience') {
+            // A haptic on the reserved ui.tap source (#443): the pattern's whole-string grammar on the direct API write path
+            require_once "$root/api/src/Http.php";
+            require_once "$root/api/src/Haptics.php";
+            $haptic = $wired;
+            $haptic['modules']['buzz'] = ['module' => 'haptic', 'values' => ['pattern' => '12,35,24']];
+            $haptic['modules']['buzz0'] = ['module' => 'haptic'];
+            $haptic['links'][] = ['from' => ['event' => 'ui.tap'], 'to' => ['at' => 'buzz', 'item' => 'trigger']];
+            [$status, $buzzed] = $put($connected['revision'], $haptic);
+            [, $reopened] = call($api, 'GET', $readPath, null, $editor);
+            check($status === 200 && ($reopened['sound']['modules']['buzz']['values'] ?? null) === ['pattern' => '12,35,24']
+                && !array_key_exists('values', $reopened['sound']['modules']['buzz0']), 'haptic: an explicit pattern and an omitted one reopen as saved');
+            $vectors = json_decode((string) file_get_contents("$root/../fixtures/haptics/pattern-vectors.json"));
+            $agree = true;
+            foreach ($vectors as [$values, $expected]) {
+                $agree = $agree && (Haptics::validPattern($values->pattern ?? null) || !property_exists($values, 'pattern')) === ($expected !== null);
+                if ($expected !== null || !property_exists($values, 'pattern')) continue;
+                $bad = $haptic;
+                $bad['modules']['buzz']['values'] = $values;
+                [$badStatus, $failure] = $put($buzzed['revision'], $bad);
+                $agree = $agree && $badStatus === 400 && str_contains($failure['error']['message'] ?? '', 'modules.buzz.values.pattern');
+            }
+            check($agree, 'haptic: the shared pattern vectors – each invalid one refused on write, the same verdicts as the TypeScript parser');
+            $twice = $haptic;
+            $twice['links'][] = ['from' => ['event' => 'ui.tap'], 'to' => ['at' => 'buzz0', 'item' => 'trigger']];
+            [$twiceStatus, $failure] = $put($buzzed['revision'], $twice);
+            check($twiceStatus === 400 && str_contains($failure['error']['message'] ?? '', 'ui.tap has more than one haptic wire'), 'haptic: two haptic wires for one ui cue refused');
+            $book = (object) ['experience' => json_decode((string) json_encode(['logic' => ['sound' => $twice]])), 'scenes' => []];
+            $publishError = null;
+            try { Haptics::validate($book); } catch (ApiError $error) { $publishError = $error; }
+            check($publishError?->errorCode === 'invalid-haptic', 'haptic: publish refuses two haptic wires for one cue');
+            [$status] = $put($buzzed['revision'], $wired);
+            check($status === 200, 'haptic: the graph goes back to its wired state');
+        }
         $current = $audit();
         foreach (['unknown' => 'unknown', 'direction' => 'trigger'] as $case => $badPort) {
             $bad = $wired;

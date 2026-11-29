@@ -197,6 +197,45 @@ export interface SoundData {
   presets?: SoundPresetDocument[];
 }
 
+/** The four reader feedback cues; `ui.<cue>` is the experience graph's unqualified source for each (#428, #439) */
+export const FEEDBACK_CUES = ["tick", "tap", "found", "unlock"] as const;
+/** One authored haptic replacement of a cue: the haptic placement and its parsed pattern (null = invalid, never vibrates) */
+export interface HapticRoute { at: string; pattern: number[] | null }
+export interface HapticRoutes {
+  /** By reserved source (`ui.tap` …): the single authored haptic that replaces the cue's stock vibration */
+  routes: Map<string, HapticRoute>;
+  /** Sources with two or more haptic wires (after compound aliases): refused on write and publish, silent on a reader */
+  ambiguous: Set<string>;
+}
+
+/** Whether a link's resolved destination is a haptic placement's trigger (the reader's FeedbackService owns it, not audio) */
+export function hapticDestination(sound: Pick<SoundData, "modules" | "compounds">, to: SoundPort): string | undefined {
+  const port = resolveSoundPort(to, sound.compounds);
+  const module = port && Object.prototype.hasOwnProperty.call(sound.modules, port.at) ? sound.modules[port.at] : undefined;
+  return module?.module === "haptic" && port!.item === "trigger" ? port!.at : undefined;
+}
+
+/**
+ * The graph's authored haptic replacements of the reserved `ui.*` cues (#443), compiled once from its data: each
+ * unqualified `ui.<cue>` wire into a haptic placement's trigger. The pattern is parsed here, at load – never at dispatch.
+ */
+export function hapticRoutes(sound: SoundData | undefined): HapticRoutes {
+  const routes = new Map<string, HapticRoute>(), ambiguous = new Set<string>();
+  if (!sound || !isObject(sound.modules) || !Array.isArray(sound.links)) return { routes, ambiguous };
+  for (const link of sound.links) {
+    if (!isObject(link) || !isObject(link.from) || !("event" in link.from) || link.from.at !== undefined) continue;
+    const source = link.from.event;
+    if (typeof source !== "string" || !FEEDBACK_CUES.some(cue => source === `ui.${cue}`) || !isObject(link.to) || !text(link.to.at) || !text(link.to.item)) continue;
+    const at = hapticDestination(sound, { at: link.to.at, item: link.to.item });
+    if (at === undefined) continue;
+    if (routes.has(source)) ambiguous.add(source);
+    const values = sound.modules[at].values;
+    routes.set(source, { at, pattern: vibrationPattern(isObject(values) ? values : {}) });
+  }
+  for (const source of ambiguous) routes.delete(source);
+  return { routes, ambiguous };
+}
+
 const control = (min: number, max: number, fallback: number, unit?: string): InterfaceItem =>
   ({ signal: "control", min, max, default: fallback, unit });
 const event: InterfaceItem = { signal: "event" };
@@ -248,6 +287,12 @@ export const SOUND_MODULES: Readonly<Record<string, SoundModuleSpec>> = {
   // a bus still routes to `master.in`, so nothing about them is stored here.
   master: { description: "Experience output with limiting", interface: {
     in: input, gain: control(0, 1, 1), ceiling: control(-24, 0, -1, "dB"),
+  } },
+  // The haptic (schema 7.0, #443): vibrates the device once per trigger, never sounds. `pattern` is canonical comma-separated
+  // milliseconds, on/off/on … (`shared/types/vibration-pattern.ts`); omitted = "10". A wire from an unqualified `ui.<cue>`
+  // source is the reader's FeedbackService's own (`hapticRoutes`): it replaces that cue's stock vibration, with sound off too.
+  haptic: { fields: { pattern: { kind: "vibrationPattern", label: "Pattern" } }, description: "Vibrates the device on each trigger", interface: {
+    trigger: event,
   } },
 };
 
@@ -644,5 +689,11 @@ export function soundProblems(value: unknown, at: string, nodes?: SoundNodes): s
       incoming.add(key);
     }
   });
+  // One authored haptic per feedback cue (#443): two wires (or two placements) for one `ui.<cue>` are ambiguous
+  if (isObject(value.modules)) {
+    for (const source of hapticRoutes({ modules: value.modules as SoundData["modules"], links: value.links as SoundLink[], compounds }).ambiguous) {
+      problems.push(`${at}.links: ${source} has more than one haptic wire – one replaces the cue's vibration`);
+    }
+  }
   return problems;
 }

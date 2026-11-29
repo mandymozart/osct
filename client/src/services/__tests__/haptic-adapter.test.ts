@@ -8,16 +8,20 @@ const spec: SoundModuleSpec = {description:"Vibration", fields:{pattern:{kind:"v
   interface:{trigger:{signal:"event"}}};
 
 it("uses the same pattern grammar for parsed placements and registered field validation", () => {
-  expect(soundSpecProblems("haptic",spec)).toEqual([]);
-  expect(soundSpecProblems("haptic",{...spec,fields:{pattern:{...spec.fields!.pattern,default:"10"}}})).not.toEqual([]);
-  pluginSoundSpecs.set("haptic",spec);
+  // `haptic` is the built-in module (SOUND_MODULES); a plugin may declare the same field descriptor under its own type
+  expect(soundSpecProblems("haptic",spec)).not.toEqual([]);
+  expect(soundSpecProblems("buzz",spec)).toEqual([]);
+  expect(soundSpecProblems("buzz",{...spec,fields:{pattern:{...spec.fields!.pattern,default:"10"}}})).not.toEqual([]);
+  expect(soundSpecProblems("buzz",{...spec,fields:{rhythm:{kind:"vibrationPattern",label:"Rhythm"}}})).not.toEqual([]);
+  pluginSoundSpecs.set("buzz",spec);
   try {
     for (const [values, expected] of vectors as [Record<string,unknown>,number[] | null][]) {
       expect(vibrationPattern(values)).toEqual(expected);
       expect(soundModuleProblems({module:"haptic",values},"place").length===0).toBe(expected!==null);
+      expect(soundModuleProblems({module:"buzz",values},"place").length===0).toBe(expected!==null);
     }
     expect(vibrationPattern({pattern:undefined})).toBeNull();
-  } finally { pluginSoundSpecs.delete("haptic"); }
+  } finally { pluginSoundSpecs.delete("buzz"); }
 });
 
 it("delivers the exact sequence inline once, including native decline or exception", () => {

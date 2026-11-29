@@ -1,6 +1,8 @@
 import { actuateHaptic, dispatchAuthoredHaptic } from "./haptic-adapter";
 import { acquireAudio, type AudioLease } from "@engine/audio/context";
-import { routeFeedback } from "@engine/scene/feedback-route";
+import { authoredHaptic, routeFeedback } from "@engine/scene/feedback-route";
+import { bindHapticSink } from "@engine/audio/haptic";
+import { getExperience } from "@engine/content/game-config";
 import { isObject } from "@shared/guards/game-config";
 
 /**
@@ -11,6 +13,10 @@ import { isObject } from "@shared/guards/game-config";
  *   Browsers only allow audio after the first user gesture; events before that stay silent.
  * - Haptics: `navigator.vibrate` (Android). iOS has no vibration API; on iOS 18+ toggling a native
  *   `<input type="checkbox" switch>` produces a light tick, but only right after a tap (not while scrolling).
+ * - Authored haptics (#443): before the stock vibration, the experience graph's haptic wired from `ui.<event>` replaces it
+ *   (compiled from the loaded experience's data – sound off, before any AudioContext). It plays inline on the event's stack,
+ *   only after the first trusted gesture; the iOS switch fallback only inside that trusted click. An invalid pattern
+ *   vibrates nothing. A haptic in a running sound graph (other sources) reaches `authoredHaptic` through the haptic sink.
  * - Settings (Info page): sound and vibration on/off, stored per device in localStorage.
  * - Which sound (#439): after the cooldown and the haptic, the open stage's sound chooses once
  *   (`engine/src/scene/feedback-route.ts`) – a known target's own find cue (`replaces: "found"`), the experience's authored
@@ -67,6 +73,8 @@ export class FeedbackService {
   private lastPlayed = new Map<string, number>();
   private switchLabel: HTMLLabelElement | null = null;
   private listening = false;
+  /** A trusted pointerdown or click happened (where `navigator.userActivation` is missing) */
+  private activatedByGesture = false;
 
   /**
    * Starts listening: unlocks audio on the first pointer-down and plays `tap` on every button, link or
@@ -77,6 +85,14 @@ export class FeedbackService {
     this.listening = true;
     document.addEventListener("pointerdown", this.unlockAudio, { capture: true, passive: true });
     document.addEventListener("click", this.handleClick, { capture: true });
+    bindHapticSink(pattern => this.authoredHaptic(pattern, this.activated()));
+  }
+
+  /** Whether the page has had its first trusted gesture: before it, authored haptics are dropped (never queued) */
+  activated(): boolean {
+    const activation = typeof navigator !== "undefined"
+      ? (navigator as Navigator & { userActivation?: { hasBeenActive: boolean } }).userActivation : undefined;
+    return this.activatedByGesture || !!activation?.hasBeenActive;
   }
 
   getSettings(): FeedbackSettings {
@@ -92,8 +108,11 @@ export class FeedbackService {
     }
   }
 
-  /** Plays an event; `key` scopes the cooldown (e.g. per AR target) */
-  play(event: FeedbackEvent, key = ""): void {
+  /**
+   * Plays an event; `key` scopes the cooldown (e.g. per AR target). `origin` is the trusted click being handled, if any:
+   * only it may borrow the iOS switch fallback for an authored haptic.
+   */
+  play(event: FeedbackEvent, key = "", origin?: Event): void {
     const cooldown = COOLDOWN_MS[event];
     if (cooldown) {
       const id = `${event}:${key}`;
@@ -101,7 +120,12 @@ export class FeedbackService {
       if (now - (this.lastPlayed.get(id) ?? -Infinity) < cooldown) return;
       this.lastPlayed.set(id, now);
     }
-    if (this.settings.haptics) this.vibrate(event);
+    if (this.settings.haptics) {
+      // One haptic per admitted occurrence: the experience's authored `ui.<event>` haptic, else the stock pattern (#443)
+      const authored = authoredHaptic(event, getExperience()?.logic?.sound);
+      if (authored) this.authoredHaptic(authored.pattern, this.activated(), origin);
+      else this.vibrate(event);
+    }
     // One sound branch per admitted occurrence (#439): the open stage's placed find cue or authored `ui.*` wire, else the WAV
     if (this.settings.sound && !routeFeedback(event, key)) void this.playSound(event);
   }
@@ -155,7 +179,10 @@ export class FeedbackService {
     this.switchLabel.click();
   }
 
-  private unlockAudio = (): void => {
+  private unlockAudio = (event?: Event): void => {
+    if (event?.isTrusted) this.activatedByGesture = true;
+    // Sound off: no AudioContext for feedback (#443); the listener stays for the first gesture after sound is turned on
+    if (!this.settings.sound) return;
     this.audio ??= acquireAudio();
     if (!this.audio) return;
     const { sample } = this.audio;
@@ -170,12 +197,13 @@ export class FeedbackService {
   }
 
   private handleClick = (event: Event): void => {
+    if (event.isTrusted) this.activatedByGesture = true;
     const path = event.composedPath().filter((node): node is HTMLElement => node instanceof HTMLElement);
     // `data-feedback="none"` silences an element; clicks on the hidden iOS haptic switch are ignored
     if (path.some(node => node.dataset.feedback === "none" || node === this.switchLabel)) return;
     const tappable = path.some(node =>
       node.tagName === "BUTTON" || node.tagName === "A" || node.getAttribute("role") === "button" || node.dataset.feedback === "tap");
-    if (tappable) this.play("tap");
+    if (tappable) this.play("tap", "", event);
   };
 }
 
