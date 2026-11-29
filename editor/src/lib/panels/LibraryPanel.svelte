@@ -135,7 +135,13 @@
     const text = "ref" in asset ? `${asset.label} ${asset.author ?? ""} factory` : instrumentName(asset);
     return text.toLowerCase().includes(search.trim().toLowerCase()) && ("ref" in asset ? origin === "all" : matchesOrigin(asset, origin));
   }));
-  $effect(() => { if (filter === "instrument" && !pick) void presetLibrary.load(experienceId); });
+  // Factory instruments list their packaged presets too (#459): load each installed bundle's catalog once
+  const factoryBundles = $derived([...new Set(instrumentAssets.flatMap(asset => "ref" in asset ? [asset.ref.bundle] : []))].join(","));
+  $effect(() => {
+    if (filter !== "instrument" || pick) return;
+    void presetLibrary.load(experienceId);
+    for (const bundle of factoryBundles.split(",").filter(Boolean)) void presetLibrary.load(experienceId, bundle);
+  });
   let cloningInstrument = $state(false);
   const editInstrument = async (asset: Asset) => {
     instrumentError = "";
