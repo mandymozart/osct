@@ -51,7 +51,7 @@ four days for one orchestrator, `agents/costs.json`), so sessions are short and 
    the stage following `goto`; then basic nodes once Tilman decided B1/B3–B6.
 
 ## Waiting for Tilman
-- #346 import/export (zip package, PDF/image quick starts, Start page): decisions 1–10 in the concept §5, drafts in `agents/design/import-export.html`.
+- #346 import/export: decisions taken 2026-11-29 (concept §7), tickets #461–#471 in Backlog; the epic #460 stays under Proposals. P11 waits for the sign-up decision in STRATEGY.md.
 - Basic nodes: B1, B3 (functions – agree the names with scutoons#702), B4, B5 (once, wait), B6.
 - Demo: re-import with all 14 plugins (the local DB has 2), then export it into `fixtures/demo` (#322 decision (b)).
 - #322 decision 2 (export archive).
