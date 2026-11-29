@@ -635,10 +635,12 @@ export class ArScene implements IArScene {
     this.content = { sceneId, targets, anchors };
     this.sound.openSceneSound(sceneId);
     if (visits && visit) {
-      const detach = visits.attach(visit, (id, name) => this.logicNode(id, name), () => {
+      const unbindPresets = visits.bindPresets((experience, at, preset) => this.sound.recallPreset(experience, at, preset));
+      const detachVisual = visits.attach(visit, (id, name) => this.logicNode(id, name), () => {
         this.loseAll();
         this.removeContent();
       });
+      const detach = () => { detachVisual(); unbindPresets(); };
       if (staleVisit()) {
         detach();
         return;

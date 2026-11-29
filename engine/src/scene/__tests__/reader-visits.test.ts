@@ -5,8 +5,10 @@ import { ReaderVisits } from "../reader-visits";
 import { runtimeApi } from "../plugin-runtime";
 
 vi.mock("../../content/game-config", () => ({
-  getScene: (id: string) => ({ logic: { rules: [{ on: "sceneChanged", do: [{ hide: "target:poster/mark" }, { emit: "sceneCue" }] }, ...(id === "B" ? [{ on: "targetLost", do: { emit: "lossOnB" } }] : [])] } }),
-  getExperience: () => ({ logic: { rules: [{ on: "sceneChanged", do: { emit: "bookCue" } }] } }),
+  getScene: (id: string) => ({ logic: { rules: [{ on: "sceneChanged", do: [{ hide: "target:poster/mark" }, { emit: "sceneCue" }] }, ...(id === "B" ? [{ on: "targetLost", do: { emit: "lossOnB" } }] : []),
+    ...(id === "P" ? [{ on: "sceneChanged", do: { "@preset": { at: "voice", preset: null } } }] : [])] } }),
+  getExperience: () => ({ logic: { rules: [{ on: "sceneChanged", do: { emit: "bookCue" } },
+    { on: "presetCue", do: { "@preset": { at: "book", preset: null } } }] } }),
   getVariableTypes: () => new Map(),
   getTargets: (id: string) => id.startsWith("visual") ? [{ id: "poster", entity: { type:"group", children:[{name:"mark", type:"group"}] } }] : [], getAssets: () => [], getPlugins: () => [], getPasses: () => [], getScenes: () => [],
 }));
@@ -45,6 +47,26 @@ it("opens each committed visit once across camera remount and stale completion",
   }
 });
 
+
+it("holds reader @preset recalls until the visit's sound owner is bound and attached", () => {
+  const visits = new ReaderVisits();
+  const recalls: unknown[] = [];
+  try {
+    const visit = visits.enter("P");
+    runtimeApi("presetProof").events.emit("presetCue");
+    expect(recalls).toEqual([]);
+    const unbind = visits.bindPresets((experience, at, pin) => { recalls.push([experience, at, pin]); });
+    expect(recalls).toEqual([[true, "book", null]]);
+    const detach = visits.attach(visit, () => ({}));
+    expect(recalls).toEqual([[true, "book", null], [false, "voice", null]]);
+    runtimeApi("presetProof").events.emit("presetCue");
+    expect(recalls).toHaveLength(3);
+    detach();
+    unbind();
+  } finally {
+    visits.dispose();
+  }
+});
 
 it("opens an editor stage once and ignores a reader attachment that completes after navigation", async () => {
   const visits = new ReaderVisits();
