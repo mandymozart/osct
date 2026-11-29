@@ -42,3 +42,7 @@ node fixtures/sound-lab/sama/capture-dry.mjs
 The browser test reads the pinned revision from `SAMA_DONOR_CHECKOUT` (default `C:/Development/samarecordings`). Set `SAMA_BROWSER` to a Chromium executable on other hosts. The test writes JSON metrics and matching 48 kHz WAVs for Chime, Tick, Breeze gust and continuous Breeze under the sound lab's ignored `.local/sama-dry` directory. It checks the registry names, all eight source sounds, independent FM, pluck, grain and wind retriggers, Breeze release and revival, scheduled FM cancellation and grain disposal. The reference copies the committed donor DSP into the verification page and uses the donor's .8 master gain on both sides.
 
 This comparison ends at the dry source output. Integrated publication evidence includes the saved instrument and preset documents, the FX and LFO routing, and the clean reader's output through the normal placement and trigger entry points.
+
+## Wet comparison (#433, #472)
+
+`node fixtures/sound-lab/sama/capture-wet.mjs [evidence dir] [debug port]` renders placed instruments through the sound graph, the #450 transport and the Master limiter beside the donor (default evidence `%LOCALAPPDATA%/osct-workflow/472-proof/wet`). Every case fires the placement's public trigger. The LFO route compares the #433 baseline (no trigger targets, linear cutoff) with immediate and prepared public triggers. The envelope case plays a Chime with `env` .6. The wet comparison covers all eight presets plus pluck, grain, a settled Chime and continuous Breeze.

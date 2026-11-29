@@ -1,4 +1,4 @@
-// #433 wet verification: bundles wet-browser.ts (engine applySound, #450 transport, Master limiter, factory Sama)
+// #433 wet verification (extended for #472): bundles wet-browser.ts (engine applySound, #450 transport, Master limiter, factory Sama)
 // and renders it beside the pinned donor in headless Edge. Usage: node capture-wet.mjs [evidence dir] [debug port]
 import { execFileSync, spawn } from "node:child_process";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
@@ -12,7 +12,7 @@ import { donorRevision, golden } from "./donor.mjs";
 
 const root = new URL("../../../", import.meta.url);
 const rootPath = fileURLToPath(root);
-const evidence = resolve(process.argv[2] ?? join(process.env.LOCALAPPDATA ?? tmpdir(), "osct-workflow/433-verify/wet"));
+const evidence = resolve(process.argv[2] ?? join(process.env.LOCALAPPDATA ?? tmpdir(), "osct-workflow/472-proof/wet"));
 const port = Number(process.argv[3] ?? 9391);
 const browser = process.env.SAMA_BROWSER ?? "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe";
 const { build } = createRequire(new URL("scripts/package.json", root))("esbuild");

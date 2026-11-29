@@ -1,5 +1,5 @@
 /**
- * #433 wet verification on the combined graph: the factory Sama instrument placed through applySound,
+ * #433 wet verification on the combined graph, extended for #472 (trigger targets, octave cutoff modulation): the factory Sama instrument placed through applySound,
  * the prepared Master limiter and the #450 SoundTransport, rendered offline at 48 kHz.
  * Bundled and served by capture-wet.mjs; the donor reference is the pinned motion.js (served as /donor.js).
  */
@@ -24,6 +24,7 @@ const QUANTUM = 256;
 type Instrument = {
   graph: SoundData; root: string; output: string;
   controls: Record<string, { label: string; target: { at: string; item: string }; spec: { default: number } }>;
+  triggerTargets?: Record<string, Array<{ at: string; item: string }>>;
 };
 const inputs = await fetch("/inputs.json").then(r => r.json()) as {
   instrument: Instrument; presets: Record<string, { name: string; values: Record<string, number> }>;
@@ -55,7 +56,7 @@ const documents: SoundPresetDocument[] = Object.entries(inputs.presets).map(([id
 }));
 
 /** The editor's placeInstrument, without the random root: every address and setting belongs to the placement. */
-function place(sound: SoundData, root: string, options: { preset?: string; values?: Record<string, number>; choices?: string[] }) {
+function place(sound: SoundData, root: string, options: { preset?: string; values?: Record<string, number>; choices?: string[]; before472?: boolean }) {
   const inst = inputs.instrument;
   const map = (id: string) => id === inst.root ? root : `${root}~${id}`;
   for (const [id, module] of Object.entries(inst.graph.modules)) sound.modules[map(id)] = JSON.parse(JSON.stringify(module));
@@ -79,11 +80,21 @@ function place(sound: SoundData, root: string, options: { preset?: string; value
     ...(options.values ? { values: options.values } : {}),
     ...(options.preset ? { preset: pin(options.preset) } : {}),
     ...(options.choices ? { presetChoices: options.choices.map(pin) } : {}),
+    // #472: the binding carries the definition's trigger targets in placement addresses (omitted for the #433 baseline).
+    ...(inst.triggerTargets && !options.before472 ? { triggerTargets: Object.fromEntries(Object.entries(inst.triggerTargets)
+      .map(([id, ports]) => [id, ports.map(port => ({ at: map(port.at), item: port.item }))])) } : {}),
   };
   sound.links.push({ from: { at: root, item: "out" }, to: { at: "master", item: "in" } });
   return sound;
 }
 const graph = (): SoundData => ({ modules: {}, compounds: {}, links: [], presets: documents });
+/** The #433 baseline: the filter cutoff without the octave opt-in (linear over the full range). */
+async function linearCutoff<T>(run: () => Promise<T>): Promise<T> {
+  const entry = pluginSoundFactories.get("samaFilter")!;
+  const { modulation: _octaves, ...cut } = entry.spec.interface.cut;
+  pluginSoundFactories.set("samaFilter", { ...entry, spec: { ...entry.spec, interface: { ...entry.spec.interface, cut } } });
+  try { return await run(); } finally { pluginSoundFactories.set("samaFilter", entry); }
+}
 
 type Rig = {
   ctx: OfflineAudioContext; sound: SoundInstance; transport: SoundTransport;
@@ -274,7 +285,7 @@ async function png(name: string, c: HTMLCanvasElement) {
 }
 
 // ---------- Donor reference ----------
-async function donorRender(seconds: number, preset: unknown, actions: Array<[number, (d: ReturnType<typeof donorWet>) => void]>, trace?: number[]) {
+async function donorRender(seconds: number, preset: unknown, actions: Array<[number, (d: ReturnType<typeof donorWet>) => void]>, trace?: number[], lfoTrace?: number[]) {
   const ctx = new OfflineAudioContext(2, Math.round(seconds * RATE), RATE);
   Object.defineProperty(ctx, "state", { get: () => "running", configurable: true });
   seed();
@@ -284,6 +295,7 @@ async function donorRender(seconds: number, preset: unknown, actions: Array<[num
     while (pending.length && pending[0][0] <= frame) pending.shift()![1](d);
     if (frame % 1536 === 0) d.tick(); // the donor's ~33 ms lfoTick
     trace?.push(d.cut());
+    lfoTrace?.push(d.lfo());
   };
   step(0);
   for (let frame = QUANTUM; frame < seconds * RATE; frame += QUANTUM) {
@@ -355,61 +367,146 @@ async function compoundDelivery() {
 async function lfoRoute() {
   const base = { synth: 0, pitch: 2500, len: 2.5, vol: .03, tone: 0, shape: .05, cut: 1500, res: .7, dmix: 0, rmix: 0, lfoRate: 2, lfoAmount: 1, lfoRetrig: 1 };
   const T1 = 4864, T2 = 65792; // 0.101 s and 1.371 s
-  const run = async (retrigger: "public" | "leaf" | "off", dispose = false) => {
+  type Mode = "before" | "public" | "prepared" | "off";
+  const run = async (mode: Mode, dispose = false) => {
     const data = graph();
-    place(data, "a", { values: { ...base, lfoRetrig: retrigger === "off" ? 0 : 1 } });
+    place(data, "a", { values: { ...base, lfoRetrig: mode === "off" ? 0 : 1 }, before472: mode === "before" });
     const link: SoundLink = { from: { at: "a~lfo", item: "out" }, to: { at: "a~filter", item: "cut" }, depth: .6 };
     data.links.push(link, { from: { event: "hit" }, to: { at: "a", item: "trigger" } });
     const trace: number[] = [], lfo: number[] = [];
     let r!: Rig;
-    const buffer = await render(2.6, async ctx => {
+    const render1 = () => render(2.6, async ctx => {
       r = await rig(ctx, data);
       return frame => {
-        if (frame === T1 || frame === T2) {
-          // The authored public trigger (event → a.trigger); the compound interface resolves it to the voice leaf only.
-          r.emit("hit");
-          if (retrigger === "leaf") { r.sound.fire("a~lfo", "trigger"); r.sound.fire("a~filter", "trigger"); }
-        }
+        // The authored public trigger (event → a.trigger): immediate, or a predictable beat through the #450 prepared path.
+        if (mode === "prepared" && (frame === T1 - 4096 || frame === T2 - 4096)) r.schedule("hit", frame + 4096);
+        else if (mode !== "prepared" && (frame === T1 || frame === T2)) r.emit("hit");
         if (dispose && frame === 96000) r.sound.dispose();
+        r.transport.refill();
         r.sound.tick(QUANTUM / RATE);
         trace.push(r.sound.read("a~filter", "cut") ?? NaN);
         lfo.push(r.sound.read("a~lfo", "out") ?? NaN);
       };
     });
+    const buffer = mode === "before" ? await linearCutoff(render1) : await render1();
     if (!dispose) r.sound.dispose();
     return { buffer, trace, lfo };
   };
+  const before = await run("before");
   const pub = await run("public");
-  const leaf = await run("leaf");
+  const prepared = await run("prepared");
   const free = await run("off");
   const torn = await run("public", true);
-  const donorTrace: number[] = [];
+  const donorTrace: number[] = [], donorLfo: number[] = [];
   const donorPreset = { name: "lfo", synth: "noise", p: { pitch: 2500, len: 2.5, vol: .03, tone: 0, shape: .05, glitch: 0, start: 0, attack: .005, release: .08, semi: 0, pan: 0 },
     fx: { cut: 1500, res: .7, dtime: .41, dfb: .3, dmix: 0, rsize: 1.6, rmix: 0, drive: 0, env: 0, edecay: .3, dwidth: .6, rwidth: .8 },
     lfo: { shape: "sine", rate: 2, fade: 0, amount: 1, retrig: 1, routes: [{ t: "fx.cut", d: .6 }] } };
-  const donor = await donorRender(2.6, donorPreset, [[T1, d => d.play()], [T2, d => d.play()]], donorTrace);
+  const donor = await donorRender(2.6, donorPreset, [[T1, d => d.play()], [T2, d => d.play()]], donorTrace, donorLfo);
   const at = (frame: number) => Math.round(frame / QUANTUM);
   const centroids = (b: AudioBuffer) => { const o: number[] = []; for (let i = 0; i + 4096 < b.length; i += 2400) o.push(centroid(b, i, i + 8192)); return o; };
   const min = (a: number[]) => Math.min(...a.filter(Number.isFinite)), max = (a: number[]) => Math.max(...a.filter(Number.isFinite));
   const swing = (t: number[]) => ({ min: round(min(t.slice(at(T1), at(T2)))), max: round(max(t.slice(at(T1), at(T2)))) });
+  /** Largest relative deviation of a cutoff trace from the donor's, every control step from the first onset on. The OSCT
+   * graph samples its wires before the modules tick, so a cutoff reads the LFO one control step (256 frames) late; `lag`
+   * compares against the donor one step earlier and skips the two steps at each onset, where that late read meets the reset. */
+  const deviation = (t: number[], lag = 0) => {
+    let worst = 0;
+    for (let i = at(T1) + 1; i < Math.min(t.length, donorTrace.length); i++) {
+      if (lag && (Math.abs(i - at(T1)) <= 2 || Math.abs(i - at(T2)) <= 2)) continue;
+      worst = Math.max(worst, Math.abs(t[i] / donorTrace[i - lag] - 1));
+    }
+    return round(worst * 100, 2);
+  };
+  const atT2 = (run: { trace: number[]; lfo: number[] }) => ({ lfo: round(run.lfo[at(T2) + 1], 3), cut: round(run.trace[at(T2) + 1]) });
+  const donorSwing = swing(donorTrace);
+  const pubSwing = swing(pub.trace);
+  const within = (x: number, y: number) => Math.abs(x / y - 1) <= .05;
   const result = {
-    route: "a~lfo.out → a~filter.cut, depth .6, sine 2 Hz, base cut 1500 Hz (own values; no factory preset assigns a route)",
-    publicTrigger: { cutSwingHz: swing(pub.trace), lfoAtT2: round(pub.lfo[at(T2) + 1], 3), cutAtT2: round(pub.trace[at(T2) + 1]) },
-    leafTriggers: { lfoAtT2: round(leaf.lfo[at(T2) + 1], 3), cutAtT2: round(leaf.trace[at(T2) + 1]) },
-    retrigOff: { lfoAtT2: round(free.lfo[at(T2) + 1], 3), samePhaseAsPublic: Math.abs(free.lfo[at(T2) + 1] - pub.lfo[at(T2) + 1]) < 1e-6 },
-    donor: { cutSwingHz: swing(donorTrace), cutAtT2: round(donorTrace[at(T2) + 1]), cutBase: 1500 },
-    centroidHz: { publicMin: round(min(centroids(pub.buffer).slice(2, 50))), publicMax: round(max(centroids(pub.buffer).slice(2, 50))) },
+    route: "a~lfo.out → a~filter.cut, depth .6, sine 2 Hz, base cut 1500 Hz, public trigger at 0.101 s and 1.371 s",
+    donor: { cutSwingHz: donorSwing, atT2: { lfo: round(donorLfo[at(T2) + 1], 3), cut: round(donorTrace[at(T2) + 1]) }, cutBase: 1500 },
+    before433: { cutSwingHz: swing(before.trace), atT2: atT2(before), maxDeviationFromDonorPct: deviation(before.trace) },
+    publicTrigger: { cutSwingHz: pubSwing, atT2: atT2(pub), maxDeviationFromDonorPct: deviation(pub.trace), maxDeviationOneStepLatePct: deviation(pub.trace, 1),
+      swingWithin5Pct: within(pubSwing.min, donorSwing.min) && within(pubSwing.max, donorSwing.max) },
+    preparedTrigger: { cutSwingHz: swing(prepared.trace), atT2: atT2(prepared), maxDeviationFromDonorPct: deviation(prepared.trace), maxDeviationOneStepLatePct: deviation(prepared.trace, 1) },
+    retrigOff: { atT2: atT2(free), samePhaseAsBefore: Math.abs(free.lfo[at(T2) + 1] - before.lfo[at(T2) + 1]) < 1e-6,
+      resetAtT2: Math.abs(free.lfo[at(T2) + 1] - pub.lfo[at(T2) + 1]) < 1e-6 },
+    centroidHz: { publicMin: round(min(centroids(pub.buffer).slice(2, 50))), publicMax: round(max(centroids(pub.buffer).slice(2, 50))),
+      donorMin: round(min(centroids(donor).slice(2, 50))), donorMax: round(max(centroids(donor).slice(2, 50))) },
     teardown: { disposedAtFrame: 96000, peakAfterDb: round(db(peak(torn.buffer.getChannelData(0), 96000 + 2400))), peakBeforeDb: round(db(peak(torn.buffer.getChannelData(0), 48000, 96000))) },
   };
   await save("2-lfo-public", pub.buffer);
+  await save("2-lfo-prepared", prepared.buffer);
+  await save("2-lfo-before", before.buffer);
   await save("2-lfo-donor", donor);
   const { c, g } = canvas(1200, 520);
-  g.font = "16px Segoe UI, Arial"; g.fillText("#433 · LFO → filter cutoff, retrigger at 0.101 s and 1.371 s (red)", 20, 26); g.font = "14px Segoe UI, Arial";
+  g.font = "16px Segoe UI, Arial"; g.fillText("#472 · LFO → filter cutoff, public trigger at 0.101 s and 1.371 s (red): before (#433) and after vs donor", 20, 26); g.font = "14px Segoe UI, Arial";
   const dt = QUANTUM / RATE;
-  panel(g, 40, 70, 1060, 180, "Cutoff trace (Hz): OSCT public trigger vs donor play()",
-    [{ values: pub.trace, color: palette.osct, label: "OSCT public trigger", dt }, { values: donorTrace, color: palette.donor, label: "donor", dt }, { values: leaf.trace, color: "#2da44e", label: "OSCT + lfo/filter leaf", dt }], 0, 4000, " Hz", [T1 / RATE, T2 / RATE]);
-  panel(g, 40, 300, 1060, 170, "Rendered spectral centroid (Hz), OSCT public trigger", [{ values: centroids(pub.buffer), color: palette.osct, label: "OSCT", dt: 2400 / RATE }, { values: centroids(donor), color: palette.donor, label: "donor", dt: 2400 / RATE }], 0, 4000, " Hz", [T1 / RATE, T2 / RATE]);
+  panel(g, 40, 70, 1060, 180, "Cutoff trace (Hz)",
+    [{ values: before.trace, color: "#8c959f", label: "OSCT before (#433)", dt }, { values: donorTrace, color: palette.donor, label: "donor play()", dt },
+      { values: pub.trace, color: palette.osct, label: "OSCT after", dt }, { values: prepared.trace, color: "#2da44e", label: "OSCT after, prepared", dt }], 0, 9000, " Hz", [T1 / RATE, T2 / RATE]);
+  panel(g, 40, 300, 1060, 170, "Rendered spectral centroid (Hz)", [{ values: centroids(before.buffer), color: "#8c959f", label: "OSCT before", dt: 2400 / RATE },
+    { values: centroids(donor), color: palette.donor, label: "donor", dt: 2400 / RATE }, { values: centroids(pub.buffer), color: palette.osct, label: "OSCT after", dt: 2400 / RATE }], 0, 9000, " Hz", [T1 / RATE, T2 / RATE]);
+  g.fillText(`swing donor ${donorSwing.min}–${donorSwing.max} Hz · after ${pubSwing.min}–${pubSwing.max} Hz · max deviation after ${result.publicTrigger.maxDeviationFromDonorPct} % (${result.publicTrigger.maxDeviationOneStepLatePct} % one 5.3 ms control step late; prepared ${result.preparedTrigger.maxDeviationOneStepLatePct} %) · before ${result.before433.maxDeviationFromDonorPct} %`, 40, 505);
   await png("2-lfo-route", c);
+  return result;
+}
+
+// ---------- 2b. Filter envelope (#472) ----------
+async function envelopeCase() {
+  // Chime with the filter envelope on: env .6 (2.4 octaves up), edecay .5 s, cut 1500 Hz; two public triggers.
+  const values = { ...inputs.presets.chime.values, env: .6, edecay: .5, cut: 1500 };
+  const T1 = 4864, T2 = 72192;
+  const donorPreset = JSON.parse(JSON.stringify(inputs.donor.chime)) as { fx: Record<string, number> };
+  Object.assign(donorPreset.fx, { env: .6, edecay: .5, cut: 1500 });
+  const run = async (mode: "before" | "public" | "prepared") => {
+    const data = graph();
+    place(data, "a", { values, before472: mode === "before" });
+    data.links.push({ from: { event: "hit" }, to: { at: "a", item: "trigger" } });
+    let r!: Rig;
+    const buffer = await render(3.5, async ctx => {
+      r = await rig(ctx, data);
+      return frame => {
+        if (mode === "prepared" && (frame === T1 - 4096 || frame === T2 - 4096)) { seed(0x5a); r.schedule("hit", frame + 4096); }
+        else if (mode !== "prepared" && (frame === T1 || frame === T2)) { seed(0x5a); r.emit("hit"); }
+        r.transport.refill();
+        r.sound.tick(QUANTUM / RATE);
+      };
+    });
+    r.sound.dispose();
+    return buffer;
+  };
+  const before = await run("before"), after = await run("public"), prepared = await run("prepared");
+  const donor = await donorRender(3.5, donorPreset, [[0, d => d.prime()], [T1, d => { seed(0x5a); d.play(); }], [T2, d => { seed(0x5a); d.play(); }]]);
+  const track = (b: AudioBuffer) => { const o: number[] = []; for (let i = 0; i + 2048 < b.length; i += 1200) o.push(centroid(b, i, i + 2048)); return o; };
+  const cd = track(donor), ca = track(after), cb = track(before), cp = track(prepared);
+  const corr = (x: number[], y: number[]) => {
+    const n = Math.min(x.length, y.length), mx = x.slice(0, n).reduce((a, v) => a + v, 0) / n, my = y.slice(0, n).reduce((a, v) => a + v, 0) / n;
+    let num = 0, a = 0, b = 0;
+    for (let i = 0; i < n; i++) { num += (x[i] - mx) * (y[i] - my); a += (x[i] - mx) ** 2; b += (y[i] - my) ** 2; }
+    return round(num / Math.sqrt(a * b), 4);
+  };
+  const early = (t: number[], at: number) => round(Math.max(...t.slice(Math.floor(at / 1200), Math.floor(at / 1200) + 6)), 0);
+  const eo = envelope(after), ed = envelope(donor);
+  const result = {
+    case: "chime values with env .6, edecay .5 s, cut 1500 Hz; public trigger at 0.101 s and 1.504 s",
+    centroidPeakAfterOnsetHz: { donor: [early(cd, T1), early(cd, T2)], after: [early(ca, T1), early(ca, T2)], prepared: [early(cp, T1), early(cp, T2)], before433: [early(cb, T1), early(cb, T2)] },
+    centroidTrackCorrelationWithDonor: { after: corr(ca, cd), prepared: corr(cp, cd), before433: corr(cb, cd) },
+    envelopeCorrelation: corr(eo.map(v => Math.max(v, -100)), ed.map(v => Math.max(v, -100))),
+    thirdOctaveDiffDb: (() => { const so = spectrum(after, T1, T1 + 24000, thirdOctaves), sd = spectrum(donor, T1, T1 + 24000, thirdOctaves), top = Math.max(...sd);
+      return Object.fromEntries(thirdOctaves.map((f, i) => [f, sd[i] > top - 40 ? round(so[i] - sd[i], 1) : null])); })(),
+    thirdOctaveDiffDbBefore433: (() => { const so = spectrum(before, T1, T1 + 24000, thirdOctaves), sd = spectrum(donor, T1, T1 + 24000, thirdOctaves), top = Math.max(...sd);
+      return Object.fromEntries(thirdOctaves.map((f, i) => [f, sd[i] > top - 40 ? round(so[i] - sd[i], 1) : null])); })(),
+  };
+  await save("2b-env-after", after); await save("2b-env-prepared", prepared); await save("2b-env-before", before); await save("2b-env-donor", donor);
+  const { c, g } = canvas(1200, 520);
+  g.font = "16px Segoe UI, Arial"; g.fillText("#472 · filter envelope (env .6, edecay .5 s, cut 1500 Hz) on a Chime, public trigger at 0.101 s and 1.504 s (red)", 20, 26); g.font = "14px Segoe UI, Arial";
+  panel(g, 40, 70, 1060, 180, "Spectral centroid per 25 ms (Hz)", [{ values: cb, color: "#8c959f", label: "OSCT before (#433)", dt: 1200 / RATE },
+    { values: cd, color: palette.donor, label: "donor", dt: 1200 / RATE }, { values: ca, color: palette.osct, label: "OSCT after", dt: 1200 / RATE },
+    { values: cp, color: "#2da44e", label: "OSCT after, prepared", dt: 1200 / RATE }], 0, 6000, " Hz", [T1 / RATE, T2 / RATE]);
+  panel(g, 40, 300, 1060, 170, "RMS per 10 ms (dBFS)", [{ values: envelope(before), color: "#8c959f", label: "OSCT before", dt: 480 / RATE },
+    { values: ed, color: palette.donor, label: "donor", dt: 480 / RATE }, { values: eo, color: palette.osct, label: "OSCT after", dt: 480 / RATE }], -120, -20, " dB", [T1 / RATE, T2 / RATE]);
+  g.fillText(`centroid track r with donor: after ${result.centroidTrackCorrelationWithDonor.after}, prepared ${result.centroidTrackCorrelationWithDonor.prepared}, before ${result.centroidTrackCorrelationWithDonor.before433} · envelope r ${result.envelopeCorrelation}`, 40, 505);
+  await png("2b-filter-envelope", c);
   return result;
 }
 
@@ -481,12 +578,14 @@ async function wet() {
   const T = 4864;
   const cases: Array<{ name: string; preset?: string; values?: Record<string, number>; donor: unknown; seconds: number;
     osct: (r: Rig, f: number) => void; donorActions: Array<[number, (d: ReturnType<typeof donorWet>) => void]> }> = [];
+  // #472: every case fires the placement's public trigger (voice, filter envelope and LFO reset), as a reader does.
   const shot = (name: string, preset: string, donor: unknown, values?: Record<string, number>) => cases.push({ name, preset: values ? undefined : preset, values, donor, seconds: 4,
-    osct: (r, f) => { if (f === T) { seed(0x5a); r.sound.fire("a~voice", "trigger"); } }, donorActions: [[0, d => d.prime()], [T, d => { seed(0x5a); d.play(); }]] });
+    osct: (r, f) => { if (f === T) { seed(0x5a); r.sound.fire("a", "trigger"); } }, donorActions: [[0, d => d.prime()], [T, d => { seed(0x5a); d.play(); }]] });
   shot("chime", "chime", donorPreset("chime"));
+  for (const id of ["fall", "hiss", "rise", "swell", "thud"]) shot(id, id, donorPreset(id));
   // The same Chime one second after the graph opens, when every FX glide from the build has settled.
   cases.push({ name: "chime-settled", preset: "chime", donor: donorPreset("chime"), seconds: 5,
-    osct: (r, f) => { if (f === 48128) { seed(0x5a); r.sound.fire("a~voice", "trigger"); } },
+    osct: (r, f) => { if (f === 48128) { seed(0x5a); r.sound.fire("a", "trigger"); } },
     donorActions: [[0, d => d.prime()], [48128, d => { seed(0x5a); d.play(); }]] });
   shot("tick", "tick", donorPreset("tick"));
   shot("breeze-gust", "breeze", donorPreset("breeze", { synth: "noise" }));
@@ -544,12 +643,12 @@ async function wet() {
     plots.push({ name: test.name, osct, donor });
   }
   function win(b: AudioBuffer, f: number) { return round(db(rms(b, f - 2400, f + 2400))); }
-  const { c, g } = canvas(1400, 920);
-  g.font = "16px Segoe UI, Arial"; g.fillText("#433 · Sama through the full wet chain and Master vs the pinned donor (RMS per 10 ms, dBFS)", 20, 26); g.font = "14px Segoe UI, Arial";
+  const { c, g } = canvas(1500, 1250);
+  g.font = "16px Segoe UI, Arial"; g.fillText("#472 · Sama public trigger through the full wet chain and Master vs the pinned donor (RMS per 10 ms, dBFS)", 20, 26); g.font = "14px Segoe UI, Arial";
   plots.forEach((p, i) => {
-    const x = 40 + (i % 2) * 680, y = 70 + Math.floor(i / 2) * 290;
+    const x = 30 + (i % 3) * 490, y = 70 + Math.floor(i / 3) * 290;
     const m = out[p.name] as { envelopeCorrelation: number; centroidHz: { osct: number; donor: number } };
-    panel(g, x, y, 580, 220, `${p.name} · envelope r=${m.envelopeCorrelation} · centroid ${m.centroidHz.osct}/${m.centroidHz.donor} Hz`,
+    panel(g, x, y, 400, 220, `${p.name} · r=${m.envelopeCorrelation} · ${m.centroidHz.osct}/${m.centroidHz.donor} Hz`,
       [{ values: envelope(p.osct), color: palette.osct, label: "OSCT", dt: 480 / RATE }, { values: envelope(p.donor), color: palette.donor, label: "donor", dt: 480 / RATE }], -120, -20, " dB");
   });
   await png("4-wet-vs-donor", c);
@@ -559,6 +658,7 @@ async function wet() {
 try {
   results.compoundDelivery = await compoundDelivery();
   results.lfoRoute = await lfoRoute();
+  results.envelope = await envelopeCase();
   results.tails = await tails();
   results.wet = await wet();
 } catch (error) {
