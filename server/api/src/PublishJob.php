@@ -235,6 +235,17 @@ final class PublishJob
             self::save($id, ['status' => 'failed', 'plan_json' => '{}', 'state_json' => Editor::encode($state),
                 'error_code' => $error instanceof ApiError ? $error->errorCode : 'publish-failed',
                 'error_message' => $error instanceof ApiError ? $message : "The publish failed: $message"]);
+            // A managed edition that never committed leaves nothing behind: its private stage goes (no route serves it)
+            if (isset($plan['receipt'])) {
+                $stage = LibraryRelease::stagePath($id);
+                foreach ($plan['folder'] as [$path]) {
+                    try {
+                        $store->delete("$stage/$path");
+                    } catch (Throwable $cleanup) {
+                        error_log("[osct] staged $stage/$path stays after the failed publish: " . $cleanup->getMessage());
+                    }
+                }
+            }
             return false;
         }
     }

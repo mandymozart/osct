@@ -29,7 +29,7 @@ final class LibraryClosure
 
     private static function fail(string $path, string $message): never
     {
-        throw new ApiError(409, 'invalid-library-closure', "$path: $message");
+        throw new ApiError(409, 'invalid-library-closure', "$path: $message", ['path' => $path]);
     }
 
     public static function key(stdClass $ref): string
@@ -43,13 +43,14 @@ final class LibraryClosure
         $this->edges[$path] = $key;
         if (!isset($this->documents[$key])) {
             try {
+                // Factory documents arrive with #459; until then a factory pin has no verified source and is refused
                 $doc = $ref->kind === 'project'
                     ? Assets::libraryDocument($this->experience, $ref->id, $kind, $revision)
                     : (method_exists(FactoryDocuments::class, 'resolve') ? FactoryDocuments::resolve($this->experience, $ref->bundle, $ref->item, $revision) : null);
-                if ($doc === null || ($doc['kind'] ?? null) !== $kind) self::fail($path, "missing $kind $key");
             } catch (ApiError $error) {
-                self::fail($path, "$kind $key: " . $error->getMessage());
+                self::fail($path, "missing or unverifiable $kind $key: " . $error->getMessage());
             }
+            if ($doc === null || ($doc['kind'] ?? null) !== $kind) self::fail($path, "missing $kind $key");
             $this->documents[$key] = (object) ['ref' => $ref, 'kind' => $kind, 'version' => $revision, 'sha256' => $doc['sha256'], 'definition' => $doc['definition']];
         }
         $doc = $this->documents[$key];
@@ -146,8 +147,8 @@ final class LibraryClosure
     {
         if (!is_array($node) && !$node instanceof stdClass) return;
         foreach ($node as $key => $value) {
-            $at = is_int($key) ? "${path}[$key]" : "$path.$key";
-            if (($key === '@preset' || $key === 'preset') && $value instanceof stdClass && isset($value->at) && property_exists($value, 'preset')) {
+            $at = is_int($key) ? "{$path}[$key]" : "$path.$key";
+            if ($key === '@preset' && $value instanceof stdClass && isset($value->at) && property_exists($value, 'preset')) {
                 $instrument = $scopes[$value->at] ?? null;
                 if (!$instrument) self::fail($at, "unknown instrument placement {$value->at}");
                 if ($value->preset !== null) $this->preset($value->preset, $instrument, $at);
@@ -165,7 +166,7 @@ final class LibraryClosure
             $scope = [];
             $sound = $holder->logic->sound ?? null;
             if ($sound instanceof stdClass) {
-                unset($sound->presets, $sound->instruments);
+                unset($sound->presets);
                 foreach ($sound->compounds ?? [] as $at => $group) {
                     $binding = $group->instrument ?? null;
                     if (!$binding) continue;
@@ -177,10 +178,6 @@ final class LibraryClosure
                     if (isset($binding->preset)) $this->preset($binding->preset, $instrument, "$path.preset");
                     foreach ($binding->presetChoices ?? [] as $slot => $pin) if ($pin !== null) {
                         $this->preset($pin, $instrument, "$path.presetChoices.$slot");
-                    }
-                    foreach ($sound->links as $link) if ($link->to->at === $at && $link->to->item === '@preset') {
-                        $this->dynamicPresets($instrument, "$path.presetChoices");
-                        break;
                     }
                 }
                 foreach ($sound->modules ?? [] as $id => $module) $this->modules["$where.logic.sound.modules.$id"] = $module;
@@ -202,10 +199,15 @@ final class LibraryClosure
         }
         ksort($this->documents, SORT_STRING);
         ksort($this->edges, SORT_STRING);
-        if ($this->documents) {
-            $sound = ($config->experience->logic ??= (object) ['rules' => []])->sound ??= (object) ['modules' => new stdClass(), 'links' => []];
-            $sound->instruments = array_values(array_filter($this->documents, static fn(stdClass $doc): bool => $doc->kind === 'instrument'));
-            $sound->presets = array_values(array_filter($this->documents, static fn(stdClass $doc): bool => $doc->kind === 'preset'));
+        // One canonical projection per pinned preset for both graph scopes, rebuilt from the verified bytes (#431 contract).
+        // Instrument definitions stay in the receipt: the saved placements are already materialized and verified above.
+        $presets = array_values(array_filter($this->documents, static fn(stdClass $doc): bool => $doc->kind === 'preset'));
+        if ($presets) {
+            $config->experience->logic ??= (object) ['rules' => []];
+            $config->experience->logic->sound ??= (object) ['modules' => new stdClass(), 'links' => []];
+            $config->experience->logic->sound->presets = array_map(static fn(stdClass $doc): stdClass => (object) [
+                'ref' => $doc->ref, 'version' => $doc->version, 'definition' => $doc->definition,
+            ], $presets);
         }
         return ['edges' => (object) $this->edges, 'documents' => array_values($this->documents)];
     }
@@ -285,24 +287,5 @@ final class LibraryClosure
         }
         ksort($bindings, SORT_STRING);
         return ['sources' => $roots, 'bindings' => $bindings, 'byPlugin' => $inventory];
-    }
-
-    private function dynamicPresets(stdClass $instrument, string $path): void
-    {
-        $project = Assets::projectPresets($this->experience);
-        $factory = $instrument->ref->kind === 'factory' && method_exists(FactoryDocuments::class, 'presetsForInstrument')
-            ? array_map(
-                fn(array $item): stdClass => json_decode(Editor::encode(FactoryDocuments::resolve($this->experience, $instrument->ref->bundle, $item['id'], $item['revision'] ?? $item['version']))),
-                FactoryDocuments::presetsForInstrument($this->experience, $instrument->ref->bundle, $instrument->ref->item),
-            ) : [];
-        foreach ([...$project, ...$factory] as $doc) {
-            if (self::key($doc->definition->instrument) !== self::key($instrument->ref)) continue;
-            $key = self::key($doc->ref) . '@' . $doc->version;
-            foreach ($doc->definition->values as $id => $setting) {
-                $spec = $instrument->definition->controls->$id->spec ?? null;
-                if (!$spec instanceof stdClass || !self::compatible($setting, $spec)) continue 2;
-            }
-            $this->preset($doc, $instrument, "$path.$key");
-        }
     }
 }

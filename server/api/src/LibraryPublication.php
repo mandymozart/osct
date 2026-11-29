@@ -37,7 +37,8 @@ final class LibraryPublication
             'experience' => $experience,
             'environment' => $env,
             'revision' => (int) $row['closure_revision'],
-            'pointer' => LibraryRelease::generation($experience, $env),
+            // The release pointer is the CAS baseline of a managed edition; a legacy publish keeps its store switch
+            'pointer' => $managed ? LibraryRelease::generation($experience, $env) : null,
             'configuration' => $version['hash'],
             'files' => LibraryClosure::hash($version['files']),
             'edges' => $library['edges'],
@@ -51,10 +52,14 @@ final class LibraryPublication
             'providers' => $providers['byPlugin'] ?? [], 'version' => $version, 'managed' => $managed];
     }
 
-    /** Bind and materialize the compiled inputs before the build hash is computed. */
+    /**
+     * Bind and materialize the compiled inputs before the build hash is computed. A receipt from GET publish/prepare must
+     * still name this snapshot; without one (today's editor) the compiled providers are bound to the snapshot by their
+     * code digest and recorded Interface below, and the activation CAS still refuses any later edit.
+     */
     public static function bind(array $snapshot, mixed $receipt, array &$injected): void
     {
-        if (($receipt !== null || $snapshot['managed']) && $receipt !== $snapshot['id']) {
+        if ($receipt !== null && $receipt !== $snapshot['id']) {
             throw new ApiError(409, 'stale-publish-inputs', 'The saved draft or its Library changed. Reopen Publish to prepare it again.');
         }
         if (!$snapshot['managed']) return;

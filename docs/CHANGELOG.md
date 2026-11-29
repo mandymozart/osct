@@ -12,6 +12,8 @@ Sections per version: *Added*, *Changed*, *Fixed*, *Removed* (only those that ap
 
 ### Added
 
+- Publishing an experience with Library instruments carries exactly the instruments and presets its placements, preset slots and rules reach, refuses a missing one with its path, and commits the edition only if nothing was saved meanwhile. Earlier editions keep their own preset values (#432).
+
 - Save named presets for Library instruments and recall them per placement from the Inspector, a control thread or a Logic rule (#431). A rule writes the recall as `{ "@preset": { at, preset } }` (content schema 6.14).
 
 - Save a woven sound group as a named Library instrument, choose its audio output and controls, and place independent copies on Logic (#430).

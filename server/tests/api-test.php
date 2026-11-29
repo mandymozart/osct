@@ -1434,6 +1434,153 @@ try {
     [$status] = call($api, 'DELETE', "$soundPath/plugins/sample", null, $editor);
     check($status === 204, 'removing the final use releases the plugin');
 
+    // #432: a Library edition carries exactly the closure its saved draft reaches – verified once, revision-checked,
+    // committed in one DB activation record and frozen after later Library edits.
+    $libBook = [
+        'version' => [...$configuration['version'], 'schema' => current_schema()],
+        'experience' => ['id' => 'library-proof', 'title' => 'Library proof'],
+        'initialScene' => 's1', 'scenes' => [$configuration['scenes'][0]],
+        'entries' => [['id' => 'screen', 'category' => 'text', 'title' => 'Screen', 'scene' => 's1', 'body' => '', 'tags' => [],
+            'target' => ['id' => 'screen', 'imageSrc' => '/screen.png', 'entity' => ['ref' => 'box']]]],
+        'entities' => ['box' => ['type' => 'group', 'assets' => []]],
+    ];
+    $lib = '/editor/experiences/library-proof';
+    [$status] = importing($api, 'library-proof', $editor, json_encode(['create' => true, 'configuration' => $libBook], $flags));
+    check($status === 200 || $status === 201, '#432: import a disposable Library book');
+    [, $libInstrument] = upload($api, 'POST', "$lib/assets", json_encode($instrument), 'Nested sampler.instrument', $editor);
+    [, $otherInstrument] = upload($api, 'POST', "$lib/assets", json_encode(['name' => 'Unrelated'] + $instrument), 'Unrelated.instrument', $editor);
+    $libId = $libInstrument['asset']['id'] ?? '';
+    $libTarget = ['kind' => 'project', 'id' => $libId];
+    $libPreset = static function (string $name, array $values) use ($api, $lib, $editor, $libTarget): array {
+        [, $libSaved] = upload($api, 'POST', "$lib/assets?instrumentVersion=1", json_encode(['name' => $name, 'instrument' => $libTarget, 'values' => $values ?: new stdClass()]),
+            "$name.preset", $editor, 'application/json');
+        [, $doc] = call($api, 'GET', "$lib/assets/{$libSaved['asset']['id']}/preset?version=1", null, $editor);
+        return $doc;
+    };
+    $docA = $libPreset('Selected', ['pitch' => 12]);
+    $docB = $libPreset('Slot', ['pitch' => -8]);
+    $docR = $libPreset('Rule', ['pitch' => 24]);
+    $docU = $libPreset('Unrelated preset', ['pitch' => 5]);
+    $libPin = static fn(array $doc): array => ['ref' => $doc['ref'], 'version' => $doc['version']];
+    $libProjection = static fn(array $doc): array => ['ref' => $doc['ref'], 'version' => $doc['version'], 'definition' => $doc['definition']];
+    [, $libVersion] = call($api, 'GET', "$lib/assets/$libId/instrument?version=1", null, $editor);
+    $libLogic = static function (array $selected, array $slots, array $rule, int $own) use ($instrument, $libId, $libVersion, $libPin, $libProjection): array {
+        $logic = ['rules' => [['on' => 'switchPreset', 'do' => ['@preset' => ['at' => 'root', 'preset' => $libPin($rule)]]]], 'sound' => $instrument['graph']];
+        $logic['sound']['modules']['voice']['values'] = ['pitch' => $selected['definition']['values']['pitch'] ?? $own];
+        $logic['sound']['compounds']['root']['instrument'] = ['id' => $libId, 'revision' => 1, 'sha256' => $libVersion['sha256'] ?? '', 'name' => 'Nested sampler',
+            'output' => 'audio', 'controls' => ['pitch' => ['label' => 'Pitch', 'default' => 0]], 'values' => ['pitch' => $own],
+            'preset' => $libPin($selected), 'presetChoices' => array_map($libPin, $slots)];
+        $logic['sound']['presets'] = array_map($libProjection, array_values(array_unique([$selected, ...$slots, $rule], SORT_REGULAR)));
+        return $logic;
+    };
+    [$status, $saveError] = call($api, 'PUT', "$lib/scenes/s1", ['logic' => $libLogic($docA, [$docB], $docR, 3)], $editor);
+    check($status === 200, '#432: save a placement with a selected preset, a slot and a rule pin' . ($status === 200 ? '' : ' – ' . json_encode($saveError)));
+    $libPublished = static fn(string $build): ?array => json_decode((string) @file_get_contents("$api/content/local/library-proof/$build/game.config.json"), true);
+    $presetKeys = static fn(?array $config): array => array_map(static fn(array $doc): string => $doc['ref']['id'] . '@' . $doc['version'],
+        $config['experience']['logic']['sound']['presets'] ?? []);
+    $libSorted = static function (array $list): array { sort($list); return $list; };
+
+    // Item 2 – the closure: the selected pin, every legal alternative (slot table and rule), nothing unrelated
+    [$status, $libPrepared] = call($api, 'GET', "$lib/publish/prepare", null, $editor);
+    check($status === 200 && preg_match('/^[0-9a-f]{64}$/', (string) ($libPrepared['receipt'] ?? '')) === 1 && ($libPrepared['sources'] ?? null) === [],
+        '#432: GET publish/prepare names the frozen receipt of the saved draft (no executable sources needed here)');
+    [$status, $libFirst] = call($api, 'POST', "$lib/publish", ['env' => 'local', 'plugins' => [], 'receipt' => $libPrepared['receipt'] ?? ''], $editor);
+    $buildOne = $libFirst['build'] ?? '';
+    $configOne = $status === 200 ? $libPublished($buildOne) : null;
+    $rawOne = (string) @file_get_contents("$api/content/local/library-proof/$buildOne/game.config.json");
+    $expectedKeys = $libSorted(["{$docA['ref']['id']}@1", "{$docB['ref']['id']}@1", "{$docR['ref']['id']}@1"]);
+    check($status === 200 && $libSorted($presetKeys($configOne)) === $expectedKeys,
+        '#432 closure: the edition holds the selected, slot and rule presets once each, in the experience catalog' . ($status === 200 ? '' : ' – ' . json_encode($libFirst)));
+    check($configOne !== null && !str_contains($rawOne, $docU['ref']['id']) && !str_contains($rawOne, $otherInstrument['asset']['id'] ?? 'none')
+        && !isset($configOne['scenes'][0]['logic']['sound']['presets']) && !isset($configOne['experience']['logic']['sound']['instruments']),
+        '#432 closure: an unrelated preset and instrument stay out; the scene keeps no local copy');
+    check(($configOne['scenes'][0]['logic']['sound']['compounds']['root']['instrument']['ref'] ?? null) === $libTarget
+        && ($configOne['scenes'][0]['logic']['sound']['compounds']['root']['instrument']['sha256'] ?? null) === ($libVersion['sha256'] ?? '-'),
+        '#432 closure: the placement names its verified instrument reference and digest');
+    [, $liveOne] = call($api, 'GET', '/content/local/library-proof/latest.json');
+    [, $indexOne] = call($api, 'GET', '/content/local/library-proof/versions.json');
+    check(($liveOne['build'] ?? null) === $buildOne && count($indexOne['versions'] ?? $indexOne ?? []) >= 1
+        && !is_dir("$storeDir/local/library-proof/$buildOne"),
+        '#432: latest.json and versions.json come from the one committed activation record; the public build folder is never written');
+    check(@file_get_contents("$api/content/local/library-proof/_library/" . ($libFirst['job']['id'] ?? 'x') . '/game.config.json') === false,
+        '#432: the private stage has no content route');
+
+    // A stale receipt and missing documents are refused with their referring path; nothing becomes visible
+    call($api, 'PUT', "$lib/scenes/s1", ['logic' => $libLogic($docA, [$docB], $docR, 4)], $editor);
+    [$status, $libStale] = call($api, 'POST', "$lib/publish", ['env' => 'local', 'plugins' => [], 'receipt' => $libPrepared['receipt'] ?? ''], $editor);
+    check($status === 409 && ($libStale['error']['code'] ?? null) === 'stale-publish-inputs', '#432: a receipt prepared before a later save → 409 stale-publish-inputs');
+    [$status] = call($api, 'DELETE', "$lib/assets/{$docR['ref']['id']}?force=1", null, $editor);
+    [$status, $libMissing] = call($api, 'POST', "$lib/publish", ['env' => 'local', 'plugins' => []], $editor);
+    check($status === 409 && ($libMissing['error']['code'] ?? null) === 'invalid-library-closure'
+        && ($libMissing['error']['path'] ?? null) === 'scenes.0.logic.rules[0].do.@preset' && str_contains($libMissing['error']['message'] ?? '', $docR['ref']['id']),
+        '#432 closure: a missing rule preset is refused, naming its referring path – ' . ($libMissing['error']['message'] ?? json_encode($libMissing)));
+    $docR = $libPreset('Rule again', ['pitch' => 24]);
+    call($api, 'PUT', "$lib/scenes/s1", ['logic' => $libLogic($docA, [$docB], $docR, 4)], $editor);
+    $libGhost = $instrument;
+    $libGhost['graph']['modules']['voice']['module'] = 'ghostTone';
+    [$ghostStatus, $ghostAsset] = upload($api, 'POST', "$lib/assets", json_encode(['name' => 'Ghost'] + $libGhost), 'Ghost.instrument', $editor);
+    if ($ghostStatus === 201) {
+        [, $ghostVersion] = call($api, 'GET', "$lib/assets/{$ghostAsset['asset']['id']}/instrument?version=1", null, $editor);
+        $ghostLogic = ['rules' => [], 'sound' => $libGhost['graph']];
+        $ghostLogic['sound']['compounds']['root']['instrument'] = ['id' => $ghostAsset['asset']['id'], 'revision' => 1, 'sha256' => $ghostVersion['sha256'] ?? '',
+            'name' => 'Ghost', 'output' => 'audio', 'controls' => ['pitch' => ['label' => 'Pitch', 'default' => 0]]];
+        [$libSaved] = call($api, 'PUT', "$lib/logic", ['logic' => $ghostLogic], $editor);
+        [$status, $noProvider] = call($api, 'POST', "$lib/publish", ['env' => 'local', 'plugins' => []], $editor);
+        check($libSaved === 200 && $status === 409 && ($noProvider['error']['code'] ?? null) === 'invalid-library-closure'
+            && ($noProvider['error']['path'] ?? null) === 'experience.logic.sound.modules.voice.module',
+            '#432 closure: a placement whose module has no verified provider is refused, naming the module – ' . ($noProvider['error']['message'] ?? json_encode($noProvider)));
+        call($api, 'PUT', "$lib/logic", ['logic' => null], $editor);
+    } else {
+        check(false, '#432 closure: an instrument with a plugin module saves – ' . json_encode($ghostAsset));
+    }
+    [, $libHistory] = call($api, 'GET', "$lib/versions", null, $editor);
+    [, $libLive] = call($api, 'GET', '/content/local/library-proof/latest.json');
+    check(count($libHistory['versions'] ?? []) === 1 && ($libLive['build'] ?? null) === $buildOne, '#432: refused publishes add no version and leave the live edition');
+
+    // Item 3 – the CAS: a save between planning and activation fails the publish cleanly, a retry publishes that save
+    $libStepped = startApi(['PUBLISH_STEP_SECONDS' => '0'] + $settings);
+    call($api, 'PUT', "$lib/scenes/s1", ['logic' => $libLogic($docA, [$docB], $docR, 5)], $editor);
+    [$status, $libStarted] = call($libStepped, 'POST', "$lib/publish", ['env' => 'local', 'plugins' => []], $editor);
+    $raceJob = $libStarted['job'] ?? [];
+    check($status === 202 && ($raceJob['status'] ?? null) === 'running', '#432 race: the stepped publish is planned and still running');
+    call($api, 'PUT', "$lib/scenes/s1", ['logic' => $libLogic($docA, [$docB], $docR, 6)], $editor);
+    $libPolls = 0;
+    do {
+        [$status, $libData] = call($libStepped, 'GET', "$lib/publish/" . ($raceJob['id'] ?? 'none'), null, $editor);
+        $libPolls++;
+    } while ($status === 200 && ($libData['job']['status'] ?? null) === 'running' && $libPolls < 50);
+    [, $libHistory] = call($api, 'GET', "$lib/versions", null, $editor);
+    [, $libLive] = call($api, 'GET', '/content/local/library-proof/latest.json');
+    $libStage = "$storeDir/local/library-proof/_library/" . ($raceJob['id'] ?? 'none');
+    check(($libData['job']['status'] ?? null) === 'failed' && ($libData['job']['error']['code'] ?? null) === 'stale-publish-inputs'
+        && count($libHistory['versions'] ?? []) === 1 && ($libLive['build'] ?? null) === $buildOne
+        && $libPublished($raceJob['build'] ?? 'none') === null && glob("$libStage/*") === [],
+        '#432 race: a save during the publish fails it at the CAS – no version, unchanged live edition, no served build, the stage removed');
+    [$status, $libRetry] = call($api, 'POST', "$lib/publish", ['env' => 'local', 'plugins' => []], $editor);
+    $retried = $libPublished($libRetry['build'] ?? 'none');
+    check($status === 200 && ($retried['scenes'][0]['logic']['sound']['compounds']['root']['instrument']['values']['pitch'] ?? null) === 6,
+        '#432 race: the retry publishes exactly the later saved revision');
+    $buildTwo = $libRetry['build'] ?? '';
+
+    // Item 4 – frozen: editing the Library document and republishing leaves the earlier edition byte-identical
+    [$status, $libEdited] = upload($api, 'PUT', "$lib/assets/{$docA['ref']['id']}/file?version=1&instrumentVersion=1",
+        json_encode(['name' => 'Selected', 'instrument' => $libTarget, 'values' => ['pitch' => 20]]), 'Selected.preset', $editor, 'application/json');
+    [, $docA2] = call($api, 'GET', "$lib/assets/{$docA['ref']['id']}/preset?version=2", null, $editor);
+    [$libSaved] = call($api, 'PUT', "$lib/scenes/s1", ['logic' => $libLogic($docA2, [$docB], $docR, 6)], $editor);
+    [$status, $libThird] = call($api, 'POST', "$lib/publish", ['env' => 'local', 'plugins' => []], $editor);
+    $configThree = $libPublished($libThird['build'] ?? 'none');
+    $valuesOf = static fn(?array $config, string $key): mixed => array_values(array_filter($config['experience']['logic']['sound']['presets'] ?? [],
+        static fn(array $doc): bool => $doc['ref']['id'] . '@' . $doc['version'] === $key))[0]['definition']['values']['pitch'] ?? null;
+    $keyA = "{$docA['ref']['id']}@1";
+    check($libSaved === 200 && $status === 200 && $valuesOf($configThree, "{$docA['ref']['id']}@2") === 20 && $valuesOf($configThree, $keyA) === null,
+        '#432 frozen: the republished edition pins the edited preset revision');
+    check((string) @file_get_contents("$api/content/local/library-proof/$buildOne/game.config.json") === $rawOne && $valuesOf($libPublished($buildOne), $keyA) === 12,
+        '#432 frozen: the first edition still serves its own preset values, byte for byte');
+    [$status] = call($api, 'POST', "$lib/versions/$buildOne/activate", null, $editor);
+    [, $libLive] = call($api, 'GET', '/content/local/library-proof/latest.json');
+    check($status === 200 && ($libLive['build'] ?? null) === $buildOne && (string) @file_get_contents("$api/content/local/library-proof/$buildOne/game.config.json") === $rawOne,
+        '#432 frozen: making the first edition live again serves its frozen bytes');
+
     $tintSource = 'export default function register(api) { api.registerLayer("tint", { params: {} }); }';
     call($api, 'PUT', '/editor/experiences/osct-copy/plugins/tint', ['source' => $tintSource], $editor);
     $context = stream_context_create(['http' => ['header' => "Authorization: Bearer $editor", 'ignore_errors' => true]]);

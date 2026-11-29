@@ -1922,6 +1922,8 @@ final class Experiences
         Db::run('INSERT INTO changes (id, experience_id, user_id, token_name, kind, ref, before_json, after_json, created_at, change_set, reverts, delivery_id) VALUES (:id, :experience, :user, :token, :kind, :ref, :before, :after, :at, :set, :reverts, :delivery)',
             ['id' => $id, 'experience' => $experienceId, 'user' => $user['id'], 'token' => Auth::token()['name'] ?? null, 'kind' => $kind, 'ref' => $ref,
              'before' => $before, 'after' => $after, 'at' => $last, 'set' => $set, 'reverts' => $reverts, 'delivery' => $delivery]);
+        // Every logged draft write is a new closure revision (#432): a publish prepared before it cannot activate after it
+        Db::run('UPDATE experiences SET closure_revision = closure_revision + 1 WHERE id = :id', ['id' => $experienceId]);
         return $id;
     }
 }

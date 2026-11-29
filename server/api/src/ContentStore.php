@@ -36,7 +36,6 @@ final class ContentStore
     private const SERVED = '#^' . Editor::ID . '/(latest\.json|versions\.json|[0-9a-f]{12}/(game\.config|files|landing)\.json)$#';
     /** A Code tab plugin a publish put into a version (#78): JavaScript, loaded cross-origin by the reader */
     private const SERVED_PLUGIN = '#^' . Editor::ID . '/[0-9a-f]{12}/assets/content/plugins/[a-z][a-z0-9-]{0,39}/plugin-[0-9a-f]{12}\.js$#';
-    private const SERVED_LIBRARY_MEDIA = '#^' . Editor::ID . '/[0-9a-f]{12}/assets/content/library/[0-9a-f]{64}\.([a-z0-9]{2,5})$#';
     /** The assets' files (Assets.php): `<experience>/<asset>/v<n>.<ext>` under the `assets` environment – any experience id (`Editor::ID`) */
     private const SERVED_ASSET = '#^' . Editor::ID . '/[0-9a-f-]{36}/v\d+\.([a-z0-9]{2,5})$#';
 
@@ -283,7 +282,6 @@ final class ContentStore
         $isAssets = $env === Assets::STORE_ENV;
         $asset = $isAssets && preg_match(self::SERVED_ASSET, $path, $match) ? strtolower($match[1]) : null;
         if ($asset === null && !$isAssets && preg_match(self::SERVED_PLUGIN, $path)) $asset = 'js';
-        if ($asset === null && !$isAssets && preg_match(self::SERVED_LIBRARY_MEDIA, $path, $match)) $asset = $match[1];
         if ($asset === null && ($isAssets || !preg_match(self::SERVED, $path))) throw new ApiError(404, 'not-found', 'Unknown endpoint.');
         $file = self::dir() . "/$env/$path";
         $delivery = null;
