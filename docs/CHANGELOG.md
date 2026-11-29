@@ -8,6 +8,13 @@ Sections per version: *Added*, *Changed*, *Fixed*, *Removed* (only those that ap
 1.1.2 are in the git history.
 
 
+## 6.26.0 – 2026-11-29
+
+### Fixed
+- **Content schema 6.5 for plugin API 4.2** (#376): 6.25.0 changed the shared content contract (the plugin API's
+  version) without a content schema bump, which kept the Checks red on `develop`. A plugin of the content may now be
+  built against 4.2; no field of the content changed, and a 6.4 app still loads the experience.
+
 ## 6.25.0 – 2026-11-25
 
 ### Added
