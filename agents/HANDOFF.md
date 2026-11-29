@@ -54,11 +54,10 @@ Use the shared multi-agent-efficiency skill linked from [ORCHESTRATION.md](ORCHE
 
 ## Starting a session (in this order)
 1. Read `CLAUDE.md`, `agents/RULES.md`, `agents/PLAN.md`, the top of `agents/MEMORY.md` (older entries: `agents/archive/`, see its README),
-   `C:\Developmentgents\ORCHESTRATION.md` (moved there 2026-11-01; its §11 "Usage" sets the models and caps – the orchestrator's
-   model and turn/cost ceiling, a shift budget, worker caps per `complexity:S/M/L`, S tickets as a subagent, every title
-   `#N`, each check once; the numbers changed twice on 11-01, so read §11 and `C:\Developmentgents\models.json`,
-   never a copy) and its guides `C:\Developmentgents\guides\` (orchestrator-shift.md, worker.md,
-   cost-booking.md), `agents/ORCHESTRATION.md`, then this file.
+   [the shared ORCHESTRATION.md](C:/Development/agents/ORCHESTRATION.md) (its §11 "Models and usage" and
+   [models.json](C:/Development/agents/models.json) set the model per kind of task – read them, never a copy), the
+   [shared skills catalog](C:/Development/agents/skills/README.md) (orchestrator shift, worker, handoffs, cost booking;
+   host differences in [hosts.md](C:/Development/agents/skills/hosts.md)), `agents/ORCHESTRATION.md`, then this file.
 2. Find or create the session's issue and start the session title with `#N` (RULES #30).
 3. `git status` in `C:\Development\osct\osct` (other sessions' uncommitted work is not yours), `git log --oneline -5`,
    `gh issue list --repo mandymozart/osct --state open`, and `https://osct.porschuetz.de/api/health`.
