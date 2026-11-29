@@ -210,3 +210,36 @@ export const jobLog = (previous: PublishJob | null, job: PublishJob): string[] =
 
 /** Lines stamped with one time */
 export const stamped = (texts: string[], at: Date): LogLine[] => texts.map(text => ({ at: stamp(at), text }));
+
+// ── the Library closure a publish carries (#432) ───────────────────────────────────────────────────────
+
+/** A document of the closure as the confirm lists it */
+export interface ClosureItem { label: string; paths: string[] }
+
+/** The closure as the confirm says it: one line, then each instrument and preset with the paths that reach it */
+export const closureView = (documents: ReadonlyArray<{ kind: string; name: string; version: number; paths: readonly string[] }>): { line: string; items: ClosureItem[] } | null => {
+  if (!documents.length) return null;
+  const count = (kind: string, one: string, many: string) => {
+    const n = documents.filter(d => d.kind === kind).length;
+    return n ? `${n} ${n === 1 ? one : many}` : "";
+  };
+  const parts = [count("instrument", "instrument", "instruments"), count("preset", "preset", "presets")].filter(Boolean);
+  const order = (kind: string) => (kind === "instrument" ? 0 : 1);
+  return {
+    line: `Carries ${parts.join(" and ")} from the Library – nothing else of it.`,
+    items: [...documents].sort((a, b) => order(a.kind) - order(b.kind) || a.name.localeCompare(b.name)).map(d => ({
+      label: `${d.kind === "instrument" ? "Instrument" : "Preset"} “${d.name || "unnamed"}” · revision ${d.version}`,
+      paths: [...d.paths],
+    })),
+  };
+};
+
+/**
+ * A prepare the server refused (409 invalid-library-closure and the provider refusals): what is missing and the saved
+ * path that refers to it – the publish stays off until it is fixed
+ */
+export const closureProblem = (error: { code?: string; message: string; details?: Record<string, unknown> }): string => {
+  const path = typeof error.details?.path === "string" ? error.details.path : null;
+  const message = path && error.message.startsWith(`${path}: `) ? error.message.slice(path.length + 2) : error.message;
+  return path ? `A Library reference does not resolve – ${message.replace(/\.$/, "")}. Referred to at ${path}.` : `The publish cannot be prepared: ${error.message}`;
+};

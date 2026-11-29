@@ -14,6 +14,8 @@ Sections per version: *Added*, *Changed*, *Fixed*, *Removed* (only those that ap
 
 - Publishing an experience with Library instruments carries exactly the instruments and presets its placements, preset slots and rules reach, refuses a missing one with its path, and commits the edition only if nothing was saved meanwhile. Earlier editions keep their own preset values (#432).
 
+- The Publish dialog prepares each publish first and lists the Library instruments and presets it will carry with the paths that reach them; a missing one is shown with its referring path and Publish stays off. Every publish names its prepared receipt (`POST …/publish` refuses one without, 400 `missing-publish-receipt`). An experience's export file carries the frozen Library closure of its draft, and importing it as a new experience recreates those instruments and presets and remaps every reference to them (#432).
+
 - Save named presets for Library instruments and recall them per placement from the Inspector, a control thread or a Logic rule (#431). A rule writes the recall as `{ "@preset": { at, preset } }` (content schema 6.14).
 
 - Save a woven sound group as a named Library instrument, choose its audio output and controls, and place independent copies on Logic (#430).

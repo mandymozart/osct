@@ -51,7 +51,7 @@ final class LibraryClosure
                 self::fail($path, "missing or unverifiable $kind $key: " . $error->getMessage());
             }
             if ($doc === null || ($doc['kind'] ?? null) !== $kind) self::fail($path, "missing $kind $key");
-            $this->documents[$key] = (object) ['ref' => $ref, 'kind' => $kind, 'version' => $revision, 'sha256' => $doc['sha256'], 'definition' => $doc['definition']];
+            $this->documents[$key] = (object) ['ref' => $ref, 'kind' => $kind, 'version' => $revision, 'sha256' => $doc['sha256'], 'definition' => $doc['definition'], 'bytes' => $doc['bytes'] ?? null];
         }
         $doc = $this->documents[$key];
         if ($doc->kind !== $kind) self::fail($path, "expected $kind, found {$doc->kind} $key");

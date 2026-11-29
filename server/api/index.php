@@ -74,8 +74,13 @@ declare(strict_types=1);
  *   DELETE /editor/experiences/{id}/entries/{id}      { confirm?, deleteFiles? } the entry with its target and entity, the same two steps
  *   GET    /editor/experiences/{id}/draft/latest.json · …/draft/{build}/game.config.json · …/draft/{build}/files.json
  *                                               the draft as a content version (the engine's loader reads it like the CDN)
- *   POST   /editor/experiences/{id}/publish     { env, note?, replace?, plugins? } → writes the version to the content store (env =
- *                                               this instance's own environment, else 403 other-environment); `plugins` = the
+ *   GET    /editor/experiences/{id}/publish/prepare  { receipt, sources, closure } – the frozen inputs of the next publish
+ *                                               (#432, LibraryPublication): the receipt every publish names, the provider
+ *                                               sources to compile, the Library documents the edition will carry with their
+ *                                               referring paths; 409 invalid-library-closure names a missing reference's path
+ *   POST   /editor/experiences/{id}/publish     { env, receipt, note?, replace?, plugins? } → writes the version to the content store (env =
+ *                                               this instance's own environment, else 403 other-environment); `receipt` from
+ *                                               …/publish/prepare (400 missing-publish-receipt, 409 stale-publish-inputs); `plugins` = the
  *                                               Code tab's sources as the editor transpiled them [{ id, code, api, registered? }]
  *                                               → 200 with the outcome when it is written within PUBLISH_STEP_SECONDS, else
  *                                               202 { job } – the publish runs on as a job (#345, PublishJob)
@@ -87,7 +92,8 @@ declare(strict_types=1);
  *                                               published version's, the files it names (url, size, sha256 where known), the
  *                                               print layout, the Code tab's sources, the Library's credit lines
  *   GET    /editor/experiences/{id}/export/file[?build=]  the draft (or a published build) as one JSON file to download – an
- *                                               import body as it is (#348, Export::file)
+ *                                               import body as it is (#348, Export::file); the draft's carries `library`, the
+ *                                               frozen Library closure (#432) an import into another project recreates
  *   POST   /editor/experiences/{id}/versions/{build}/activate  make an older published build of this instance's environment
  *                                               live again (#348, Versions): versions.json, latest.json, a publish log row
  *   GET    /editor/recent?limit=                the newest changes across the instance's experiences with their scene (#348:
@@ -120,7 +126,7 @@ declare(strict_types=1);
  * (ApiTokens). docs/server.md "Sessions, cookies and CSRF".
  */
 
-foreach (['Version', 'Config', 'Paths', 'Db', 'Http', 'Mailer', 'Smtp', 'LoginMail', 'Auth', 'ApiTokens', 'Passwords', 'Users', 'Progress', 'Roles', 'Admin', 'Editor', 'Migration4', 'Migration5', 'Migration6', 'Logic', 'Confirmation', 'Removal', 'Experiences', 'ExperienceTexts', 'Landing', 'ContentVersion', 'ContentStore', 'Assets', 'Subtitles', 'VideoInfo', 'Images', 'Plugins', 'Scenes', 'AssetNames', 'Reverts', 'SurfaceReferences', 'Arrivals', 'Export', 'ExportArchive', 'PublishJob', 'Deliveries', 'ReaderManifest', 'Versions', 'LibraryClosure', 'LibraryPublication', 'LibraryRelease'] as $class) {
+foreach (['Version', 'Config', 'Paths', 'Db', 'Http', 'Mailer', 'Smtp', 'LoginMail', 'Auth', 'ApiTokens', 'Passwords', 'Users', 'Progress', 'Roles', 'Admin', 'Editor', 'Migration4', 'Migration5', 'Migration6', 'Logic', 'Confirmation', 'Removal', 'Experiences', 'ExperienceTexts', 'Landing', 'ContentVersion', 'ContentStore', 'Assets', 'Subtitles', 'VideoInfo', 'Images', 'Plugins', 'Scenes', 'AssetNames', 'Reverts', 'SurfaceReferences', 'Arrivals', 'Export', 'ExportArchive', 'PublishJob', 'Deliveries', 'ReaderManifest', 'Versions', 'LibraryClosure', 'LibraryPublication', 'LibraryRelease', 'LibraryTransfer'] as $class) {
     require __DIR__ . "/src/$class.php";
 }
 

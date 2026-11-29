@@ -141,6 +141,7 @@ function editorApi(seen: Seen, { sources = true } = {}) {
   if (method === "PUT" && path === "/editor/experiences/osct/appearance") return { json: { appearance: (seen.body as any).appearance } };
   if (method === "PUT" && path === "/editor/experiences/osct/environment") return { json: { environment: (seen.body as any).environment } };
   if (method === "GET" && path === "/editor/environments") return { json: { env: "local", environments: [{ env: "local", store: "server", publish: true, url: "http://127.0.0.1:8080/api/content/local", warning: "No CDN connected – the published content is stored and served by this server only." }, { env: "staging", store: "cdn", publish: false, url: null, warning: null }] } };
+  if (method === "GET" && path === "/editor/experiences/osct/publish/prepare") return { json: { receipt: "r".repeat(64), sources: [], closure: { managed: false, documents: [], providers: {} } } };
   if (method === "POST" && path === "/editor/experiences/osct/publish" && (seen.body as any).note === "long")
     return { status: 202, json: { job: publishJob("running", 2) } };
   if (method === "GET" && path === "/editor/experiences/osct/publish/0b5c2a1e-0000-4000-8000-000000000345")
@@ -825,8 +826,8 @@ describe("the content tools", () => {
   it("publish: to the instance's own environment (the default), its store and warning in the answer; another env is the API's 403; production is refused without a publish (#183)", async () => {
     const own = await rec.call("publish", { experience: "osct", note: "check" });
     expect(own.ok).toBe(true);
-    expect(seen.map(s => `${s.method} ${s.path}`)).toEqual(["GET /editor/environments", "POST /editor/experiences/osct/publish"]);
-    expect(seen[1].body).toEqual({ env: "local", note: "check" });
+    expect(seen.map(s => `${s.method} ${s.path}`)).toEqual(["GET /editor/environments", "GET /editor/experiences/osct/publish/prepare", "POST /editor/experiences/osct/publish"]);
+    expect(seen[2].body).toEqual({ env: "local", receipt: "r".repeat(64), note: "check" });
     expect(own.data).toMatchObject({ env: "local", store: "server", warning: expect.stringContaining("No CDN connected") });
     const staging = await rec.call("publish", { experience: "osct", env: "staging" });
     expect(staging.ok).toBe(false);

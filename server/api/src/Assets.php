@@ -132,6 +132,55 @@ final class Assets
             $kind === 'instrument' ? self::instrumentDocument($bytes) : self::presetDocument($bytes)];
     }
 
+    /** #432 transfer: a document's bytes are a valid instrument or preset (the upload's own check), else 400 invalid-library */
+    public static function checkDocument(string $kind, string $bytes, string $path): void
+    {
+        try {
+            $kind === 'instrument' ? self::instrumentDocument($bytes) : self::presetDocument($bytes);
+        } catch (ApiError $error) {
+            throw new ApiError(400, 'invalid-library', "$path: " . $error->getMessage());
+        }
+    }
+
+    /**
+     * #432 transfer: one transferred Library document as a new asset with its revisions 1…n, inside the caller's
+     * transaction. Every file written is added to `$written` (the caller removes them when the transaction fails).
+     * @param array{id: string, kind: string, name: string, texts: list<string>} $asset
+     * @param array<string, mixed> $user
+     */
+    public static function importDocument(string $experienceId, array $asset, array $user, array &$written): void
+    {
+        $extension = $asset['kind'];
+        $store = ContentStore::assets();
+        $now = Editor::nowMs();
+        $versions = [];
+        foreach ($asset['texts'] as $i => $data) {
+            $path = self::path($experienceId, $asset['id'], $i + 1, $extension);
+            $versions[] = ['version' => $i + 1, 'path' => $path, 'url' => self::url($store, $path), 'size' => strlen($data), 'sha' => hash('sha256', $data), 'data' => $data];
+        }
+        $last = $versions[count($versions) - 1];
+        Db::run('INSERT INTO assets (id, experience_id, name, kind, mime, size, sha256, width, height, duration_ms, version, path, url, status, created_by, created_at, updated_at)
+                 VALUES (:id, :experience, :name, :kind, :mime, :size, :sha, NULL, NULL, NULL, :version, :path, :url, :status, :by, :created, :updated)',
+            ['id' => $asset['id'], 'experience' => $experienceId, 'name' => "{$asset['name']}.$extension", 'kind' => self::KINDS[$extension],
+             'mime' => self::MIMES[$extension], 'size' => $last['size'], 'sha' => $last['sha'], 'version' => $last['version'], 'path' => $last['path'],
+             'url' => $last['url'], 'status' => 'active', 'by' => $user['id'], 'created' => $now, 'updated' => $now]);
+        foreach ($versions as $v) {
+            if ($extension === 'preset') self::checkPresetTarget($experienceId, $v['data']);
+            $store->put($v['path'], $v['data'], self::MIMES[$extension]);
+            $written[] = $v['path'];
+            Db::run('INSERT INTO asset_versions (id, asset_id, version, path, url, size, sha256, mime, created_by, created_at) VALUES (:id, :asset, :version, :path, :url, :size, :sha, :mime, :by, :at)',
+                ['id' => Db::uuid(), 'asset' => $asset['id'], 'version' => $v['version'], 'path' => $v['path'], 'url' => $v['url'], 'size' => $v['size'], 'sha' => $v['sha'],
+                 'mime' => self::MIMES[$extension], 'by' => $user['id'], 'at' => $now]);
+        }
+    }
+
+    /** #432 transfer: takes back the files of a failed import */
+    public static function removeFiles(array $paths): void
+    {
+        $store = ContentStore::assets();
+        foreach ($paths as $path) self::deleteFile($store, $path);
+    }
+
     private static function documentBytes(string $experienceId, string $assetId, string $kind, mixed $version): array
     {
         $asset = self::row($experienceId, $assetId);

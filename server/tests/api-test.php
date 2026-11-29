@@ -154,6 +154,22 @@ function call(string $base, string $method, string $path, ?array $body = null, ?
 {
     $headers = [...["Origin: $origin", 'Content-Type: application/json'], ...$extraHeaders];
     if ($token) $headers[] = "Authorization: Bearer $token";
+    // A publish names its receipt (#432 slice 2): like the editor, prepare first unless the test sends `receipt` itself
+    if ($method === 'POST' && preg_match('#^/editor/experiences/[^/]+/publish$#D', $path)) {
+        // A raw body is decoded to objects, so `{}` stays an object when it is sent again
+        $sent = $rawBody !== null ? json_decode($rawBody) : (object) ($body ?? []);
+        if ($sent instanceof stdClass && !property_exists($sent, 'receipt')) {
+            [$preparedStatus, $prepared] = call($base, 'GET', "$path/prepare", null, $token, $origin, null, $extraHeaders);
+            if ($preparedStatus === 200 && is_string($prepared['receipt'] ?? null)) {
+                if ($rawBody !== null) {
+                    $sent->receipt = $prepared['receipt'];
+                    $rawBody = json_encode($sent);
+                } else {
+                    $body = [...($body ?? []), 'receipt' => $prepared['receipt']];
+                }
+            }
+        }
+    }
     $context = stream_context_create(['http' => [
         'method' => $method, 'header' => implode("\r\n", $headers), 'ignore_errors' => true,
         'content' => $rawBody ?? ($body === null ? '' : json_encode($body)),
@@ -1484,6 +1500,20 @@ try {
     [$status, $libPrepared] = call($api, 'GET', "$lib/publish/prepare", null, $editor);
     check($status === 200 && preg_match('/^[0-9a-f]{64}$/', (string) ($libPrepared['receipt'] ?? '')) === 1 && ($libPrepared['sources'] ?? null) === [],
         '#432: GET publish/prepare names the frozen receipt of the saved draft (no executable sources needed here)');
+    $closureDocs = $libPrepared['closure']['documents'] ?? [];
+    $closureOf = static fn(array $doc): array => array_values(array_filter($closureDocs, static fn(array $d): bool => ($d['ref']['id'] ?? null) === $doc['ref']['id']))[0] ?? [];
+    check(count($closureDocs) === 4 && ($libPrepared['closure']['managed'] ?? null) === true
+        && count(array_filter($closureDocs, static fn(array $d): bool => $d['kind'] === 'instrument' && $d['ref']['id'] === $libId && $d['name'] === 'Nested sampler')) === 1
+        && ($closureOf($docA)['paths'] ?? null) === ['scenes.0.logic.sound.compounds.root.instrument.preset']
+        && ($closureOf($docB)['paths'] ?? null) === ['scenes.0.logic.sound.compounds.root.instrument.presetChoices.0']
+        && ($closureOf($docR)['paths'] ?? null) === ['scenes.0.logic.rules[0].do.@preset'] && $closureOf($docU) === [],
+        '#432 slice 2: prepare lists the closure the Publish dialog shows - the instrument and the three presets with their referring paths, nothing unrelated - ' . json_encode($closureDocs));
+    [$status, $noReceipt] = call($api, 'POST', "$lib/publish", ['env' => 'local', 'plugins' => [], 'receipt' => null], $editor);
+    [$status2, $badReceipt] = call($api, 'POST', "$lib/publish", ['env' => 'local', 'plugins' => [], 'receipt' => 'not-a-receipt'], $editor);
+    [, $noVersions] = call($api, 'GET', "$lib/versions", null, $editor);
+    check($status === 400 && ($noReceipt['error']['code'] ?? null) === 'missing-publish-receipt' && $status2 === 400
+        && ($badReceipt['error']['code'] ?? null) === 'missing-publish-receipt' && ($noVersions['versions'] ?? null) === [],
+        '#432 slice 2: the receipt is mandatory - a publish without one (or not shaped like one) gives 400 missing-publish-receipt, no version');
     [$status, $libFirst] = call($api, 'POST', "$lib/publish", ['env' => 'local', 'plugins' => [], 'receipt' => $libPrepared['receipt'] ?? ''], $editor);
     $buildOne = $libFirst['build'] ?? '';
     $configOne = $status === 200 ? $libPublished($buildOne) : null;
@@ -1580,6 +1610,73 @@ try {
     [, $libLive] = call($api, 'GET', '/content/local/library-proof/latest.json');
     check($status === 200 && ($libLive['build'] ?? null) === $buildOne && (string) @file_get_contents("$api/content/local/library-proof/$buildOne/game.config.json") === $rawOne,
         '#432 frozen: making the first edition live again serves its frozen bytes');
+
+    // #432 slice 2 - the editable transfer: the draft's export file carries the frozen closure of the same locked read;
+    // an import into a new experience recreates those documents, remaps every pin consistently and closes there
+    $libContext = stream_context_create(['http' => ['header' => "Authorization: Bearer $editor", 'ignore_errors' => true]]);
+    [, $preparedNow] = call($api, 'GET', "$lib/publish/prepare", null, $editor);
+    $libFile = json_decode((string) file_get_contents("$api$lib/export/file", false, $libContext), true);
+    $fileDocs = $libFile['library']['documents'] ?? [];
+    $fileKeys = $libSorted(array_map(static fn(array $d): string => "{$d['kind']}:{$d['ref']['id']}@{$d['version']}", $fileDocs));
+    check(($libFile['library']['receipt'] ?? null) === ($preparedNow['receipt'] ?? '-')
+        && $fileKeys === $libSorted(["instrument:$libId@1", "preset:{$docA['ref']['id']}@2", "preset:{$docB['ref']['id']}@1", "preset:{$docR['ref']['id']}@1"])
+        && count(array_filter($fileDocs, static fn(array $d): bool => hash('sha256', $d['text']) === $d['sha256'])) === 4
+        && !str_contains(json_encode($libFile['library']), $docU['ref']['id']) && !str_contains(json_encode($libFile['library']), $otherInstrument['asset']['id'] ?? 'none'),
+        '#432 transfer: the export file carries the frozen closure of its receipt - each referenced revision once with its bytes and digest, nothing unrelated - ' . json_encode($fileKeys));
+    $libBack = $libFile;
+    unset($libBack['format'], $libBack['formatVersion']);
+    $libBack['files'] = (object) ($libBack['files'] ?? []);
+    // A late invalid edge: the rule's preset left out of the file - nothing of the import becomes visible
+    $broken = $libBack;
+    $broken['library']['documents'] = array_values(array_filter($fileDocs, static fn(array $d): bool => $d['ref']['id'] !== $docR['ref']['id']));
+    [$status, $brokenImport] = call($api, 'POST', '/editor/experiences/library-broken/import', $broken + ['rename' => true, 'create' => true], $editor);
+    [$brokenExists] = call($api, 'GET', '/editor/experiences/library-broken/assets', null, $editor);
+    check($status === 409 && ($brokenImport['error']['code'] ?? null) === 'invalid-library-closure' && ($brokenImport['error']['path'] ?? null) === 'scenes.0.logic.rules[0].do.@preset'
+        && $brokenExists === 404 && (glob("$storeDir/assets/library-broken/*/*") ?: []) === [],
+        '#432 transfer: a missing preset refuses the import with its referring path - no experience, no assets, no files - ' . json_encode($brokenImport) . " $brokenExists");
+    $tampered = $libBack;
+    $tampered['library']['documents'][0]['text'] .= ' ';
+    [$status, $tamperedImport] = call($api, 'POST', '/editor/experiences/library-broken/import', $tampered + ['rename' => true, 'create' => true], $editor);
+    check($status === 400 && ($tamperedImport['error']['code'] ?? null) === 'invalid-library', '#432 transfer: bytes that differ from their digest are refused');
+    [$status, $libImported] = call($api, 'POST', '/editor/experiences/library-copy/import', $libBack + ['rename' => true, 'create' => true], $editor);
+    $copyIds = $libImported['library']['ids'] ?? [];
+    $copy = '/editor/experiences/library-copy';
+    [, $copyManifest] = call($api, 'GET', "$copy/draft/latest.json", null, $editor);
+    [, $copyDraft] = call($api, 'GET', "$copy/draft/" . ($copyManifest['build'] ?? 'none') . '/game.config.json', null, $editor);
+    $copyLogic = $copyDraft['scenes'][0]['logic'] ?? [];
+    $copyBinding = $copyLogic['sound']['compounds']['root']['instrument'] ?? [];
+    $newA = $copyIds[$docA['ref']['id']] ?? '-';
+    check($status === 200 && ($libImported['library']['assets'] ?? null) === 4 && ($libImported['library']['problems'] ?? null) === []
+        && ($copyBinding['id'] ?? null) === ($copyIds[$libId] ?? '-') && $copyBinding['id'] !== $libId && ($copyBinding['revision'] ?? null) === 1
+        && ($copyBinding['sha256'] ?? null) === ($libVersion['sha256'] ?? '-')
+        && ($copyBinding['preset'] ?? null) === ['ref' => ['kind' => 'project', 'id' => $newA], 'version' => 1]
+        && ($copyBinding['presetChoices'][0]['ref']['id'] ?? null) === ($copyIds[$docB['ref']['id']] ?? '-')
+        && ($copyLogic['rules'][0]['do']['@preset']['preset'] ?? null) === ['ref' => ['kind' => 'project', 'id' => $copyIds[$docR['ref']['id']] ?? '-'], 'version' => 1]
+        && !str_contains(json_encode($copyDraft), $libId) && !str_contains(json_encode($copyDraft), $docA['ref']['id']),
+        '#432 transfer: imported into a new experience - the instrument keeps its bytes and digest, every pin (placement, slot, rule, projection) names the new documents, A@2 became A@1 - ' . json_encode($status === 200 ? $copyLogic : $libImported));
+    [, $copyPresets] = call($api, 'GET', "$copy/assets/presets", null, $editor);
+    $copyNamed = array_column(array_map(static fn(array $p): array => [$p['definition']['name'], $p['definition']['values']['pitch'] ?? null], $copyPresets['documents'] ?? []), 1, 0);
+    [$status, $copyPrepared] = call($api, 'GET', "$copy/publish/prepare", null, $editor);
+    check(($copyNamed['Selected'] ?? null) === 20 && ($copyNamed['Slot'] ?? null) === -8 && ($copyNamed['Rule again'] ?? null) === 24 && count($copyNamed) === 3
+        && $status === 200 && count($copyPrepared['closure']['documents'] ?? []) === 4,
+        '#432 transfer: the copy\'s Library holds exactly the named presets with their values, and its closure prepares - ' . json_encode($copyNamed));
+    [$status, $copyFirst] = call($api, 'POST', "$copy/publish", ['env' => 'local', 'plugins' => []], $editor);
+    $copyPublished = static fn(string $build): ?array => json_decode((string) @file_get_contents("$api/content/local/library-copy/$build/game.config.json"), true);
+    $copyOne = $copyPublished($copyFirst['build'] ?? 'none');
+    $copyRaw = (string) @file_get_contents("$api/content/local/library-copy/" . ($copyFirst['build'] ?? 'none') . '/game.config.json');
+    check($status === 200 && $valuesOf($copyOne, "$newA@1") === 20 && count($copyOne['experience']['logic']['sound']['presets'] ?? []) === 3,
+        '#432 transfer: the imported experience publishes its own closure - ' . json_encode($copyFirst));
+    [$status] = upload($api, 'PUT', "$copy/assets/$newA/file?version=1&instrumentVersion=1",
+        json_encode(['name' => 'Selected', 'instrument' => ['kind' => 'project', 'id' => $copyIds[$libId] ?? '-'], 'values' => ['pitch' => 7]]), 'Selected.preset', $editor, 'application/json');
+    [, $copyA2] = call($api, 'GET', "$copy/assets/$newA/preset?version=2", null, $editor);
+    $copyLogic['sound']['compounds']['root']['instrument']['preset']['version'] = 2;
+    $copyLogic['sound']['presets'] = array_map(static fn(array $p): array => $p['ref']['id'] === $newA ? $libProjection($copyA2) : $p, $copyLogic['sound']['presets'] ?? []);
+    [$saved, $savedError] = call($api, 'PUT', "$copy/scenes/s1", ['logic' => $copyLogic], $editor);
+    [$status, $copySecond] = call($api, 'POST', "$copy/publish", ['env' => 'local', 'plugins' => []], $editor);
+    check($saved === 200 && $status === 200 && $valuesOf($copyPublished($copySecond['build'] ?? 'none'), "$newA@2") === 7
+        && (string) @file_get_contents("$api/content/local/library-copy/" . ($copyFirst['build'] ?? 'none') . '/game.config.json') === $copyRaw
+        && $valuesOf($libPublished($buildOne), $keyA) === 12,
+        '#432 transfer: an edit in the copy republishes there; the copy\'s first edition and the source\'s editions keep their values - ' . json_encode($saved === 200 ? $copySecond : $savedError));
 
     $tintSource = 'export default function register(api) { api.registerLayer("tint", { params: {} }); }';
     call($api, 'PUT', '/editor/experiences/osct-copy/plugins/tint', ['source' => $tintSource], $editor);

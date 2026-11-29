@@ -151,7 +151,7 @@ export const moveSelection = (index: number | null, key: string, count: number, 
 
 /** What a chosen file is to the import: an export file (#348) with its body, or a bare game.config.json */
 export type ReadFile =
-  | { kind: "export"; configuration: GameConfiguration; files: unknown; assetsBase?: string; sources: PluginFiles[]; of: { experience: string; title: string; build: string; exportedAt: string } }
+  | { kind: "export"; configuration: GameConfiguration; files: unknown; assetsBase?: string; sources: PluginFiles[]; library?: unknown; of: { experience: string; title: string; build: string; exportedAt: string } }
   | { kind: "configuration"; configuration: GameConfiguration };
 
 /**
@@ -183,6 +183,8 @@ export const readImportFile = (name: string, text: string): ReadFile => {
       files: record.files ?? {},
       ...(typeof record.assetsBase === "string" ? { assetsBase: record.assetsBase } : {}),
       sources,
+      // #432: the draft's frozen Library closure – the API recreates it in a new experience
+      ...(record.library && typeof record.library === "object" ? { library: record.library } : {}),
       of: { experience: String(record.experience ?? ""), title: String(record.title ?? ""), build: String(record.build ?? ""), exportedAt: String(record.exportedAt ?? "") },
     };
   }

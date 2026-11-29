@@ -9,7 +9,25 @@ final class LibraryPublication
         Editor::user();
         Auth::refuseToken('Publishing');
         $snapshot = Db::transaction(fn(): array => self::snapshot($experience, Config::env()));
-        Http::json(200, ['receipt' => $snapshot['id'], 'sources' => array_values($snapshot['sources'])]);
+        Http::json(200, ['receipt' => $snapshot['id'], 'sources' => array_values($snapshot['sources']), 'closure' => self::closure($snapshot)]);
+    }
+
+    /** What the edition will carry, as the Publish dialog lists it: each Library document once, who refers to it, the providers. */
+    public static function closure(array $snapshot): array
+    {
+        $receipt = $snapshot['receipt'];
+        $referrers = [];
+        foreach ((array) $receipt['edges'] as $path => $key) $referrers[$key][] = (string) $path;
+        return [
+            'managed' => $snapshot['managed'],
+            'documents' => array_map(static function (stdClass $doc) use ($referrers): array {
+                $key = LibraryClosure::key($doc->ref) . "@{$doc->version}";
+                return ['kind' => $doc->kind, 'ref' => $doc->ref, 'version' => $doc->version, 'name' => (string) ($doc->definition->name ?? ''),
+                    'paths' => $referrers[$key] ?? []];
+            }, $snapshot['documents']),
+            'providers' => array_map(static fn(array $binding): array => ['path' => $binding['path'], 'owner' => $binding['owner'],
+                'sourceRevision' => $binding['sourceRevision']], $receipt['providers']),
+        ];
     }
 
     /** Called with the writer transaction open. The release pointer identifies the activation event, even after A→B→A. */
@@ -49,17 +67,21 @@ final class LibraryPublication
             'sources' => array_map(static fn(array $source): string => $source['sourceRevision'], $sources),
         ];
         return ['id' => LibraryClosure::hash($receipt), 'receipt' => $receipt, 'sources' => $sources, 'texts' => $texts,
-            'providers' => $providers['byPlugin'] ?? [], 'version' => $version, 'managed' => $managed];
+            'providers' => $providers['byPlugin'] ?? [], 'version' => $version, 'managed' => $managed, 'documents' => $library['documents']];
     }
 
     /**
-     * Bind and materialize the compiled inputs before the build hash is computed. A receipt from GET publish/prepare must
-     * still name this snapshot; without one (today's editor) the compiled providers are bound to the snapshot by their
-     * code digest and recorded Interface below, and the activation CAS still refuses any later edit.
+     * Bind and materialize the compiled inputs before the build hash is computed. Every publish names the receipt GET
+     * publish/prepare gave it (#432 slice 2: the editor compiles against that receipt); it must still name this snapshot.
+     * The compiled providers are bound to it by their code digest and recorded Interface below, and the activation CAS
+     * still refuses any later edit.
      */
     public static function bind(array $snapshot, mixed $receipt, array &$injected): void
     {
-        if ($receipt !== null && $receipt !== $snapshot['id']) {
+        if (!is_string($receipt) || !preg_match('/^[0-9a-f]{64}$/D', $receipt)) {
+            throw new ApiError(400, 'missing-publish-receipt', 'receipt must be the receipt of GET …/publish/prepare – prepare the publish first.');
+        }
+        if ($receipt !== $snapshot['id']) {
             throw new ApiError(409, 'stale-publish-inputs', 'The saved draft or its Library changed. Reopen Publish to prepare it again.');
         }
         if (!$snapshot['managed']) return;

@@ -436,7 +436,7 @@ export const getExperience = (experienceId: string, { fresh = false }: { fresh?:
 
 /** What an import sends: a configuration, or the instance CDN's current version – `confirm` = the second step */
 export type ImportSource =
-  | { configuration: GameConfiguration; files?: unknown; assetsBase?: string; sources?: PluginFiles[] }
+  | { configuration: GameConfiguration; files?: unknown; assetsBase?: string; sources?: PluginFiles[]; library?: unknown }
   | { source: "cdn"; experience?: string };
 /**
  * `rename` (#348): the configuration becomes the path experience's (another experience's export or published version);
@@ -490,11 +490,35 @@ export const putEntity = (experienceId: string, ref: string, entity: EntityData)
 export const putTargetEntity = (experienceId: string, targetId: string, entity: EntityData | EntityRefData | null) =>
   api<TargetSaved>("PUT", `/editor/experiences/${encodeURIComponent(experienceId)}/targets/${encodeURIComponent(targetId)}`, { entity });
 
+/** One Library document a publish carries (#432): its pin, its name and the saved paths that refer to it */
+export interface PublishClosureDocument {
+  kind: "instrument" | "preset";
+  ref: { kind: "project"; id: string } | { kind: "factory"; bundle: string; item: string };
+  version: number;
+  name: string;
+  paths: string[];
+}
+
+/** `GET …/publish/prepare` (#432): the frozen inputs of the next publish – its receipt, the sources to compile, the closure */
+export interface PublishPrepared {
+  receipt: string;
+  sources: (PluginFiles & { sourceRevision?: string })[];
+  closure: {
+    managed: boolean;
+    documents: PublishClosureDocument[];
+    providers: Record<string, { path: string; owner: unknown; sourceRevision: string }>;
+  };
+}
+
+/** The receipt a publish names: one locked read of the saved draft, its Library closure and provider sources */
+export const preparePublish = (experienceId: string) =>
+  api<PublishPrepared>("GET", `/editor/experiences/${encodeURIComponent(experienceId)}/publish/prepare`);
+
 /**
- * Into the experience's own store in `env` (#87); `plugins` = the Code tab's saved sources as the browser transpiled them
- * (`publish-plugins.ts`, #78) – the API puts them into the version
+ * Into the experience's own store in `env` (#87); `receipt` = `preparePublish`'s (#432); `plugins` = the prepared
+ * sources as the browser transpiled them (`publish-plugins.ts`, #78) – the API puts them into the version
  */
-export const publishExperience = (experienceId: string, env: string, options: { note?: string; plugins?: PublishedPlugin[] } = {}) =>
+export const publishExperience = (experienceId: string, env: string, options: { receipt: string; note?: string; plugins?: PublishedPlugin[] }) =>
   api<PublishStarted>("POST", `/editor/experiences/${encodeURIComponent(experienceId)}/publish`, { env, ...options });
 
 /** A publish job (#345): its progress, outcome or error – a poll may write its next part on the server */

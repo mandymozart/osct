@@ -1145,7 +1145,9 @@ export function registerContentTools(server: McpServer, api: OsctApi, links: App
           open: editorHref(links, experience),
         });
       }
-      const started = await api.call<PublishStarted>("POST", `/editor/experiences/${encodeURIComponent(experience)}/publish`, { env: target, ...(note ? { note } : {}) });
+      // #432: every publish names the receipt of one locked read of the saved draft and its Library closure
+      const { receipt } = await api.call<{ receipt: string }>("GET", `/editor/experiences/${encodeURIComponent(experience)}/publish/prepare`);
+      const started = await api.call<PublishStarted>("POST", `/editor/experiences/${encodeURIComponent(experience)}/publish`, { env: target, receipt, ...(note ? { note } : {}) });
       const warning = environments.find(e => e.env === target)?.warning;
       if ("build" in started) return text({ ...started, ...(warning ? { warning } : {}), open: editorHref(links, experience) });
       // Still running (202): follow the job for a while – each poll may write its next part on the server

@@ -117,6 +117,13 @@ describe("a file the Import reads", () => {
       sources: [{ id: "tint", files: [{ name: "index.ts", text: "x" }, { name: "a.frag", text: "y" }] }], of: { experience: "osct", title: "Onion", build: "abcabcabcabc", exportedAt: "2026-11-22T10:00:00Z" } });
   });
 
+  it("keeps an export file's frozen Library closure for the import (#432)", () => {
+    const library = { receipt: "r", revision: 3, documents: [{ kind: "preset", ref: { kind: "project", id: "p" }, version: 1, sha256: "s", name: "A", text: "{}" }] };
+    const file = readImportFile("lib.osct.json", JSON.stringify({ format: "osct-export", formatVersion: 2, configuration: { experience: { id: "lib" } }, sources: [], library }));
+    expect(file.kind === "export" && file.library).toEqual(library);
+    const plain = readImportFile("plain.osct.json", JSON.stringify({ format: "osct-export", formatVersion: 2, configuration: { experience: { id: "lib" } }, sources: [] }));
+    expect(plain.kind === "export" && "library" in plain).toBe(false);
+  });
   it("an export file of format 1 (one source per plugin) brings it as its index.ts (#352)", () => {
     const file = readImportFile("old.osct.json", JSON.stringify({ format: "osct-export", formatVersion: 1, configuration: { experience: { id: "osct" } }, sources: [{ id: "tint", source: "x" }] }));
     expect(file.kind === "export" && file.sources).toEqual([{ id: "tint", files: [{ name: "index.ts", text: "x" }] }]);

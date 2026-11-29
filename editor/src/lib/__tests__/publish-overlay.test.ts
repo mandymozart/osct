@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { PublishJob, PublishResult } from "@shared/api/editor";
 import {
-  archiveCount, confirmView, doneView, failedView, jobLog, logicCheck, runningView, stamp, startLog, unknownView, whenText, writtenCounts,
+  archiveCount, closureProblem, closureView, confirmView, doneView, failedView, jobLog, logicCheck, runningView, stamp, startLog, unknownView, whenText, writtenCounts,
 } from "../publish-overlay";
 
 const result: PublishResult = { env: "staging", store: "cdn", build: "b49f09610206", hash: "b49f09610206ff", publishedAt: "2026-11-22T07:53:03.728Z", export: { path: "exports/b49f09610206", written: true } };
@@ -119,5 +119,30 @@ describe("logicCheck", () => {
   it("puts errors first", () => {
     expect(logicCheck([{ severity: "warning", place: "a", text: "w" }, { severity: "error", place: "3–4 · rule 2", text: "listens to nothing" }]))
       .toEqual({ severity: "error", count: "1 error in the logic", first: "3–4 · rule 2 · listens to nothing" });
+  });
+});
+
+describe("the Library closure a publish carries (#432)", () => {
+  const docs = [
+    { kind: "preset", name: "Slot", version: 1, paths: ["scenes.0.logic.sound.compounds.root.instrument.presetChoices.0"] },
+    { kind: "instrument", name: "Nested sampler", version: 1, paths: ["scenes.0.logic.sound.compounds.root.instrument"] },
+    { kind: "preset", name: "Rule", version: 2, paths: ["scenes.0.logic.rules[0].do.@preset"] },
+  ];
+  it("lists the instruments first, then the presets, each with the paths that reach it", () => {
+    expect(closureView(docs)).toEqual({
+      line: "Carries 1 instrument and 2 presets from the Library – nothing else of it.",
+      items: [
+        { label: "Instrument “Nested sampler” · revision 1", paths: ["scenes.0.logic.sound.compounds.root.instrument"] },
+        { label: "Preset “Rule” · revision 2", paths: ["scenes.0.logic.rules[0].do.@preset"] },
+        { label: "Preset “Slot” · revision 1", paths: ["scenes.0.logic.sound.compounds.root.instrument.presetChoices.0"] },
+      ],
+    });
+    expect(closureView([])).toBeNull();
+  });
+  it("says a missing reference with its referring path", () => {
+    const path = "scenes.0.logic.rules[0].do.@preset";
+    expect(closureProblem({ code: "invalid-library-closure", message: `${path}: missing preset project:p1@1`, details: { path } }))
+      .toBe(`A Library reference does not resolve – missing preset project:p1@1. Referred to at ${path}.`);
+    expect(closureProblem({ code: "stale-publish-inputs", message: "The saved draft changed." })).toBe("The publish cannot be prepared: The saved draft changed.");
   });
 });

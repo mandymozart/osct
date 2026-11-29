@@ -224,6 +224,13 @@ final class Experiences
         [$configuration, $files, $assetsBase, $source] = self::source($body, $from);
         self::renamed($configuration, $body, $experienceId);
         $sources = self::sourcesOf($body->sources ?? null);
+        // #432: an export file's frozen Library closure is recreated in a new experience, every pin remapped to it; an
+        // existing destination keeps its own Library (its references must close there)
+        $transfer = null;
+        if (isset($body->library) && Db::value('SELECT id FROM experiences WHERE id = :id', ['id' => $experienceId]) === null) {
+            $transfer = LibraryTransfer::plan($body->library);
+            LibraryTransfer::remap($configuration, $transfer);
+        }
         $parts = self::parse($configuration, $sources !== [] || Plugins::hasSources($experienceId));
         self::experienceIdOf($configuration, $experienceId);
         $incoming = self::incoming($configuration, $parts, $files, $assetsBase, $source, $sources);
@@ -233,11 +240,19 @@ final class Experiences
         $imported = Editor::encode(['build' => $incoming['build'], 'hash' => $incoming['hash'], 'date' => $incoming['date'], 'appVersion' => $incoming['appVersion'],
             'schema' => $incoming['schema'], 'source' => $source, 'from' => $incoming['from'], 'at' => Editor::nowMs(), 'by' => $user['email'] ?? null]);
 
-        Db::transaction(function () use ($experienceId, $parts, $files, $assetsBase, $imported, $create, $sources, $user) {
-            if ($create) self::requireUnused($experienceId, true);
-            self::store($experienceId, $parts, $files, $assetsBase, $imported);
-            foreach ($sources as $pluginId => $files) Plugins::save($experienceId, (string) $pluginId, $files, $user);
-        });
+        $written = [];
+        $problems = [];
+        try {
+            Db::transaction(function () use ($experienceId, $parts, $files, $assetsBase, $imported, $create, $sources, $user, $transfer, &$written, &$problems) {
+                if ($create || $transfer !== null) self::requireUnused($experienceId, true);
+                self::store($experienceId, $parts, $files, $assetsBase, $imported);
+                foreach ($sources as $pluginId => $files) Plugins::save($experienceId, (string) $pluginId, $files, $user);
+                if ($transfer !== null) $problems = LibraryTransfer::import($experienceId, $transfer, $user, $written);
+            });
+        } catch (Throwable $error) {
+            Assets::removeFiles($written);
+            throw $error;
+        }
 
         $draft = ContentVersion::assemble($experienceId);
         Http::json(200, [
@@ -245,7 +260,7 @@ final class Experiences
             'counts' => self::partCounts($parts, $sources !== [] ? count($sources) : null),
             'draft' => ['build' => $draft['build'], 'hash' => $draft['hash']],
             'imported' => self::basedOn(Editor::decode($imported)),
-        ]);
+        ] + ($transfer !== null ? ['library' => ['assets' => count($transfer['assets']), 'ids' => (object) $transfer['ids'], 'problems' => $problems]] : []));
     }
 
     /** `rename` / `title` of an import or a preview (#348): the configuration becomes `$experienceId`'s, maybe under a new title */
