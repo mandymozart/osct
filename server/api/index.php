@@ -74,8 +74,13 @@ declare(strict_types=1);
  *   DELETE /editor/experiences/{id}/entries/{id}      { confirm?, deleteFiles? } the entry with its target and entity, the same two steps
  *   GET    /editor/experiences/{id}/draft/latest.json · …/draft/{build}/game.config.json · …/draft/{build}/files.json
  *                                               the draft as a content version (the engine's loader reads it like the CDN)
- *   POST   /editor/experiences/{id}/publish     { env, note?, replace?, plugins? } → writes the version to the content store (env =
- *                                               this instance's own environment, else 403 other-environment); `plugins` = the
+ *   GET    /editor/experiences/{id}/publish/prepare  { receipt, sources, closure } – the frozen inputs of the next publish
+ *                                               (#432, LibraryPublication): the receipt every publish names, the provider
+ *                                               sources to compile, the Library documents the edition will carry with their
+ *                                               referring paths; 409 invalid-library-closure names a missing reference's path
+ *   POST   /editor/experiences/{id}/publish     { env, receipt, note?, replace?, plugins? } → writes the version to the content store (env =
+ *                                               this instance's own environment, else 403 other-environment); `receipt` from
+ *                                               …/publish/prepare (400 missing-publish-receipt, 409 stale-publish-inputs); `plugins` = the
  *                                               Code tab's sources as the editor transpiled them [{ id, code, api, registered? }]
  *                                               → 200 with the outcome when it is written within PUBLISH_STEP_SECONDS, else
  *                                               202 { job } – the publish runs on as a job (#345, PublishJob)
@@ -87,7 +92,8 @@ declare(strict_types=1);
  *                                               published version's, the files it names (url, size, sha256 where known), the
  *                                               print layout, the Code tab's sources, the Library's credit lines
  *   GET    /editor/experiences/{id}/export/file[?build=]  the draft (or a published build) as one JSON file to download – an
- *                                               import body as it is (#348, Export::file)
+ *                                               import body as it is (#348, Export::file); the draft's carries `library`, the
+ *                                               frozen Library closure (#432) an import into another project recreates
  *   POST   /editor/experiences/{id}/versions/{build}/activate  make an older published build of this instance's environment
  *                                               live again (#348, Versions): versions.json, latest.json, a publish log row
  *   GET    /editor/recent?limit=                the newest changes across the instance's experiences with their scene (#348:
@@ -101,6 +107,7 @@ declare(strict_types=1);
  *   POST   /editor/experiences/{id}/deliveries  { name, source?, scenes?, entries, apply?, overwrite? } → a publisher's delivery
  *                                               compared with the draft (new / changed / same / conflict), written with apply (#322)
  *   GET    /editor/experiences/{id}/assets[?kind=]    the uploaded files (docs/server.md "Assets"), with their number of uses
+ *   GET    /editor/experiences/{id}/assets/{aid}/instrument[?version=N]    the named instrument and pinned version
  *   POST   /editor/experiences/{id}/assets      the file as the body, X-File-Name → 201 { asset } (200 when these bytes exist)
  *   PUT    /editor/experiences/{id}/assets/credits    { items: [{ url, credits }] } → the files' picture credits (#277)
  *   POST   /editor/experiences/{id}/assets/names      { apply? } → the files' names by their use (#298): the plan, then applied
@@ -119,7 +126,7 @@ declare(strict_types=1);
  * (ApiTokens). docs/server.md "Sessions, cookies and CSRF".
  */
 
-foreach (['Version', 'Config', 'Paths', 'Db', 'Http', 'Mailer', 'Smtp', 'LoginMail', 'Auth', 'ApiTokens', 'Passwords', 'Users', 'Progress', 'Roles', 'Admin', 'Editor', 'Migration4', 'Migration5', 'Migration6', 'Logic', 'Confirmation', 'Removal', 'Experiences', 'ExperienceTexts', 'Landing', 'ContentVersion', 'ContentStore', 'Assets', 'Subtitles', 'VideoInfo', 'Images', 'Plugins', 'Scenes', 'AssetNames', 'Reverts', 'SurfaceReferences', 'Arrivals', 'Export', 'ExportArchive', 'PublishJob', 'Deliveries', 'ReaderManifest', 'Versions'] as $class) {
+foreach (['Version', 'Config', 'Paths', 'Db', 'Http', 'Mailer', 'Smtp', 'LoginMail', 'Auth', 'ApiTokens', 'Passwords', 'Users', 'Progress', 'Roles', 'Admin', 'Editor', 'Migration4', 'Migration5', 'Migration6', 'Logic', 'Confirmation', 'Removal', 'Experiences', 'ExperienceTexts', 'Landing', 'ContentVersion', 'ContentStore', 'Assets', 'Subtitles', 'VideoInfo', 'Images', 'Plugins', 'FactoryInstaller', 'FactoryPlugins', 'FactoryDocuments', 'Scenes', 'AssetNames', 'Reverts', 'SurfaceReferences', 'Arrivals', 'Export', 'ExportArchive', 'PublishJob', 'Deliveries', 'ReaderManifest', 'Versions', 'LibraryClosure', 'LibraryPublication', 'LibraryRelease', 'LibraryTransfer'] as $class) {
     require __DIR__ . "/src/$class.php";
 }
 
@@ -227,6 +234,7 @@ try {
         (bool) preg_match("#^GET /editor/experiences/($id)/draft/[0-9a-f]{12}/(game\\.config|files)\\.json$#", $route, $match) => ContentVersion::draftFile($match[1], $match[2]),
         (bool) preg_match("#^POST /editor/experiences/($id)/publish$#", $route, $match) => Experiences::publish($match[1], Editor::body()),
         (bool) preg_match("#^GET /editor/experiences/($id)/publish$#", $route, $match) => PublishJob::latest($match[1]),
+        (bool) preg_match("#^GET /editor/experiences/($id)/publish/prepare$#", $route, $match) => LibraryPublication::prepare($match[1]),
         (bool) preg_match("#^GET /editor/experiences/($id)/publish/($uuid)$#", $route, $match) => PublishJob::poll($match[1], $match[2]),
         (bool) preg_match("#^GET /editor/experiences/($id)/versions$#", $route, $match) => Experiences::versions($match[1]),
         (bool) preg_match("#^GET /editor/experiences/($id)/export$#", $route, $match) => Export::read($match[1]),
@@ -241,6 +249,9 @@ try {
         (bool) preg_match("#^GET /editor/experiences/($id)/deliveries$#", $route, $match) => Deliveries::list($match[1]),
         (bool) preg_match("#^POST /editor/experiences/($id)/deliveries$#", $route, $match) => Deliveries::post($match[1]),
         (bool) preg_match("#^GET /editor/experiences/($id)/assets$#", $route, $match) => Assets::list($match[1]),
+        (bool) preg_match("#^GET /editor/experiences/($id)/assets/($uuid)/instrument$#", $route, $match) => Assets::instrument($match[1], $match[2]),
+        (bool) preg_match("#^GET /editor/experiences/($id)/assets/($uuid)/preset$#", $route, $match) => Assets::preset($match[1], $match[2]),
+        (bool) preg_match("#^GET /editor/experiences/($id)/assets/presets$#", $route, $match) => Assets::presets($match[1]),
         (bool) preg_match("#^POST /editor/experiences/($id)/assets$#", $route, $match) => Assets::upload($match[1]),
         (bool) preg_match("#^PUT /editor/experiences/($id)/assets/credits$#", $route, $match) => Assets::setCredits($match[1]),
         (bool) preg_match("#^POST /editor/experiences/($id)/assets/names$#", $route, $match) => AssetNames::plan($match[1]),
@@ -249,7 +260,11 @@ try {
         (bool) preg_match("#^GET /editor/experiences/($id)/assets/($uuid)/usages$#", $route, $match) => Assets::usages($match[1], $match[2]),
         (bool) preg_match("#^DELETE /editor/experiences/($id)/assets/($uuid)$#", $route, $match) => Assets::delete($match[1], $match[2]),
         (bool) preg_match("#^GET /editor/experiences/($id)/plugins$#", $route, $match) => Plugins::list($match[1]),
+        (bool) preg_match("#^GET /editor/experiences/($id)/factory/(osct)/documents$#", $route, $match) => FactoryDocuments::list($match[1], $match[2]),
+        (bool) preg_match("#^GET /editor/experiences/($id)/factory/(osct)/documents/($id)$#", $route, $match) => FactoryDocuments::get($match[1], $match[2], $match[3]),
+        (bool) preg_match("#^POST /editor/experiences/($id)/factory/(osct)/documents/($id)/clone$#", $route, $match) => FactoryDocuments::cloneInstrument($match[1], $match[2], $match[3]),
         (bool) preg_match("#^POST /editor/experiences/($id)/plugins$#", $route, $match) => Plugins::upload($match[1]),
+        (bool) preg_match("#^POST /editor/experiences/($id)/plugins/($id)/clone$#", $route, $match) => FactoryPlugins::makeClone($match[1], $match[2]),
         (bool) preg_match("#^PUT /editor/experiences/($id)/plugins/($id)/file$#", $route, $match) => Plugins::replaceFile($match[1], $match[2]),
         (bool) preg_match("#^PUT /editor/experiences/($id)/plugins/($id)/registration$#", $route, $match) => Plugins::recordSound($match[1], $match[2]),
         (bool) preg_match("#^GET /editor/experiences/($id)/plugins/($id)/usages$#", $route, $match) => Plugins::usages($match[1], $match[2]),

@@ -1754,6 +1754,10 @@ scope, groups and sort in `library-scope.ts`, #330). From the top:
   remembered per browser), and **⋯**: the origin (**from**: all · uploaded · imported – the editor's uploads apart from the
   files of the content import, #245) and *Name by use…*.
 
+**Instruments** (#430): right-click a woven group on Logic and choose **Save as instrument…**. Give it a name, choose one audio outlet and select the controls to expose. The scene's existing wires stay on the original placement. In **Library → Instruments**, click a name to add it to the open Logic canvas or drag it to a position. The Logic add menu also lists the project's instruments. Wire each placement's audio outlet to its destination. **Edit labels** in the Library updates the definition for future placements. Each placement keeps its installed revision and its own control values.
+
+**Instrument presets** (#431). Select a placement in Logic and choose **Save as preset** in its Inspector. The Library lists the saved document under its instrument. Use the placement's **Preset** picker to recall a saved preset or restore **Own values**. To drive the selection with a control thread, select a preset and add it to the placement's control slots. Connect the source to **@preset** and set the wire's range to the desired slot numbers. Slot zero restores **Own values**. In a scene or experience rule, use **@preset** to choose a placement in that rule's scope and recall a named preset. Put it before an action that emits a sound trigger in the same rule.
+
 **Tiles** (`AssetTile.svelte`): a square preview only – an image or a video's first frame contained on the tile's light
 background (a video plays muted while hovered), the type's icon else –, the kind in the top left corner (a target image
 with the target glyph, *surface*, *3D* …), the **use count** in the top right (a dashed *0*: unused), a video's duration

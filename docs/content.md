@@ -1161,6 +1161,10 @@ current schema (a test checks that it matches `CONTENT_SCHEMA_VERSION`, so a new
 | 6.8 | 6.28.0 | local | A plugin can declare an audio file with `src: "audio"`. A sound instance saves its selected file in `src` (#404). | Earlier readers use the plugin API and fields they know. |
 | 6.9 | 6.28.0 | local | Exposed numeric sound inlets default to knobs on both faces (#405). Saved face overrides still apply. | Earlier editors show their previous default Inspector control. |
 | 6.10 | 6.28.0 | local | A sound plugin can declare a read-only sample waveform bound to its audio source, controls and playback readings (#410). | Earlier editors skip the display. Its source, controls and playback continue to work. |
+| 6.12 | next | local | A sound compound can carry its Library instrument ID, pinned definition revision, stable exposed controls and placement values (#430). | Earlier readers use the materialized compound, modules and links. |
+| 6.13 | next | local | Library instrument placements can recall pinned presets with the picker, an `@preset` control link and a scoped `preset` rule action (#431). | Tokyo ships the selector inlet and rule verb together. Existing placements retain their materialized settings and own values. |
+| 6.14 | next | local | The scoped rule action is written `{ "@preset": { at, preset } }`, as the preset contract on #431 names it (#431). | A 6.13 reader skips the unknown verb; an older reader never knew either spelling. |
+| 6.15 | next | local | A sound module may name its provider as `providerRef` (`{ kind: "factory", bundle: "osct", item }` or `{ kind: "project", id }`), and a Library placement may pin an OSCT factory instrument or preset (`ref.kind: "factory"`, `id` `factory:<bundle>:<item>`) (#459). | A 6.14 reader skips `providerRef` and resolves the module by its registered type; factory pins are frozen into the edition like project ones. |
 
 Several schema bumps may share one app version. Each bump gets its own row when it merges, and a rebase that meets
 another bump takes the next free number. *released* = on production (`main`), *in develop* = on staging only.

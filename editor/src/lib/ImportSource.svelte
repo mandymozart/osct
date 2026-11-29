@@ -88,7 +88,7 @@
     if (!file) throw new Error("Choose a file.");
     const got = readImportFile(file.name, await file.text());
     if (got.kind === "export") {
-      const body = { configuration: got.configuration, files: got.files, ...(got.assetsBase ? { assetsBase: got.assetsBase } : {}), ...(got.sources.length ? { sources: got.sources } : {}) };
+      const body = { configuration: got.configuration, files: got.files, ...(got.assetsBase ? { assetsBase: got.assetsBase } : {}), ...(got.sources.length ? { sources: got.sources } : {}), ...(got.library ? { library: got.library } : {}) };
       const preview = await previewImport({ ...body, ...intoPart });
       return { key: forKey, kind: "export", preview, from: file.name, body, exportOf: `${got.of.title || got.of.experience} · build ${got.of.build}` };
     }

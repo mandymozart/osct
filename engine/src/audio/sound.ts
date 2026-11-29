@@ -11,6 +11,9 @@ import type { BusChannel, BusSendTap } from "./bus-channel";
 import { busAddress, resolveBusEligibility, type BusAddress, type BusRoute, type BusScope } from "./bus-routing";
 import { observeStereoPeaks, type PeakMeter } from "./peak-meter";
 import { controlMapping, modulatedValue } from "./control-mapping";
+import { resolveSoundPreset } from "@shared/types/resolve-sound-preset";
+import { PRESET_INLET, soundPresetKey } from "@shared/types/sound-presets";
+import type { SoundPresetDocument, SoundPresetRef } from "@shared/types/sound-presets";
 export { inletValue } from "./control-mapping";
 import { nativeInlet, nativeLfo, type NativeRoute } from "./modulation";
 import { smooth } from "./parameters";
@@ -58,6 +61,8 @@ export interface SoundOptions {
   busSends?: readonly SoundBusSend[];
   masterLimiter?: MasterLimiterFactory;
   compoundTransport?: ReadonlyMap<string, TransportDeclaration>;
+  presets?: readonly SoundPresetDocument[];
+  presetDiagnostic?: (message: string) => void;
 }
 
 export interface SoundInstance {
@@ -67,11 +72,14 @@ export interface SoundInstance {
   observeBusPeaks(address: BusAddress, windowFrames: number): Promise<PeakMeter | undefined>;
   observeOutputPeaks(windowFrames: number): Promise<PeakMeter | undefined>;
   readonly unresolvedBusSends: readonly SoundBusSend[];
+  readonly activePresets: ReadonlyMap<string, SoundPresetRef | null>;
   tick(dt: number): void;
   onset(at: string, item: string): number | undefined;
   read(at: string, item: string, samples?: Float32Array<ArrayBuffer>): number | undefined;
   base(at: string, item: string): number | undefined;
   tune(at: string, values: Values, removed?: string[]): void;
+  recallPreset(at: string, pin: SoundPresetRef | null): void;
+  syncPresets(sound: SoundData, documents?: readonly SoundPresetDocument[]): void;
   fire(at: string, item: string): void;
   direct(at: string, op: Operation, address: string): void;
   hold(): void;
@@ -102,11 +110,15 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
   const futureVoices = new Map<string, Set<() => void>>();
   const refreshAll = () => futureVoices.forEach(callbacks => callbacks.forEach(refresh => refresh()));
   const cleanup: (() => void)[] = [];
-  const inlets = new Map<string, Map<string, { item: InterfaceItem; sum: number }>>();
+  const inlets = new Map<string, Map<string, { item: InterfaceItem; sum: number; previous?: number }>>();
   const oscillators = new Map<string, NonNullable<ReturnType<typeof nativeLfo>>>();
   const nativeRoutes = new Map<string, { at: string; item: string; routes: NativeRoute[] }>();
   const updateNative: (() => void)[] = [];
   const controls: (() => void)[] = [];
+  const selectors: (() => void)[] = [];
+  const activePresets = new Map<string, SoundPresetRef | null>();
+  let presetSound = sound;
+  let presetDocuments = options.presets ?? [];
   const meters = new Map<AudioNode, AnalyserNode>();
   const spatialUpdates = new Map<string, () => void>();
   const meterLifetime = new AbortController();
@@ -137,6 +149,28 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
   let held = false;
   let muted = false;
   let disposed = false;
+  const recallPreset = (at: string, pin: SoundPresetRef | null) => {
+    if (disposed) return;
+    const docs = [...presetDocuments, ...presetSound.presets ?? []];
+    const { settings, diagnostics } = resolveSoundPreset(presetSound, at, pin, docs);
+    const targets = settings.map(({ port, value }) => {
+      const module = modules.get(port.at);
+      const inlet = inlets.get(port.at)?.get(port.item);
+      if (!module || !inlet) throw new Error(`${at}: unavailable sound control ${port.at}.${port.item}.`);
+      return { module, inlet, item: port.item, value };
+    });
+    for (const { module, inlet, item, value } of targets) {
+      module.settings[item] = value;
+      const live = modulatedValue(inlet.item, value, inlet.previous ?? 0);
+      module.live.values[item] = inlet.item.integer ? Math.round(live) : live;
+    }
+    activePresets.set(at, pin);
+    for (const problem of diagnostics) options.presetDiagnostic?.(problem);
+  };
+  const tryRecall = (at: string, pin: SoundPresetRef | null) => {
+    try { recallPreset(at, pin); }
+    catch (error) { options.presetDiagnostic?.(error instanceof Error ? error.message : String(error)); }
+  };
   const sessionOutput = context.createGain();
   cleanup.push(() => sessionOutput.disconnect());
   const sceneLevel = options.page ? context.createGain() : undefined;
@@ -184,6 +218,7 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
     live.clear();
     channels.clear();
     addresses.clear();
+    activePresets.clear();
   };
   try {
     const data = new Map([...Object.entries(sound.modules), ...options.nodes ?? []]);
@@ -264,8 +299,30 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
     const occupied = new Set<string>();
     const spatialDestinations = new Map<string, Set<AudioNode>>();
     for (const link of sound.links) {
-      const to = resolveSoundPort(link.to,sound.compounds);
       const from = "item" in link.from ? resolveSoundPort(link.from,sound.compounds) : link.from;
+      if (link.to.item === PRESET_INLET && sound.compounds?.[link.to.at]?.instrument) {
+        if (!from || "event" in from || occupied.has(link.to.at)) continue;
+        const source = modules.get(from.at);
+        const outlet = source?.spec.interface[from.item];
+        if (!source || outlet?.signal !== "control" || outlet.direction !== "out") continue;
+        occupied.add(link.to.at);
+        const map = controlMapping(link, outlet, { signal: "control", min: 0, max: 1 }, false);
+        let last: number | undefined;
+        selectors.push(() => {
+          const slot = Math.round(map(source.live.values[from.item]));
+          if (slot === last) return;
+          last = slot;
+          const at = link.to.at;
+          const pin = slot === 0 ? null : presetSound.compounds?.[at]?.instrument?.presetChoices?.[slot - 1];
+          if (pin === undefined || (slot !== 0 && pin === null)) {
+            options.presetDiagnostic?.(`${at}: no preset in slot ${slot}.`);
+            return;
+          }
+          tryRecall(at, pin);
+        });
+        continue;
+      }
+      const to = resolveSoundPort(link.to,sound.compounds);
       if (!from || !to) continue;
       const target = modules.get(to.at);
       const inlet = target?.spec.interface[to.item];
@@ -382,12 +439,15 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
       const inlet = nativeInlet(context, target, param, cables, base());
       if (inlet) { cleanup.push(inlet.dispose); updateNative.push(() => inlet.tune(base())); }
     }
+    for (const [at, group] of Object.entries(sound.compounds ?? {})) {
+      if (group.instrument) tryRecall(at, group.instrument.preset ?? null);
+    }
   } catch (error) {
     dispose();
     throw error;
   }
   return {
-    live, hold, resume, fire, dispose, onset,
+    live, activePresets, hold, resume, fire, dispose, onset, recallPreset,
     unresolvedBusSends,
     busAddress(at) {
       const address = addresses.get(at);
@@ -412,6 +472,19 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
       if (options.nodes?.has(port.at) && Object.prototype.hasOwnProperty.call(sound.modules, port.at))
         throw new Error(`${op} ${address}: ambiguous module and placement at ${port.at}`);
       dispatchEvent(port.at, port.item, op === "stop");
+    },
+    syncPresets(next, documents = []) {
+      const previous = presetSound;
+      presetSound = next;
+      presetDocuments = documents;
+      for (const [at, group] of Object.entries(next.compounds ?? {})) {
+        const binding = group.instrument;
+        if (!binding) continue;
+        const old = previous.compounds?.[at]?.instrument;
+        const before = old?.preset ? soundPresetKey(old.preset) : null;
+        const after = binding.preset ? soundPresetKey(binding.preset) : null;
+        if (before !== after || old?.revision !== binding.revision) tryRecall(at, binding.preset ?? null);
+      }
     },
     read(at, item, samples) {
       const module = modules.get(at);
@@ -477,6 +550,7 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
       updateNative.forEach(update => update());
       // Snapshot every source before updating modules, including cyclic patches.
       for (const sampleWire of controls) sampleWire();
+      for (const select of selectors) select();
       for (const [at, module] of modules) {
         for (const [name, inlet] of inlets.get(at)!) {
           const base = module.settings[name];
@@ -484,6 +558,7 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
             ? module.live.values[inlet.item.defaultFrom] : inlet.item.default ?? 0;
           module.live.values[name] = modulatedValue(inlet.item, typeof base === "number" ? base : fallback, inlet.sum);
           if (inlet.item.integer) module.live.values[name] = Math.round(module.live.values[name]);
+          inlet.previous = inlet.sum;
           inlet.sum = 0;
           if (sceneLevel && at === "master" && name === "gain") smooth(sceneLevel.gain, module.live.values[name], context);
         }

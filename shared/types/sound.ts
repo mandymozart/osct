@@ -1,5 +1,8 @@
 import type { NodeTypeSpec } from "./node-types";
 import { isObject } from "../guards/primitives";
+import { instrumentPresetProblems, isLibraryDocumentRef, isSoundPresetRef, PRESET_INLET, soundPresetKey } from "./sound-presets";
+import type { LibraryDocumentRef, SoundPresetDocument, SoundPresetRef } from "./sound-presets";
+import { PLUGIN_ID_PATTERN } from "./plugins";
 
 export type SoundSignal = "control" | "audio" | "event";
 export interface InterfaceItem {
@@ -58,9 +61,25 @@ export interface SoundPore {
   clip?: string;
   range?: [number,number];
 }
+/** Provider ownership is independent of the registration name and the executable revision. */
+export type SoundProviderRef =
+  | { kind: "factory"; bundle: "osct"; item: string }
+  | { kind: "project"; id: string };
+
+export function isSoundProviderRef(value: unknown): value is SoundProviderRef {
+  if (!isObject(value)) return false;
+  if (value.kind === "factory") {
+    return Object.keys(value).length === 3 && value.bundle === "osct" &&
+      typeof value.item === "string" && PLUGIN_ID_PATTERN.test(value.item);
+  }
+  return value.kind === "project" && Object.keys(value).length === 2 &&
+    typeof value.id === "string" && PLUGIN_ID_PATTERN.test(value.id);
+}
+
 export interface SoundModuleData {
   src?: string;
   module: string;
+  providerRef?: SoundProviderRef;
   values?: Record<string, number | string | boolean>;
 }
 export interface SoundComponentData extends SoundModuleData {
@@ -81,7 +100,29 @@ export interface SoundLink {
 export interface SoundCompound {
   members: string[];
   interface: Record<string, SoundPort>;
+  instrument?: SoundInstrumentBinding;
 }
+
+/** The Library identity and display names for a materialized placement. Its address is the compound key. */
+export interface SoundInstrumentBinding {
+  id: string;
+  revision: number;
+  sha256?: string;
+  name: string;
+  output: string;
+  controls: Record<string, { label: string; default: number }>;
+  values?: Record<string, number>;
+  /** Older placements use their project asset ID as the reference. A factory original's `id` is `factory:<bundle>:<item>` (#459). */
+  ref?: LibraryDocumentRef;
+  preset?: SoundPresetRef;
+  /** Slot 0 is own values. Array entries are slots 1 onward; null keeps a retired slot reserved. */
+  presetChoices?: Array<SoundPresetRef | null>;
+}
+
+export const instrumentReference = (binding: SoundInstrumentBinding): LibraryDocumentRef =>
+  binding.ref ?? { kind: "project", id: binding.id };
+
+export const presetInlet: InterfaceItem = { signal: "control", direction: "in", integer: true, accepts: "one" };
 
 export function resolveSoundPort(port: SoundPort, compounds?: Record<string, SoundCompound>): SoundPort | undefined {
   const visited = new Set<string>();
@@ -100,6 +141,8 @@ export interface SoundData {
   compounds?: Record<string, SoundCompound>;
   modules: Record<string, SoundModuleData>;
   links: SoundLink[];
+  /** Pinned preset projections required by this graph's local authoring and playback paths. */
+  presets?: SoundPresetDocument[];
 }
 
 const control = (min: number, max: number, fallback: number, unit?: string): InterfaceItem =>
@@ -201,9 +244,15 @@ const itemSpec = (spec: SoundModuleSpec | undefined, item: string): InterfaceIte
 
 export function soundModuleProblems(value: unknown, at: string, meshes?: ReadonlySet<string>): string[] {
   if (!isObject(value) || !text(value.module)) return [`${at}.module: expected a module type`];
-  const spec = soundModuleSpec(value.module);
-  if (!spec) return pendingSoundTypes.includes(value.module) ? [] : [`${at}.module: unknown sound module "${value.module}"`];
   const problems: string[] = [];
+  if (value.providerRef !== undefined && !isSoundProviderRef(value.providerRef)) {
+    problems.push(`${at}.providerRef: expected a factory item or project plugin identity`);
+  }
+  const spec = soundModuleSpec(value.module);
+  if (!spec) {
+    if (!pendingSoundTypes.includes(value.module)) problems.push(`${at}.module: unknown sound module "${value.module}"`);
+    return problems;
+  }
   if (value.src !== undefined && (spec.src !== "audio" || !text(value.src))) problems.push(`${at}.src: expected an audio file URL`);
   if (value.values !== undefined) {
     if (!isObject(value.values)) problems.push(`${at}.values: expected an object`);
@@ -280,6 +329,20 @@ export function soundProblems(value: unknown, at: string, nodes?: SoundNodes): s
     problems.push(...soundModuleProblems(module, path));
   }
   if (!Array.isArray(value.links)) return [...problems, `${at}.links: expected a list`];
+  if (value.presets !== undefined) {
+    const seen = new Set<string>();
+    if (!Array.isArray(value.presets)) problems.push(`${at}.presets: expected pinned preset documents`);
+    else value.presets.forEach((entry, index) => {
+      const path = `${at}.presets[${index}]`;
+      if (!isObject(entry) || !isSoundPresetRef(entry)) problems.push(`${path}: expected a preset identity and revision`);
+      else {
+        const key = soundPresetKey(entry);
+        if (seen.has(key)) problems.push(`${path}: duplicate preset ${key}`);
+        seen.add(key);
+        problems.push(...instrumentPresetProblems(entry.definition, `${path}.definition`));
+      }
+    });
+  }
   const incoming = new Set<string>();
   let compounds: SoundData["compounds"];
   if (value.compounds !== undefined) {
@@ -298,7 +361,41 @@ export function soundProblems(value: unknown, at: string, nodes?: SoundNodes): s
         if (!item || !isObject(port) || !text(port.item) || !text(port.at) || !group.members.includes(port.at)) problems.push(`${at}.compounds.${id}.${item}: expected member port`);
         else bindings[item] = { at:port.at, item:port.item };
       }
-      Object.defineProperty(compounds,id,{value:{members:group.members,interface:bindings},enumerable:true});
+      if (group.instrument !== undefined) {
+        const binding = group.instrument;
+        const where = `${at}.compounds.${id}.instrument`;
+        if (!isObject(binding) || !text(binding.id) || !Number.isSafeInteger(binding.revision) || Number(binding.revision) < 1
+          || !text(binding.name) || !text(binding.output) || !bindings[binding.output] || !isObject(binding.controls)) {
+          problems.push(`${where}: expected Library identity, revision, output and controls`);
+        } else {
+          if (binding.sha256 !== undefined && (typeof binding.sha256 !== "string" || !/^[0-9a-f]{64}$/.test(binding.sha256))) {
+            problems.push(`${where}.sha256: expected a definition digest`);
+          }
+          const factoryRef = isObject(binding.ref) && binding.ref.kind === "factory" ? binding.ref : null;
+          if (factoryRef && (!isSoundProviderRef(factoryRef) || factoryRef.kind !== "factory" ||
+              binding.id !== `factory:${factoryRef.bundle}:${factoryRef.item}` || !binding.sha256)) {
+            problems.push(`${where}.ref: expected the pinned factory document identity`);
+          }
+          for (const [key, control] of Object.entries(binding.controls)) {
+            if (!bindings[key] || !isObject(control) || !text(control.label) || !finite(control.default)) {
+              problems.push(`${where}.controls.${key}: expected an existing public port, label and numeric default`);
+            }
+          }
+          if (binding.values !== undefined) {
+            if (!isObject(binding.values)) problems.push(`${where}.values: expected control values`);
+            else for (const [key, setting] of Object.entries(binding.values)) {
+              if (!Object.prototype.hasOwnProperty.call(binding.controls, key) || !finite(setting)) problems.push(`${where}.values.${key}: expected a number for a public control`);
+            }
+          }
+          if (binding.ref !== undefined && !isLibraryDocumentRef(binding.ref)) problems.push(`${where}.ref: expected a Library instrument reference`);
+          if (binding.preset !== undefined && !isSoundPresetRef(binding.preset)) problems.push(`${where}.preset: expected a preset reference and revision`);
+          if (binding.presetChoices !== undefined && (!Array.isArray(binding.presetChoices) ||
+            !binding.presetChoices.every(pin => pin === null || isSoundPresetRef(pin)))) {
+            problems.push(`${where}.presetChoices: expected numbered preset slots`);
+          }
+        }
+      }
+      Object.defineProperty(compounds,id,{value:{members:group.members,interface:bindings,instrument:group.instrument},enumerable:true});
     }
     for (const [id, group] of Object.entries(compounds)) {
       const ancestors = new Set([id]);
@@ -323,6 +420,7 @@ export function soundProblems(value: unknown, at: string, nodes?: SoundNodes): s
       problems.push(`${path}: expected { at, item }`);
       return;
     }
+    if (direction === "in" && end.item === PRESET_INLET && compounds && Object.prototype.hasOwnProperty.call(compounds, end.at) && compounds[end.at].instrument) return presetInlet;
     const flat = resolveSoundPort({at:end.at,item:end.item},compounds);
     if (!flat) { problems.push(`${path}: invalid compound port`); return; }
     const params = nodes?.parameters?.get(flat.at);

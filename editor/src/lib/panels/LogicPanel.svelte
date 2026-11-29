@@ -1,9 +1,14 @@
 <script lang="ts">
   import { updateFace, withSoundSetting, soundFaceItems } from "#lib/logic/sound-face.js";
   import { compoundView, wrapSound } from "#lib/logic/sound-compound.js";
+  import { instrumentPorts, placeInstrument, prepareInstrument, setInstrumentValue } from "#lib/logic/instruments.js";
+  import { instrumentName, library, type LibraryInstrument } from "#lib/library.svelte.js";
+  import { errorText } from "#lib/api.js";
+  import InstrumentForm from "./InstrumentForm.svelte";
   import { connectSound, deleteSoundSelection, editSoundLink, graphSoundCard } from "#lib/logic/sound.js";
   import { plugins as soundPlugins } from "#lib/plugins.svelte.js";
-  import { pluginSoundSpecs, soundModuleSpec, FACE_CONTROLS, type FaceItem, type SoundLink, type SoundData, type SoundModuleData } from "@shared/types/sound";
+  import { pluginSoundFactories } from "@engine/audio/sound";
+  import { pluginSoundSpecs, soundModuleSpec, FACE_CONTROLS, type FaceItem, type SoundLink, type SoundData, type SoundModuleData, type SoundProviderRef } from "@shared/types/sound";
   import { nodeAt, withNode } from "#lib/values.js";
   import { onMount, tick, untrack, type Component } from "svelte";
   import { page } from "$app/state";
@@ -157,7 +162,7 @@
     const faces = (soundScene() ? logic.scenes.find(s=>s.id===soundScene())?.canvas : logic.canvas)?.faces;
     for (const node of nested.nodes) if (node.exposedItems) {
       node.face = faces?.[node.id]?.node;
-      const slots = new Map(node.ports.map((p, i) => [p.id, node.face?.[p.label]?.order ?? i]));
+      const slots = new Map(node.ports.map((p, i) => [p.id, node.face?.[p.id.slice("sound:".length)]?.order ?? i]));
       node.ports.sort((a, b) => slots.get(a.id)! - slots.get(b.id)!);
     }
     return nested;
@@ -290,7 +295,11 @@
     }
   };
   const enterBox = (box: FlowBox) => {
-    if (box.id.startsWith("compound:")) { inside=box.node?.soundAddress; return; }
+    if (box.id.startsWith("compound:")) {
+      const at = box.node?.soundAddress;
+      if (at && !soundData()?.compounds?.[at]?.instrument) inside = at;
+      return;
+    }
     if (box.pill) return foldBox(box, false);
     if (box.stub) {
       const near = box.stub.side === "in" ? box.stub.edge.to[0] : box.stub.edge.from[0];
@@ -401,6 +410,51 @@
     const scene = soundScene();
     return scene ? logic.scenes.find(item => item.id === scene)?.sound : logic.sound;
   };
+  let savingInstrument = $state<{ at: string; scene?: string; outputs: string[]; controls: { id: string }[] } | null>(null);
+  const startInstrument = (at: string) => {
+    const graph = soundData();
+    if (!graph) return;
+    const ports = instrumentPorts(graph, at);
+    savingInstrument = { at, scene: soundScene(),
+      outputs: ports.filter(port => port.spec.signal === "audio" && port.spec.direction === "out").map(({ id }) => id),
+      controls: ports.filter(port => port.spec.signal === "control" && port.spec.direction !== "out").map(({ id }) => ({ id })),
+    };
+  };
+  const saveInstrument = async (name: string, output: string, labels: Record<string, string>) => {
+    const intent = savingInstrument;
+    const projectId = experienceId;
+    const graph = soundData();
+    if (!intent || !graph || !editable || soundScene() !== intent.scene) throw new Error("Reopen the group to save it as an instrument.");
+    const scenePorts = projected.nodes.flatMap(node => node.ports.flatMap(port => port.sound && "item" in port.sound ? [port.sound] : []));
+    const prepared = prepareInstrument(graph, intent.at, name, output, labels, scenePorts);
+    const asset = await library.saveInstrument(projectId, prepared.definition);
+    if (experienceId !== projectId || soundScene() !== intent.scene || soundData() !== graph) {
+      throw new Error(`Saved ${name} in the Library. The Logic group changed while saving. Reopen it to fold the current group.`);
+    }
+    logicEdit.setSound(intent.scene, prepared.fold(asset));
+    say(`Saved ${name.trim()} in the Library.`);
+  };
+  const addInstrument = async (asset: LibraryInstrument, pin?: Pin | null) => {
+    if (!editable) return say(readOnlyHint ?? "Open an editable Logic level.", true);
+    if ("ref" in asset && soundPlugins.autoLoading) return say("The factory instrument's sound modules are loading.", true);
+    const projectId = experienceId, doc = soundScene(), parent = inside, location = levelKey;
+    if (parent && soundData()?.compounds?.[parent]?.instrument) return say("Place the instrument outside the existing Library placement.", true);
+    try {
+      const saved = await library.readInstrument(projectId, asset);
+      if (experienceId !== projectId || levelKey !== location) return;
+      const result = placeInstrument(soundData() ?? { modules: {}, links: [] }, saved, saved.definition,
+        projected.nodes.flatMap(node => node.soundAddress ? [node.soundAddress] : []), parent);
+      logicEdit.setSound(doc, result.sound);
+      const id = `compound:${result.at}`;
+      if (pin) canvasOp({ edit: "place", positions: { [id]: pin } });
+      selection.selectSound(result.at, doc);
+      await tick();
+      if (levelKey === location) canvasRef?.selectBoxes?.([id], false, true);
+    } catch (error) { say(errorText(error), true); }
+  };
+  $effect(() => {
+    if (library.experienceId !== experienceId) void library.load(experienceId);
+  });
   let assigning = $state<[string,string] | null>(null);
   const assignFace = (box: FlowBox, item: string): boolean => {
     if (!assigning) return false;
@@ -417,6 +471,11 @@
       if (assigning) { assignFace(box,"sound:"+item); return; }
       const inlet = exposed?.port.item ?? item;
       if (value === undefined) { void stage?.fireSound(at,inlet,!soundScene()); return; }
+      if (node.soundAddress && graph.compounds?.[node.soundAddress]?.instrument?.controls[item]) {
+        const bound = setInstrumentValue(graph, node.soundAddress, item, value);
+        if (bound) logicEdit.setSound(soundScene(), bound);
+        return;
+      }
       updateValues = values => withSoundSetting(values, inlet, value);
     } else {
       if (assigning || node.soundModule?.module !== "stick") return;
@@ -650,6 +709,14 @@
     const choices = add.from ? wireChoices(addContext, add.from, { query: menuQuery }) : addChoices(addContext, { kind: add.kind, query: menuQuery });
     const rows = choices.map(c => rowOf(c, add.pin));
     if (!add.from && !add.kind) {
+      for (const asset of library.experienceId === experienceId ? library.instruments() : []) {
+        const label = instrumentName(asset);
+        if (`instrument ${label}`.toLowerCase().includes(menuQuery.trim().toLowerCase())) {
+          rows.push({ key: `instrument:${asset.id}`, label, group: "Instruments",
+            disabled: "ref" in asset && soundPlugins.autoLoading ? "Loading sound modules" : null,
+            select: () => void addInstrument(asset, add.pin) });
+        }
+      }
       for (const [type, label] of soundTypes) {
         if (!`sound ${label}`.toLowerCase().includes(menuQuery.trim().toLowerCase())) continue;
         rows.push({ key: `sound:${type}`, label, group: "Sound", select: () => addSound(type, add.pin) });
@@ -670,17 +737,28 @@
       ...Array.from(pluginSoundSpecs, ([type, spec]) => [type, spec.label ?? type]),
     ];
   });
-  const addSound = (type: string, pin?: Pin | null) => {
+  const soundProvider = (type: string): SoundProviderRef | undefined => {
+    const registration = pluginSoundFactories.get(type);
+    const candidates = soundPlugins.stored.filter(source => source.soundModules?.includes(type));
+    const source = candidates.length === 1 && candidates[0].id === registration?.owner ? candidates[0] : undefined;
+    if (!source) return;
+    return source.factory
+      ? { kind: "factory", bundle: "osct", item: source.factory.item }
+      : { kind: "project", id: source.id };
+  };
+  const addSound = (type: string, pin?: Pin | null, graphOnly = false) => {
+    const providerRef = soundProvider(type);
+    const module: SoundModuleData = { module: type, ...(providerRef && { providerRef }) };
     const doc = soundScene();
     const sound = soundData() ?? { modules: {}, links: [] };
     const target = selection.target;
     const path = selection.node;
     const root = doc && target && stage ? stage.treeOf(target) : undefined;
     const node = root && nodeAt(root, path);
-    const onNode = !pin && !inside && !selection.onTarget && node && ((node.type === "model" && type !== "video") || (node.type === "video" && type === "video"));
+    const onNode = !graphOnly && !pin && !inside && !selection.onTarget && node && ((node.type === "model" && type !== "video") || (node.type === "video" && type === "video"));
     if (onNode && root && target && stage) {
       if (node.components?.some(component => component.type === "sound")) return say("This node already runs a sound module.", true);
-      void stage.override(target, withNode(root, path, { ...node, components: [...node.components ?? [], { type: "sound", module: type }] }));
+      void stage.override(target, withNode(root, path, { ...node, components: [...node.components ?? [], { type: "sound", ...module }] }));
       if (!soundData()) logicEdit.setSound(doc, sound);
       return;
     }
@@ -688,7 +766,7 @@
     let at = type;
     for (let index = 2; sound.modules[at] || sound.compounds?.[at] || view.nodes.some(n => n.soundAddress === at); index++) at = `${type}-${index}`;
     const group = inside && sound.compounds?.[inside];
-    logicEdit.setSound(doc, { ...sound, modules: { ...sound.modules, [at]: { module: type } },
+    logicEdit.setSound(doc, { ...sound, modules: { ...sound.modules, [at]: module },
       ...(inside && group && { compounds: { ...sound.compounds, [inside]: { ...group, members: [...group.members, at] } } })
     });
     if (pin) canvasOp({ edit: "place", positions: { ["sound:" + at]: pin } });
@@ -904,8 +982,11 @@
     }
     const box = target.box;
     const items: LogicMenuItem[] = [];
-    if (box.id.startsWith("compound:")) items.push({key:"inside",label:"Enter module",select:()=>enterBox(box)});
+    if (box.id.startsWith("compound:") && box.node?.detail !== "instrument") items.push({key:"inside",label:"Enter module",select:()=>enterBox(box)});
     if (editable && box.node?.soundAddress && !box.node.far) {
+      const groupAt = box.node.soundAddress;
+      const group = soundData()?.compounds?.[groupAt];
+      if (group && !group.instrument) items.push({key:"save-instrument",label:"Save as instrument…",select:()=>startInstrument(groupAt)});
       const members = picked.includes(box.id) ? view.nodes.filter(n => picked.includes(n.id)) : [box.node];
       items.push({key:"make-module",label:"Create node face from selection", detail:"Make module",select:() => {
         const graph = soundData(), wrapped = graph && wrapSound(graph,members,inside);
@@ -993,7 +1074,23 @@
   // A node type dragged from the Library lands here while the canvas is there
   $effect(() => {
     if (!Canvas) return;
-    logicDrag.ondrop = (kind, at) => openAdd(at, kind);
+    logicDrag.ondrop = (kind, at) => {
+      if (kind.startsWith("sound:")) {
+        const type = kind.slice("sound:".length);
+        if (!editable) return say(readOnlyHint ?? "Read-only here.", true);
+        if (soundProvider(type)?.kind !== "factory") {
+          return say("The factory module is not registered in this draft.", true);
+        }
+        addSound(type, at && canvasRef?.flowPoint?.(at), true);
+        return;
+      }
+      if (!kind.startsWith("instrument:")) {
+        if (at) openAdd(at, kind);
+        return;
+      }
+      const asset = library.experienceId === experienceId && library.instruments().find(asset => `instrument:${asset.id}` === kind);
+      if (asset) void addInstrument(asset, at && canvasRef?.flowPoint?.(at));
+    };
     return () => { logicDrag.ondrop = null; };
   });
 
@@ -1160,6 +1257,10 @@
   {#if menu}
     <LogicMenu at={menu.at} head={menu.head} items={menuItems} filter={!!menu.add || !!menu.input} placeholder={menu.input?.placeholder} fieldLabel={menu.input?.label}
       bind:query={menuQuery} onclose={() => (menu = null)} />
+  {/if}
+  {#if savingInstrument}
+    <InstrumentForm title="Save as instrument" outputs={savingInstrument.outputs} controls={savingInstrument.controls}
+      onsave={saveInstrument} onclose={() => (savingInstrument = null)} />
   {/if}
 </div>
 

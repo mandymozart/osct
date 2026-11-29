@@ -1,0 +1,211 @@
+{
+  "id": "osct",
+  "version": "1.0.0",
+  "author": null,
+  "plugins": [
+    {
+      "id": "lfo",
+      "label": "LFO",
+      "kind": "plugin",
+      "category": "logic",
+      "entry": "plugins/lfo/index.ts",
+      "type": "lfo",
+      "sourceSha256": "d3309ea48f4f7059b63491b18d9106ca03ed2d651cd75156edd4b0ce18347855",
+      "codeSha256": "5aef461b7fc72ef58ef4da1e3bc490a2b247ac5447205af952bad5ea9a446b93",
+      "spec": {
+        "label": "LFO",
+        "fields": {
+          "wave": {
+            "kind": "choice",
+            "label": "Wave",
+            "options": [
+              "sine",
+              "square",
+              "saw",
+              "random"
+            ]
+          },
+          "invert": {
+            "kind": "toggle",
+            "label": "Invert"
+          }
+        },
+        "description": "Low-frequency oscillator",
+        "interface": {
+          "freq": {
+            "signal": "control",
+            "min": 0.05,
+            "max": 4,
+            "default": 0.6,
+            "unit": "Hz"
+          },
+          "amp": {
+            "signal": "control",
+            "min": 0,
+            "max": 1,
+            "default": 0.6
+          },
+          "phase": {
+            "signal": "control",
+            "min": 0,
+            "max": 1,
+            "default": 0
+          },
+          "offset": {
+            "signal": "control",
+            "min": -1,
+            "max": 1,
+            "default": 0
+          },
+          "rate": {
+            "signal": "control",
+            "min": 0.05,
+            "max": 4,
+            "default": 0.6,
+            "unit": "Hz",
+            "defaultFrom": "freq"
+          },
+          "out": {
+            "signal": "control",
+            "direction": "out",
+            "min": -1,
+            "max": 1
+          }
+        }
+      }
+    },
+    {
+      "id": "sampler",
+      "label": "Sampler",
+      "kind": "plugin",
+      "category": "audio",
+      "entry": "plugins/sampler/index.ts",
+      "type": "sampler",
+      "sourceSha256": "cb61641d380c6600a24edf91dff4b1146555b865ef126a52e9c6d8eea726b9ec",
+      "codeSha256": "8e11cc89f35c474eb6141585dd1b199e9901a1caced74f04bea424dacd8300df",
+      "spec": {
+        "label": "Sampler",
+        "src": "audio",
+        "displays": {
+          "waveform": {
+            "kind": "sampleWaveform",
+            "source": "src",
+            "start": "start",
+            "length": "length",
+            "attack": "attack",
+            "release": "release",
+            "pitch": "pitch",
+            "playhead": "playhead",
+            "reverse": "reversed"
+          }
+        },
+        "description": "Plays a sample on each trigger",
+        "interface": {
+          "pitch": {
+            "signal": "control",
+            "min": -24,
+            "max": 24,
+            "default": 0,
+            "unit": "st"
+          },
+          "start": {
+            "signal": "control",
+            "min": 0,
+            "max": 1,
+            "default": 0
+          },
+          "length": {
+            "signal": "control",
+            "min": 0.05,
+            "max": 60,
+            "default": 1.8,
+            "unit": "s"
+          },
+          "pan": {
+            "signal": "control",
+            "min": -1,
+            "max": 1,
+            "default": 0
+          },
+          "volume": {
+            "signal": "control",
+            "min": 0,
+            "max": 1,
+            "default": 0.7
+          },
+          "attack": {
+            "signal": "control",
+            "min": 0.002,
+            "max": 1,
+            "default": 0.01,
+            "unit": "s"
+          },
+          "release": {
+            "signal": "control",
+            "min": 0.01,
+            "max": 2,
+            "default": 0.15,
+            "unit": "s"
+          },
+          "trigger": {
+            "signal": "event"
+          },
+          "reverse": {
+            "signal": "event"
+          },
+          "out": {
+            "signal": "audio",
+            "direction": "out"
+          }
+        }
+      }
+    },
+    {
+      "id": "voice-sidechain",
+      "label": "Voice Sidechain",
+      "kind": "plugin",
+      "category": "audio",
+      "entry": "plugins/voice-sidechain/index.ts",
+      "type": "voiceSidechain",
+      "sourceSha256": "5f3e7c060280bc2e6605230e68784eb023a60af04ef3f740200a47f8bb2aaaef",
+      "codeSha256": "5d5df0182c9353f9dcf7d241ab62096c77a4c0d67c95581967e7ebadf469f9c4",
+      "spec": {
+        "label": "Voice sidechain",
+        "description": "Detect voice above the RMS threshold to duck the background mix.",
+        "interface": {
+          "in": {
+            "signal": "audio"
+          },
+          "threshold": {
+            "signal": "control",
+            "min": -60,
+            "max": 0,
+            "default": -30,
+            "unit": "dBFS"
+          },
+          "attack": {
+            "signal": "control",
+            "min": 0.002,
+            "max": 1,
+            "default": 0.02,
+            "unit": "s"
+          },
+          "release": {
+            "signal": "control",
+            "min": 0.01,
+            "max": 2,
+            "default": 0.25,
+            "unit": "s"
+          },
+          "out": {
+            "signal": "control",
+            "direction": "out",
+            "min": 0,
+            "max": 1
+          }
+        }
+      }
+    }
+  ],
+  "presets": []
+}

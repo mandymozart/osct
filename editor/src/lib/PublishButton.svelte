@@ -2,8 +2,8 @@
   import { beforeNavigate } from "$app/navigation";
   import { onMount, tick } from "svelte";
   import {
-    errorText, getDraftManifest, getPublishJob, latestPublishJob, listExperiences, listEnvironments, publishExperience,
-    type ExperienceSummary, type EnvironmentUnreadable, type EnvironmentsInfo, type LiveIn, type PublishJob,
+    ApiError, errorText, getDraftManifest, getPublishJob, latestPublishJob, listExperiences, listEnvironments, preparePublish, publishExperience,
+    type PublishPrepared, type ExperienceSummary, type EnvironmentUnreadable, type EnvironmentsInfo, type LiveIn, type PublishJob,
   } from "#lib/api.js";
   import { pluginRegistrySnapshot } from "@engine/scene/plugins";
   import { liveLabels, liveShort } from "#lib/live.js";
@@ -19,7 +19,7 @@
   import { issueRows } from "#lib/logic/issues.js";
   import { runPublish, type PublishCalls } from "#lib/publish-job.js";
   import {
-    confirmView, doneView, failedView, jobLog, logicCheck, runningView, stamped, startLog, unknownView, type EndView, type LogLine,
+    closureProblem, closureView, confirmView, doneView, failedView, jobLog, logicCheck, runningView, stamped, startLog, unknownView, type EndView, type LogLine,
   } from "#lib/publish-overlay.js";
   import Icon from "#lib/components/Icon.svelte";
 
@@ -49,6 +49,9 @@
   /** The Code tab's sources as the publish carries them – checked when the overlay opens */
   let carried = $state<CarriedPlugins | null>(null);
   let checking: Promise<void> | null = null;
+  /** The frozen inputs of this publish (#432): the receipt it names, the sources compiled, the Library closure it carries */
+  let prepared = $state<PublishPrepared | null>(null);
+  const closure = $derived(prepared ? closureView(prepared.closure.documents) : null);
   let sourceCount = $state(0);
   /** The running publish's job, as the last poll reported it */
   let job = $state<PublishJob | null>(null);
@@ -215,8 +218,19 @@
    */
   const check = async () => {
     if (plugins.experienceId !== experienceId) await plugins.load(experienceId);
-    sourceCount = plugins.stored.length;
-    const saved = await Promise.all(plugins.stored.map(async p => ({ id: p.id, ...await plugins.readStored(experienceId, p.id) })));
+    // #432: one locked read of the saved draft first – the receipt this publish names, the sources it compiles and the
+    // Library documents it carries; a reference that does not resolve is said with its path and Publish stays off
+    try {
+      prepared = await preparePublish(experienceId);
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 409) {
+        carried = { error: closureProblem(e) };
+        return;
+      }
+      throw e;
+    }
+    const saved = prepared.sources;
+    sourceCount = saved.length;
     const sources = saved.map(({ id, files, sourceRevision }) => ({
       id, files, registrationRevision: plugins.ranFrom(id, files) ? sourceRevision : undefined,
     }));
@@ -267,6 +281,7 @@
     following = false;
     detailsOpen = false;
     carried = null;
+    prepared = null;
     build = null;
     try {
       const { job: runningJob } = await latestPublishJob(experienceId);
@@ -299,13 +314,15 @@
   const publish = async () => {
     if (!target || mode !== "confirm") return;
     await checking;
-    if (!carried || "error" in carried) return;
+    if (!carried || "error" in carried || !prepared) return;
+    const receipt = prepared.receipt;
     const env = target.env;
     const carriedNow = carried.plugins;
     note(startLog({ env, target: targetLabel(target), build, live, plugins: carriedNow.length, warning: target.warning }));
+    note([`receipt ${receipt.slice(0, 12)}${closure ? ` – ${closure.line}` : ""}`]);
     // The newest job before the click: a job that turns up after a lost answer and is another one is this publish
     const before = await latestPublishJob(experienceId).then(({ job: latest }) => latest?.id ?? null, () => undefined);
-    await follow({ start: () => publishExperience(experienceId, env, carriedNow.length ? { plugins: carriedNow } : {}) }, before);
+    await follow({ start: () => publishExperience(experienceId, env, { receipt, ...(carriedNow.length ? { plugins: carriedNow } : {}) }) }, before);
   };
 </script>
 
@@ -331,6 +348,16 @@
             <p class:danger={logicProblems.severity === "error"}>{logicProblems.count}</p>
             <p class="small muted">{logicProblems.first}</p>
           </div>
+        {/if}
+        {#if closure && !asking.problem}
+          <details class="closure" data-help-name="Library closure" data-help="What this publish carries of the Library: each instrument and preset the saved draft reaches – by a placement, a preset slot or a rule – once, at its pinned revision. Nothing else of the Library goes to readers.">
+            <summary class="small">{closure.line}</summary>
+            <ul>
+              {#each closure.items as item (item.label)}
+                <li class="small">{item.label}{#each item.paths as path (path)}<span class="muted path">{path}</span>{/each}</li>
+              {/each}
+            </ul>
+          </details>
         {/if}
         {#if asking.problem}<p class="danger" role="alert">{asking.problem}</p>{/if}
         {#each refused as plugin (plugin.id)}
@@ -397,6 +424,9 @@
   /* White space, not dividers (Tilman, 2026-11-22) */
   .logic-check { display: grid; gap: .125rem; margin: .5rem 0; }
   .refused { display: grid; gap: .125rem; }
+  .closure summary { cursor: pointer; }
+  .closure ul { list-style: none; margin: .25rem 0 0; padding: 0; display: grid; gap: .25rem; }
+  .closure .path { display: block; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .6875rem; overflow-wrap: anywhere; }
   .log { list-style: none; margin: .75rem 0 0; padding: 0; max-height: 12rem; overflow-y: auto;
     font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .6875rem; line-height: 1.5; overflow-wrap: anywhere; }
   .log:empty::before { content: "Nothing yet."; color: var(--muted); }

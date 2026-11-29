@@ -1,4 +1,5 @@
 <script lang="ts" module>
+  import type { SoundPresetDocument } from "@shared/types/sound-presets";
   /** A node a scene's or the experience's rule can name: its address and how the picker shows it */
   export interface NodeChoice {
     address: string;
@@ -8,6 +9,11 @@
   export interface SceneChoice {
     id: string;
     label: string;
+  }
+  export interface InstrumentChoice {
+    at: string;
+    label: string;
+    documents: SoundPresetDocument[];
   }
 </script>
 
@@ -20,6 +26,8 @@
   import ExpressionField from "#lib/components/ExpressionField.svelte";
   import Icon from "#lib/components/Icon.svelte";
   import Segmented from "#lib/components/Segmented.svelte";
+  import { soundPresetKey } from "@shared/types/sound-presets";
+  import { presetPin } from "#lib/logic/preset-edit.js";
 
   /**
    * A list of rules as rows (#88, #334): a node's `behaviour` component, a scene's or the experience's `logic` (`home`) – no
@@ -31,7 +39,7 @@
    * scope, an event, a scene to go to). The rule's type problems (`problemsOf`) show under it. Every change goes out as the
    * whole list (`onchange`); the owner writes it into its document.
    */
-  let { rules, home = "entity", names = [], nodes = [], scenes = [], clipsOf = () => [], variables, events, types, problemsOf = () => [], uid, onchange }: {
+  let { rules, home = "entity", names = [], nodes = [], scenes = [], instruments = [], clipsOf = () => [], variables, events, types, problemsOf = () => [], uid, onchange }: {
     rules: BehaviourRule[];
     /** Where the rules live: a node's behaviour, a scene's logic, the experience's */
     home?: RuleHome;
@@ -41,6 +49,7 @@
     nodes?: NodeChoice[];
     /** The scenes a goto can go to */
     scenes?: SceneChoice[];
+    instruments?: InstrumentChoice[];
     /** The clips of the model a node name (or address) stands for (empty = the behaviour's own node) */
     clipsOf?: (node: string) => string[];
     /** The variables the experience uses, for the name fields */
@@ -63,7 +72,8 @@
     found: "When the page is found", lost: "When the page is lost", tap: "When the reader taps the AR content",
     unlocked: "The page's first find", event: "A named event of the stage – a scene event of a plugin or a rule, or a core event",
   };
-  const VERB_LABELS: Record<BehaviourVerb, string> = { play: "play", pause: "pause", stop: "stop", show: "show", hide: "hide", set: "set", emit: "emit", goto: "goto" };
+  const VERB_LABELS: Record<BehaviourVerb, string> = { play: "play", pause: "pause", stop: "stop", show: "show", hide: "hide", set: "set", emit: "emit", goto: "goto", "@preset": "@preset" };
+  const verbs = $derived(BEHAVIOUR_ACTIONS.filter(verb => verb !== "@preset" || !own));
   const typeOf = (name: string) => types.get(name)?.type;
 
   const update = (index: number, rule: BehaviourRule | undefined) => onchange(index >= rules.length && rule ? [...rules, rule] : replaceAt(rules, index, rule));
@@ -139,7 +149,7 @@
         <span class="args">
         <select class="field verb" aria-label="Action {j + 1} of rule {i + 1}" value={action.action}
           onchange={e => setAction(i, j, newAction((e.currentTarget as HTMLSelectElement).value as BehaviourVerb, action, variables, typeOf))}>
-          {#each BEHAVIOUR_ACTIONS as verb (verb)}<option value={verb}>{VERB_LABELS[verb]}</option>{/each}
+          {#each verbs as verb (verb)}<option value={verb}>{VERB_LABELS[verb]}</option>{/each}
         </select>
         {#if action.action === "play"}
           {@const clips = clipChoices(action)}
@@ -170,6 +180,28 @@
             {#each scenes as s (s.id)}<option value={s.id}>{s.label}</option>{/each}
             {#if scene && !scenes.some(s => s.id === scene)}<option value={scene}>{scene} (missing)</option>{/if}
           </select>
+        {:else if action.action === "@preset"}
+          {@const instrument = instruments.find(item => item.at === action.at)}
+          {@const pinned = action.preset ? soundPresetKey(action.preset) : ""}
+          <select class="field node" aria-label="Instrument placement" value={action.at}
+            onchange={event => setAction(i, j, { ...action, at: event.currentTarget.value, preset: null })}>
+            <option value="" disabled>pick an instrument placement</option>
+            {#each instruments as item (item.at)}<option value={item.at}>{item.label}</option>{/each}
+            {#if action.at && !instrument}<option value={action.at} disabled>{action.at} (missing)</option>{/if}
+          </select>
+          {#if instrument}
+            <select class="field node" aria-label="Rule preset" value={pinned} onchange={event => {
+              const value = event.currentTarget.value;
+              const document = instrument.documents.find(doc => soundPresetKey(doc) === value);
+              setAction(i, j, { ...action, preset: document ? presetPin(document) : null });
+            }}>
+              <option value="">Own values</option>
+              {#each instrument.documents as doc (soundPresetKey(doc))}<option value={soundPresetKey(doc)}>{doc.definition.name}</option>{/each}
+              {#if pinned && !instrument.documents.some(doc => soundPresetKey(doc) === pinned)}
+                <option value={pinned} disabled>{pinned} (missing)</option>
+              {/if}
+            </select>
+          {/if}
         {:else}
           {@render nodePicker(action.node, `Node to ${action.action}`, node => setAction(i, j, { ...action, node }))}
         {/if}
@@ -184,7 +216,7 @@
       <select class="field add" aria-label="Add an action to rule {i + 1}" value=""
         onchange={e => { const verb = (e.currentTarget as HTMLSelectElement).value as BehaviourVerb; (e.currentTarget as HTMLSelectElement).value = ""; if (verb) setAction(i, rule.do.length, newAction(verb, undefined, variables, typeOf)); }}>
         <option value="">+ action…</option>
-        {#each BEHAVIOUR_ACTIONS as verb (verb)}<option value={verb}>{VERB_LABELS[verb]}</option>{/each}
+        {#each verbs as verb (verb)}<option value={verb}>{VERB_LABELS[verb]}</option>{/each}
       </select>
     </span>
   </div>

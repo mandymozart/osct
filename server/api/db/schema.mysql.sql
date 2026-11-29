@@ -360,6 +360,26 @@ CREATE TABLE IF NOT EXISTS `asset_names` (
 -- Scenes (#307 phase 2): the experience's groups – a label over several scenes (`GroupData[]`, the content's root `groups`);
 -- a scene (a `scenes` row) names its group in its data_json (`group`), with its surfaces, layout and label
 ALTER TABLE `experiences` ADD COLUMN `groups_json` TEXT NOT NULL DEFAULT '[]';
+ALTER TABLE `experiences` ADD COLUMN `closure_revision` BIGINT NOT NULL DEFAULT 0;
+
+CREATE TABLE IF NOT EXISTS `experience_releases` (
+  `experience_id` VARCHAR(64) NOT NULL,
+  `env` VARCHAR(32) NOT NULL,
+  `generation` CHAR(36) NOT NULL,
+  `index_json` MEDIUMTEXT NOT NULL,
+  `manifest_json` TEXT NOT NULL,
+  PRIMARY KEY (`experience_id`, `env`),
+  FOREIGN KEY (`experience_id`) REFERENCES `experiences` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `library_editions` (
+  `experience_id` VARCHAR(64) NOT NULL,
+  `env` VARCHAR(32) NOT NULL,
+  `build` CHAR(12) NOT NULL,
+  `receipt_json` MEDIUMTEXT NOT NULL,
+  PRIMARY KEY (`experience_id`, `env`, `build`),
+  FOREIGN KEY (`experience_id`) REFERENCES `experiences` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- Reverts (#312): a revert is a new change; the changes one revert writes share a set, each names the change it takes back
 ALTER TABLE `changes` ADD COLUMN `change_set` CHAR(36) NULL DEFAULT NULL;
@@ -456,3 +476,35 @@ CREATE TABLE IF NOT EXISTS `publish_jobs` (
   KEY `publish_jobs_experience` (`experience_id`, `env`, `created_at`),
   CONSTRAINT `publish_jobs_experience_fk` FOREIGN KEY (`experience_id`) REFERENCES `experiences` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Versions accepted by the installer and the originals each experience owns (#420).
+CREATE TABLE IF NOT EXISTS factory_versions (
+  bundle_id VARCHAR(40) NOT NULL,
+  version VARCHAR(64) NOT NULL,
+  digest VARCHAR(64) NOT NULL,
+  PRIMARY KEY (bundle_id, version)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE IF NOT EXISTS factory_installs (
+  experience_id VARCHAR(64) NOT NULL,
+  bundle_id VARCHAR(40) NOT NULL,
+  version VARCHAR(64) NOT NULL,
+  author TEXT NULL,
+  PRIMARY KEY (experience_id, bundle_id),
+  FOREIGN KEY (experience_id) REFERENCES experiences (id) ON DELETE CASCADE,
+  FOREIGN KEY (bundle_id, version) REFERENCES factory_versions (bundle_id, version)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE IF NOT EXISTS factory_originals (
+  experience_id VARCHAR(64) NOT NULL,
+  bundle_id VARCHAR(40) NOT NULL,
+  item_id VARCHAR(40) NOT NULL,
+  plugin_id VARCHAR(64) NOT NULL,
+  PRIMARY KEY (experience_id, bundle_id, item_id),
+  UNIQUE (experience_id, plugin_id),
+  FOREIGN KEY (experience_id, bundle_id) REFERENCES factory_installs (experience_id, bundle_id) ON DELETE CASCADE,
+  FOREIGN KEY (experience_id, plugin_id) REFERENCES plugins (experience_id, id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Retain the pinned ancestor across updates; CLI folder links and clone lineage are separate.
+ALTER TABLE factory_versions ADD COLUMN manifest_json MEDIUMTEXT NULL DEFAULT NULL;
+ALTER TABLE plugins ADD COLUMN factory_lineage_json TEXT NULL DEFAULT NULL;
+ALTER TABLE changes ADD COLUMN plugin_lineage_json TEXT NULL DEFAULT NULL;

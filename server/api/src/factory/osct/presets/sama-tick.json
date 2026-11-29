@@ -1,0 +1,21 @@
+{
+  "name": "Tick",
+  "instrument": {
+    "kind": "factory",
+    "bundle": "osct",
+    "item": "sama-instrument"
+  },
+  "values": {
+    "synth": 1,
+    "pitch": 1800,
+    "len": 0.04,
+    "vol": 0.016,
+    "tone": 0.5,
+    "shape": 0.2,
+    "dtime": 0.2,
+    "dfb": 0.1,
+    "dmix": 0.1,
+    "rsize": 0.8,
+    "rmix": 0.4
+  }
+}

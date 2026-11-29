@@ -436,7 +436,7 @@ export const getExperience = (experienceId: string, { fresh = false }: { fresh?:
 
 /** What an import sends: a configuration, or the instance CDN's current version – `confirm` = the second step */
 export type ImportSource =
-  | { configuration: GameConfiguration; files?: unknown; assetsBase?: string; sources?: PluginFiles[] }
+  | { configuration: GameConfiguration; files?: unknown; assetsBase?: string; sources?: PluginFiles[]; library?: unknown }
   | { source: "cdn"; experience?: string };
 /**
  * `rename` (#348): the configuration becomes the path experience's (another experience's export or published version);
@@ -490,11 +490,35 @@ export const putEntity = (experienceId: string, ref: string, entity: EntityData)
 export const putTargetEntity = (experienceId: string, targetId: string, entity: EntityData | EntityRefData | null) =>
   api<TargetSaved>("PUT", `/editor/experiences/${encodeURIComponent(experienceId)}/targets/${encodeURIComponent(targetId)}`, { entity });
 
+/** One Library document a publish carries (#432): its pin, its name and the saved paths that refer to it */
+export interface PublishClosureDocument {
+  kind: "instrument" | "preset";
+  ref: { kind: "project"; id: string } | { kind: "factory"; bundle: string; item: string };
+  version: number;
+  name: string;
+  paths: string[];
+}
+
+/** `GET …/publish/prepare` (#432): the frozen inputs of the next publish – its receipt, the sources to compile, the closure */
+export interface PublishPrepared {
+  receipt: string;
+  sources: (PluginFiles & { sourceRevision?: string })[];
+  closure: {
+    managed: boolean;
+    documents: PublishClosureDocument[];
+    providers: Record<string, { path: string; owner: unknown; sourceRevision: string }>;
+  };
+}
+
+/** The receipt a publish names: one locked read of the saved draft, its Library closure and provider sources */
+export const preparePublish = (experienceId: string) =>
+  api<PublishPrepared>("GET", `/editor/experiences/${encodeURIComponent(experienceId)}/publish/prepare`);
+
 /**
- * Into the experience's own store in `env` (#87); `plugins` = the Code tab's saved sources as the browser transpiled them
- * (`publish-plugins.ts`, #78) – the API puts them into the version
+ * Into the experience's own store in `env` (#87); `receipt` = `preparePublish`'s (#432); `plugins` = the prepared
+ * sources as the browser transpiled them (`publish-plugins.ts`, #78) – the API puts them into the version
  */
-export const publishExperience = (experienceId: string, env: string, options: { note?: string; plugins?: PublishedPlugin[] } = {}) =>
+export const publishExperience = (experienceId: string, env: string, options: { receipt: string; note?: string; plugins?: PublishedPlugin[] }) =>
   api<PublishStarted>("POST", `/editor/experiences/${encodeURIComponent(experienceId)}/publish`, { env, ...options });
 
 /** A publish job (#345): its progress, outcome or error – a poll may write its next part on the server */
@@ -512,10 +536,15 @@ export const draftBaseUrl = (experienceId: string): string => `${API_URL}/editor
 
 /** The kinds a node's or a target's file can be (the content contract's asset types): every asset kind but `shader` and `subtitles` */
 export type MediaKind = AssetType;
-export const isMediaAsset = (asset: Asset): asset is Asset & { kind: MediaKind } => asset.kind !== "shader" && asset.kind !== "subtitles";
+export const isMediaAsset = (asset: Asset): asset is Asset & { kind: MediaKind } =>
+  asset.kind !== "shader" && asset.kind !== "subtitles" && asset.kind !== "instrument" && asset.kind !== "preset";
 
 export const listAssets = (experienceId: string, kind?: string) =>
   api<AssetList>("GET", `/editor/experiences/${encodeURIComponent(experienceId)}/assets${kind ? `?kind=${encodeURIComponent(kind)}` : ""}`);
+
+export const getInstrument = (experienceId: string, assetId: string, version?: number) =>
+  api<{ id: string; version: number; sha256: string; definition: import("@shared/api/instruments").InstrumentDefinition }>("GET",
+    `/editor/experiences/${encodeURIComponent(experienceId)}/assets/${encodeURIComponent(assetId)}/instrument${version === undefined ? "" : `?version=${version}`}`);
 
 /** A code file's name: the browser's type for it says nothing true – Windows calls a `.ts` an MPEG stream */
 const CODE_FILE = /\.(ts|js|glsl|frag|vert|wgsl)$/i;
@@ -537,8 +566,31 @@ export const fitQuery = (use: ImageFit | ImageUse | undefined): string => imageU
 export const uploadAsset = (experienceId: string, file: File, use?: ImageFit | ImageUse): Promise<AssetUploaded> =>
   sendFile<AssetUploaded>("POST", `/editor/experiences/${encodeURIComponent(experienceId)}/assets${fitQuery(use)}`, file);
 
+export const listProjectPresets = (experienceId: string) =>
+  api<{ documents: import("@shared/types/sound-presets").SoundPresetDocument[] }>(
+    "GET", `/editor/experiences/${encodeURIComponent(experienceId)}/assets/presets`,
+  );
+
+export const getProjectPreset = (experienceId: string, presetId: string, version: number) =>
+  api<import("@shared/types/sound-presets").SoundPresetDocument>("GET",
+    `/editor/experiences/${encodeURIComponent(experienceId)}/assets/${encodeURIComponent(presetId)}/preset?version=${version}`);
+
+export const uploadProjectPreset = (experienceId: string, file: File, instrumentVersion: number) =>
+  sendFile<AssetUploaded>("POST", `/editor/experiences/${encodeURIComponent(experienceId)}/assets?instrumentVersion=${instrumentVersion}`, file);
+
+export const listFactoryPresets = async (experienceId: string, bundle: string) => {
+  const path = `/editor/experiences/${encodeURIComponent(experienceId)}/factory/${encodeURIComponent(bundle)}/documents`;
+  type Document = import("@shared/types/sound-presets").SoundPresetDocument;
+  const { documents } = await api<{ documents: Array<Pick<Document, "ref" | "version"> & { kind: string }> }>("GET", path);
+  return Promise.all(documents.flatMap(doc => doc.kind === "preset" && doc.ref.kind === "factory" ?
+    [api<Document>("GET", `${path}/${encodeURIComponent(doc.ref.item)}?version=${doc.version}`)] : []));
+};
+
 export const replaceAsset = (experienceId: string, assetId: string, file: File, use?: ImageFit | ImageUse) =>
   sendFile<AssetReplaced>("PUT", `/editor/experiences/${encodeURIComponent(experienceId)}/assets/${encodeURIComponent(assetId)}/file${fitQuery(use)}`, file);
+
+export const replaceInstrument = (experienceId: string, assetId: string, version: number, file: File) =>
+  sendFile<AssetReplaced>("PUT", `/editor/experiences/${encodeURIComponent(experienceId)}/assets/${encodeURIComponent(assetId)}/file?version=${version}`, file);
 
 /** The Library's files named by their use (#298 phase 3): the plan, or – `apply` – the plan written */
 export const planAssetNames = (experienceId: string, apply = false) =>
@@ -699,6 +751,23 @@ const removalBody = (confirm: string | undefined, deleteFiles: boolean) => (conf
 // ── Plugin sources (docs/server.md "Plugin sources") – the Code tab ─────────────────────────────
 
 export const listPlugins = (experienceId: string) => api<{ plugins: PluginSummary[] }>("GET", `/editor/experiences/${encodeURIComponent(experienceId)}/plugins`);
+
+export const cloneFactoryPlugin = (experienceId: string, pluginId: string) =>
+  api<{ id: string }>("POST", `/editor/experiences/${encodeURIComponent(experienceId)}/plugins/${encodeURIComponent(pluginId)}/clone`);
+
+export const listFactoryDocuments = (experienceId: string) =>
+  api<{ documents: import("@shared/api/editor").FactoryDocumentSummary[] }>("GET", factoryDocumentsPath(experienceId));
+
+export const getFactoryDocument = <T>(experienceId: string, item: string, version?: number) =>
+  api<import("@shared/api/editor").FactoryDocument<T>>("GET",
+    `${factoryDocumentsPath(experienceId)}/${encodeURIComponent(item)}${version === undefined ? "" : `?version=${version}`}`);
+
+export const cloneFactoryInstrument = (experienceId: string, item: string, version: number) =>
+  api<{ asset: Asset; version: number }>("POST",
+    `${factoryDocumentsPath(experienceId)}/${encodeURIComponent(item)}/clone`, { version });
+
+const factoryDocumentsPath = (experienceId: string) =>
+  `/editor/experiences/${encodeURIComponent(experienceId)}/factory/osct/documents`;
 
 export const getPlugin = (experienceId: string, pluginId: string) =>
   api<{ plugin: PluginSource }>("GET", `/editor/experiences/${encodeURIComponent(experienceId)}/plugins/${encodeURIComponent(pluginId)}`);

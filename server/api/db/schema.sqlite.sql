@@ -300,6 +300,24 @@ CREATE TABLE IF NOT EXISTS asset_names (
 
 -- Scenes (#307 phase 2): the experience's groups (schema.mysql.sql has the notes)
 ALTER TABLE experiences ADD COLUMN groups_json TEXT NOT NULL DEFAULT '[]';
+ALTER TABLE experiences ADD COLUMN closure_revision INTEGER NOT NULL DEFAULT 0;
+
+CREATE TABLE IF NOT EXISTS experience_releases (
+  experience_id TEXT NOT NULL REFERENCES experiences (id) ON DELETE CASCADE,
+  env TEXT NOT NULL,
+  generation TEXT NOT NULL,
+  index_json TEXT NOT NULL,
+  manifest_json TEXT NOT NULL,
+  PRIMARY KEY (experience_id, env)
+);
+
+CREATE TABLE IF NOT EXISTS library_editions (
+  experience_id TEXT NOT NULL REFERENCES experiences (id) ON DELETE CASCADE,
+  env TEXT NOT NULL,
+  build TEXT NOT NULL,
+  receipt_json TEXT NOT NULL,
+  PRIMARY KEY (experience_id, env, build)
+);
 
 -- Reverts (#312, schema.mysql.sql has the notes)
 ALTER TABLE changes ADD COLUMN change_set TEXT NULL DEFAULT NULL;
@@ -390,3 +408,35 @@ CREATE TABLE IF NOT EXISTS publish_jobs (
   lease_until INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS publish_jobs_experience ON publish_jobs (experience_id, env, created_at);
+
+-- Versions accepted by the installer and the originals each experience owns (#420).
+CREATE TABLE IF NOT EXISTS factory_versions (
+  bundle_id TEXT NOT NULL,
+  version TEXT NOT NULL,
+  digest TEXT NOT NULL,
+  PRIMARY KEY (bundle_id, version)
+);
+CREATE TABLE IF NOT EXISTS factory_installs (
+  experience_id TEXT NOT NULL,
+  bundle_id TEXT NOT NULL,
+  version TEXT NOT NULL,
+  author TEXT NULL,
+  PRIMARY KEY (experience_id, bundle_id),
+  FOREIGN KEY (experience_id) REFERENCES experiences (id) ON DELETE CASCADE,
+  FOREIGN KEY (bundle_id, version) REFERENCES factory_versions (bundle_id, version)
+);
+CREATE TABLE IF NOT EXISTS factory_originals (
+  experience_id TEXT NOT NULL,
+  bundle_id TEXT NOT NULL,
+  item_id TEXT NOT NULL,
+  plugin_id TEXT NOT NULL,
+  PRIMARY KEY (experience_id, bundle_id, item_id),
+  UNIQUE (experience_id, plugin_id),
+  FOREIGN KEY (experience_id, bundle_id) REFERENCES factory_installs (experience_id, bundle_id) ON DELETE CASCADE,
+  FOREIGN KEY (experience_id, plugin_id) REFERENCES plugins (experience_id, id) ON DELETE CASCADE
+);
+
+-- Retain the pinned ancestor across updates; CLI folder links and clone lineage are separate.
+ALTER TABLE factory_versions ADD COLUMN manifest_json TEXT NULL DEFAULT NULL;
+ALTER TABLE plugins ADD COLUMN factory_lineage_json TEXT NULL DEFAULT NULL;
+ALTER TABLE changes ADD COLUMN plugin_lineage_json TEXT NULL DEFAULT NULL;

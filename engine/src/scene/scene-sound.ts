@@ -19,6 +19,8 @@ import { soundHoses } from "./sound-hoses";
 import { hitSoundPore, soundDriveClips, soundNodes, type SoundNode } from "./sound-nodes";
 import { soundModuleSpec, type SoundData, type SoundModuleData, type SoundEvent } from "@shared/types/sound";
 import { createSoundGesture } from "./sound-gesture";
+import { selectSoundPreset } from "@shared/types/resolve-sound-preset";
+import type { SoundPresetRef } from "@shared/types/sound-presets";
 
 /** Content objects may be parsed again after a PUT. Member order does not affect a link or a compound. */
 function sameData(a: unknown, b: unknown): boolean {
@@ -33,6 +35,15 @@ function sameSource(before: SoundModuleData, after: SoundModuleData): boolean {
   return before.module === after.module && before.src === after.src && before.values?.sample === after.values?.sample &&
     Object.entries(soundModuleSpec(after.module)?.fields ?? {}).every(([name, field]) =>
       field.kind !== "audio" || before.values?.[name] === after.values?.[name]);
+}
+
+function sameRouting(before: SoundData["compounds"], after: SoundData["compounds"]): boolean {
+  if (before === after) return true;
+  const groups = Object.entries(before ?? {});
+  return groups.length === Object.keys(after ?? {}).length && groups.every(([id, group]) => {
+    const other = after && Object.prototype.hasOwnProperty.call(after, id) ? after[id] : undefined;
+    return !!other && sameData(group.members, other.members) && sameData(group.interface, other.interface);
+  });
 }
 
 function tuneModule(graph: SoundInstance | undefined, at: string, before: SoundModuleData, after: SoundModuleData): void {
@@ -123,6 +134,7 @@ export class SceneSound {
     if (this.host.content?.sceneId !== sceneId) return;
     this.syncGraph(scene ?? (this.audioNodes.length ? emptyGraph : undefined), false);
     this.syncGraph(experience, true);
+    this.sceneSound?.syncPresets(this.sceneSoundData!, this.experienceSoundData?.presets);
     this.buildSound();
   }
 
@@ -132,10 +144,11 @@ export class SceneSound {
     const graph = experience ? this.experienceSound : this.sceneSound;
     if (experience) this.experienceSoundData = next;
     else this.sceneSoundData = next;
-    if (previous && next && sameData(previous.links, next.links) && sameData(previous.compounds, next.compounds) &&
+    if (previous && next && sameData(previous.links, next.links) && sameRouting(previous.compounds, next.compounds) &&
         Object.keys(previous.modules).length === Object.keys(next.modules).length &&
         Object.entries(next.modules).every(([at, mod]) => Object.prototype.hasOwnProperty.call(previous.modules, at) && sameSource(previous.modules[at], mod))) {
       for (const [at, mod] of Object.entries(next.modules)) tuneModule(graph, at, previous.modules[at], mod);
+      graph?.syncPresets(next);
       return;
     }
     graph?.dispose();
@@ -155,6 +168,18 @@ export class SceneSound {
       await lease.unlock();
       if (this.audio === lease) this.buildSound();
     } catch (error) { this.reportSound(error); }
+  }
+
+  recallPreset(experience: boolean, at: string, preset: SoundPresetRef | null): void {
+    const live = experience ? this.experienceSound : this.sceneSound;
+    if (live) return live.recallPreset(at, preset);
+    const data = experience ? this.experienceSoundData : this.sceneSoundData;
+    if (!data) throw new Error(`${at}: no sound graph in this rule's scope.`);
+    const docs = [...(experience ? [] : this.experienceSoundData?.presets ?? []), ...data.presets ?? []];
+    const { sound, diagnostics } = selectSoundPreset(data, at, preset, docs);
+    if (experience) this.experienceSoundData = sound;
+    else this.sceneSoundData = sound;
+    diagnostics.forEach(message => this.reportSound(message));
   }
 
   private pluginInputs(sound: SoundData, experience = false) {
@@ -254,6 +279,7 @@ export class SceneSound {
       if (!this.experienceSound && this.experienceSoundData) {
         this.experienceSound = audio.graph(this.experienceSoundData, {
           sample, listen, scheduleEvent, busScope: { experienceId }, parameters: this.pluginInputs(this.experienceSoundData, true),
+          presetDiagnostic: message => this.reportSound(message),
         });
         this.experienceSound.mute(this.host.soundEnabled() === false);
         if (this.host.clockHeld) this.experienceSound.hold();
@@ -264,6 +290,7 @@ export class SceneSound {
           sample, listen, scheduleEvent, nodes, page: true, parameters: this.pluginInputs(this.sceneSoundData),
           busScope: { experienceId, sceneId: this.host.content?.sceneId },
           spatialAudio: this.host.content ? this.spatialRoutes(this.host.content.sceneId) : undefined,
+          presets: this.experienceSoundData?.presets, presetDiagnostic: message => this.reportSound(message),
           video: id => {
             const node = this.audioNodes.find(node => node.address === id);
             for (const asset of node?.data.assets ?? []) {

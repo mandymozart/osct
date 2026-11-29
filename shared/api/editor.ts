@@ -202,8 +202,19 @@ export interface ExportDownload {
   sources: PluginFiles[];
 }
 
+/** A project clone's version-pinned ancestor. This carries no execution approval or ownership. */
+export interface PluginLineage {
+  bundle: string;
+  version: string;
+  item: string;
+  originalType: string;
+  sourceSha256: string;
+  projectType: string;
+}
+
 /** A plugin as an export file and an import body carry it: its id and its files (#352) */
 export interface PluginFiles {
+  lineage?: PluginLineage;
   id: string;
   files: PluginFile[];
 }
@@ -786,6 +797,7 @@ export interface AssetList {
   assets: Asset[];
   /** Extra delivery files in the import manifest that the Library does not list as tiles. */
   modelSidecars?: string[];
+  factoryDocuments?: FactoryDocumentSummary[];
 }
 
 /**
@@ -837,10 +849,34 @@ export interface AssetUsages {
   asset: Asset;
 }
 
+export type FactoryDocumentRef = Extract<import("../types/sound").SoundProviderRef, { kind: "factory" }>;
+
+interface FactoryDocumentCommon {
+  id: string;
+  ref: FactoryDocumentRef;
+  label: string;
+  version: number;
+  bundleVersion: string;
+  author: string | null;
+  sha256: string;
+  requires: FactoryDocumentRef[];
+}
+
+export type FactoryDocumentSummary = FactoryDocumentCommon & (
+  { kind: "instrument" } | { kind: "preset"; target: FactoryDocumentRef }
+);
+
+export type FactoryDocument<T> = FactoryDocumentSummary & { definition: T };
+
 // ── Plugin sources (the Code tab) ────────────────────────────────────────────────────────────────────
 
 /** A plugin source in the list (`GET /editor/experiences/{id}/plugins`) */
 export interface PluginSummary {
+  /** Executable digest returned for a verified installed original. */
+  factoryCodeHash?: string;
+  factory?: { bundle: string; version: string; author: string | null; item: string; label: string; type: string };
+  /** Content digest for an editable clone revision. */
+  sourceRevision?: string;
   /** A previous saved run provided sound types, including while an edit awaits its next run. */
   hasSoundRecord?: boolean;
   /** Sound types a saved source will register when the stage runs it. */
@@ -860,6 +896,7 @@ export interface PluginSummary {
 
 /** One plugin source (`GET`, `PUT`, `POST …/plugins`, `PUT …/file` – `{ plugin }`): its text, without the list's `usages` */
 export interface PluginSource {
+  lineage?: PluginLineage;
   /** A previous saved run provided sound types, including while an edit awaits its next run. */
   hasSoundRecord?: boolean;
   /** Digest of the complete set of saved files. */

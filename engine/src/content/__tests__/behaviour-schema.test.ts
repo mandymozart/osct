@@ -40,7 +40,7 @@ describe("behaviour: the content's grammar", () => {
     }], "components")).toEqual([
       "components[0].extra: unknown field of behaviour (rules)",
       'components[0].rules[0].on: expected found, lost, tap, unlocked or an event\'s name (camelCase), got "Found Me"',
-      'components[0].rules[0].do: expected an action – play, pause, stop, show, hide or { play | pause | stop | show | hide | set | emit | goto: … }, got "dance"',
+      'components[0].rules[0].do: expected an action – play, pause, stop, show, hide or { play | pause | stop | show | hide | set | emit | goto | @preset: … }, got "dance"',
       "components[0].rules[1].do: a rule needs an action or a list of actions",
       'components[0].rules[2].when: a condition is an expression since content schema 5.0 (hasKey && tries > 2) – the object form {"hasKey":true} is gone',
       "components[0].rules[2].do.play: expected a clip's name (empty = the node's own clip), got 3",
@@ -51,7 +51,7 @@ describe("behaviour: the content's grammar", () => {
       'components[0].rules[3].do[1].scope: expected one of scene, stage, session, experience, got "world"',
       "components[0].rules[3].do[2].emit: targetFound is the engine's own event – a rule listens to it, never emits it",
       "components[0].rules[3].do[3].emit: tap is the engine's own event – a rule listens to it, never emits it",
-      "components[0].rules[3].do[4]: an action has one of play, pause, stop, show, hide, set, emit, goto, got show and hide",
+      "components[0].rules[3].do[4]: an action has one of play, pause, stop, show, hide, set, emit, goto, @preset, got show and hide",
       "components[0].rules[3].do[5].node: unknown field of emit",
       "components[0].rules[4]: expected a rule { on, when?, do }",
       'components[0].rules[5].when: clock() – an experience\'s texts and rules have no functions – "clock(1) || map.total" at 1',

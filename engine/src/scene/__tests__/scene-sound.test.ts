@@ -44,8 +44,8 @@ it("unlocks sound on a click consumed by editor UI and releases all its listener
   expect(unlock).toHaveBeenCalledOnce();
 });
 
-it("edits the playing scene or experience graph in place and replaces only a structurally changed graph", async () => {
-  const instance = () => ({ tune: vi.fn(), dispose: vi.fn(), hold: vi.fn(), mute: vi.fn() });
+it.each(["standalone", "instrument"])("tunes %s settings in the playing graph and replaces only a structurally changed graph", async kind => {
+  const instance = () => ({ tune: vi.fn(), syncPresets: vi.fn(), dispose: vi.fn(), hold: vi.fn(), mute: vi.fn() });
   const sceneGraph = instance(), experienceGraph = instance(), replacement = instance();
   const graph = vi.fn().mockReturnValueOnce(experienceGraph).mockReturnValueOnce(sceneGraph).mockReturnValue(replacement);
   const lease = vi.spyOn(audio, "acquireAudio").mockReturnValue({
@@ -59,6 +59,12 @@ it("edits the playing scene or experience graph in place and replaces only a str
     const stage = new SceneSound(host);
     const before: SoundData = { modules: { amp: { module: "vca", values: { gain: 0.8 } } }, links: [] };
     const after: SoundData = { modules: { amp: { module: "vca", values: { gain: 0.25 } } }, links: [] };
+    if (kind === "instrument") {
+      const member = { members: ["amp"], interface: { gain: { at: "amp", item: "gain" }, out: { at: "amp", item: "out" } } };
+      const instrument = { id: "test", revision: 1, name: "Amp", output: "out", controls: { gain: { label: "Gain", default: 0.8 } } };
+      before.compounds = { ampGroup: { ...member, instrument } };
+      after.compounds = { ampGroup: { ...member, instrument: { ...instrument, values: { gain: 0.25 } } } };
+    }
     stage.syncSound("door", before, before);
     await stage.unlockSound();
     stage.syncSound("door", after, before);

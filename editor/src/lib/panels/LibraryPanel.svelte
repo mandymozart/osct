@@ -6,7 +6,12 @@
   import { ApiError, assetUsages, errorText, planAssetNames, type Asset, type AssetRename, type Usage } from "#lib/api.js";
   import { content } from "#lib/content.svelte.js";
   import { codeKindOf, codeUploadProblem, pluginIdFrom } from "#lib/library-code.js";
-  import { ACCEPT, library } from "#lib/library.svelte.js";
+  import { ACCEPT, instrumentName, library, type FactoryInstrument } from "#lib/library.svelte.js";
+  import { presetLibrary } from "#lib/preset-library.svelte.js";
+  import { soundPresetKey } from "@shared/types/sound-presets";
+  import { logicDrag, pressNodeType } from "#lib/logic-drag.svelte.js";
+  import type { InstrumentDefinition } from "@shared/api/instruments";
+  import InstrumentForm from "./InstrumentForm.svelte";
   import { libraryDrag, pressTile } from "#lib/library-drag.svelte.js";
   import { recognitionFrames } from "#lib/recognition-frames.svelte.js";
   import { plugins } from "#lib/plugins.svelte.js";
@@ -126,6 +131,41 @@
   let replacing = $state<Asset | null>(null);
   let confirming = $state<string | null>(null);
   let notice = $state<string | null>(null);
+  let editingInstrument = $state<{ id: string; version: number; definition: InstrumentDefinition } | null>(null);
+  let instrumentError = $state("");
+  const instrumentAssets = $derived(!pick && library.experienceId === experienceId ? library.instruments() : []);
+  const visibleInstruments = $derived(instrumentAssets.filter(asset => {
+    const text = "ref" in asset ? `${asset.label} ${asset.author ?? ""} factory` : instrumentName(asset);
+    return text.toLowerCase().includes(search.trim().toLowerCase()) && ("ref" in asset ? origin === "all" : matchesOrigin(asset, origin));
+  }));
+  // Factory instruments list their packaged presets too (#459): load each installed bundle's catalog once
+  const factoryBundles = $derived([...new Set(instrumentAssets.flatMap(asset => "ref" in asset ? [asset.ref.bundle] : []))].join(","));
+  $effect(() => {
+    if (filter !== "instrument" || pick) return;
+    void presetLibrary.load(experienceId);
+    for (const bundle of factoryBundles.split(",").filter(Boolean)) void presetLibrary.load(experienceId, bundle);
+  });
+  let cloningInstrument = $state(false);
+  const editInstrument = async (asset: Asset) => {
+    instrumentError = "";
+    try { editingInstrument = await library.readInstrument(experienceId, asset); }
+    catch (error) { instrumentError = errorText(error); }
+  };
+  const cloneInstrument = async (original: FactoryInstrument) => {
+    if (cloningInstrument) return;
+    cloningInstrument = true;
+    instrumentError = "";
+    try { await editInstrument(await library.cloneFactoryInstrument(experienceId, original)); }
+    catch (error) { instrumentError = errorText(error); }
+    finally { cloningInstrument = false; }
+  };
+  const saveInstrumentLabels = async (name: string, _output: string, labels: Record<string, string>) => {
+    if (!editingInstrument) return;
+    const { definition } = editingInstrument;
+    await library.saveInstrument(experienceId, { ...definition, name: name.trim(),
+      controls: Object.fromEntries(Object.entries(definition.controls).map(([id, control]) => [id, { ...control, label: labels[id].trim() }])),
+    }, editingInstrument);
+  };
   let dragging = $state(false);
   /** The files uploaded here since the panel opened: marked in the grid and the list */
   let fresh = $state<string[]>([]);
@@ -207,7 +247,7 @@
   /** The draft's uses of the files by scene */
   const index = $derived(libraryIndex(content.scenes, scenes.references));
   /** The media (the shaders are in the code list); a picker's: the ones that fit */
-  const media = $derived(library.assets.filter(asset => asset.kind !== "shader" && (!pick || pickFits(pick.subject, asset))));
+  const media = $derived(library.assets.filter(asset => asset.kind !== "shader" && asset.kind !== "instrument" && asset.kind !== "preset" && (!pick || pickFits(pick.subject, asset))));
   const searched = $derived(media.filter(asset => matchesSearch(asset, search)));
   const base = $derived(searched.filter(asset => matchesOrigin(asset, origin) && matchesSpecial(asset, special, now, index)));
   const counts = $derived(scopeCounts(base, sceneId, index));
@@ -217,7 +257,7 @@
   /** The logic's node types (#334): the registry's, the same list as the Logic canvas's menu */
   const nodeCount = palette().length;
   /** The kinds' chips: the ones that hold a file, the one chosen; Code apart from a picker */
-  const kindChips = $derived(LIBRARY_FILTERS.filter(kind => kind === "all" || kind === filter || (kind === "code" || kind === "nodes" ? !pick : kinds[kind] > 0)));
+  const kindChips = $derived(LIBRARY_FILTERS.filter(kind => kind === "all" || kind === filter || (kind === "code" || kind === "nodes" ? !pick : kind === "instrument" ? instrumentAssets.length > 0 : kinds[kind] > 0)));
   const shown = $derived(scoped.filter(asset => matchesFilter(asset, filter, targetImages, surfaceImages)));
   const groups = $derived(libraryGroups(shown, {
     scope, grouping: expanded ? grouping : "scene", sort, sceneId, sceneLabel, scenes: content.scenes, index, targetImages, surfaceImages,
@@ -745,7 +785,36 @@
 {/snippet}
 
 {#snippet mediaGroups()}
-  {#if filter === "code" || filter === "nodes"}
+  {#if filter === "instrument" && !pick}
+    {#if instrumentError || logicDrag.refused}<p class="danger small" role="alert">{instrumentError || logicDrag.refused}</p>{/if}
+    <ul class="instruments" aria-label="Library instruments">
+      {#each visibleInstruments as asset (asset.id)}
+        {@const presets = presetLibrary.documents(experienceId, "ref" in asset ? { kind: "factory", bundle: asset.ref.bundle, item: asset.ref.item } : { kind: "project", id: asset.id })}
+        <li>
+          <div class="instrument-row">
+            <button type="button" class="instrument-name" disabled={"ref" in asset && plugins.autoLoading}
+              title={"ref" in asset && plugins.autoLoading ? "Loading the instrument's sound modules" : "Place on Logic or drag to a position"}
+              onpointerdown={event => pressNodeType(event, `instrument:${asset.id}`, instrumentName(asset))}
+              onclick={() => {
+                if (logicDrag.ondrop) logicDrag.ondrop(`instrument:${asset.id}`);
+                else logicDrag.refused = "Open the Logic panel to place the instrument.";
+              }}>{instrumentName(asset)}</button>
+            {#if "ref" in asset}
+              <span class="muted small">Factory · {asset.bundleVersion}{asset.author ? ` · ${asset.author}` : ""}</span>
+              <button type="button" class="pill" disabled={cloningInstrument || plugins.autoLoading} onclick={() => void cloneInstrument(asset)}>Clone to project</button>
+            {:else}
+              <button type="button" class="pill" onclick={() => void editInstrument(asset)}>Edit labels</button>
+            {/if}
+          </div>
+          {#if presets.length}
+            <ul class="instrument-presets" aria-label="{instrumentName(asset)} presets">
+              {#each presets as preset (soundPresetKey(preset))}<li>{preset.definition.name}</li>{/each}
+            </ul>
+          {/if}
+        </li>
+      {:else}<li class="muted">No instruments match.</li>{/each}
+    </ul>
+  {:else if filter === "code" || filter === "nodes"}
     <!-- the code list alone -->
   {:else if library.loading && !library.assets.length}
     <p class="muted small">Loading…</p>
@@ -776,7 +845,7 @@
       </div>
     {/each}
   {/if}
-  {#if !expanded && scope === "scene" && filter !== "code" && filter !== "nodes"}
+  {#if !expanded && scope === "scene" && filter !== "code" && filter !== "nodes" && filter !== "instrument"}
     <p class="more-scopes small">
       <button type="button" class="text-link" onclick={() => (scope = "unused")}>Unused · {counts.unused}</button>
       <button type="button" class="text-link" onclick={() => (scope = "all")}>All files · {counts.all}</button>
@@ -870,7 +939,7 @@
   <div class="chips" role="group" aria-label="Kinds">
     {#each kindChips as kind (kind)}
       <button type="button" class="pill framed chip" class:on={filter === kind} aria-pressed={filter === kind} onclick={() => (filter = kind)}>
-        {KIND_LABELS[kind]}{#if kind !== "all"} <span class="n">{kind === "code" ? codeCount : kind === "nodes" ? nodeCount : kinds[kind]}</span>{/if}
+        {KIND_LABELS[kind]}{#if kind !== "all"} <span class="n">{kind === "code" ? codeCount : kind === "nodes" ? nodeCount : kind === "instrument" ? visibleInstruments.length : kinds[kind]}</span>{/if}
       </button>
     {/each}
   </div>
@@ -924,8 +993,8 @@
         <button type="button" class="place" class:on={plainPlace && scope === "unused"} onclick={() => goPlace({ scope: "unused", filter: "all" })}>Unused <span class="n">{places.scopes.unused}</span></button>
         <button type="button" class="place" class:on={special?.by === "credits"} title="Media without a credits line" onclick={() => goPlace({ special: { by: "credits" } })}>Missing credits <span class="n">{places.credits}</span></button>
         <div class="side-head">Kinds</div>
-        {#each LIBRARY_FILTERS.filter(kind => kind !== "all" && (kind === "code" || kind === "nodes" ? !pick : places.kinds[kind] > 0)) as kind (kind)}
-          <button type="button" class="place" class:on={plainPlace && scope === "all" && filter === kind} onclick={() => goPlace({ scope: "all", filter: kind })}>{KIND_LABELS[kind]} <span class="n">{kind === "code" ? codeCount : kind === "nodes" ? nodeCount : places.kinds[kind]}</span></button>
+        {#each LIBRARY_FILTERS.filter(kind => kind !== "all" && (kind === "code" || kind === "nodes" ? !pick : kind === "instrument" ? instrumentAssets.length > 0 : places.kinds[kind] > 0)) as kind (kind)}
+          <button type="button" class="place" class:on={plainPlace && scope === "all" && filter === kind} onclick={() => goPlace({ scope: "all", filter: kind })}>{KIND_LABELS[kind]} <span class="n">{kind === "code" ? codeCount : kind === "nodes" ? nodeCount : kind === "instrument" ? visibleInstruments.length : places.kinds[kind]}</span></button>
         {/each}
         <div class="side-head">Scenes</div>
         {#each content.scenes.filter(scene => places.scenes.has(scene.id)) as scene (scene.id)}
@@ -976,7 +1045,18 @@
   </div>
 {/if}
 
+{#if editingInstrument}
+  <InstrumentForm title="Edit instrument labels" initialName={editingInstrument.definition.name}
+    controls={Object.entries(editingInstrument.definition.controls).map(([id, control]) => ({ id, label: control.label }))}
+    onsave={saveInstrumentLabels} onclose={() => (editingInstrument = null)} />
+{/if}
+
 <style>
+  .instruments { list-style: none; display: grid; gap: .25rem; padding: 0; margin: .25rem 0; }
+  .instruments > li { display: grid; gap: .25rem; padding: .35rem; border: 1px solid var(--line); }
+  .instrument-row { display: flex; align-items: center; gap: .5rem; }
+  .instrument-presets { display: grid; gap: .2rem; margin: 0; padding-left: 1.2rem; font-size: .8em; color: var(--muted); }
+  .instrument-name { cursor: grab; touch-action: none; flex: 1; text-align: start; }
   .library { position: relative; display: flex; flex-direction: column; gap: .25rem; min-height: 100%; container: library / inline-size; }
   .library.dragging { outline: 1px dashed var(--text); outline-offset: -2px; }
   /* No pointer on the drop hint: a hint under the cursor would end the drag */

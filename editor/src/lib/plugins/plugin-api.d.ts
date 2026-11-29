@@ -254,6 +254,26 @@ interface MaterialData {
 	type: string;
 	params?: Record<string, unknown>;
 }
+type LibraryDocumentRef = {
+	kind: "project";
+	id: string;
+} | {
+	kind: "factory";
+	bundle: string;
+	item: string;
+};
+interface SoundPresetRef {
+	ref: LibraryDocumentRef;
+	version: number;
+}
+interface InstrumentPresetDefinition {
+	name: string;
+	instrument: LibraryDocumentRef;
+	values: Record<string, number>;
+}
+interface SoundPresetDocument extends SoundPresetRef {
+	definition: InstrumentPresetDefinition;
+}
 declare const BEHAVIOUR_SCOPES: readonly [
 	"scene",
 	"stage",
@@ -643,9 +663,18 @@ export interface SoundModuleSpec extends Pick<NodeTypeSpec, "src"> {
 	}>;
 	interface: Record<string, InterfaceItem>;
 }
+type SoundProviderRef = {
+	kind: "factory";
+	bundle: "osct";
+	item: string;
+} | {
+	kind: "project";
+	id: string;
+};
 interface SoundModuleData {
 	src?: string;
 	module: string;
+	providerRef?: SoundProviderRef;
 	values?: Record<string, number | string | boolean>;
 }
 interface SoundPort {
@@ -670,11 +699,31 @@ interface SoundLink {
 interface SoundCompound {
 	members: string[];
 	interface: Record<string, SoundPort>;
+	instrument?: SoundInstrumentBinding;
+}
+interface SoundInstrumentBinding {
+	id: string;
+	revision: number;
+	sha256?: string;
+	name: string;
+	output: string;
+	controls: Record<string, {
+		label: string;
+		default: number;
+	}>;
+	values?: Record<string, number>;
+	/** Older placements use their project asset ID as the reference. A factory original's `id` is `factory:<bundle>:<item>` (#459). */
+	ref?: LibraryDocumentRef;
+	preset?: SoundPresetRef;
+	/** Slot 0 is own values. Array entries are slots 1 onward; null keeps a retired slot reserved. */
+	presetChoices?: Array<SoundPresetRef | null>;
 }
 interface SoundData {
 	compounds?: Record<string, SoundCompound>;
 	modules: Record<string, SoundModuleData>;
 	links: SoundLink[];
+	/** Pinned preset projections required by this graph's local authoring and playback paths. */
+	presets?: SoundPresetDocument[];
 }
 interface PreparedSound {
 	/** True while a delivered voice can still be stopped. */

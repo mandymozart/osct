@@ -1,0 +1,700 @@
+{
+  "name": "Sama",
+  "graph": {
+    "modules": {
+      "voice": {
+        "module": "samaVoice",
+        "providerRef": {
+          "kind": "factory",
+          "bundle": "osct",
+          "item": "sama-voice"
+        },
+        "values": {
+          "synth": 0,
+          "level": 0,
+          "mul": 1,
+          "pitch": 1910,
+          "len": 1.2,
+          "vol": 0.032,
+          "tone": 0.49,
+          "shape": 0.35,
+          "glitch": 0,
+          "semi": 0,
+          "pan": 0
+        }
+      },
+      "drive": {
+        "module": "samaDrive",
+        "providerRef": {
+          "kind": "factory",
+          "bundle": "osct",
+          "item": "sama-drive"
+        },
+        "values": {
+          "drive": 0
+        }
+      },
+      "filter": {
+        "module": "samaFilter",
+        "providerRef": {
+          "kind": "factory",
+          "bundle": "osct",
+          "item": "sama-filter"
+        },
+        "values": {
+          "cut": 12000,
+          "res": 0.7,
+          "env": 0,
+          "edecay": 0.3
+        }
+      },
+      "delay": {
+        "module": "samaDelay",
+        "providerRef": {
+          "kind": "factory",
+          "bundle": "osct",
+          "item": "sama-delay"
+        },
+        "values": {
+          "dtime": 0.41,
+          "dfb": 0.3,
+          "dmix": 0.32,
+          "dwidth": 0.6
+        }
+      },
+      "reverb": {
+        "module": "samaReverb",
+        "providerRef": {
+          "kind": "factory",
+          "bundle": "osct",
+          "item": "sama-reverb"
+        },
+        "values": {
+          "rsize": 1.6,
+          "rmix": 1.14,
+          "rwidth": 0.8
+        }
+      },
+      "lfo": {
+        "module": "samaLfo",
+        "providerRef": {
+          "kind": "factory",
+          "bundle": "osct",
+          "item": "sama-lfo"
+        },
+        "values": {
+          "shape": 0,
+          "rate": 1,
+          "fade": 0,
+          "amount": 1,
+          "retrig": 1
+        }
+      },
+      "sum": {
+        "module": "bus",
+        "values": {
+          "gain": 0.8
+        }
+      }
+    },
+    "compounds": {
+      "root": {
+        "members": [
+          "voice",
+          "drive",
+          "filter",
+          "delay",
+          "reverb",
+          "lfo",
+          "sum"
+        ],
+        "interface": {
+          "trigger": {
+            "at": "voice",
+            "item": "trigger"
+          },
+          "out": {
+            "at": "sum",
+            "item": "out"
+          },
+          "synth": {
+            "at": "voice",
+            "item": "synth"
+          },
+          "level": {
+            "at": "voice",
+            "item": "level"
+          },
+          "mul": {
+            "at": "voice",
+            "item": "mul"
+          },
+          "pitch": {
+            "at": "voice",
+            "item": "pitch"
+          },
+          "len": {
+            "at": "voice",
+            "item": "len"
+          },
+          "vol": {
+            "at": "voice",
+            "item": "vol"
+          },
+          "tone": {
+            "at": "voice",
+            "item": "tone"
+          },
+          "shape": {
+            "at": "voice",
+            "item": "shape"
+          },
+          "glitch": {
+            "at": "voice",
+            "item": "glitch"
+          },
+          "semi": {
+            "at": "voice",
+            "item": "semi"
+          },
+          "pan": {
+            "at": "voice",
+            "item": "pan"
+          },
+          "drive": {
+            "at": "drive",
+            "item": "drive"
+          },
+          "cut": {
+            "at": "filter",
+            "item": "cut"
+          },
+          "res": {
+            "at": "filter",
+            "item": "res"
+          },
+          "env": {
+            "at": "filter",
+            "item": "env"
+          },
+          "edecay": {
+            "at": "filter",
+            "item": "edecay"
+          },
+          "dtime": {
+            "at": "delay",
+            "item": "dtime"
+          },
+          "dfb": {
+            "at": "delay",
+            "item": "dfb"
+          },
+          "dmix": {
+            "at": "delay",
+            "item": "dmix"
+          },
+          "dwidth": {
+            "at": "delay",
+            "item": "dwidth"
+          },
+          "rsize": {
+            "at": "reverb",
+            "item": "rsize"
+          },
+          "rmix": {
+            "at": "reverb",
+            "item": "rmix"
+          },
+          "rwidth": {
+            "at": "reverb",
+            "item": "rwidth"
+          },
+          "lfoShape": {
+            "at": "lfo",
+            "item": "shape"
+          },
+          "lfoRate": {
+            "at": "lfo",
+            "item": "rate"
+          },
+          "lfoFade": {
+            "at": "lfo",
+            "item": "fade"
+          },
+          "lfoAmount": {
+            "at": "lfo",
+            "item": "amount"
+          },
+          "lfoRetrig": {
+            "at": "lfo",
+            "item": "retrig"
+          }
+        }
+      }
+    },
+    "links": [
+      {
+        "from": {
+          "at": "voice",
+          "item": "out"
+        },
+        "to": {
+          "at": "drive",
+          "item": "in"
+        }
+      },
+      {
+        "from": {
+          "at": "drive",
+          "item": "out"
+        },
+        "to": {
+          "at": "filter",
+          "item": "in"
+        }
+      },
+      {
+        "from": {
+          "at": "filter",
+          "item": "out"
+        },
+        "to": {
+          "at": "sum",
+          "item": "in"
+        }
+      },
+      {
+        "from": {
+          "at": "filter",
+          "item": "out"
+        },
+        "to": {
+          "at": "delay",
+          "item": "in"
+        }
+      },
+      {
+        "from": {
+          "at": "filter",
+          "item": "out"
+        },
+        "to": {
+          "at": "reverb",
+          "item": "in"
+        }
+      },
+      {
+        "from": {
+          "at": "delay",
+          "item": "out"
+        },
+        "to": {
+          "at": "sum",
+          "item": "in"
+        }
+      },
+      {
+        "from": {
+          "at": "reverb",
+          "item": "out"
+        },
+        "to": {
+          "at": "sum",
+          "item": "in"
+        }
+      }
+    ]
+  },
+  "root": "root",
+  "output": "out",
+  "controls": {
+    "synth": {
+      "label": "Synth (0 Noise · 1 Sine · 2 Wind · 3 FM · 4 Pluck · 5 Grain)",
+      "target": {
+        "at": "voice",
+        "item": "synth"
+      },
+      "spec": {
+        "signal": "control",
+        "min": 0,
+        "max": 5,
+        "default": 0,
+        "integer": true
+      }
+    },
+    "level": {
+      "label": "Wind level",
+      "target": {
+        "at": "voice",
+        "item": "level"
+      },
+      "spec": {
+        "signal": "control",
+        "min": 0,
+        "max": 1,
+        "default": 0
+      }
+    },
+    "mul": {
+      "label": "Trigger and wind gain",
+      "target": {
+        "at": "voice",
+        "item": "mul"
+      },
+      "spec": {
+        "signal": "control",
+        "min": 0,
+        "max": 1,
+        "default": 1
+      }
+    },
+    "pitch": {
+      "label": "Pitch",
+      "target": {
+        "at": "voice",
+        "item": "pitch"
+      },
+      "spec": {
+        "signal": "control",
+        "min": 40,
+        "max": 8000,
+        "default": 1910,
+        "unit": "Hz"
+      }
+    },
+    "len": {
+      "label": "Length",
+      "target": {
+        "at": "voice",
+        "item": "len"
+      },
+      "spec": {
+        "signal": "control",
+        "min": 0.03,
+        "max": 2.5,
+        "default": 1.2,
+        "unit": "s"
+      }
+    },
+    "vol": {
+      "label": "Volume",
+      "target": {
+        "at": "voice",
+        "item": "vol"
+      },
+      "spec": {
+        "signal": "control",
+        "min": 0,
+        "max": 0.12,
+        "default": 0.032
+      }
+    },
+    "tone": {
+      "label": "Tone",
+      "target": {
+        "at": "voice",
+        "item": "tone"
+      },
+      "spec": {
+        "signal": "control",
+        "min": 0,
+        "max": 1,
+        "default": 0.49
+      }
+    },
+    "shape": {
+      "label": "Shape",
+      "target": {
+        "at": "voice",
+        "item": "shape"
+      },
+      "spec": {
+        "signal": "control",
+        "min": 0,
+        "max": 1,
+        "default": 0.35
+      }
+    },
+    "glitch": {
+      "label": "Glitch",
+      "target": {
+        "at": "voice",
+        "item": "glitch"
+      },
+      "spec": {
+        "signal": "control",
+        "min": 0,
+        "max": 1,
+        "default": 0
+      }
+    },
+    "semi": {
+      "label": "Semitone modulation",
+      "target": {
+        "at": "voice",
+        "item": "semi"
+      },
+      "spec": {
+        "signal": "control",
+        "min": -24,
+        "max": 24,
+        "default": 0,
+        "unit": "st"
+      }
+    },
+    "pan": {
+      "label": "Pan",
+      "target": {
+        "at": "voice",
+        "item": "pan"
+      },
+      "spec": {
+        "signal": "control",
+        "min": -1,
+        "max": 1,
+        "default": 0
+      }
+    },
+    "drive": {
+      "label": "Drive",
+      "target": {
+        "at": "drive",
+        "item": "drive"
+      },
+      "spec": {
+        "signal": "control",
+        "min": 0,
+        "max": 1,
+        "default": 0
+      }
+    },
+    "cut": {
+      "label": "Cutoff",
+      "target": {
+        "at": "filter",
+        "item": "cut"
+      },
+      "spec": {
+        "signal": "control",
+        "min": 200,
+        "max": 12000,
+        "default": 12000,
+        "unit": "Hz"
+      }
+    },
+    "res": {
+      "label": "Resonance",
+      "target": {
+        "at": "filter",
+        "item": "res"
+      },
+      "spec": {
+        "signal": "control",
+        "min": 0.3,
+        "max": 12,
+        "default": 0.7
+      }
+    },
+    "env": {
+      "label": "Filter envelope",
+      "target": {
+        "at": "filter",
+        "item": "env"
+      },
+      "spec": {
+        "signal": "control",
+        "min": -1,
+        "max": 1,
+        "default": 0
+      }
+    },
+    "edecay": {
+      "label": "Filter envelope decay",
+      "target": {
+        "at": "filter",
+        "item": "edecay"
+      },
+      "spec": {
+        "signal": "control",
+        "min": 0.02,
+        "max": 2,
+        "default": 0.3,
+        "unit": "s"
+      }
+    },
+    "dtime": {
+      "label": "Delay time",
+      "target": {
+        "at": "delay",
+        "item": "dtime"
+      },
+      "spec": {
+        "signal": "control",
+        "min": 0.03,
+        "max": 0.9,
+        "default": 0.41,
+        "unit": "s"
+      }
+    },
+    "dfb": {
+      "label": "Delay feedback",
+      "target": {
+        "at": "delay",
+        "item": "dfb"
+      },
+      "spec": {
+        "signal": "control",
+        "min": 0,
+        "max": 0.85,
+        "default": 0.3
+      }
+    },
+    "dmix": {
+      "label": "Delay gain",
+      "target": {
+        "at": "delay",
+        "item": "dmix"
+      },
+      "spec": {
+        "signal": "control",
+        "min": 0,
+        "max": 1,
+        "default": 0.32
+      }
+    },
+    "dwidth": {
+      "label": "Delay width",
+      "target": {
+        "at": "delay",
+        "item": "dwidth"
+      },
+      "spec": {
+        "signal": "control",
+        "min": 0,
+        "max": 1,
+        "default": 0.6
+      }
+    },
+    "rsize": {
+      "label": "Reverb size",
+      "target": {
+        "at": "reverb",
+        "item": "rsize"
+      },
+      "spec": {
+        "signal": "control",
+        "min": 0.2,
+        "max": 3,
+        "default": 1.6,
+        "unit": "s"
+      }
+    },
+    "rmix": {
+      "label": "Reverb gain",
+      "target": {
+        "at": "reverb",
+        "item": "rmix"
+      },
+      "spec": {
+        "signal": "control",
+        "min": 0,
+        "max": 1.5,
+        "default": 1.14
+      }
+    },
+    "rwidth": {
+      "label": "Reverb width",
+      "target": {
+        "at": "reverb",
+        "item": "rwidth"
+      },
+      "spec": {
+        "signal": "control",
+        "min": 0,
+        "max": 1,
+        "default": 0.8
+      }
+    },
+    "lfoShape": {
+      "label": "LFO shape (0 Sine · 1 Triangle · 2 Square · 3 Random)",
+      "target": {
+        "at": "lfo",
+        "item": "shape"
+      },
+      "spec": {
+        "signal": "control",
+        "min": 0,
+        "max": 3,
+        "default": 0,
+        "integer": true
+      }
+    },
+    "lfoRate": {
+      "label": "LFO rate",
+      "target": {
+        "at": "lfo",
+        "item": "rate"
+      },
+      "spec": {
+        "signal": "control",
+        "min": 0.05,
+        "max": 20,
+        "default": 1,
+        "unit": "Hz"
+      }
+    },
+    "lfoFade": {
+      "label": "LFO fade",
+      "target": {
+        "at": "lfo",
+        "item": "fade"
+      },
+      "spec": {
+        "signal": "control",
+        "min": 0,
+        "max": 5,
+        "default": 0,
+        "unit": "s"
+      }
+    },
+    "lfoAmount": {
+      "label": "LFO amount",
+      "target": {
+        "at": "lfo",
+        "item": "amount"
+      },
+      "spec": {
+        "signal": "control",
+        "min": 0,
+        "max": 1,
+        "default": 1
+      }
+    },
+    "lfoRetrig": {
+      "label": "LFO retrigger",
+      "target": {
+        "at": "lfo",
+        "item": "retrig"
+      },
+      "spec": {
+        "signal": "control",
+        "min": 0,
+        "max": 1,
+        "default": 1,
+        "integer": true
+      }
+    }
+  },
+  "triggerTargets": {
+    "trigger": [
+      {
+        "at": "filter",
+        "item": "trigger"
+      },
+      {
+        "at": "lfo",
+        "item": "trigger"
+      }
+    ]
+  }
+}
