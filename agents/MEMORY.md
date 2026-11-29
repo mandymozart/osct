@@ -4,6 +4,10 @@ Decisions and context that are not obvious from the code. Newest first.
 Add new entries at the top with a date. Tick `[x]` open items when resolved and note the
 outcome in the line (or move it into a dated decision block).
 
+## 2026-11-30 · Spatial is an insert in the chain, in the factory bundle (#373)
+
+- Tilman: "the idea was to have it be chained in the signal flow, so what ever audio i send in will be able to be spatialised" – "the spatial node is a factory bundle" – "cue it now. its part of the epic". The sampler-only Spatial Source (#458) becomes a Spatial insert (any audio in → out, positioned by the node it is attached to), shipped as a factory bundle item that drives the engine's measured Claw renderer through the plugin API. Ticket filed under #373, queued after #438.
+
 ## 2026-11-29 · Core primitives vs factory bundle (#440, #459)
 
 - #440 shipped `osc` and `env` as built-in modules (beside lfo, vca, sampler, bus, master). Tilman, 2026-11-29: "any plugins right now before tokyo are all filed under factory bundle … dont be too granular … i can also work with combined synths … what ever you did can be good. so we keep it. they all have to work as bundles. it makes no sense to store synths in the core."
