@@ -834,6 +834,8 @@
         {@const presets = presetLibrary.documents(experienceId, "ref" in asset ? { kind: "factory", bundle: asset.ref.bundle, item: asset.ref.item } : { kind: "project", id: asset.id })}
         <li>
           <div class="instrument-row">
+            <!-- No sample or picture to show: an instrument's preview is its kind's mark (#452 fallback) -->
+            <span class="instrument-mark" title={"ref" in asset ? "Factory instrument" : "Instrument"}><Icon name="sliders" size="1.1em" stroke={1.5} /></span>
             <button type="button" class="instrument-name" disabled={"ref" in asset && plugins.autoLoading}
               title={"ref" in asset && plugins.autoLoading ? "Loading the instrument's sound modules" : "Place on Logic or drag to a position"}
               onpointerdown={event => pressNodeType(event, `instrument:${asset.id}`, instrumentName(asset))}
@@ -850,7 +852,7 @@
           </div>
           {#if presets.length}
             <ul class="instrument-presets" aria-label="{instrumentName(asset)} presets">
-              {#each presets as preset (soundPresetKey(preset))}<li>{preset.definition.name}</li>{/each}
+              {#each presets as preset (soundPresetKey(preset))}<li><Icon name="settings" size=".95em" stroke={1.5} /> {preset.definition.name}</li>{/each}
             </ul>
           {/if}
         </li>
@@ -1100,7 +1102,9 @@
   .instruments { list-style: none; display: grid; gap: .25rem; padding: 0; margin: .25rem 0; }
   .instruments > li { display: grid; gap: .25rem; padding: .35rem; border: 1px solid var(--line); }
   .instrument-row { display: flex; align-items: center; gap: .5rem; }
-  .instrument-presets { display: grid; gap: .2rem; margin: 0; padding-left: 1.2rem; font-size: .8em; color: var(--muted); }
+  .instrument-mark { display: grid; place-items: center; flex: none; width: 1.9rem; height: 1.9rem; border: 1px solid var(--line); color: var(--muted); }
+  .instrument-presets { list-style: none; display: grid; gap: .2rem; margin: 0; padding-left: 2.4rem; font-size: .8em; color: var(--muted); }
+  .instrument-presets li { display: flex; align-items: center; gap: .3rem; }
   .instrument-name { cursor: grab; touch-action: none; flex: 1; text-align: start; }
   .library { position: relative; display: flex; flex-direction: column; gap: .25rem; min-height: 100%; container: library / inline-size; }
   .library.dragging { outline: 1px dashed var(--text); outline-offset: -2px; }
