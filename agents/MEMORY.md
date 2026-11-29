@@ -4,6 +4,12 @@ Decisions and context that are not obvious from the code. Newest first.
 Add new entries at the top with a date. Tick `[x]` open items when resolved and note the
 outcome in the line (or move it into a dated decision block).
 
+## 2026-11-29 · Mix is option A, decisions M1–M12 (#435)
+
+- Tilman picked option A ("A, as recommended") and accepted M2–M12 as recommended ("Yes, all"). Design: `agents/design/mix.html`, `mix-rethink.md` on `feature/435-full-mix` (977872f1).
+- Mix is a view of the open Logic level's `bus` modules; no mixer document. A bus gets a stable `id` (M6). Tray under the Logic canvas (M2), D4 zones and card tint (M3), Mute/Solo as switches (M4), fader tops at 0 dB, meter to +3 (M5), sends are links (M7), open level plus tabs (M8), scene bus last (M9), balance not pan and a 3D marker for spatial sources (M10), Reaper's solo rule (M11), a wired gain keeps its fader and shows the live value (M12).
+- Developed in step with the SCUTOONS deck mixer (sister app): same meter model, solo rule and gain typing.
+
 ## 2026-11-29 · Preset switches: tweens, no per-preset lanes (#373, #473)
 
 - Tilman, 2026-11-29: "tween are good like that / tail behavior deliberate / no per preset lanes". A preset switch moves each continuous value to its target by a tween, as a modulation would. A ringing tail morphs into the new preset's settings on purpose.
