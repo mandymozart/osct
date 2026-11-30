@@ -271,6 +271,32 @@ export const contentUrl = (path: string): string => (path.startsWith(CONTENT_PAT
 export const isContentUrl = (src?: string): src is string =>
   !!src && (src.startsWith(CONTENT_PATH) || (contentBase !== '' && src.startsWith(`${contentBase}${CONTENT_PATH}`)));
 
+/**
+ * A file under an `/assets/` folder of one of the `bases`' origins (pure; `isPreloadableUrl` gives the app's and the
+ * content CDN's): a relative path counts as the first base's
+ */
+export const isAssetFileOf = (src: string, bases: readonly string[]): boolean => {
+  const origins = new Set<string>();
+  for (const base of bases) {
+    try { origins.add(new URL(base).origin); } catch { /* not an absolute URL: no origin of its own */ }
+  }
+  try {
+    const url = new URL(src, bases.find(base => /^[a-z]+:\/\//i.test(base)));
+    return origins.has(url.origin) && /\/assets\//.test(url.pathname);
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * A file the reader may preload (#300 step 5): a content URL, or any file under an `/assets/` folder of the app's origin or
+ * of the content CDN's – the Library (`/assets/<experience>/<id>/v1.glb`) and content an earlier publish placed in another
+ * version folder (the configuration names such files by absolute URL; `isContentUrl` accepts only the loaded version's).
+ * External links and other hosts' files are not.
+ */
+export const isPreloadableUrl = (src?: string): src is string =>
+  !!src && (isContentUrl(src) || isAssetFileOf(src, [globalThis.location?.href ?? '', contentBase]));
+
 /** The path in the configuration (`/assets/content/…`) of a content URL, or null for other URLs */
 export const contentPathOf = (src: string): string | null => {
   if (!isContentUrl(src)) return null;

@@ -78,8 +78,9 @@ export class ArBridge extends HTMLElement {
       arScene.on("sceneSeen", id => {
         if (this.game.state.mode === GameMode.SCAN && id !== this.game.state.currentScene) this.game.scenes.switchScene(id);
       }),
-      // The scene is tracked (or its window changed): fetch the window's target images + content into the cache
-      arScene.on("ready", sceneId => void PreloaderService.getInstance().preloadScenes(getPreparedWindow(sceneId).map(scene => scene.id))),
+      // The scene is tracked (or its window changed): fetch the window's content into the cache, nearest first (#300 –
+      // the tracker loads the window's targets itself)
+      arScene.on("ready", sceneId => void PreloaderService.getInstance().preloadScenes(getPreparedWindow(sceneId).map(scene => scene.id), sceneId)),
       game.subscribeToProperty("mode", mode => {
         if (mode === GameMode.SCAN) this.scanSince = Date.now();
         this.applyArState();

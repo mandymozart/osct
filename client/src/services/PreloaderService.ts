@@ -1,5 +1,6 @@
 import type { LoadOptions, LoadResult } from "@/types";
-import { contentUrl, getAssets, getContentSizes, getNeighbourScenes, getScene, getScenes, getSubtitleFiles, getTargets, isContentUrl } from "@/utils/game-config";
+import { contentUrl, getAssets, getContentSizes, getNeighbourScenes, getScene, getScenes, getSubtitleFiles, getTargets } from "@/utils/game-config";
+import { isPreloadableUrl } from "@engine/content/game-config";
 import { compressedUrl } from "@/utils/compressed";
 import { targetRecognition } from "@engine/utils/recognition-setting";
 import { deviceHints, wantedTextureSize } from "@engine/scene/texture-size";
@@ -12,6 +13,11 @@ const DEFAULT_TIMEOUT = 30000;
 /** Whole-experience download: timeout per file (large videos on slow connections) and parallel downloads */
 const DOWNLOAD_TIMEOUT = 5 * 60000;
 const DOWNLOAD_PARALLEL = 3;
+/**
+ * The window's content preload stops at this many bytes (#300: ≈ 30 s of Slow 4G) – sizes from files.json where known,
+ * else the bytes as they arrive; files already cached cost nothing
+ */
+export const WINDOW_BYTE_CAP = 6 * 1024 * 1024;
 
 /** Whole-experience download state (Info page) in bytes; `total` comes from the file sizes recorded at build time */
 export interface ExperienceDownload {
@@ -29,12 +35,13 @@ export interface ExperienceDownload {
  * its printed image (the tracker makes the engine's image target from it)
  */
 const getTargetImages = (sceneId: string): LoadOptions[] =>
-  getTargets(sceneId).map(t => targetRecognition(t)?.imageSrc ?? t.imageSrc).filter(isContentUrl).map(src => ({ src, type: "image" }));
+  getTargets(sceneId).map(t => targetRecognition(t)?.imageSrc ?? t.imageSrc).filter(isPreloadableUrl).map(src => ({ src, type: "image" }));
 
 /**
  * Files a scene uses besides its target images: entity assets (AR models, images, audio, videos), the subtitle files
  * of its videos (every language – they are small) and entry images (consultation). Videos come last since they are the
- * largest. A model with a texture set (#260) brings its
+ * largest. Content files and Library files (`isPreloadableUrl`, #300 – before, Library files and files of an earlier
+ * publish's folder were left out, so the window and the whole-book download fetched none of them). A model with a texture set (#260) brings its
  * map at the size the reader's texture quality asks for – the one size the AR scene loads, not the whole set.
  */
 const getSceneContent = (sceneId: string): LoadOptions[] => {
@@ -43,26 +50,40 @@ const getSceneContent = (sceneId: string): LoadOptions[] => {
   // A picture, video or sound with levels (#331): the level the media quality chooses – the one the AR scene loads
   const file = (a: AssetData) => (isLevelledKind(a.assetType) ? graphics.mediaSrc(a.assetType, a.src, a.levels) : a.src);
   const assets: LoadOptions[] = getAssets(sceneId)
-    .filter(a => isContentUrl(file(a)))
+    .filter(a => isPreloadableUrl(file(a)))
     .flatMap(a => [
       { src: compressedUrl(file(a)), type: a.assetType }, // the same URL the AR scene loads
-      ...(a.textures ?? []).map(set => textureSizeFor(set, wanted)?.src).filter(isContentUrl).map(src => ({ src, type: "image" as const })),
+      ...(a.textures ?? []).map(set => textureSizeFor(set, wanted)?.src).filter(isPreloadableUrl).map(src => ({ src, type: "image" as const })),
     ]);
   const images: LoadOptions[] = (getScene(sceneId)?.entries ?? [])
     .map(e => (e.image ? graphics.mediaSrc("image", e.image, e.imageLevels) : undefined))
-    .filter(isContentUrl)
+    .filter(isPreloadableUrl)
     .map(src => ({ src, type: "image" }));
-  const subtitles: LoadOptions[] = getSubtitleFiles(sceneId).filter(isContentUrl).map(src => ({ src, type: "subtitles" }));
+  const subtitles: LoadOptions[] = getSubtitleFiles(sceneId).filter(isPreloadableUrl).map(src => ({ src, type: "subtitles" }));
   const isVideo = (o: LoadOptions) => o.type === "video";
   return [...assets.filter(o => !isVideo(o)), ...subtitles, ...images, ...assets.filter(isVideo)];
 };
 
-/** Every content file of the experience – all scenes' target images, entity assets and entry images – each once */
+/** Every content file of the experience – all scenes' target images, entity assets and entry images (Library files too) – each once */
 const getExperienceContent = (): LoadOptions[] => {
   const seen = new Set<string>();
   return getScenes()
     .flatMap(s => [...getTargetImages(s.id), ...getSceneContent(s.id)])
     .filter(o => !seen.has(o.src) && !!seen.add(o.src));
+};
+
+/**
+ * How far a scene lies from `from`, counted as `getPreparedWindow` counts (only scenes with targets; the next one ahead
+ * and behind are 1); without `from` every scene is at distance 1
+ */
+const sceneDistance = (from?: string): ((sceneId: string) => number) => {
+  if (!from) return () => 1;
+  const counted = getScenes().filter(scene => scene.id === from || getTargets(scene.id).length > 0).map(scene => scene.id);
+  const at = counted.indexOf(from);
+  return sceneId => {
+    const index = counted.indexOf(sceneId);
+    return at === -1 || index === -1 ? Infinity : Math.abs(index - at);
+  };
 };
 
 /**
@@ -136,18 +157,36 @@ export class PreloaderService {
   }
 
   /**
-   * Content of the scenes kept ready next to the current one (the tracker's window, nearest first): their target
-   * images first (the tracker needs them), then each scene's assets and entry images, one scene at a time – the
-   * nearest are ready first and a large window does not start every download at once. A newer call (the window
-   * moved) stops the older one between scenes; what it fetched stays cached.
+   * Content of the scenes kept ready next to the current one (the tracker's window, nearest first – `from` is the
+   * current scene): each scene's assets and entry images, one scene at a time, so the nearest are ready first and a large
+   * window does not start every download at once. Not their target images: the tracker loads those itself when it
+   * prepares the window (#300 – the content no longer waits for the slowest target). Videos only of the scenes at
+   * distance 1 (counted as `getPreparedWindow` counts: scenes with targets); the run stops at `WINDOW_BYTE_CAP`. A newer
+   * call (the window moved) stops the older one between scenes; what it fetched stays cached.
    */
-  async preloadScenes(sceneIds: readonly string[]): Promise<LoadResult[]> {
+  async preloadScenes(sceneIds: readonly string[], from?: string): Promise<LoadResult[]> {
     const run = ++this.windowRun;
     const ids = sceneIds.filter(id => getScene(id));
-    const results = await Promise.all(ids.flatMap(id => getTargetImages(id)).map(options => this.preload(options)));
+    const distance = sceneDistance(from);
+    const sizes = getContentSizes() ?? {};
+    const results: LoadResult[] = [];
+    let spent = 0;
     for (const id of ids) {
-      if (run !== this.windowRun) break;
-      results.push(...await Promise.all(getSceneContent(id).map(options => this.preload(options))));
+      if (run !== this.windowRun || spent >= WINDOW_BYTE_CAP) break;
+      const loads: Promise<LoadResult>[] = [];
+      for (const options of getSceneContent(id)) {
+        if (options.type === "video" && distance(id) > 1) continue;
+        // Cached or on its way already: costs the window nothing
+        if (this.done.has(options.src) || this.loads.has(options.src)) {
+          loads.push(this.preload(options));
+          continue;
+        }
+        const known = sizes[options.src];
+        if (spent >= WINDOW_BYTE_CAP || (known !== undefined && spent + known > WINDOW_BYTE_CAP)) continue;
+        spent += known ?? 0;
+        loads.push(this.preload(options, known === undefined ? bytes => { spent += bytes; } : undefined));
+      }
+      results.push(...await Promise.all(loads));
     }
     return results;
   }

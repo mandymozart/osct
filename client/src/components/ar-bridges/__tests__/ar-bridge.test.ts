@@ -233,7 +233,7 @@ describe("<ar-bridge>", () => {
   it("preloads the content of the window the tracker holds once a scene is ready", () => {
     const preload = vi.spyOn(PreloaderService.getInstance(), "preloadScenes").mockResolvedValue([]);
     scene.emit("ready", scene1.id);
-    expect(preload).toHaveBeenCalledWith(getPreparedWindow(scene1.id).map(scene => scene.id));
+    expect(preload).toHaveBeenCalledWith(getPreparedWindow(scene1.id).map(scene => scene.id), scene1.id);
   });
 
   it("shows the scanning indicator while the scene scans, and hides it when removed", () => {
