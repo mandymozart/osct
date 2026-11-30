@@ -8,12 +8,16 @@
   import type { Point } from "#lib/context-menu.js";
   import { PRESET_LABELS } from "#lib/ScenesPanel.svelte";
   import { scenes } from "#lib/scenes.svelte.js";
+  import { plugins } from "#lib/plugins.svelte.js";
+  import PluginGuardPrompt from "#lib/components/PluginGuardPrompt.svelte";
   import { SCENE_PRESETS } from "@shared/api/editor";
 
   /**
    * An experience's address opens a scene (Tilman, 2026-11-18: the overview page and the Pages view were redundant – the
    * Scenes panel under the stage has the scenes, their order and groups): the scene last open in this browser, else the
-   * first. An experience without scenes offers its first one here.
+   * first. An experience without scenes offers its first one here. Its top bar has Publish: without a stage the dialog runs
+   * the saved code in this page after the guard (#476, `plugins.runHere`), so the guard's prompt is here too, and what ran
+   * leaves the registry with the page.
    */
   const experienceId = $derived(page.params.experience ?? "");
   let error = $state<string | null>(null);
@@ -35,6 +39,8 @@
       void goto(resolve(`${id}/${open}/`), { replaceState: true });
     }, e => (error = errorText(e)));
   });
+
+  $effect(() => () => plugins.leaveRunHere());
 
   let menu = $state<Point | null>(null);
   let button = $state<HTMLButtonElement>();
@@ -63,6 +69,7 @@
     <p class="muted small">Opening the experience…</p>
   {/if}
 </main>
+<PluginGuardPrompt />
 
 <style>
   .open-scene { padding: 2rem 1.5rem; display: flex; flex-direction: column; align-items: flex-start; gap: .75rem; }
