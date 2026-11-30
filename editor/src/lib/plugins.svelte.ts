@@ -382,6 +382,27 @@ class Plugins {
     if (this.autoLoaded !== experienceId) this.stagePending = experienceId;
   }
 
+  /** Whether the experience's saved code has not run in this page and no stage is coming to run it (#476: Landing) */
+  needsRunHere(experienceId: string): boolean {
+    return this.experienceId === experienceId && !this.loadingCode && this.autoLoaded !== experienceId &&
+      this.stagePending !== experienceId && this.stored.some(row => !shadowsBuiltInSound(row.factory));
+  }
+
+  /**
+   * No stage runs the experience's code (#476: a Publish from the Landing workspace): the saved sources run in this page as a
+   * stage's auto-load would – after the guard (#340) said which may – so the publish carries their registrations and
+   * sound Interfaces. With a stage mounting or loading, it waits for that one instead.
+   */
+  async runHere(experienceId: string, run: RunStage["runPlugin"], guard: () => Promise<ReadonlyMap<string, string>>): Promise<void> {
+    if (this.loadingCode) return this.codeLoaded();
+    if (!this.needsRunHere(experienceId)) return;
+    const declined = await guard();
+    if (!this.needsRunHere(experienceId)) return this.codeLoaded();
+    this.declined.clear();
+    declined.forEach((why, id) => this.declined.set(id, why));
+    await this.autoLoad(experienceId, { runPlugin: run, refresh: async () => {} }, { refresh: false });
+  }
+
   /** The stage's page left or failed before its auto-load ran (#476): nothing is coming – whoever waits goes on */
   stageGone(experienceId: string): void {
     if (this.stagePending !== experienceId) return;

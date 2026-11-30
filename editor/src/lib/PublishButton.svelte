@@ -10,6 +10,9 @@
   import { readerAddress } from "#lib/new-experience.js";
   import { plugins } from "#lib/plugins.svelte.js";
   import { buildPlugin } from "#lib/plugins/bundle.js";
+  import { runStagePlugin } from "#lib/stage/plugin-run.js";
+  import { pluginGuard } from "#lib/plugin-guard.svelte.js";
+  import { session } from "#lib/session.svelte.js";
   import { carriedPlugins, type CarriedPlugins } from "#lib/publish-plugins.js";
   import type { PluginSources } from "@shared/plugins/type-check";
   import { openFloats } from "#lib/components/floats.svelte.js";
@@ -222,10 +225,12 @@
     if (plugins.experienceId !== experienceId) await plugins.load(experienceId);
     // #476: the saved code's first run on the stage decides what the publish carries (its registrations, its sound
     // Interface) – wait for the run's end instead of refusing before it
-    if (plugins.loadingCode) {
+    // Without a stage (the Landing workspace) the saved code runs here first, after the guard (#340)
+    if (plugins.loadingCode || plugins.needsRunHere(experienceId)) {
       waitingForCode = true;
       try {
-        await plugins.codeLoaded();
+        await plugins.runHere(experienceId, runStagePlugin,
+          () => pluginGuard.check(experienceId, plugins.stored, plugins.declared(), session.user?.email ?? null, { ask: true }));
       } finally {
         waitingForCode = false;
       }

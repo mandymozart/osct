@@ -274,6 +274,37 @@ describe("the Publish dialog waits for the stage's first code run (#476)", () =>
     await plugins.codeLoaded();
   });
 
+  it("Landing: the Publish runs the saved code in this page after the guard, then carries it (no stage needed)", async () => {
+    const id = nextExperience();
+    await plugins.load(id);
+    expect(plugins.needsRunHere(id)).toBe(true);
+    const stage = new FakeStage();
+    const guard = vi.fn(async () => new Map([["broken", "you chose not to run it"]]));
+    await plugins.runHere(id, (plugin, code, timeout) => stage.runPlugin(plugin, code, timeout), guard);
+    expect(guard).toHaveBeenCalledOnce();
+    expect(stage.runs).toEqual(["lifts", "reveal"]);
+    expect(plugins.status.get("broken")).toEqual({ state: "skipped", error: "you chose not to run it" });
+    expect(plugins.needsRunHere(id)).toBe(false);
+    expect(plugins.loadingCode).toBe(false);
+  });
+
+  it("the scene page's mounting stage runs it: a Publish there waits instead of running it a second time", async () => {
+    const id = nextExperience();
+    await plugins.load(id);
+    plugins.expectStage(id);
+    expect(plugins.needsRunHere(id)).toBe(false);
+    const guard = vi.fn(async () => new Map<string, string>());
+    const elsewhere = new FakeStage();
+    let settled = false;
+    const publishing = plugins.runHere(id, (plugin, code) => elsewhere.runPlugin(plugin, code), guard).then(() => { settled = true; });
+    await Promise.resolve();
+    expect(settled).toBe(false);
+    await plugins.autoLoad(id, new FakeStage());
+    await publishing;
+    expect(guard).not.toHaveBeenCalled();
+    expect(elsewhere.runs).toEqual([]);
+  });
+
   it("a scene page that leaves before its auto-load ends the wait (back on Landing, Publish is on)", async () => {
     const id = nextExperience();
     await plugins.load(id);
