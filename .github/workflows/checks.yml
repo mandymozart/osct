@@ -57,6 +57,16 @@ jobs:
         with:
           php-version: "8.3"
           extensions: pdo_sqlite
+      # factory-protection.py's reader proof (scripts/test/factory-reader-proof.mjs) serves the editor's sources with
+      # the scripts' vite and compiles plugins with the editor's sucrase: both node_modules are needed
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            scripts/package-lock.json
+            editor/package-lock.json
+      - run: npm ci --prefix scripts && npm ci --prefix editor
       - run: php server/tests/api-test.php
       - run: python3 server/tests/factory-install.py
       - run: python3 -B server/tests/factory-protection.py
