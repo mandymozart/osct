@@ -1,7 +1,7 @@
 import type { SoundData } from "@shared/types/sound";
 import * as THREE from "three";
 import type { ReaderVisits } from "./reader-visits";
-import type { SceneSound, SceneSpatialAudio } from "./scene-sound";
+import type { SceneSound, SceneSpatialAudio, SoundHost } from "./scene-sound";
 import { type SceneSoundModule, SilentSceneSound, sameVisualEntity } from "./scene-sound-api";
 import { Box3, Group, type Matrix4, type Object3D, SRGBColorSpace, type Texture, TextureLoader, Vector3 } from "three";
 import {
@@ -88,6 +88,12 @@ export interface ArSceneOptions {
    * experience with sound (`contentHasSound`; its own chunk, `loadSceneSound`). None: the scene is silent.
    */
   soundEngine?: SceneSoundModule;
+  /**
+   * The experience's own sound (#428, reader with sound): created once with the experience and running headless before
+   * this stage. The stage attaches its host while it lives instead of making a sound of its own, and detaches it on
+   * teardown – the experience graph, its `ui.*` wires and the audio lease stay. Takes precedence over `soundEngine`.
+   */
+  experienceSound?: SceneSound;
   /** Keep the canvas's drawing buffer between draws (the editor's on-demand stage, #477 – see `ArView`) */
   preserveDrawingBuffer?: boolean;
   /**
@@ -141,6 +147,9 @@ export class ArScene implements IArScene {
   private graphicsCleanup: (() => void) | null = null;
   private content: SceneContent | null = null;
   private readonly sound: SceneSound | SilentSceneSound;
+  /** The experience's shared sound (#428): this stage's host on it, and how to give it back */
+  private soundHost?: SoundHost;
+  private detachSound?: () => void;
   private found = new Set<string>();
   /** Tracking runs for `content` (camera on, its targets loaded) */
   private started = false;
@@ -177,7 +186,7 @@ export class ArScene implements IArScene {
 
   constructor(private container: HTMLElement, private options: ArSceneOptions) {
     const scene = this;
-    this.sound = !options.soundEngine ? new SilentSceneSound() : new options.soundEngine.SceneSound({
+    const host: SoundHost = {
       get content() { return scene.content; },
       get view() { return scene.view; },
       get found() { return scene.found; },
@@ -190,7 +199,12 @@ export class ArScene implements IArScene {
       selectSample: (src, levels) => chooseMediaSrc("audio", src, levels, options.graphics?.getSettings().mediaQuality, mediaHints()),
       soundEnabled: () => options.sound?.() !== false,
       visit: () => options.readerVisits?.current,
-    }, options.spatialAudio);
+    };
+    if (options.experienceSound) {
+      this.sound = options.experienceSound;
+      this.soundHost = host;
+      this.detachSound = options.experienceSound.attachHost(host);
+    } else this.sound = !options.soundEngine ? new SilentSceneSound() : new options.soundEngine.SceneSound(host, options.spatialAudio);
     if (!options.readerVisits) {
       setProgressReader(options.progress);
       setNavigator(options.navigate);
@@ -602,6 +616,10 @@ export class ArScene implements IArScene {
         });
         view.bloomStrength = bloom;
       });
+      // The experience's shared sound: this stage's host again, if a later stage had taken it meanwhile (#428)
+      if (this.soundHost && this.options.experienceSound && !this.options.experienceSound.attached(this.soundHost)) {
+        this.detachSound = this.options.experienceSound.attachHost(this.soundHost);
+      }
       this.sound.listen(document);
       document.addEventListener("click", this.onTap);
       // The window's size changed (load test budget): the tracker and the preload follow at once
@@ -725,7 +743,7 @@ export class ArScene implements IArScene {
   private removeContent(): void {
     this.detachVisit?.();
     this.detachVisit = undefined;
-    this.sound.closeScene();
+    if (this.ownsSound()) this.sound.closeScene();
     this.sceneLogic?.dispose();
     this.sceneLogic = null;
     this.finishAnimations();
@@ -880,8 +898,13 @@ export class ArScene implements IArScene {
     };
   }
 
+  /** Whether this stage may change the sound: its own, or the experience's while this stage's host is attached (#428) */
+  private ownsSound(): boolean {
+    return !this.soundHost || (this.sound as SceneSound).attached(this.soundHost);
+  }
+
   private teardown(): void {
-    this.sound.unlisten(document);
+    if (this.ownsSound()) this.sound.unlisten(document);
     document.removeEventListener("click", this.onTap);
     this.windowCleanup?.();
     this.windowCleanup = null;
@@ -903,7 +926,9 @@ export class ArScene implements IArScene {
     // The experience's rules end with the stage (the next one starts them anew)
     this.experienceLogic?.dispose();
     this.experienceLogic = null;
-    this.sound.release();
+    // The experience's sound outlives the stage (#428): only this stage's host is detached
+    if (this.soundHost) this.detachSound?.();
+    else this.sound.release();
     if (!this.options.readerVisits) stageEnded();
     // The editor's hold ends with the scene: the next one starts with its media and buffers free
     releaseMedia();

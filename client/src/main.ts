@@ -5,6 +5,7 @@ import "@/i18n";
 import "@/components";
 import "@/pages";
 import { prepareReaderVisits } from "@/services/reader-visits";
+import { releaseExperienceSound } from "@/services/reader-sound";
 import type { IErrorPage } from "@/pages";
 import { reportArrival, UserService, FeedbackService, GameStoreService, InstallService, LinkService, LocalDeviceStorage, ServiceWorkerService, UpdateService } from "@/services";
 import type {
@@ -88,6 +89,7 @@ export class ReaderApp extends HTMLElement {
     this.connection = undefined;
     this.stopVisits?.();
     this.stopVisits = undefined;
+    releaseExperienceSound();
   }
 
   styles = /* css */ `

@@ -20,24 +20,45 @@ export type FeedbackBranch = "placed" | "authored";
 
 export const FEEDBACK_SOURCES: ReadonlySet<string> = new Set(["ui.tick", "ui.tap", "ui.found", "ui.unlock"]);
 
+/**
+ * How an admitted occurrence may wait (#428, option A): `wait` is true once the page had its trusted gesture – the gesture
+ * that started the audio unlock. Then a cue whose graph is not ready yet waits for that readiness, each occurrence on its
+ * own (two taps owe two starts, however long the decode takes). Before it, the cue is unavailable now and never queued:
+ * no pre-gesture backlog. Omitted: it may wait (the editor's and the tests' callers).
+ */
+export interface FeedbackAdmission {
+  wait: boolean;
+}
+
 export interface FeedbackOwner {
-  route(cue: FeedbackCue, key: string): FeedbackBranch | null;
+  route(cue: FeedbackCue, key: string, admission?: FeedbackAdmission): FeedbackBranch | null;
+  /** Drop every occurrence still waiting for readiness: Sounds off, the owner retired or replaced (#428) */
+  invalidate?(reason: string): void;
 }
 
 let owner: FeedbackOwner | undefined;
 
-/** The open stage's sound binds itself while it runs; the binding it replaced is not restored */
+/**
+ * The reader's sound owner binds itself while it lives – the experience's headless sound in the reader (#428), the open
+ * stage's in the editor. The binding it replaced is not restored; its waiting cues are dropped.
+ */
 export function bindFeedbackOwner(next: FeedbackOwner): () => void {
+  if (owner !== next) owner?.invalidate?.("another sound owner was bound");
   owner = next;
   return () => {
     if (owner === next) owner = undefined;
   };
 }
 
+/** Drop the bound owner's waiting cues (FeedbackService: the Sounds switch turned off) */
+export function invalidateFeedback(reason: string): void {
+  owner?.invalidate?.(reason);
+}
+
 /** The sound branch for an admitted occurrence; null = the default cue */
-export function routeFeedback(cue: FeedbackCue, key = ""): FeedbackBranch | null {
+export function routeFeedback(cue: FeedbackCue, key = "", admission?: FeedbackAdmission): FeedbackBranch | null {
   try {
-    return owner?.route(cue, key) ?? null;
+    return owner?.route(cue, key, admission) ?? null;
   } catch (error) {
     // Resolution only: dispatch failures are handled (and reported) by the owner after its choice
     console.warn("[feedback]", error);
@@ -89,12 +110,29 @@ export interface FeedbackRouteHost {
   authored(source: string): boolean;
   /** Unlock and build the graphs (the first trusted gesture's path) */
   unlock(): Promise<void>;
+  /** The Sounds switch, read again when a waiting cue's readiness arrives */
+  enabled?(): boolean;
   report(message: string): void;
 }
+
+/** An admitted occurrence waiting for the owner's audio readiness: its own identity, its visit and (placed) its target */
+interface Pending {
+  readonly label: string;
+  readonly visit: unknown;
+  readonly target?: string;
+  readonly graph: () => Graph | undefined;
+  readonly play: (graph: Graph) => void;
+}
+
+/** One readiness attempt: its continuation reaches the owner only through this token, cleared when it is invalidated */
+interface Readiness { routes: FeedbackRoutes | null }
 
 export class FeedbackRoutes implements FeedbackOwner {
   /** The experience graph's compiled `ui.*` wires, by reserved source */
   private readonly wires = new Map<string, Set<() => void>>();
+  /** Admitted occurrences waiting for readiness: one cancelable collection behind one continuation per attempt (#428) */
+  private readonly pending = new Set<Pending>();
+  private readiness?: Readiness;
 
   constructor(private readonly host: FeedbackRouteHost) {}
 
@@ -117,10 +155,10 @@ export class FeedbackRoutes implements FeedbackOwner {
     return leaf;
   }
 
-  route(cue: FeedbackCue, key: string): FeedbackBranch | null {
+  route(cue: FeedbackCue, key: string, admission?: FeedbackAdmission): FeedbackBranch | null {
     const leaf = cue === "found" && key ? this.placedLeaf(key) : undefined;
     if (leaf) {
-      this.deliver(() => this.host.sceneGraph(), graph => graph.fire(leaf.at, leaf.item), `find cue ${leaf.at}.${leaf.item}`, key);
+      this.deliver(() => this.host.sceneGraph(), graph => graph.fire(leaf.at, leaf.item), `find cue ${leaf.at}.${leaf.item}`, admission, key);
       return "placed";
     }
     const source = `ui.${cue}`;
@@ -129,28 +167,67 @@ export class FeedbackRoutes implements FeedbackOwner {
       const fires = this.wires.get(source);
       if (!fires?.size) throw new Error(`no compiled ${source} wire`);
       for (const fire of [...fires]) fire();
-    }, source);
+    }, source, admission);
     return "authored";
   }
 
-  private deliver(graph: () => Graph | undefined, play: (graph: Graph) => void, label: string, target?: string): void {
-    const attempt = (built: Graph | undefined) => {
-      try {
-        if (!built) throw new Error("no sound graph");
-        play(built);
-      } catch (error) {
-        this.host.report(`[feedback] ${label} failed after it was chosen (not replayed): ${String(error)}`);
-      }
-    };
+  /**
+   * Drop every waiting occurrence and fence the attempt's late completion: a later attempt (after Sounds on again, a fresh
+   * gesture, a new owner) never consumes them. The haptic was played at admission and is never repeated.
+   */
+  invalidate(reason: string, token?: Readiness): void {
+    if (token && this.readiness !== token) return;
+    if (this.readiness) this.readiness.routes = null;
+    this.readiness = undefined;
+    const dropped = this.pending.size;
+    this.pending.clear();
+    if (dropped) this.host.report(`[feedback] ${dropped} waiting cue${dropped === 1 ? "" : "s"} dropped: ${reason}`);
+  }
+
+  /** How many admitted occurrences wait for readiness (the proofs read it) */
+  get waiting(): number {
+    return this.pending.size;
+  }
+
+  private attempt(built: Graph | undefined, play: (graph: Graph) => void, label: string): void {
+    try {
+      if (!built) throw new Error("no sound graph");
+      play(built);
+    } catch (error) {
+      this.host.report(`[feedback] ${label} failed after it was chosen (not replayed): ${String(error)}`);
+    }
+  }
+
+  private deliver(graph: () => Graph | undefined, play: (graph: Graph) => void, label: string, admission?: FeedbackAdmission, target?: string): void {
     const ready = graph();
-    if (ready) return attempt(ready);
-    const visit = this.host.visit();
-    void this.host.unlock().then(() => {
-      if (this.host.visit() !== visit || (target !== undefined && !this.host.found(target))) {
-        this.host.report(`[feedback] ${label} dropped: its visit ended before the audio was ready`);
-        return;
+    if (ready) return this.attempt(ready, play, label);
+    if (admission && !admission.wait) {
+      this.host.report(`[feedback] ${label} unavailable: no trusted gesture has unlocked the audio yet (not queued)`);
+      return;
+    }
+    this.pending.add({ label, visit: this.host.visit(), target, graph, play });
+    if (this.readiness) return;
+    const token: Readiness = this.readiness = { routes: this };
+    void this.host.unlock().then(() => token.routes?.flush(token),
+      error => token.routes?.invalidate(`the audio unlock failed (${String(error)})`, token));
+  }
+
+  /** Readiness arrived: each waiting occurrence starts once – if its visit, its target and the Sounds switch still hold */
+  private flush(token: Readiness): void {
+    if (this.readiness !== token) return;
+    this.readiness = undefined;
+    token.routes = null;
+    for (const entry of [...this.pending]) {
+      this.pending.delete(entry);
+      if (this.host.visit() !== entry.visit || (entry.target !== undefined && !this.host.found(entry.target))) {
+        this.host.report(`[feedback] ${entry.label} dropped: its visit ended before the audio was ready`);
+        continue;
       }
-      attempt(graph());
-    }, error => this.host.report(`[feedback] ${label} failed after it was chosen (not replayed): ${String(error)}`));
+      if (this.host.enabled && !this.host.enabled()) {
+        this.host.report(`[feedback] ${entry.label} dropped: Sounds was switched off before the audio was ready`);
+        continue;
+      }
+      this.attempt(entry.graph(), entry.play, entry.label);
+    }
   }
 }
