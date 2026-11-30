@@ -7,7 +7,7 @@ are the same for the app, the content build, the server and the MCP server. What
 Sections per version: *Added*, *Changed*, *Fixed*, *Removed* (only those that apply). Versions before
 1.1.2 are in the git history.
 
-## Unreleased
+## 6.31.1 – 2026-11-30
 
 ### Added
 - A reproducible performance baseline of the reader (#305 stage 1, #300, #40): `cd scripts && npm run perf:baseline` drives a headless Edge over the DevTools protocol with plain Node (no Lighthouse, no new package) under Lighthouse's mobile settings and measures FCP, LCP, blocking time, app ready and scan ready, bytes and requests per kind up to each boundary, the requests of the loading window after scan ready, and the JS heap and live WebGL objects after stepping through 20 scenes (median of three runs). Method, today's numbers on staging, the comparison with 2026-09-26 and the five biggest costs: docs/performance.md, with the steps for the S22.
