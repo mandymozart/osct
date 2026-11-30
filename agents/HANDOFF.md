@@ -1,5 +1,12 @@
 # Handoff – where the OSCT orchestrator left off
 
+## #373 shipped to staging · 2026-11-30
+
+**develop = 6.29.0** (`ce4acc24`, merge of `feature/373-release-candidate`), staging deployed and migrated: health 6.29.0, both books (osct, demo) at content schema 7.0, live builds untouched. Backup before the cut: `server/db-dumps/staging-20261130-023620-pre-6.29.0.sql` (real accounts, local only); rollback = 6.27.1 (`2b99974b`) + that dump. Two independent build reviews with focused rechecks on #373; the last fix (editor DataCloneError) merged on the builder's proof by Tilman's decision. Closed: #430–#446, #452, #458, #459, #472, #474–#478.
+
+**Open for the epic:** #387 – republish both books (a person), the #437 FLAC test on staging, devices (S22, iPhone), then delete the backup. Leftovers to check and close or carry: #424–#427 (in the release; the #427 PCM harness needs re-fitting to the new Master chain), #428 (part done in #439/#443: headless experience graph, in-graph default cues, cold-tap readiness, PCM), lap tickets #379–#386 (verify shipped, then close), #473 tween/blend proposal (after Tokyo). Known small items: a never-run project plugin is carried without `registered`; the entity-level Mix shows the scene's buses; three.js still loads at ~110 ms through the early plugin load; `scripts/tools-spatial-demo.mjs` writes the old Spatial marker; no editor UI to add a sound component (the Spatial insert makes it unnecessary).
+**Tilman's test editor** (127.0.0.1:5185, worktree osct-373-browser, harness `%LOCALAPPDATA%/osct-workflow/373-browser/harness/`) – stop with a `stop` file there, remove the worktree and the `rc-editor-373` entry in .claude/launch.json when he is done.
+
 ## #373 Claude orchestrator checkpoint · 2026-11-29 (evening)
 
 Orchestrator: Claude session "#373 Epic: Orchestrator" (Opus; models.json says Sonnet – start the next one on Sonnet). Workers were Agent-tool subagents (opus/fable), one build worker at a time; MariaDB run by the orchestrator per candidate (logs `%LOCALAPPDATA%/osct-workflow/373-mariadb/`). Queue kept by hand in `%LOCALAPPDATA%/osct-workflow/373-cue.db` (cue.py; the Claude adapter does not exist yet).
