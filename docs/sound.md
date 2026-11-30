@@ -50,6 +50,19 @@ The reader's Sounds switch mutes the graph.
 A module's **node face** is its card and ports on the Logic canvas. Its **Inspector face** lists its settings and feeds.
 Its **body face** can expose an interface item through a **pore** on a named mesh or at a local point. When both ends
 of a link have pores, a hose joins them on stage. Pressing an event pore fires its input and takes precedence over the node's tap.
+
+**Hoses and pulses** (`engine/src/scene/sound-hoses.ts`, `sound-pulses.ts`, #385) draw in the signal colours of the
+Logic canvas (night colours of the one table, `engine/src/utils/signal-styles.ts`, re-exported by the editor's
+`logic/signals.ts`). A hose is a tube in its source's signal colour; a bubble runs along it while the source's value
+flows, and its socket swells when the module it feeds fires. When a module on the stage fires an event (trigger, play,
+stop, gate on/off, retrigger), a **pulse** shows for 0.3 s: a ring in the event colour on the pore of the fired item –
+or the module's first pore, or its node without one – that grows and fades, and a light that travels along every hose
+whose source module fired (an event hose also when the inlet it feeds fires). The pulse follows the graph's onset
+readback (`SoundInstance.onset`): a scheduled event pulses at its audio onset, not when it was scheduled, and a rejected
+batch (#475) never pulses. Under `prefers-reduced-motion` the ring keeps its size and fades, no light travels and the
+hose brightens instead of the socket swelling. Nothing is drawn while nothing fires or while the stage is held (the
+editor's held clock); rings and materials are made once per graph, no frame allocates, and the code loads with the
+hoses in the sound chunk. Both the reader and the editor's Live stage show them; there is no setting to turn them off.
 Reader interactions do not save changes to the draft.
 
 Run the local [sound lab](../fixtures/sound-lab/README.md) to try the video, sampler, modulation, and ducking together.

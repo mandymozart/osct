@@ -146,7 +146,8 @@ export class SceneSound {
   };
   private resetHoses(): void {
     this.hoses?.dispose();
-    this.hoses = this.host.view && this.sceneSoundData?.links.length && this.audioNodes.some(n => n.pores.length)
+    // Hoses need links between pores; a pulse needs only a module on the stage (#385)
+    this.hoses = this.host.view && this.sceneSoundData && this.audioNodes.length
       ? soundHoses(this.host.view.scene, this.audioNodes, this.sceneSoundData) : undefined;
   }
   private audioNodes: SoundNode[] = [];
@@ -682,7 +683,7 @@ export class SceneSound {
     this.updateSound(delta);
     this.updateSoundDrives();
     this.updateDial();
-    this.hoses?.update(this.soundObject, this.sceneSound?.live, this.host.clockHeld ? 0 : delta, this.audio?.time ?? 0);
+    this.hoses?.update(this.soundObject, this.sceneSound, this.host.clockHeld ? 0 : delta, this.audio?.time ?? 0);
   }
 
   // Logic buttons consume their click; wake the audio graph before the event reaches the button.
