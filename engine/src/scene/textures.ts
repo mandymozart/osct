@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { SRGBColorSpace, Texture, TextureLoader, VideoTexture } from "three";
+import { ImageLoader, SRGBColorSpace, Texture, VideoTexture } from "three";
 import { type ComponentParamSpec, resolveSpecParams, textureSource, type TextureSpec } from "../types/index";
 import { contentUrl } from "../content/game-config";
 import { playMedia } from "./media";
@@ -15,6 +15,10 @@ import { playMedia } from "./media";
  * repeat once, never dispose it. A video plays muted in a loop while it is used (unless the editor holds the scene's
  * media, `media.ts`). A **procedural** texture is drawn per
  * use: the use owns it (its `update` runs every frame, it is disposed with the node).
+ *
+ * **Held file loads** (#300 step 4): while a hold is on (`holdFileLoads`, the reader's AR scene from its first scene until
+ * the scan is ready), a file texture is made at once but its file is not fetched – an image's request starts, a video gets
+ * its `src`, when the last hold is released. A texture disposed while held is never fetched.
  */
 
 /**
@@ -66,8 +70,30 @@ export interface TextureUse {
 
 const VIDEO_FILE = /\.(mp4|webm|mov|m4v)([?#].*)?$/i;
 
-interface FileTexture { texture: Texture; element?: HTMLVideoElement; users: number }
+interface FileTexture { texture: Texture; element?: HTMLVideoElement; users: number; start: () => void }
 const files = new Map<string, FileTexture>();
+
+/** Holds on now (`holdFileLoads`) and the files waiting for their release, in the order they were asked for */
+let holds = 0;
+const waiting = new Set<FileTexture>();
+
+/**
+ * Hold the fetching of file textures (#300 step 4: the reader's first start fetches pictures and video textures only once
+ * the scan is ready); the returned function releases this hold (once) – the files wait until every hold is released
+ */
+export const holdFileLoads = (): (() => void) => {
+  holds += 1;
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    holds -= 1;
+    if (holds > 0) return;
+    const queued = [...waiting];
+    waiting.clear();
+    queued.forEach(file => file.start());
+  };
+};
 
 /** Hidden home for the video elements of video textures (iOS decodes frames more reliably for elements in the DOM) */
 const videoHome = (): HTMLElement => {
@@ -82,7 +108,8 @@ const videoHome = (): HTMLElement => {
   return el;
 };
 
-const loadFile = (src: string): FileTexture => {
+/** A file texture, its file not fetched yet: `start` fetches it (an image's request, a video's `src` and play) */
+const makeFile = (src: string): FileTexture => {
   const url = contentUrl(src);
   if (VIDEO_FILE.test(src)) {
     const element = document.createElement("video");
@@ -91,16 +118,30 @@ const loadFile = (src: string): FileTexture => {
     element.loop = true;
     element.playsInline = true;
     element.setAttribute("playsinline", "");
-    element.src = url;
     videoHome().appendChild(element);
-    void playMedia(element).catch(() => undefined);
     const texture = new VideoTexture(element);
     texture.colorSpace = SRGBColorSpace;
-    return { texture, element, users: 0 };
+    return { texture, element, users: 0, start: () => {
+      element.src = url;
+      void playMedia(element).catch(() => undefined);
+    } };
   }
-  const texture = new TextureLoader().setCrossOrigin("anonymous").load(url, undefined, undefined, error => console.warn(`[textures] Could not load ${src}:`, error));
+  // What three's TextureLoader does, with the request started later
+  const texture = new Texture();
   texture.colorSpace = SRGBColorSpace;
-  return { texture, users: 0 };
+  return { texture, users: 0, start: () => {
+    new ImageLoader().setCrossOrigin("anonymous").load(url, image => {
+      texture.image = image;
+      texture.needsUpdate = true;
+    }, undefined, error => console.warn(`[textures] Could not load ${src}:`, error));
+  } };
+};
+
+const loadFile = (src: string): FileTexture => {
+  const file = makeFile(src);
+  if (holds > 0) waiting.add(file);
+  else file.start();
+  return file;
 };
 
 const useFile = (src: string): TextureUse => {
@@ -120,6 +161,7 @@ const useFile = (src: string): TextureUse => {
       used.users -= 1;
       if (used.users > 0) return;
       files.delete(src);
+      waiting.delete(used); // disposed while held: never fetched
       used.texture.dispose();
       if (used.element) {
         used.element.pause();

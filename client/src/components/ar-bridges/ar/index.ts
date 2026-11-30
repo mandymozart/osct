@@ -30,6 +30,8 @@ export const createReaderScene = (container: HTMLElement, navigate?: (address: s
     navigate,
     experienceSound,
     readerVisits,
+    // The first start's pictures and video textures wait for the scan (#300 step 4)
+    holdFirstTextures: true,
     createTracker: ({ container, options }) => new ImageTracker(container, options, XR8_BASE),
     graphics: GraphicsService.getInstance(),
     progress: readerProgress(),

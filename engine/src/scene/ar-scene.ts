@@ -31,7 +31,7 @@ import type { IImageTracker, ImageTrackerOptions, TrackerContext } from "./track
 import { LookAround } from "./look-around";
 import { Subtitles } from "./subtitles";
 import { endTap, holdMedia, releaseMedia, restoreSound, setMediaSound } from "./media";
-import { textureMedia } from "./textures";
+import { holdFileLoads, textureMedia } from "./textures";
 import { holdFeedbacks } from "./feedback";
 import { onAppUi } from "./ui";
 import { ArView } from "./view";
@@ -101,6 +101,12 @@ export interface ArSceneOptions {
    * reader opens the scene through its router, the editor's stage switches or logs. None: a goto only logs a note.
    */
   navigate?: (address: string) => void;
+  /**
+   * The reader (#300 step 4): the first start fetches the file textures (texture parameters: pictures, video textures)
+   * only once the scan is ready – from the first scene until the first `ready`, failed start or teardown, never on later
+   * switches. The editor's stage never holds.
+   */
+  holdFirstTextures?: boolean;
 }
 
 /** A tap this close to an entity's on-screen bounds still hits it (small models) */
@@ -164,6 +170,8 @@ export class ArScene implements IArScene {
    * a pause or stop before then stops it again
    */
   private cameraStart: Promise<void> | null = null;
+  /** The first start's hold on file textures (`holdFirstTextures`, #300): taken once, released at ready / failure / teardown */
+  private textureHold: { release: (() => void) | null } | null = null;
   private _status: ArStatus = "idle";
   /** Running appear / disappear animation per target id (reveal, found, lost), removed when done */
   private animations = new Map<string, Celebration>();
@@ -648,6 +656,8 @@ export class ArScene implements IArScene {
       visit.generation !== generation || this.wantedScene !== sceneId);
     if (staleVisit()) return;
     if (!getScene(sceneId)) throw new Error(`Unknown scene ${sceneId}`);
+    // The first scene's file textures wait for the scan (#300): the engine and the current targets have the line first
+    if (this.options.holdFirstTextures && !this.textureHold) this.textureHold = { release: holdFileLoads() };
     const { view, tracker } = await this.ensureView();
     if (staleVisit()) return;
     const cameraOn = tracker.hasCamera;
@@ -916,6 +926,7 @@ export class ArScene implements IArScene {
   }
 
   private teardown(): void {
+    this.releaseTextureHold();
     if (this.ownsSound()) this.sound.unlisten(document);
     document.removeEventListener("click", this.onTap);
     this.windowCleanup?.();
@@ -974,15 +985,26 @@ export class ArScene implements IArScene {
       this.started = false;
       this.running = false;
       this.startFailed = true;
+      this.releaseTextureHold();
       const code = error instanceof ArSceneError ? error.code : ErrorCode.AR_START_FAILED;
       throw new ArSceneError(code, `AR could not start: ${(error as Error)?.message ?? error}`);
     }
     view.resize(); // field of view from the engine's projection
     this.started = true;
+    this.releaseTextureHold();
     // The scenes around this one: their targets get ready ahead (instant switch, found pages switch by themselves)
     this.prepareWindow();
     this.emitter.emit("ready", content.sceneId);
     return true;
+  }
+
+  /** The first start's held file textures load now (ready, a failed start, teardown – once) */
+  private releaseTextureHold(): void {
+    const hold = this.textureHold;
+    if (!hold?.release) return;
+    const release = hold.release;
+    hold.release = null;
+    release();
   }
 
   /** The camera begun beside the assets and not taken over yet: stopped (a pause or stop before the start, #300) */
