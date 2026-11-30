@@ -288,7 +288,8 @@ RULES #32 (the Scutoons dogma, the editor tokens):
 established in the deck. including the coloring."* – RULES #38's one exception: the Logic canvas's nodes, pins and wires
 take the SCUTOONS deck's styles with its signal colours; the rest of the editor stays monochrome. The values are the deck's
 (`scutoons/deck/kit/src/base/signal.rs`, `wire.rs`; `deck/editor/src/show/node_card.rs`). **One table**:
-`editor/src/lib/logic/signals.ts` (`SIGNAL_STYLES`, named like deck-kit's `Signal`); the colours are theme tokens
+`engine/src/utils/signal-styles.ts` (`SIGNAL_STYLES`, named like deck-kit's `Signal`; re-exported by `editor/src/lib/logic/signals.ts`,
+and the stage's sound hoses and pulses use its night colours, #385); the colours are theme tokens
 `--signal-<name>` in `editor/src/app.css` (day `:root`, night both dark blocks – a test keeps them equal to the table).
 
 | Deck signal | Pin | Day | Night | OSCT signal (a port's signal, type and kind → `deckSignal`) |
