@@ -5,7 +5,7 @@ import type { SceneSound, SceneSpatialAudio, SoundHost } from "./scene-sound";
 import { type SceneSoundModule, SilentSceneSound, sameVisualEntity } from "./scene-sound-api";
 import { Box3, Group, type Matrix4, type Object3D, SRGBColorSpace, type Texture, TextureLoader, Vector3 } from "three";
 import {
-  type ArError, ArSceneError, type ArSceneEvents, type ArStatus, type EntityData, ErrorCode, type GraphicsSettings, type GraphicsSource, type IArScene, type TextureQuality, type MediaQuality, type PassData, type SceneInspection, ArState, type Target,
+  type ArError, ArSceneError, CameraStartCancelled, type ArSceneEvents, type ArStatus, type EntityData, ErrorCode, type GraphicsSettings, type GraphicsSource, type IArScene, type TextureQuality, type MediaQuality, type PassData, type SceneInspection, ArState, type Target,
 } from "../types/index";
 import { type AppearanceData, type ExperienceAppearance, entityMomentAppearance, type Moment, nodeMomentLook } from "@shared/types/appearance";
 import { contentUrl, entityAssets, getAssets, getExperience, getVariableTypes, getPasses, getPlugins, getScene, getScenes, getTarget, getTargets } from "../content/game-config";
@@ -159,6 +159,11 @@ export class ArScene implements IArScene {
    * otherwise every queued RUNNING would ask for the camera again.
    */
   private startFailed = false;
+  /**
+   * The first start's camera, started beside the scene's assets (#300) and not yet taken over by `startTracking()`:
+   * a pause or stop before then stops it again
+   */
+  private cameraStart: Promise<void> | null = null;
   private _status: ArStatus = "idle";
   /** Running appear / disappear animation per target id (reveal, found, lost), removed when done */
   private animations = new Map<string, Celebration>();
@@ -647,6 +652,13 @@ export class ArScene implements IArScene {
     if (staleVisit()) return;
     const cameraOn = tracker.hasCamera;
     this.setStatus(cameraOn ? "starting" : "loading");
+    // The first start (#300): camera and tracking engine come up while the assets load, not after them –
+    // `startTracking()` awaits this start (its error is reported there, once)
+    if (!cameraOn && this.wantedState === ArState.RUNNING && !this.startFailed && !this.cameraStart) {
+      const start = tracker.startCamera();
+      start.catch(() => {});
+      this.cameraStart = start;
+    }
 
     // 1. Stop tracking – the camera stream stays
     this.pauseEntities();
@@ -914,6 +926,7 @@ export class ArScene implements IArScene {
     this.loseAll();
     this.removeContent();
     this.assets.release();
+    this.cameraStart = null;
     this.tracker?.stop();
     this.lookAround?.dispose();
     this.lookAround = null;
@@ -939,14 +952,24 @@ export class ArScene implements IArScene {
 
   // ── Start / pause / stop ────────────────────────────────────────────────────────────────────
 
-  /** Camera (if off) + tracking of the current scene's targets */
-  private async startTracking(): Promise<void> {
+  /**
+   * Camera (if off – the start begun beside the assets, else a new one) + tracking of the current scene's targets.
+   * False when the camera start was cancelled (stopped while starting): nothing failed, a newer step applies.
+   */
+  private async startTracking(): Promise<boolean> {
     const { view, tracker, content } = this;
     if (!view || !tracker || !content) throw new ArSceneError(ErrorCode.AR_START_FAILED, "AR could not start: no scene loaded");
     try {
-      await tracker.startCamera();
+      const cameraStart = this.cameraStart ?? tracker.startCamera();
+      this.cameraStart = null;
+      await cameraStart;
       await tracker.loadTargets(content);
     } catch (error) {
+      if (error instanceof CameraStartCancelled) {
+        this.started = false;
+        this.running = false;
+        return false;
+      }
       tracker.stop();
       this.started = false;
       this.running = false;
@@ -959,6 +982,14 @@ export class ArScene implements IArScene {
     // The scenes around this one: their targets get ready ahead (instant switch, found pages switch by themselves)
     this.prepareWindow();
     this.emitter.emit("ready", content.sceneId);
+    return true;
+  }
+
+  /** The camera begun beside the assets and not taken over yet: stopped (a pause or stop before the start, #300) */
+  private cancelCameraStart(): void {
+    if (!this.cameraStart) return;
+    this.cameraStart = null;
+    this.tracker?.stop();
   }
 
   /**
@@ -976,7 +1007,7 @@ export class ArScene implements IArScene {
     if (!this.started) {
       if (this.startFailed) return;
       this.setStatus("starting");
-      await this.startTracking();
+      if (!(await this.startTracking())) return;
       // A newer request arrived while starting: the next queued step applies it
       if (this.wantedState !== ArState.RUNNING || this.wantedScene !== this.sceneId) return;
     } else if (!this.running) {
@@ -992,6 +1023,7 @@ export class ArScene implements IArScene {
   }
 
   private pause(): void {
+    if (!this.started) this.cancelCameraStart();
     if (this.started && this.running) {
       this.tracker?.pause();
       this.view?.stop();
@@ -1009,6 +1041,7 @@ export class ArScene implements IArScene {
   }
 
   private stop(): void {
+    this.cameraStart = null;
     this.pauseEntities();
     this.tracker?.stop();
     this.lookAround?.pause();
