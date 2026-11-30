@@ -221,7 +221,7 @@ describe("which node types fit here (#334 L-T4)", () => {
     expect(addChoices(a, { kind: "variable" }).map(c => c.label)).toContain("when hasKey");
     // Without a rule: every type is offered – an action or a condition makes a new rule on the place's first event (#334)
     const none = addChoices({ ...a, rule: null });
-    expect(none.filter(c => c.disabled).map(c => c.label)).toEqual(["node", "plugin", "scene", "group", "@preset"]);
+    expect(none.filter(c => c.disabled).map(c => c.label)).toEqual(["node", "plugin", "scene", "group", "@preset", "sound"]);
     expect(none.find(c => c.label === "@preset")?.detail).toMatch(/Inspector/);
     expect([...new Set(none.map(c => c.group))]).toEqual(["Events – a new rule on door listens to it", "Conditions – a new rule on found", "Actions – a new rule on found", "Not added here"]);
     const hint = none.find(c => c.label === "show hint")!;

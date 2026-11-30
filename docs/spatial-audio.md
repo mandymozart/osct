@@ -54,7 +54,8 @@ reader's start is unchanged (481.5 kB raw, as #477 measured).
 **#458's Spatial Source** (a group with `spatialAudio` inside a sampler) is gone from the unreleased 7.0: the API, the
 guard and the content build refuse it, and the server's `Migration7` rewrote every draft that had one into this insert
 (same renderer, same Width, the group's pose; the first Spatial Source per node counted, as before). The insert needs
-the factory bundle 1.4.0 installed in the experience (an explicit factory update).
+the factory bundle 1.4.0 installed in the experience: `POST /api/editor/experiences/{experience}/factory/osct/install`
+with `{ "update": true }` (editor/tools/factory/README.md).
 
 ## Isolated demo preview (#458)
 

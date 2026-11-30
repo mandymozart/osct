@@ -32,7 +32,7 @@ export function transportInlet(ports: TransportPorts, at: string, op: Operation,
 }
 
 interface ActiveGraph {
-  direct(at: string, op: Operation, address: string): void;
+  direct(at: string, op: Operation, address: string, authority?: () => boolean): void;
 }
 
 /** Each bound callback captures its registration generation and the visit that mounted it. */
@@ -49,23 +49,38 @@ export class DirectSoundTransport {
     return this.mount("experience", graph, () => true);
   }
 
+  /** A graph whose owner says itself whether it is still current (the reader's scene and experience sound, #438) */
+  mountGraph(scope: Scope, graph: ActiveGraph, live: () => boolean) {
+    return this.mount(scope, graph, live);
+  }
+
   private mount(scope: Scope, graph: ActiveGraph, visitLive: () => boolean) {
     const owner = { graph, live: visitLive };
     this.graphs.set(scope, owner);
     return {
+      graph,
       retire: () => {
         if (this.graphs.get(scope) === owner) this.graphs.delete(scope);
       },
-      bind: (registered: () => boolean) => (op: Operation, address: string) => {
-        if (this.graphs.get(scope) !== owner || !owner.live() || !registered()) throw new Error(`${op} ${address}: retired caller`);
-        const separator = address.indexOf(":");
-        const target = separator < 0 ? scope : address.slice(0, separator);
-        const at = separator < 0 ? address : address.slice(separator + 1);
-        if ((target !== "scene" && target !== "experience") || !at) throw new Error(`${op} ${address}: invalid sound address`);
-        const active = this.graphs.get(target);
-        if (!active?.live()) throw new Error(`${op} ${address}: no active ${target} graph`);
-        active.graph.direct(at, op, address);
-      },
+      bind: (registered: () => boolean) => this.caller(scope, () => this.graphs.get(scope) === owner && owner.live() && registered()),
+    };
+  }
+
+  /**
+   * A caller of this scope (a rule, a mounted component): `live` is its registration and visit. The authority handed to
+   * the target graph re-checks the caller and the exact target owner: a play waiting for its decode starts only while
+   * both still hold (#438).
+   */
+  caller(scope: Scope, live: () => boolean) {
+    return (op: Operation, address: string) => {
+      if (!live()) throw new Error(`${op} ${address}: retired caller`);
+      const separator = address.indexOf(":");
+      const target = separator < 0 ? scope : address.slice(0, separator);
+      const at = separator < 0 ? address : address.slice(separator + 1);
+      if ((target !== "scene" && target !== "experience") || !at) throw new Error(`${op} ${address}: invalid sound address`);
+      const active = this.graphs.get(target);
+      if (!active?.live()) throw new Error(`${op} ${address}: no active ${target} graph`);
+      active.graph.direct(at, op, address, () => live() && this.graphs.get(target) === active && active.live());
     };
   }
 }

@@ -42,6 +42,9 @@ export class SilentSceneSound {
   recallPreset(_experience: boolean, at: string, _preset: SoundPresetRef | null): void {
     throw new Error(`${at}: no sound graph in this rule's scope.`);
   }
+  directSound(_experience: boolean, op: "play" | "stop", address: string, _live: () => boolean): void {
+    throw new Error(`${op} ${address}: this experience has no sound.`);
+  }
   pageSound(_found: boolean): void {}
   fireSoundPore(_clientX: number, _clientY: number): boolean { return false; }
   override(_targetId: string, _target: unknown): void {}

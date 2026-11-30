@@ -95,7 +95,8 @@ export interface SoundInstance {
   recallPreset(at: string, pin: SoundPresetRef | null): void;
   syncPresets(sound: SoundData, documents?: readonly SoundPresetDocument[]): void;
   fire(at: string, item: string): void;
-  direct(at: string, op: Operation, address: string): void;
+  /** `authority`: the caller's and the target's identities, checked again by a play that waits for its decode (#438) */
+  direct(at: string, op: Operation, address: string, authority?: () => boolean): void;
   hold(): void;
   resume(): void;
   mute(muted: boolean): void;
@@ -187,6 +188,12 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
   let held = false;
   let muted = false;
   let disposed = false;
+  /** Raised by a hold, a mute and the disposal: a delivery admitted before it never starts a late voice (#438) */
+  let epoch = 0;
+  const liveness = (authority?: () => boolean) => {
+    const admitted = epoch;
+    return () => !disposed && admitted === epoch && (!authority || authority());
+  };
   const recallPreset = (at: string, pin: SoundPresetRef | null) => {
     if (disposed) return;
     const docs = [...presetDocuments, ...presetSound.presets ?? []];
@@ -216,6 +223,7 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
   const hold = () => {
     if (held || disposed) return;
     held = true;
+    epoch++;
     oscillators.forEach(osc => osc.hold(true));
     retireOwned();
     refreshAll();
@@ -232,7 +240,7 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
     for (const update of spatialUpdates.values()) update();
     for (const module of modules.values()) module.runtime.resume?.();
   };
-  const dispatchEvent = (at: string, item: string, whileHeld = false) => {
+  const dispatchEvent = (at: string, item: string, whileHeld = false, authority?: () => boolean) => {
     if (disposed) return;
     if (at === "page" && item === "hold") { hold(); return; }
     if (at === "page" && item === "resume") { resume(); return; }
@@ -241,7 +249,7 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
     module.live.fired[item] = context.currentTime;
     spatialUpdates.get(at)?.();
     if (item === "retrigger") oscillators.get(at)?.retrigger(Math.round(context.currentTime * context.sampleRate));
-    module.runtime.fire?.(item);
+    module.runtime.fire?.(item, liveness(authority));
     if (item === "reverse") futureVoices.get(at)?.forEach(refresh => refresh());
   };
   /** Apply the inlet sums sampled since the last settle to a module's live values. */
@@ -295,10 +303,10 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
       .some(item => item.signal === "control" && item.direction === "out");
     return { sources: leaves.filter(source), rest: leaves.filter(target => !source(target)), primary, members };
   };
-  const fireFan = (plan: Fanout, whileHeld = false) => {
-    for (const leaf of plan.sources) dispatchEvent(leaf.at, leaf.item, whileHeld);
+  const fireFan = (plan: Fanout, whileHeld = false, authority?: () => boolean) => {
+    for (const leaf of plan.sources) dispatchEvent(leaf.at, leaf.item, whileHeld, authority);
     if (plan.sources.length && !disposed && (!held || whileHeld)) evaluate(plan.members);
-    for (const leaf of [...plan.rest, plan.primary]) dispatchEvent(leaf.at, leaf.item, whileHeld);
+    for (const leaf of [...plan.rest, plan.primary]) dispatchEvent(leaf.at, leaf.item, whileHeld, authority);
   };
   /** Can this leaf prepare a scheduled edge (#450's `trigger`, #440's other timed inlets)? */
   const preparable = (leaf: Leaf) => leaf.item === "trigger" ? !!leaf.runtime.prepareTrigger : !!leaf.runtime.prepareEvent;
@@ -370,6 +378,7 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
   const dispose = () => {
     if (disposed) return;
     disposed = true;
+    epoch++;
     retireOwned();
     onsetReaders.clear();
     meterLifetime.abort();
@@ -669,7 +678,7 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
       const source = masterOutputNode(context);
       if (source) return observeStereoPeaks(source, windowFrames, meterLifetime.signal);
     },
-    direct(at, op, address) {
+    direct(at, op, address, authority) {
       if (disposed) throw new Error(`${op} ${address}: graph retired`);
       const port = transportInlet({
         provider: id => modules.get(id)?.spec, compounds: sound.compounds, compoundTransport: options.compoundTransport,
@@ -680,8 +689,9 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
         throw new Error(`${op} ${address}: ambiguous module and placement at ${port.at}`);
       const declared = sound.compounds && Object.prototype.hasOwnProperty.call(sound.compounds, at) ? options.compoundTransport?.get(at)?.[op] : undefined;
       const plan = declared ? fanout({ at, item: declared }) : undefined;
-      if (plan) fireFan(plan, op === "stop");
-      else dispatchEvent(port.at, port.item, op === "stop");
+      // The authority rides with the resolved leaf into its pending play: the sampler checks it again after its decode
+      if (plan) fireFan(plan, op === "stop", authority);
+      else dispatchEvent(port.at, port.item, op === "stop", authority);
     },
     syncPresets(next, documents = []) {
       const previous = presetSound;
@@ -753,6 +763,7 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
     mute(next) {
       if (disposed || next === muted) return;
       muted = next;
+      if (muted) epoch++;
       if (!held) smooth(sessionOutput.gain, muted ? 0 : 1, context);
     },
     tick(dt) {

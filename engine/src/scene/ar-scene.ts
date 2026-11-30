@@ -655,11 +655,12 @@ export class ArScene implements IArScene {
     this.sound.openSceneSound(sceneId);
     if (visits && visit) {
       const unbindPresets = visits.bindPresets((experience, at, preset) => this.sound.recallPreset(experience, at, preset));
+      const unbindSound = visits.bindSound((experience, op, address, live) => this.sound.directSound(experience, op, address, live));
       const detachVisual = visits.attach(visit, (id, name) => this.logicNode(id, name), () => {
         this.loseAll();
         this.removeContent();
       });
-      const detach = () => { detachVisual(); unbindPresets(); };
+      const detach = () => { detachVisual(); unbindPresets(); unbindSound(); };
       if (staleVisit()) {
         detach();
         return;
@@ -690,13 +691,20 @@ export class ArScene implements IArScene {
    */
   private openLogic(sceneId: string): void {
     const node = (targetId: string, name: string) => this.logicNode(targetId, name);
+    // A rule's sound action (#438): the scene's caller lives while this scene stays attached
+    const generation = this.attachedGeneration;
+    const sound = (experience: boolean, live: () => boolean) => ({
+      play: (address: string) => this.sound.directSound(experience, "play", address, live),
+      stop: (address: string) => this.sound.directSound(experience, "stop", address, live),
+    });
     this.sceneLogic = applyLogic(logicRules(getScene(sceneId)?.logic), {
       home: "scene", sceneId, node, recallPreset: (at, preset) => this.sound.recallPreset(false, at, preset),
+      sound: sound(false, () => this.attachedGeneration === generation && this.content?.sceneId === sceneId),
     });
     const rules = logicRules(getExperience().logic);
     if (this.experienceLogic) this.experienceLogic.tune(rules);
     else this.experienceLogic = applyLogic(rules, {
-      home: "experience", node, recallPreset: (at, preset) => this.sound.recallPreset(true, at, preset),
+      home: "experience", node, recallPreset: (at, preset) => this.sound.recallPreset(true, at, preset), sound: sound(true, () => true),
     });
     this.experienceLogic.opened();
     this.sceneLogic.opened();

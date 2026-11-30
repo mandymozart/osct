@@ -778,6 +778,9 @@ describe("the Spatial insert (#478)", () => {
       await sample();
       await sample();
       expect(renderers.map(r => r.tap.channelCount)).toEqual([1, 2]);
+      // #438's request queue: the play queued before the decode starts after the tap was handed over – its voice feeds the tap
+      expect(audio.voices).toHaveLength(1);
+      expect(audio.voices[0].start).toHaveBeenCalled();
       expect(renderers[1].tap.output).toMatchObject({ channelCount: 2, channelInterpretation: "discrete" });
       // the sampler's panner (its ordinary output) is wired nowhere: the insert has the tap
       expect(audio.panners[0].connect).not.toHaveBeenCalled();
@@ -913,7 +916,7 @@ it("runs a candidate scene rule and mounted component through the same active gr
     id: "poster", entryId: "entry", sceneId: "A", imageSrc: "",
   }, node: { type: "group", assets: [], components: [{ type: "bellPlayer" }] } }, owner).parts;
   const node = vi.fn(() => ({}));
-  const logic = applyLogic([{ on: "audition", when: null, do: [{ action: "sound", address: "scene:first" }] }],
+  const logic = applyLogic([{ on: "audition", when: null, do: [{ action: "sound", op: "play", address: "scene:first" }] }],
     { home: "scene", sceneId: "A", node, sound: scopedSound(owner.bind(() => true)) });
   const events = runtimeApi("fixture").events;
   const unexpected = vi.fn();
@@ -929,7 +932,7 @@ it("runs a candidate scene rule and mounted component through the same active gr
     destination = "scene:old";
     expect(() => parts[0].onTap?.()).toThrow(/play scene:old: no declared play inlet/);
     expect(() => componentSound!.stop("scene:first")).toThrow(/no declared stop inlet/);
-    logic.tune([{ on: "audition", when: null, do: [{ action: "sound", address: destination }] }]);
+    logic.tune([{ on: "audition", when: null, do: [{ action: "sound", op: "play", address: destination }] }]);
     events.emit("audition");
     expect(String(diagnostic.mock.lastCall?.[1])).toContain("play scene:old");
     visits.enter("B");

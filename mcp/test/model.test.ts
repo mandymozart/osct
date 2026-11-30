@@ -151,7 +151,7 @@ describe("describeContentModel – the contract as an agent reads it", () => {
     expect(Object.keys(model.filters.types)).toEqual(["chromaKey"]);
     expect(Object.keys(model.components.builtIn)).toEqual(["sound", "animation", "reveal", "found", "lost", "behaviour"]);
     // the behaviour's rules are no parameters: their grammar in words, with an example the contract accepts (#88)
-    expect(model.components.behaviour.actions).toEqual(["play", "pause", "stop", "show", "hide", "set", "emit", "goto", "@preset"]);
+    expect(model.components.behaviour.actions).toEqual(["play", "pause", "stop", "show", "hide", "set", "emit", "goto", "@preset", "sound"]);
     expect(model.logic.addresses).toEqual({ goto: "scene:<sceneId>", node: "target:<targetId>/<node name>" });
     expect(checkEntity({ type: "group", assets: [], components: [model.components.behaviour.example] }).problems).toEqual([]);
     expect(model.placement.params.position.unit).toBe("target widths");

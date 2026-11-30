@@ -57,6 +57,24 @@ class ProtectionTest(fixture.FactoryFixture):
     def record(self, id):
         return json.loads(self.db.execute("SELECT sound_record_json FROM plugins WHERE experience_id='one' AND id=?",(id,)).fetchone()[0])
 
+    def test_install_route_installs_and_updates_the_bundle(self):
+        # #478: the editor API installs or updates the server's factory bundle for an experience
+        self.manifest.write_bytes(self.product_manifest)
+        version = json.loads(self.product_manifest)["version"]
+        status = self.call("GET", "two/factory/osct/install")
+        self.assertIsNone(status["installed"])
+        self.assertEqual(status["package"]["version"], version)
+        self.assertEqual(self.call("POST", "two/factory/osct/install", {})["installed"]["version"], version)
+        self.assertEqual(self.call("POST", "two/factory/osct/install", {})["installed"]["version"], version)
+        self.call("POST", "one/factory/osct/install", {}, status=409)
+        self.call("POST", "one/factory/osct/install", {"update": "yes"}, status=400)
+        stale = {**status["package"], "sha256": "0" * 64}
+        self.call("POST", "one/factory/osct/install", {"update": True, "expected": stale}, status=409)
+        reply = self.call("POST", "one/factory/osct/install", {"update": True, "expected": status["package"]})
+        self.assertEqual(reply["installed"]["version"], version)
+        self.assertIn("spatial", {row[0] for row in self.db.execute("SELECT item_id FROM factory_originals WHERE experience_id='one'")})
+        self.call("POST", "ghost/factory/osct/install", {}, status=404)
+
     def test_expanded_documents_and_editable_fx_clone(self):
         self.manifest.write_bytes(self.product_manifest)
         self.worker(update=True)

@@ -73,6 +73,8 @@ export const carriedPlugins = async (
   build: (files: readonly PluginFile[], name: string) => Promise<CompileResult>,
   registry: PluginRegistrySnapshot | null,
   typeCheck?: (sources: readonly PluginSources[]) => Promise<PluginTypeProblem[]>,
+  /** The stage's failed runs by plugin id (#476): a plugin whose run failed says why instead of only asking for a run */
+  failed: Readonly<Record<string, string>> = {},
 ): Promise<CarriedPlugins> => {
   const sources = given.filter(source => !shadowsBuiltInSound(source.factory));
   if (typeCheck && sources.length) {
@@ -92,7 +94,10 @@ export const carriedPlugins = async (
     if (bytes > PLUGIN_BUNDLE_WARN_BYTES) warnings.push(`${id} is ${Math.round(bytes / 1024)} KB bundled – readers download it with the AR scene`);
     const ran = registry?.plugins[id];
     const hasSound = !!ran?.soundModules && Object.keys(ran.soundModules).length > 0;
-    if (hasSound && !registrationRevision) return { error: `Run the saved version of ${id} before publishing its sound Interface.` };
+    if (hasSound && !registrationRevision) {
+      const why = failed[id];
+      return { error: `Run the saved version of ${id} before publishing its sound Interface${why ? ` – it failed on the stage: ${why}` : ""}.` };
+    }
     plugins.push({ id, ...(hasSound && { registrationRevision }), code: result.code, api: PLUGIN_API_VERSION, ...(ran ? { registered: declaredRegistrations(ran) } : {}) });
   }
   return { plugins, warnings };

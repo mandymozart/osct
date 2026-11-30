@@ -60,6 +60,7 @@ const NOT_BY_HAND: Record<string, string> = {
   scene: "Scenes come from the Scenes panel",
   group: "Groups come from the Scenes panel",
   "@preset": "A scene or experience rule recalls a preset in its Inspector",
+  sound: "A scene or experience rule plays or stops a sound by address in its Inspector",
   far: "Drawn for something at another level",
 };
 const LABELS: Record<string, string> = { rule: "Rule", event: "Event", variable: "Variable", node: "Node", plugin: "Plugin", scene: "Scene", group: "Group", far: "Elsewhere" };

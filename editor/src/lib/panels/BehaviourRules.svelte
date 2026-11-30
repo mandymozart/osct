@@ -72,8 +72,8 @@
     found: "When the page is found", lost: "When the page is lost", tap: "When the reader taps the AR content",
     unlocked: "The page's first find", event: "A named event of the stage – a scene event of a plugin or a rule, or a core event",
   };
-  const VERB_LABELS: Record<BehaviourVerb, string> = { play: "play", pause: "pause", stop: "stop", show: "show", hide: "hide", set: "set", emit: "emit", goto: "goto", "@preset": "@preset" };
-  const verbs = $derived(BEHAVIOUR_ACTIONS.filter(verb => verb !== "@preset" || !own));
+  const VERB_LABELS: Record<BehaviourVerb, string> = { play: "play", pause: "pause", stop: "stop", show: "show", hide: "hide", set: "set", emit: "emit", goto: "goto", "@preset": "@preset", sound: "sound" };
+  const verbs = $derived(BEHAVIOUR_ACTIONS.filter(verb => (verb !== "@preset" && verb !== "sound") || !own));
   const typeOf = (name: string) => types.get(name)?.type;
 
   const update = (index: number, rule: BehaviourRule | undefined) => onchange(index >= rules.length && rule ? [...rules, rule] : replaceAt(rules, index, rule));
@@ -202,6 +202,14 @@
               {/if}
             </select>
           {/if}
+        {:else if action.action === "sound"}
+          <select class="field" aria-label="Sound operation" value={action.op}
+            onchange={event => setAction(i, j, { ...action, op: event.currentTarget.value === "stop" ? "stop" : "play" })}>
+            <option value="play">play</option>
+            <option value="stop">stop</option>
+          </select>
+          <input class="field node" aria-label="Sound address" placeholder="scene:key or experience:key" value={action.address}
+            onchange={event => setAction(i, j, { ...action, address: event.currentTarget.value.trim() })} />
         {:else}
           {@render nodePicker(action.node, `Node to ${action.action}`, node => setAction(i, j, { ...action, node }))}
         {/if}

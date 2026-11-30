@@ -14,12 +14,31 @@ interface Voice {
   targetRate: number;
   cancelled: boolean;
   releasing: boolean;
+  /** Plays the reversed copy of its rendition */
+  reversed: boolean;
+  /** A looping voice (`values.loop`, #438): it repeats start … start + length until a stop, a hold or a new loop */
+  loop?: { start: number; end: number };
   releaseAt?: number;
   fadeEnd?: number;
   releaseGain?: GainNode;
   endGain?: GainNode;
   node?: AudioBufferSourceNode;
   gain?: GainNode;
+}
+
+/** What a play takes along when it is admitted: its rendition and its span stay its own across the decode (#438) */
+interface Shape {
+  reverse: boolean;
+  start: number;
+  length: number;
+  loop: boolean;
+}
+
+interface Request extends Shape {
+  url: string;
+  generation: number;
+  /** The caller's authority and the graph's epoch, checked again when the decode completes */
+  live?: () => boolean;
 }
 
 const sampler: SoundFactory = ({ context, src, sampleSource, settings, live, sample }) => {
@@ -32,29 +51,57 @@ const sampler: SoundFactory = ({ context, src, sampleSource, settings, live, sam
   let tapReady: ((tap: SpatialAudioTap) => void) | undefined;
   let drivenPan = false;
   const voices = new Set<Voice>();
-  let buffer: AudioBuffer | undefined;
-  let reversed: AudioBuffer | undefined;
+  /** The first decoded rendition: the voice sum's layout, and a prepared onset's buffer while another rendition decodes */
+  let layout: AudioBuffer | undefined;
+  const decoded = new Map<string, AudioBuffer>();
+  const reversedOf = new WeakMap<AudioBuffer, AudioBuffer>();
+  const pending = new Set<Request>();
+  /** Raised by a stop: a request admitted before it never starts (#438) */
+  let generation = 0;
   let reverse = false;
   let held = false;
   let disposed = false;
-  let triggerPending = false;
   const tails = new Map<AudioBufferSourceNode, GainNode>();
-  // The quality level is chosen when the sampler is built (#437); per-trigger reselection is the #438 convergence
-  const file = sampleSource?.() ?? src ?? settings.sample;
-  if (typeof file === "string") {
-    void sample(file).then(decoded => {
-      if (disposed) return;
-      buffer = decoded;
-      voiceSum.channelCount = decoded.numberOfChannels;
-      const ready = tapReady;
-      tapReady = undefined;
-      ready?.({ output: voiceSum, channelCount: decoded.numberOfChannels });
-      if (triggerPending && !held) {
-        triggerPending = false;
-        trigger();
+  // Each request chooses its rendition when it is made (#437's quality policy, per request since #438)
+  const selected = () => {
+    const file = sampleSource?.() ?? src ?? settings.sample;
+    return typeof file === "string" ? file : undefined;
+  };
+  const loading = new Map<string, Promise<AudioBuffer>>();
+  /** A request still sounds when its decode completes only if nothing retired it meanwhile */
+  const admissible = (entry: Request) =>
+    !disposed && !held && entry.generation === generation && context.state === "running" && (!entry.live || entry.live());
+  /** One decode in flight per rendition, shared by its requests; each queued request starts once, in admission order */
+  const load = (url: string) => {
+    let decoding = loading.get(url);
+    if (decoding) return decoding;
+    decoding = sample(url).then(buffer => {
+      loading.delete(url);
+      if (disposed) return buffer;
+      decoded.set(url, buffer);
+      if (!layout) {
+        layout = buffer;
+        voiceSum.channelCount = buffer.numberOfChannels;
+        const ready = tapReady;
+        tapReady = undefined;
+        ready?.({ output: voiceSum, channelCount: buffer.numberOfChannels });
       }
-    }).catch(error => console.warn("[sound] sample", error));
-  }
+      for (const entry of pending) {
+        if (entry.url !== url) continue;
+        pending.delete(entry);
+        if (admissible(entry)) begin(buffer, entry);
+      }
+      return buffer;
+    }, error => {
+      loading.delete(url);
+      // A failed decode clears its requests; a later play asks again
+      for (const entry of pending) if (entry.url === url) pending.delete(entry);
+      throw error;
+    });
+    loading.set(url, decoding);
+    decoding.catch(error => console.warn("[sound] sample", error));
+    return decoding;
+  };
   const stop = (voice: Voice) => {
     if (!voice.node) return;
     voice.node.onended = null;
@@ -74,6 +121,9 @@ const sampler: SoundFactory = ({ context, src, sampleSource, settings, live, sam
     const ramp = (voice.rate - voice.targetRate) * slewTime * -Math.expm1(-elapsed / slewTime);
     return Math.min(voice.duration, voice.position + voice.targetRate * elapsed + ramp);
   };
+  /** Where a voice reads in its buffer: a loop wraps inside its span */
+  const offsetOf = (voice: Voice, position: number) =>
+    voice.loop ? voice.loop.start + position % Math.max(1 / voice.buffer.sampleRate, voice.loop.end - voice.loop.start) : voice.start + position;
   const advance = (voice: Voice) => {
     const now = context.currentTime;
     voice.position = positionAt(voice, now);
@@ -83,7 +133,7 @@ const sampler: SoundFactory = ({ context, src, sampleSource, settings, live, sam
   // Queue the release on the render clock. Integrate the same rate slew as the source.
   // A scene tick may revise a future release, but cannot reopen a tail already playing.
   const planRelease = (voice: Voice, time: number) => {
-    if (!voice.releaseGain || !voice.node || !voice.endGain) return;
+    if (!voice.releaseGain || !voice.node || !voice.endGain || voice.loop) return;
     if (voice.releaseAt !== undefined && time >= voice.releaseAt) voice.releasing = true;
     const span = Math.max(0, voice.duration - voice.position);
     let low = 0;
@@ -115,6 +165,9 @@ const sampler: SoundFactory = ({ context, src, sampleSource, settings, live, sam
     voice.onset = now;
     const node = context.createBufferSource();
     const gain = context.createGain();
+    // Silent before its first automation event too: a frame-scheduled onset whose time rounds to the next frame would
+    // otherwise sound one frame at the param's default gain of 1 (#438's 48 kHz render, onset 7301)
+    gain.gain.value = 0;
     voice.releasing = false;
     voice.releaseAt = undefined;
     voice.fadeEnd = undefined;
@@ -143,49 +196,106 @@ const sampler: SoundFactory = ({ context, src, sampleSource, settings, live, sam
     };
     gain.gain.setValueAtTime(0, now);
     gain.gain.setTargetAtTime(live.values.volume, now, live.values.attack / 3);
+    if (voice.loop) {
+      node.loop = true;
+      node.loopStart = voice.loop.start;
+      node.loopEnd = voice.loop.end;
+      node.start(now, offsetOf(voice, voice.position));
+      return;
+    }
     node.start(now, voice.start + voice.position, voice.duration - voice.position);
     planRelease(voice, now);
   };
-  const trigger = (frame?: number) => {
-    if (held || context.state !== "running") return;
-    if (!buffer) {
-      if (frame === undefined) triggerPending = true;
-      return;
+  /** End a voice at `when` with #450's independent end-gain de-click; before its onset it never sounds */
+  const cut = (voice: Voice, when: number) => {
+    if (!voice.node || !voice.gain) return;
+    voice.cancelled = true;
+    if (when <= voice.onset) {
+      voice.node.stop(when);
+    } else {
+      // Fade the output stage independently: cancelling automation on the attack
+      // parameter can erase the attack when retirement lands one frame after onset.
+      const tail = voice.endGain!.gain;
+      tail.cancelAndHoldAtTime(when);
+      tail.linearRampToValueAtTime(0, when + .003);
+      voice.node.stop(when + .003);
     }
-    if (reverse && !reversed) {
+    // Keep ownership until onended; owner disposal can still move a future stop earlier.
+  };
+  /** A sounding loop ends with its release: a linear fade over `release` seconds from `when` */
+  const release = (voice: Voice, when: number) => {
+    if (!voice.node || !voice.endGain || when <= voice.onset) return cut(voice, when);
+    voice.cancelled = true;
+    const end = when + Math.max(.003, live.values.release);
+    const tail = voice.endGain.gain;
+    tail.cancelAndHoldAtTime(when);
+    tail.linearRampToValueAtTime(0, end);
+    voice.node.stop(end);
+  };
+  const reversedBuffer = (buffer: AudioBuffer) => {
+    let reversed = reversedOf.get(buffer);
+    if (!reversed) {
       reversed = context.createBuffer(buffer.numberOfChannels, buffer.length, buffer.sampleRate);
       for (let channel = 0; channel < buffer.numberOfChannels; channel++) {
         reversed.getChannelData(channel).set(buffer.getChannelData(channel).slice().reverse());
       }
+      reversedOf.set(buffer, reversed);
     }
-    const source = reverse ? reversed! : buffer;
-    const start = Math.min(source.duration - 1 / source.sampleRate, source.duration * live.values.start);
-    const duration = Math.min(source.duration - start, live.values.length + live.values.release * playbackRate());
-    const voice: Voice = { cancelled: false, onset: context.currentTime, buffer: source, start, duration, position: 0, readAt: context.currentTime, rate: playbackRate(), targetRate: playbackRate(), releasing: false };
+    return reversed;
+  };
+  const initial = selected();
+  if (initial) void load(initial);
+  const capture = (): Shape => ({ reverse, start: live.values.start, length: live.values.length, loop: settings.loop === true });
+  /** Start one admitted request's voice from its own rendition and span; a frame schedules it on the audio clock (#450) */
+  const begin = (buffer: AudioBuffer, shape: Shape, frame?: number) => {
+    const when = frame === undefined ? context.currentTime : frame / context.sampleRate;
+    const source = shape.reverse ? reversedBuffer(buffer) : buffer;
+    const start = Math.min(source.duration - 1 / source.sampleRate, source.duration * shape.start);
+    // A sampler plays one loop at a time: a new loop retires the previous one with the de-click (no voice is left behind)
+    if (shape.loop) for (const voice of voices) {
+      if (!voice.loop) continue;
+      if (voice.node) cut(voice, Math.max(context.currentTime, when));
+      else voices.delete(voice);
+    }
+    const loop = shape.loop ? { start, end: Math.min(source.duration, start + shape.length) } : undefined;
+    const duration = loop ? Infinity : Math.min(source.duration - start, shape.length + live.values.release * playbackRate());
+    const voice: Voice = { cancelled: false, onset: when, buffer: source, start, duration, position: 0, readAt: when, rate: playbackRate(), targetRate: playbackRate(), releasing: false, reversed: shape.reverse, loop };
     voices.add(voice);
-    play(voice, frame === undefined ? context.currentTime : frame / context.sampleRate);
+    play(voice, when);
     return { get active() { return !!voice.node; }, cancel(effectiveFrame: number) {
-      if (!voice.node || !voice.gain) return;
-      voice.cancelled = true;
-      const when = Math.max(context.currentTime, effectiveFrame / context.sampleRate);
-      if (when <= voice.onset) {
-        voice.node.stop(when);
-      } else {
-        // Fade the output stage independently: cancelling automation on the attack
-        // parameter can erase the attack when retirement lands one frame after onset.
-        const tail = voice.endGain!.gain;
-        tail.cancelAndHoldAtTime(when);
-        tail.linearRampToValueAtTime(0, when + .003);
-        voice.node.stop(when + .003);
-      }
-      // Keep ownership until onended; owner disposal can still move a future stop earlier.
+      cut(voice, Math.max(context.currentTime, effectiveFrame / context.sampleRate));
     } };
+  };
+  /** An immediate play: started now when its rendition is decoded, else queued as its own entry until the decode (#438) */
+  const request = (owner?: () => boolean) => {
+    if (held || disposed || context.state !== "running" || (owner && !owner())) return;
+    const url = selected();
+    if (!url) return;
+    const shape = capture();
+    const ready = decoded.get(url);
+    if (ready) {
+      begin(ready, shape);
+      return;
+    }
+    pending.add({ ...shape, url, generation, live: owner });
+    void load(url);
+  };
+  /** The addressed stop (#438): no admitted request starts any more, sounding voices end, held ones are never resumed */
+  const stopAll = () => {
+    generation++;
+    pending.clear();
+    const now = context.currentTime;
+    for (const voice of voices) {
+      if (!voice.node) voices.delete(voice);
+      else if (voice.loop) release(voice, now);
+      else cut(voice, now);
+    }
   };
   return {
     output,
     onSpatialTap(ready) {
       if (disposed) return;
-      if (buffer) ready({ output: voiceSum, channelCount: buffer.numberOfChannels });
+      if (layout) ready({ output: voiceSum, channelCount: layout.numberOfChannels });
       else tapReady = ready;
     },
     modulationParam(item: string) {
@@ -193,7 +303,16 @@ const sampler: SoundFactory = ({ context, src, sampleSource, settings, live, sam
       drivenPan = true;
       return output.pan;
     },
-    prepareTrigger: (frame: number) => trigger(frame),
+    // Frame-exact (#450): the selected rendition when it is decoded, else the one in hand while the selected one decodes;
+    // with none decoded yet the occurrence takes ordinary delivery and queues as a request
+    prepareTrigger(frame: number) {
+      if (held || disposed || context.state !== "running") return;
+      const url = selected();
+      const ready = url === undefined ? undefined : decoded.get(url);
+      if (url !== undefined && !ready) void load(url);
+      const buffer = ready ?? layout;
+      return buffer && begin(buffer, capture(), frame);
+    },
     read(name) {
       if (name === "reversed") return reverse ? 1 : 0;
       if (name !== "playhead") return;
@@ -201,12 +320,13 @@ const sampler: SoundFactory = ({ context, src, sampleSource, settings, live, sam
       let newest: Voice | undefined;
       for (const voice of voices) if (voice.onset <= context.currentTime) newest = voice;
       if (!newest) return;
-      const fraction = (newest.start + positionAt(newest, context.currentTime)) / newest.buffer.duration;
-      return newest.buffer === reversed ? 1 - fraction : fraction;
+      const fraction = offsetOf(newest, positionAt(newest, context.currentTime)) / newest.buffer.duration;
+      return newest.reversed ? 1 - fraction : fraction;
     },
-    fire(item) {
+    fire(item, owner) {
       if (item === "reverse") reverse = !reverse;
-      if (item === "trigger") trigger();
+      if (item === "trigger") request(owner);
+      if (item === "stop") stopAll();
     },
     tick() {
       if (!drivenPan) smooth(output.pan, live.values.pan, context);
@@ -225,7 +345,7 @@ const sampler: SoundFactory = ({ context, src, sampleSource, settings, live, sam
     },
     hold() {
       held = true;
-      triggerPending = false;
+      pending.clear();
       for (const voice of voices) {
         const node = voice.node;
         const gain = voice.gain;
@@ -255,6 +375,8 @@ const sampler: SoundFactory = ({ context, src, sampleSource, settings, live, sam
     },
     dispose() {
       disposed = true;
+      generation++;
+      pending.clear();
       tapReady = undefined;
       voices.forEach(stop);
       voices.clear();
@@ -282,6 +404,9 @@ export function register(api: PluginApi) {
       },
     },
     description: "Plays a sample on each trigger",
+    // Rules and plugins address it directly (#438): play fires its trigger, stop ends its voices and queued plays
+    transport: { play: "trigger", stop: "stop" },
+    fields: { loop: { kind: "toggle", label: "Loop" } },
     interface: {
       pitch: { signal: "control", min: -24, max: 24, default: 0, unit: "st" },
       start: { signal: "control", min: 0, max: 1, default: 0 },
@@ -292,6 +417,7 @@ export function register(api: PluginApi) {
       release: { signal: "control", min: .01, max: 2, default: .15, unit: "s" },
       trigger: { signal: "event" },
       reverse: { signal: "event" },
+      stop: { signal: "event" },
       out: { signal: "audio", direction: "out" },
     },
   }, sampler);

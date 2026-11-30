@@ -1279,6 +1279,12 @@ try {
     check($status === 400, 'the reserved master address refuses another module');
     [$status] = call($api, 'PUT', "$soundPath/scenes/$soundScene", $masterGraph(['module' => 'master', 'values' => ['ceiling' => -30]]), $editor);
     check($status === 400, 'a ceiling below −24 dB is refused');
+    // The sampler's loop toggle (schema 7.0, #438): true / false only
+    $loopGraph = static fn($loop): array => ['logic' => ['rules' => [], 'sound' => ['modules' => ['bed' => ['module' => 'sampler', 'values' => ['loop' => $loop]]], 'links' => []]]];
+    [$status] = call($api, 'PUT', "$soundPath/scenes/$soundScene", $loopGraph(true), $editor);
+    check($status === 200, 'a looping sampler is saved (#438)');
+    [$status] = call($api, 'PUT', "$soundPath/scenes/$soundScene", $loopGraph(1), $editor);
+    check($status === 400, 'a sampler loop that is no true / false is refused (#438)');
     [$status] = call($api, 'PUT', "$soundPath/scenes/$soundScene", ['logic' => $graph('sceneSample')], $editor);
     check($status === 200, 'the scene graph back');
     $soundSpec = (object) ['description' => 'Sample', 'src' => 'audio', 'interface' => (object) [
@@ -3185,12 +3191,20 @@ try {
             'positions' => ['rule:0' => ['x' => 16, 'y' => -32]], 'groups' => [['id' => 'group-1', 'label' => 'group 1', 'members' => ['rule:0'], 'colour' => '#5fb3ff', 'folded' => true]]]];
     [$status, $data] = call($api, 'PUT', "/editor/experiences/osct/scenes/$logicScene", ['logic' => $sceneLogic], $editor);
     check($status === 200 && ($data['scene']['logic'] ?? null) === $sceneLogic, 'PUT …/scenes/{sid} { logic }: the scene\'s rules stored with their canvas');
+    // Schema 7.0 (#438): a rule plays and stops a sound by address
+    $soundRules = ['rules' => [['on' => 'ping', 'do' => [['sound' => ['play' => 'scene:posterA/0.2']], ['sound' => ['stop' => 'experience:bed']]]]]];
+    [$status, $data] = call($api, 'PUT', "/editor/experiences/osct/scenes/$logicScene", ['logic' => $soundRules], $editor);
+    check($status === 200 && ($data['scene']['logic'] ?? null) === $soundRules, 'PUT …/scenes/{sid} { logic }: a rule plays and stops a sound by address (#438)');
+    call($api, 'PUT', "/editor/experiences/osct/scenes/$logicScene", ['logic' => $sceneLogic], $editor);
     foreach ([
         [['rules' => [['on' => 'tap', 'do' => ['show' => 'target:racoon']]]], "node's own event", 'a node event in a scene\'s rule'],
         [['rules' => [['on' => 'ping', 'do' => 'hide']]], 'acts on the rule\'s own node', 'a shorthand (no own node)'],
         [['rules' => [['on' => 'ping', 'do' => ['hide' => 'caption']]]], 'by address', 'a node named without an address'],
         [['rules' => [['on' => 'ping', 'when' => ['hasKey' => true], 'do' => ['goto' => 'scene:s1']]]], 'expression', 'the object form of a condition'],
         [['rules' => [['on' => 'ping', 'do' => ['goto' => 'cover']]]], 'scene:<id>', 'a goto that is no scene address'],
+        [['rules' => [['on' => 'ping', 'do' => ['sound' => ['play' => 'bed']]]]], '{ play: scene:<key> }', 'a sound action without its scope (schema 7.0, #438)'],
+        [['rules' => [['on' => 'ping', 'do' => ['sound' => ['pause' => 'scene:bed']]]]], '{ play: scene:<key> }', 'a sound action with no play or stop (#438)'],
+        [['rules' => [['on' => 'ping', 'do' => ['sound' => ['play' => 'scene:bed', 'stop' => 'scene:bed']]]]], '{ play: scene:<key> }', 'a sound action with two operations (#438)'],
         [['rules' => [], 'canvas' => ['notes' => [['id' => 'n']]]], '{ id, text, x, y, author?, box?, view? }', 'a note without its text and place'],
         [['rules' => [], 'canvas' => ['notes' => [['id' => 'n', 'text' => '', 'x' => 0, 'y' => 0, 'box' => '']]]], 'author?, box?, view?', 'a note beside no box (schema 5.3)'],
         [['rules' => [], 'canvas' => ['notes' => [['id' => 'n', 'text' => '', 'x' => 0, 'y' => 0, 'colour' => '#fff']]]], 'author?, box?, view?', 'a note with an unknown field (schema 5.3)'],

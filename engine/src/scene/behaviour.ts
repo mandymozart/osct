@@ -81,11 +81,12 @@ export type NodeLookup = {
 } | { missing: string };
 
 /** What a list of rules needs from where it lives */
-type RunnerAction = BehaviourAction | { action: "sound"; address: string };
-type RunnerRule = Omit<BehaviourRule, "do"> & { do: RunnerAction[] };
+type RunnerAction = BehaviourAction;
+type RunnerRule = BehaviourRule;
 
 interface RuleHost {
-  sound?: { play(address: string): void };
+  /** The rule's bound sound caller (#438): its scope's owner, re-checked by a play that waits for its decode */
+  sound?: { play(address: string): void; stop(address: string): void };
   /** Who the warnings and the API's listeners are told under: `key`, `scene cover`, `experience` */
   label: string;
   api: ReturnType<typeof runtimeApi>;
@@ -207,7 +208,7 @@ const ruleRunner = (host: RuleHost) => {
       }
       case "sound":
         if (!host.sound) return warn(`no bound sound owner for ${action.address}`);
-        host.sound.play(action.address);
+        host.sound[action.op](action.address);
         return;
       case "emit":
         host.api.events.emit(action.event, host.payload());
@@ -249,7 +250,7 @@ const ruleRunner = (host: RuleHost) => {
     depth++;
     try {
       matched.forEach(({ rule, index }) => {
-        host.note(index + 1, event, rule.do.map(a => a.action === "sound" ? `sound ${a.address}` : describeActions([a])).join(" · "));
+        host.note(index + 1, event, describeActions(rule.do));
         for (const action of rule.do) {
           try {
             act(action);

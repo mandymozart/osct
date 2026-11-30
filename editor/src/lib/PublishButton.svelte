@@ -49,6 +49,8 @@
   /** The Code tab's sources as the publish carries them – checked when the overlay opens */
   let carried = $state<CarriedPlugins | null>(null);
   let checking: Promise<void> | null = null;
+  /** #476: the stage is still running the experience's saved code – the check waits for its end, Publish is off meanwhile */
+  let waitingForCode = $state(false);
   /** The frozen inputs of this publish (#432): the receipt it names, the sources compiled, the Library closure it carries */
   let prepared = $state<PublishPrepared | null>(null);
   const closure = $derived(prepared ? closureView(prepared.closure.documents) : null);
@@ -218,6 +220,16 @@
    */
   const check = async () => {
     if (plugins.experienceId !== experienceId) await plugins.load(experienceId);
+    // #476: the saved code's first run on the stage decides what the publish carries (its registrations, its sound
+    // Interface) – wait for the run's end instead of refusing before it
+    if (plugins.loadingCode) {
+      waitingForCode = true;
+      try {
+        await plugins.codeLoaded();
+      } finally {
+        waitingForCode = false;
+      }
+    }
     // #432: one locked read of the saved draft first – the receipt this publish names, the sources it compiles and the
     // Library documents it carries; a reference that does not resolve is said with its path and Publish stays off
     try {
@@ -236,7 +248,7 @@
       factory: plugins.stored.find(row => row.id === id)?.factory,
     }));
     const typeCheck = async (saved: readonly PluginSources[]) => (await import("#lib/plugins/monaco.js")).typeCheckPlugins(saved);
-    const result = await carriedPlugins(sources, buildPlugin, pluginRegistrySnapshot(), typeCheck);
+    const result = await carriedPlugins(sources, buildPlugin, pluginRegistrySnapshot(), typeCheck, Object.fromEntries(plugins.failed().map(({ id, error }) => [id, error])));
     // The refused plugins' verdicts, with the known repairs they call for (the Code tab marks them too)
     if ("error" in result && result.problems) await plugins.remember(sources, result.problems);
     carried = result;
@@ -375,8 +387,9 @@
         {/each}
         {#if repairError}<p class="danger" role="alert">{repairError}</p>{/if}
         {#if carried && "warnings" in carried}{#each carried.warnings as warning (warning)}<p class="small muted">{warning}</p>{/each}{/if}
+        {#if waitingForCode}<p class="small muted" role="status" aria-live="polite">Loading the experience's code…</p>{/if}
         <p class="actions">
-          <button type="button" class="pill primary" onclick={publish} disabled={!!asking.problem}>{logicProblems?.severity === "error" ? "Publish anyway" : "Publish"}</button>
+          <button type="button" class="pill primary" onclick={publish} disabled={!!asking.problem || waitingForCode}>{logicProblems?.severity === "error" ? "Publish anyway" : "Publish"}</button>
           <button type="button" class="text-link" onclick={close}>Cancel</button>
         </p>
       {:else if mode === "running"}

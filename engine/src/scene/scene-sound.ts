@@ -7,6 +7,7 @@ import type { EntityInstance } from "./entities";
 import type { SceneContent } from "./ar-scene";
 import type { ArView } from "./view";
 import { SoundTransport, type ScheduledSubscription, type PreparedSound } from "../audio/transport";
+import { DirectSoundTransport, type Operation } from "../audio/direct-transport";
 import { deliverSoundOccurrence, validatePredictableEvent, runtimeApi } from "./plugin-runtime";
 import { onAppUi } from "./ui";
 import { numericPassInputs, numericPluginInputs } from "@shared/types/plugin-inputs";
@@ -227,6 +228,27 @@ export class SceneSound {
       await lease.unlock();
       if (this.audio === lease) this.buildSound();
     } catch (error) { this.reportSound(error); }
+  }
+
+  private readonly direct = new DirectSoundTransport();
+  private readonly mounted = new Map<"scene" | "experience", { graph: unknown; retire(): void }>();
+
+  /**
+   * A rule's `sound` action (#438): play or stop a module of the scene's or the experience's graph by address. Each live
+   * graph is mounted as its scope's owner while it is the current one; a play waiting for its decode starts only while the
+   * rule's caller (`live`) and that exact graph still hold. No graph (sound not unlocked, none authored): a diagnostic.
+   */
+  directSound(experience: boolean, op: Operation, address: string, live: () => boolean): void {
+    for (const scope of ["scene", "experience"] as const) {
+      const current = () => scope === "scene" ? this.sceneSound : this.experienceSound;
+      const graph = current();
+      const mount = this.mounted.get(scope);
+      if (mount?.graph === graph) continue;
+      mount?.retire();
+      this.mounted.delete(scope);
+      if (graph) this.mounted.set(scope, this.direct.mountGraph(scope, graph, () => current() === graph));
+    }
+    this.direct.caller(experience ? "experience" : "scene", live)(op, address);
   }
 
   recallPreset(experience: boolean, at: string, preset: SoundPresetRef | null): void {

@@ -14,8 +14,8 @@ outcome in the line (or move it into a dated decision block).
   renderer, Width, `readPoses()`), the runtime's `connectSpatialTap`. No second renderer in the bundle.
 - **Input:** a sampler wired straight in gives its #424 tap (one request per sampler, shared); anything else is one point
   source (a bus too). #458's Spatial Source is gone from 7.0; `Migration7::spatialInserts` rewrote drafts. The insert
-  needs factory 1.4.0 installed – there is still no route to install or update the factory (tests and harnesses call
-  `FactoryInstaller::install` directly).
+  needs factory 1.4.0 installed: `POST /editor/experiences/{id}/factory/osct/install` (`{ "update": true }` from an older
+  version) does it, `GET` the same path shows the installed version.
 - Open: `scripts/tools-spatial-demo.mjs` still writes the old marker; the Claw proof keeps its host opt-in route (a host
   test path, not content).
 

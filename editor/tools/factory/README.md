@@ -23,6 +23,10 @@ The donor pans the voice, runs 2× oversampled drive into a low-pass filter and 
 
 Run `node editor/tools/factory/sama-fx-proof.mjs <local-samarecordings-checkout> <evidence-directory> <chromium-executable>` to compare the four registered modules with Web Audio rendering of the pinned donor's actual bus. The report keeps raw amplitude deltas and second-return frame offsets. The matching WAVs retain the original unaligned PCM for listening.
 
+## Install and update (#478)
+
+`GET /editor/experiences/{experience}/factory/osct/install` answers the server's package receipt (`bundle`, `version`, `sha256`) and the experience's installed version (`null` when not installed). `POST` the same path installs the package (`{}`), or updates an older installed version to it (`{ "update": true }`); an optional `expected` receipt refuses with 409 when the server's package differs. Installing the installed version again changes nothing. It runs `FactoryInstaller::install` – the same transaction, conflict checks and pinned-provider protection the tests use.
+
 ## Authenticated draft document API
 
 `GET /editor/experiences/{experience}/factory/osct/documents` lists installed instruments and presets. Each entry supplies `id`, a typed `ref`, `kind`, `label`, `version`, `bundleVersion`, `author`, `sha256` and `requires`. A preset also has a `target` factory reference.
