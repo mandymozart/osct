@@ -143,6 +143,90 @@ export const totalsUntil = (records: readonly RequestRecord[], until: number, ta
 export const startedWithin = <T extends RequestRecord>(records: readonly T[], from: number, ms: number): T[] =>
   records.filter(r => r.start >= from && r.start <= from + ms).sort((a, b) => a.start - b.start);
 
+// ---------------------------------------------------------------- #300 loading policy fields
+
+/** Content a scene shows (what "found loaded" and the window's first content look at); targets are not content */
+export const CONTENT_KINDS: ReadonlySet<Kind> = new Set<Kind>(["model", "image", "video", "audio"]);
+
+/** One scene step of a run: `first` is the index of its first request in the run's request list (absent in older runs) */
+export interface StepRecord {
+  scene: string;
+  ms: number;
+  requests: number;
+  transfer: number;
+  /** ms from navigation start when the step's `switchScene` was called (absent in older runs) */
+  start?: number;
+  first?: number;
+}
+
+/**
+ * Each step's `[from, to)` range in the run's request list (insertion order: the steps' requests are contiguous). Runs
+ * recorded before `first` was kept end with the steps (nothing was recorded after them), so their ranges are counted
+ * back from the end.
+ */
+export const stepRanges = (requestCount: number, steps: readonly StepRecord[]): [number, number][] => {
+  let at = steps[0]?.first ?? requestCount - steps.reduce((sum, s) => sum + s.requests, 0);
+  return steps.map(s => {
+    const from = s.first ?? at;
+    at = from + s.requests;
+    return [from, at];
+  });
+};
+
+/** When the tracking engine was first requested: the start of the first request of `…/assets/xr8/xr.js`; null when none */
+export const xrJsStart = (records: readonly Pick<RequestRecord, "url" | "start">[]): number | null => {
+  const starts = records.filter(r => /\/assets\/xr8\/xr\.js$/.test(new URL(r.url, "https://x").pathname)).map(r => r.start);
+  return starts.length ? Math.min(...starts) : null;
+};
+
+/**
+ * The window's first content download: the first `model` / `image` / `video` / `audio` request (no local one) that
+ * started after scan ready and before the first scene step (`firstStep`: its index in the request list), in ms after
+ * scan ready; null when there was none.
+ */
+export const firstWindowContent = (records: readonly (RequestRecord & { kind: Kind })[], scanReady: number | null, firstStep: number = records.length): number | null => {
+  if (scanReady === null) return null;
+  const earlier = new Set<string>();
+  const order = records.map((r, index) => ({ r, index })).sort((a, b) => a.r.start - b.r.start);
+  let first: number | null = null;
+  for (const { r, index } of order) {
+    const local = isLocal(r, earlier);
+    earlier.add(r.url);
+    if (index >= firstStep || local || r.start < scanReady || !CONTENT_KINDS.has(r.kind)) continue;
+    if (first === null || r.start < first) first = r.start;
+  }
+  return first === null ? null : first - scanReady;
+};
+
+/** Steps found loaded: no `model` / `image` / `video` / `audio` request of the step moved bytes (targets excluded) */
+export const stepsFoundLoaded = (records: readonly (RequestRecord & { kind: Kind })[], ranges: readonly [number, number][]): number =>
+  ranges.filter(([from, to]) => !records.slice(from, to).some(r => CONTENT_KINDS.has(r.kind) && transferOf(r) > 0)).length;
+
+interface RawEntity { ref?: string; assets?: unknown[]; children?: RawEntity[] }
+interface RawConfig { entries?: { scene?: string; target?: { entity?: RawEntity } }[]; entities?: Record<string, RawEntity> }
+
+/**
+ * The scenes with content of their own (a `game.config.json` as served): a scene one of whose entries' target shows an
+ * entity with at least one asset (model, image, video, sound) anywhere in its node tree, shared entities resolved
+ */
+export const contentScenes = (config: RawConfig): string[] => {
+  const entities = config.entities ?? {};
+  const hasAssets = (entity: RawEntity | undefined, depth = 0): boolean => {
+    const node = entity && entity.assets === undefined && typeof entity.ref === "string" ? entities[entity.ref] : entity;
+    return !!node && depth < 32 && ((node.assets?.length ?? 0) > 0 || (node.children ?? []).some(c => hasAssets(c, depth + 1)));
+  };
+  return [...new Set((config.entries ?? []).filter(e => e.scene && hasAssets(e.target?.entity)).map(e => e.scene!))];
+};
+
+/**
+ * Steps with content and those of them found loaded (the target of #300, docs/performance.md): a step counts when its
+ * scene has content of its own; one without content would count as found loaded by definition and is left out
+ */
+export const contentSteps = (records: readonly (RequestRecord & { kind: Kind })[], steps: readonly StepRecord[], ranges: readonly [number, number][], withContent: ReadonlySet<string>) => {
+  const kept = ranges.filter((_, i) => withContent.has(steps[i].scene));
+  return { stepsWithContent: kept.length, stepsFoundLoaded: stepsFoundLoaded(records, kept) };
+};
+
 /** The median of the finite numbers (mean of the two middle ones for an even count); null when there are none */
 export const median = (values: readonly (number | null | undefined)[]): number | null => {
   const xs = values.filter((v): v is number => typeof v === "number" && Number.isFinite(v)).sort((a, b) => a - b);

@@ -44,7 +44,11 @@ export interface IImageTracker {
   readonly continuous?: boolean;
   /** The camera stream's video element (for effects that read the picture), while the camera runs */
   readonly cameraVideo: HTMLVideoElement | null;
-  /** Request the back camera; throws when it is unavailable or sends no picture */
+  /**
+   * Request the back camera; throws when it is unavailable or sends no picture. One start at a time: a call while a
+   * start is in flight gets that start. `stop()` during the start cancels it – it rejects with `CameraStartCancelled`
+   * and leaves no camera running (#300: the scene starts the camera beside its assets).
+   */
   startCamera(): Promise<void>;
   /** Track the targets of a scene on the running camera (replaces the previous targets) */
   loadTargets(scene: TrackedScene): Promise<void>;

@@ -7,7 +7,7 @@ import "@/pages";
 import { prepareReaderVisits } from "@/services/reader-visits";
 import { releaseExperienceSound } from "@/services/reader-sound";
 import type { IErrorPage } from "@/pages";
-import { reportArrival, UserService, FeedbackService, GameStoreService, InstallService, LinkService, LocalDeviceStorage, ServiceWorkerService, UpdateService } from "@/services";
+import { isScanLink, reportArrival, UserService, FeedbackService, GameStoreService, InstallService, LinkService, LocalDeviceStorage, ServiceWorkerService, UpdateService } from "@/services";
 import type {
   ErrorInfo,
   IGame,
@@ -19,6 +19,7 @@ import {
 import { applyExperienceMeta } from "@/utils/experience-meta";
 import { getExperience, getConfigurationError, loadGameConfiguration } from "@/utils/game-config";
 import { prefetchSceneSound } from "@/components/ar-bridges/lazy-ar-scene";
+import { prefetchTrackingEngine } from "@/components/ar-bridges/xr8-base";
 import i18next, { t } from "i18next";
 import { DEFAULT_LANGUAGE } from "@/i18n";
 import { setDeviceStorage } from "@engine/utils/device-storage";
@@ -75,13 +76,23 @@ export class ReaderApp extends HTMLElement {
       return;
     }
 
+    // The first render does not wait for the experience's plugins (#300 step 3): they load alongside, and the visits
+    // start after them (`startReaderVisits` enters the current scene once). Until then the AR scene loads nothing
+    // (`whenVisitsReady` in ArBridge); the scan view waits for the plugins as before.
     const connection = this.connection = new AbortController();
-    const stop = await prepareReaderVisits(connection.signal);
-    if (connection.signal.aborted) { stop?.(); return; }
-    this.stopVisits = stop;
+    const visits = prepareReaderVisits(connection.signal);
     this.render();
     this.initializeComponents();
-    this.setupGameState();
+    void this.setupGameState();
+    const stop = await visits.catch(error => {
+      // The plugins' loader chunk did not load (a deploy removed it under the open page): the pages stay usable, the
+      // new-version notice offers the reload the scan view needs
+      console.error("[ReaderApp] The experience's plugins did not load:", error);
+      UpdateService.getInstance().reportStaleCode();
+      return undefined;
+    });
+    if (connection.signal.aborted) { stop?.(); return; }
+    this.stopVisits = stop;
   }
 
   disconnectedCallback() {
@@ -238,6 +249,10 @@ export class ReaderApp extends HTMLElement {
     }
   }
 }
+
+// A scan link (`/scene…`): the tracking engine is the first scan's critical path – its download starts now, at default
+// priority, beside the configuration (#300; any other start fetches it at app ready, `ArBridge`)
+if (isScanLink(window.location.pathname, window.location.search)) void prefetchTrackingEngine();
 
 // The game configuration is loaded first (content CDN or the bundled copy); the static splash shows meanwhile.
 // The element is defined afterwards, so nothing reads the configuration before it is there.

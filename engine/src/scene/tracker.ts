@@ -1,5 +1,5 @@
 import type { PerspectiveCamera } from "three";
-import { ArSceneError, ErrorCode, type Target } from "../types/index";
+import { ArSceneError, CameraStartCancelled, ErrorCode, type Target } from "../types/index";
 import { getTargetBudget } from "../utils/prepared-scenes";
 import { targetRecognition } from "../utils/recognition-setting";
 import { publishEngineState, EMPTY_ENGINE_STATE, registerLoadTest } from "../utils/tracker-debug";
@@ -96,6 +96,8 @@ export class ImageTracker implements IImageTracker {
   private ready = new Set<string>();
   private prepareRun = 0;
   private startWaiter: { resolve: () => void; reject: (error: Error) => void } | null = null;
+  /** The camera start in flight (`startCamera()` is one promise while it runs) and its cancel flag (`stop()` sets it) */
+  private starting: { promise: Promise<void>; cancelled: boolean } | null = null;
   private scanningWaiter: (() => void) | null = null;
   /** Engine target name → app target id, for every target ever prepared (debug view of what the engine sees) */
   private idOf = new Map<string, string>();
@@ -165,9 +167,26 @@ export class ImageTracker implements IImageTracker {
     return { ...this.counters };
   }
 
-  async startCamera(): Promise<void> {
-    if (this.started) return;
+  /**
+   * One start at a time (#300: the scene starts the camera beside its assets, and its tracking start awaits the same
+   * promise). `stop()` – or `pause()` – while it runs cancels it: the start stops what it began and rejects with
+   * `CameraStartCancelled` instead of marking the camera started.
+   */
+  startCamera(): Promise<void> {
+    if (this.started) return Promise.resolve();
+    if (!this.starting) {
+      const start = { promise: Promise.resolve(), cancelled: false };
+      start.promise = this.beginCamera(start).finally(() => {
+        if (this.starting === start) this.starting = null;
+      });
+      this.starting = start;
+    }
+    return this.starting.promise;
+  }
+
+  private async beginCamera(start: { cancelled: boolean }): Promise<void> {
     const XR8 = await loadXr8(this.xr8Base);
+    if (start.cancelled) throw new CameraStartCancelled();
     this.XR8 = XR8;
 
     const canvas = document.createElement("canvas");
@@ -177,15 +196,17 @@ export class ImageTracker implements IImageTracker {
     this.canvas = canvas;
     this.sizeCanvas();
 
+    let waiter: NonNullable<ImageTracker["startWaiter"]> | null = null;
     const started = new Promise<void>((resolve, reject) => {
       const timer = window.setTimeout(
         () => reject(new ArSceneError(ErrorCode.CAMERA_NOT_RESPONDING, `camera not responding (no picture after ${CAMERA_START_TIMEOUT_MS / 1000} s)`)),
         CAMERA_START_TIMEOUT_MS,
       );
-      this.startWaiter = {
+      waiter = {
         resolve: () => { window.clearTimeout(timer); resolve(); },
         reject: error => { window.clearTimeout(timer); reject(error); },
       };
+      this.startWaiter = waiter;
     });
     XR8.XrController.configure({ disableWorldTracking: true, imageTargetData: [] });
     XR8.addCameraPipelineModules([XR8.GlTextureRenderer.pipelineModule(), XR8.XrController.pipelineModule(), this.module()]);
@@ -197,11 +218,14 @@ export class ImageTracker implements IImageTracker {
     try {
       await started;
     } catch (error) {
+      // Cancelled: stop() already stopped the engine (and a newer start may own it now)
+      if (start.cancelled) throw new CameraStartCancelled();
       this.stop();
       throw error;
     } finally {
-      this.startWaiter = null;
+      if (this.startWaiter === waiter) this.startWaiter = null;
     }
+    if (start.cancelled) throw new CameraStartCancelled();
     this.started = true;
     registerLoadTest((options, onProgress) => runLoadTest(this, options, onProgress));
     this.publishState();
@@ -409,6 +433,8 @@ export class ImageTracker implements IImageTracker {
   }
 
   pause(): void {
+    // A pause before the camera started: the start is cancelled (the camera must not come on paused)
+    if (this.starting) return this.stop();
     if (!this.XR8 || !this.started || this.paused) return;
     this.XR8.pause();
     this.paused = true;
@@ -441,6 +467,14 @@ export class ImageTracker implements IImageTracker {
   }
 
   stop(): void {
+    // A start in flight is cancelled: it rejects with CameraStartCancelled and never marks the camera started
+    const starting = this.starting;
+    if (starting) {
+      starting.cancelled = true;
+      this.starting = null;
+      this.startWaiter?.reject(new CameraStartCancelled());
+      this.startWaiter = null;
+    }
     this.stopTracking();
     setCameraTrack(null);
     releaseCameraRequest();

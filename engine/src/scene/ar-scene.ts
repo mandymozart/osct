@@ -5,7 +5,7 @@ import type { SceneSound, SceneSpatialAudio, SoundHost } from "./scene-sound";
 import { type SceneSoundModule, SilentSceneSound, sameVisualEntity } from "./scene-sound-api";
 import { Box3, Group, type Matrix4, type Object3D, SRGBColorSpace, type Texture, TextureLoader, Vector3 } from "three";
 import {
-  type ArError, ArSceneError, type ArSceneEvents, type ArStatus, type EntityData, ErrorCode, type GraphicsSettings, type GraphicsSource, type IArScene, type TextureQuality, type MediaQuality, type PassData, type SceneInspection, ArState, type Target,
+  type ArError, ArSceneError, CameraStartCancelled, type ArSceneEvents, type ArStatus, type EntityData, ErrorCode, type GraphicsSettings, type GraphicsSource, type IArScene, type TextureQuality, type MediaQuality, type PassData, type SceneInspection, ArState, type Target,
 } from "../types/index";
 import { type AppearanceData, type ExperienceAppearance, entityMomentAppearance, type Moment, nodeMomentLook } from "@shared/types/appearance";
 import { contentUrl, entityAssets, getAssets, getExperience, getVariableTypes, getPasses, getPlugins, getScene, getScenes, getTarget, getTargets } from "../content/game-config";
@@ -31,7 +31,7 @@ import type { IImageTracker, ImageTrackerOptions, TrackerContext } from "./track
 import { LookAround } from "./look-around";
 import { Subtitles } from "./subtitles";
 import { endTap, holdMedia, releaseMedia, restoreSound, setMediaSound } from "./media";
-import { textureMedia } from "./textures";
+import { holdFileLoads, textureMedia } from "./textures";
 import { holdFeedbacks } from "./feedback";
 import { onAppUi } from "./ui";
 import { ArView } from "./view";
@@ -101,6 +101,12 @@ export interface ArSceneOptions {
    * reader opens the scene through its router, the editor's stage switches or logs. None: a goto only logs a note.
    */
   navigate?: (address: string) => void;
+  /**
+   * The reader (#300 step 4): the first start fetches the file textures (texture parameters: pictures, video textures)
+   * only once the scan is ready – from the first scene until the first `ready`, failed start or teardown, never on later
+   * switches. The editor's stage never holds.
+   */
+  holdFirstTextures?: boolean;
 }
 
 /** A tap this close to an entity's on-screen bounds still hits it (small models) */
@@ -159,6 +165,13 @@ export class ArScene implements IArScene {
    * otherwise every queued RUNNING would ask for the camera again.
    */
   private startFailed = false;
+  /**
+   * The first start's camera, started beside the scene's assets (#300) and not yet taken over by `startTracking()`:
+   * a pause or stop before then stops it again
+   */
+  private cameraStart: Promise<void> | null = null;
+  /** The first start's hold on file textures (`holdFirstTextures`, #300): taken once, released at ready / failure / teardown */
+  private textureHold: { release: (() => void) | null } | null = null;
   private _status: ArStatus = "idle";
   /** Running appear / disappear animation per target id (reveal, found, lost), removed when done */
   private animations = new Map<string, Celebration>();
@@ -536,7 +549,16 @@ export class ArScene implements IArScene {
   }
 
   private async step(): Promise<void> {
-    if (!this.wantedScene) return this.teardown();
+    if (!this.wantedScene) {
+      // Asked to run (or pause) before any scene was loaded (#300: a scan link's RUNNING comes before the visits let
+      // the first load through): nothing was built, nothing to tear down – the load that follows starts it. A dispose
+      // (STOPPED) still tears down.
+      if (!this.view && this.wantedState !== ArState.STOPPED) {
+        this.setStatus("idle");
+        return;
+      }
+      return this.teardown();
+    }
     // Lazy: the first RUNNING builds the renderer; until then only the request is kept
     if (!this.view && this.wantedState !== ArState.RUNNING) {
       this.setStatus("idle");
@@ -643,10 +665,19 @@ export class ArScene implements IArScene {
       visit.generation !== generation || this.wantedScene !== sceneId);
     if (staleVisit()) return;
     if (!getScene(sceneId)) throw new Error(`Unknown scene ${sceneId}`);
+    // The first scene's file textures wait for the scan (#300): the engine and the current targets have the line first
+    if (this.options.holdFirstTextures && !this.textureHold) this.textureHold = { release: holdFileLoads() };
     const { view, tracker } = await this.ensureView();
     if (staleVisit()) return;
     const cameraOn = tracker.hasCamera;
     this.setStatus(cameraOn ? "starting" : "loading");
+    // The first start (#300): camera and tracking engine come up while the assets load, not after them –
+    // `startTracking()` awaits this start (its error is reported there, once)
+    if (!cameraOn && this.wantedState === ArState.RUNNING && !this.startFailed && !this.cameraStart) {
+      const start = tracker.startCamera();
+      start.catch(() => {});
+      this.cameraStart = start;
+    }
 
     // 1. Stop tracking – the camera stream stays
     this.pauseEntities();
@@ -904,6 +935,7 @@ export class ArScene implements IArScene {
   }
 
   private teardown(): void {
+    this.releaseTextureHold();
     if (this.ownsSound()) this.sound.unlisten(document);
     document.removeEventListener("click", this.onTap);
     this.windowCleanup?.();
@@ -914,6 +946,7 @@ export class ArScene implements IArScene {
     this.loseAll();
     this.removeContent();
     this.assets.release();
+    this.cameraStart = null;
     this.tracker?.stop();
     this.lookAround?.dispose();
     this.lookAround = null;
@@ -939,26 +972,55 @@ export class ArScene implements IArScene {
 
   // ── Start / pause / stop ────────────────────────────────────────────────────────────────────
 
-  /** Camera (if off) + tracking of the current scene's targets */
-  private async startTracking(): Promise<void> {
+  /**
+   * Camera (if off – the start begun beside the assets, else a new one) + tracking of the current scene's targets.
+   * False when the camera start was cancelled (stopped while starting): nothing failed, a newer step applies.
+   */
+  private async startTracking(): Promise<boolean> {
     const { view, tracker, content } = this;
     if (!view || !tracker || !content) throw new ArSceneError(ErrorCode.AR_START_FAILED, "AR could not start: no scene loaded");
     try {
-      await tracker.startCamera();
+      const cameraStart = this.cameraStart ?? tracker.startCamera();
+      this.cameraStart = null;
+      await cameraStart;
       await tracker.loadTargets(content);
     } catch (error) {
+      if (error instanceof CameraStartCancelled) {
+        this.started = false;
+        this.running = false;
+        return false;
+      }
       tracker.stop();
       this.started = false;
       this.running = false;
       this.startFailed = true;
+      this.releaseTextureHold();
       const code = error instanceof ArSceneError ? error.code : ErrorCode.AR_START_FAILED;
       throw new ArSceneError(code, `AR could not start: ${(error as Error)?.message ?? error}`);
     }
     view.resize(); // field of view from the engine's projection
     this.started = true;
+    this.releaseTextureHold();
     // The scenes around this one: their targets get ready ahead (instant switch, found pages switch by themselves)
     this.prepareWindow();
     this.emitter.emit("ready", content.sceneId);
+    return true;
+  }
+
+  /** The first start's held file textures load now (ready, a failed start, teardown – once) */
+  private releaseTextureHold(): void {
+    const hold = this.textureHold;
+    if (!hold?.release) return;
+    const release = hold.release;
+    hold.release = null;
+    release();
+  }
+
+  /** The camera begun beside the assets and not taken over yet: stopped (a pause or stop before the start, #300) */
+  private cancelCameraStart(): void {
+    if (!this.cameraStart) return;
+    this.cameraStart = null;
+    this.tracker?.stop();
   }
 
   /**
@@ -976,7 +1038,7 @@ export class ArScene implements IArScene {
     if (!this.started) {
       if (this.startFailed) return;
       this.setStatus("starting");
-      await this.startTracking();
+      if (!(await this.startTracking())) return;
       // A newer request arrived while starting: the next queued step applies it
       if (this.wantedState !== ArState.RUNNING || this.wantedScene !== this.sceneId) return;
     } else if (!this.running) {
@@ -992,6 +1054,7 @@ export class ArScene implements IArScene {
   }
 
   private pause(): void {
+    if (!this.started) this.cancelCameraStart();
     if (this.started && this.running) {
       this.tracker?.pause();
       this.view?.stop();
@@ -1009,6 +1072,7 @@ export class ArScene implements IArScene {
   }
 
   private stop(): void {
+    this.cameraStart = null;
     this.pauseEntities();
     this.tracker?.stop();
     this.lookAround?.pause();

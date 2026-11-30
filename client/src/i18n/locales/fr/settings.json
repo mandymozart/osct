@@ -16,7 +16,7 @@
   "headphonesDescription": "Avec des écouteurs, les sons placés dans le livre viennent de leur place. Sans, ils sont mixés pour le haut-parleur du téléphone.",
   "textureQualityLabel": "Détail des modèles :",
   "textureQualityChange": "Changer",
-  "textureQualityDescription": "Les modèles peuvent charger leurs surfaces avec plus ou moins de détails. Automatique choisit selon votre téléphone et votre connexion. Plus de détails, c'est plus long à charger ; choisissez moins si votre téléphone ralentit ou chauffe.",
+  "textureQualityDescription": "Les modèles peuvent charger leurs surfaces avec plus ou moins de détails. Automatique choisit selon votre téléphone et votre connexion – sur un téléphone, il charge Moyen. Plus de détails, c'est plus long à charger ; choisissez moins si votre téléphone ralentit ou chauffe.",
   "textureQualityAuto": "Automatique",
   "textureQualityLow": "Faible",
   "textureQualityMedium": "Moyen",

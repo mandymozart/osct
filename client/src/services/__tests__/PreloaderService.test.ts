@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi, type Mock } from "vitest";
-import { PreloaderService } from "@/services/PreloaderService";
+import { PreloaderService, WINDOW_BYTE_CAP } from "@/services/PreloaderService";
+import { getPreparedWindow } from "@engine/utils/prepared-scenes";
 import { getAssets, getScene, getScenes, getTargets } from "@/utils/game-config";
 import { compressedUrl } from "@/utils/compressed"; // .glb
 import { targetWithVideo } from "@/test/content-fixtures";
@@ -62,16 +63,89 @@ describe("PreloaderService", () => {
     expect(own.slice(firstVideo).every(url => videos.has(url))).toBe(true);
   });
 
-  it("preloads a window: all its target images first, then the content scene by scene in the given order", async () => {
+  it("preloads a window: the content scene by scene in the given order, not the target images (the tracker loads those)", async () => {
     const withContent = scenes.filter(s => contentOf(s.id).length && targetsOf(s.id).length).slice(0, 2);
     const window = [withContent[1].id, withContent[0].id];
     await preloader.preloadScenes(window);
     const urls = fetchedUrls();
-    const targets = window.flatMap(targetsOf);
-    expect(urls.slice(0, targets.length)).toEqual(targets);
-    const firstOf = (id: string) => urls.findIndex(url => contentOf(id).includes(url) && !targets.includes(url));
+    const targets = window.flatMap(targetsOf).filter(src => !window.some(id => contentOf(id).includes(src)));
+    expect(urls.filter(url => targets.includes(url))).toEqual([]);
+    const firstOf = (id: string) => urls.findIndex(url => contentOf(id).includes(url));
+    expect(firstOf(window[0])).toBe(0);
     expect(firstOf(window[0])).toBeLessThan(firstOf(window[1]));
     expect(await new PreloaderService().preloadScenes(["unknown"])).toEqual([]);
+  });
+
+  describe("the window's policy (#300 step 5)", () => {
+    const withTargets = scenes.filter(s => targetsOf(s.id).length);
+    const from = withTargets[0].id;
+    /** Give a scene's first target an entity of these assets for the test */
+    const withAssets = (sceneId: string, assets: { assetType: "video" | "glb" | "image"; src: string }[]) => {
+      const target = getTargets(sceneId)[0];
+      const before = target.entity;
+      target.entity = { type: "group", assets: assets.map((a, i) => ({ id: `t${i}`, ...a })) } as typeof target.entity;
+      onTestFinished(() => { target.entity = before; });
+    };
+
+    it("videos only of the scenes at distance 1 (scenes with targets counted), the rest of their content still", async () => {
+      const window = getPreparedWindow(from, 2).map(scene => scene.id);
+      const [near, far] = [withTargets[1].id, withTargets[2].id];
+      expect(window.slice(0, 2)).toEqual([near, far]);
+      withAssets(near, [{ assetType: "video", src: "/assets/content/entries/near/clip.mp4" }]);
+      withAssets(far, [{ assetType: "image", src: "/assets/content/entries/far/still.webp" }, { assetType: "video", src: "/assets/content/entries/far/clip.mp4" }]);
+      await preloader.preloadScenes(window, from);
+      const urls = fetchedUrls();
+      expect(urls).toContain("/assets/content/entries/near/clip.mp4");
+      expect(urls).toContain("/assets/content/entries/far/still.webp");
+      expect(urls).not.toContain("/assets/content/entries/far/clip.mp4");
+    });
+
+    it("Library files of the app's or the CDN's origin are preloaded; other hosts' files are not", async () => {
+      const library = `${location.origin}/assets/osct/ba7c9f19/v1.webp`;
+      withAssets(withTargets[1].id, [{ assetType: "image", src: library }, { assetType: "image", src: "https://elsewhere.example/assets/x.webp" }]);
+      await preloader.preloadScenes([withTargets[1].id], from);
+      expect(fetchedUrls()).toContain(library);
+      expect(fetchedUrls()).not.toContain("https://elsewhere.example/assets/x.webp");
+    });
+
+    it("stops at the byte cap (bytes as they arrive without files.json); cached files cost nothing", async () => {
+      const big = Math.ceil(WINDOW_BYTE_CAP * 0.7);
+      fetchMock.mockImplementation(async url => new Response(new Uint8Array(url.includes("/cap/") ? big : 8), { status: 200 }));
+      const capped = () => fetchedUrls().filter(url => url.includes("/cap/"));
+      const window = withTargets.slice(1, 4).map(scene => scene.id);
+      window.forEach((id, i) => withAssets(id, [{ assetType: "image", src: `/assets/content/entries/cap/${i}.webp` }]));
+      await preloader.preloadScenes(window, from);
+      expect(capped()).toEqual(["/assets/content/entries/cap/0.webp", "/assets/content/entries/cap/1.webp"]);
+      // A new window: what is cached is free, so the next scene still gets its turn
+      await preloader.preloadScenes(window.slice(1), from);
+      expect(capped()).toEqual(["/assets/content/entries/cap/0.webp", "/assets/content/entries/cap/1.webp", "/assets/content/entries/cap/2.webp"]);
+    });
+
+    it("binds the cap inside a scene: files of unknown size load one after another until it is reached", async () => {
+      const part = Math.ceil(WINDOW_BYTE_CAP * 0.4);
+      let inFlight = 0;
+      let most = 0;
+      fetchMock.mockImplementation(async url => {
+        if (!url.includes("/many/")) return new Response(new Uint8Array(8), { status: 200 });
+        most = Math.max(most, ++inFlight);
+        await new Promise(resolve => setTimeout(resolve, 1));
+        inFlight--;
+        return new Response(new Uint8Array(part), { status: 200 });
+      });
+      const sceneId = withTargets[1].id;
+      withAssets(sceneId, Array.from({ length: 5 }, (_, i) => ({ assetType: "glb" as const, src: `${location.origin}/assets/osct/many/${i}.glb` })));
+      await preloader.preloadScenes([sceneId], from);
+      const many = fetchedUrls().filter(url => url.includes("/many/"));
+      expect(many).toEqual([0, 1, 2].map(i => `${location.origin}/assets/osct/many/${i}.glb`)); // 0.4 + 0.4 + 0.4 ≥ the cap
+      expect(most).toBe(1);
+    });
+
+    it("the whole-book download takes Library files too", async () => {
+      const library = `${location.origin}/assets/osct/whole/v1.glb`;
+      withAssets(withTargets[1].id, [{ assetType: "glb", src: library }]);
+      await preloader.downloadExperience();
+      expect(fetchedUrls()).toContain(library);
+    });
   });
 
   it("handles the first scene and unknown scenes", async () => {

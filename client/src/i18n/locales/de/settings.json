@@ -16,7 +16,7 @@
   "headphonesDescription": "Mit Kopfhörern kommen Klänge, die im Buch platziert sind, von dort, wo sie sind. Ohne werden sie für den Lautsprecher des Handys gemischt.",
   "textureQualityLabel": "Modelldetails:",
   "textureQualityChange": "Ändern",
-  "textureQualityDescription": "Modelle können ihre Oberflächen mit mehr oder weniger Details laden. Automatisch richtet sich nach deinem Telefon und deiner Verbindung. Mehr Details laden länger; wähle weniger, wenn dein Telefon langsam oder warm wird.",
+  "textureQualityDescription": "Modelle können ihre Oberflächen mit mehr oder weniger Details laden. Automatisch richtet sich nach deinem Telefon und deiner Verbindung – auf einem Telefon lädt es Mittel. Mehr Details laden länger; wähle weniger, wenn dein Telefon langsam oder warm wird.",
   "textureQualityAuto": "Automatisch",
   "textureQualityLow": "Niedrig",
   "textureQualityMedium": "Mittel",

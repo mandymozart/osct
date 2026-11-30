@@ -49,6 +49,17 @@ export interface ArError {
   message: string;
 }
 
+/**
+ * A camera start the tracker gave up because it was stopped (or paused) while starting (#300): no failure – the scene
+ * treats it as "stopped" and reports nothing
+ */
+export class CameraStartCancelled extends Error {
+  constructor() {
+    super("The camera start was cancelled (stopped while starting)");
+    this.name = "CameraStartCancelled";
+  }
+}
+
 /** An AR failure with its code, thrown by the scene and its tracker; the scene reports it as an `ArError` */
 export class ArSceneError extends Error {
   constructor(readonly code: ArErrorCode, message: string) {

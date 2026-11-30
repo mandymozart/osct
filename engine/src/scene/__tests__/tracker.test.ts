@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { setRecognitionOverride } from "../../utils/recognition-setting";
 import type { Target } from "../../types/index";
 import type { TrackedScene } from "../tracker-types";
@@ -16,6 +16,10 @@ const engine = vi.hoisted(() => ({
   modules: [] as XrPipelineModule[],
   /** The fragment shaders the camera renderer was configured with */
   shaders: [] as (string | undefined)[],
+  /** `run()` does not report the start (a camera start in flight), and how often the engine ran / stopped */
+  holdStart: false,
+  runs: 0,
+  stops: 0,
 }));
 
 vi.mock("../xr8", async importOriginal => {
@@ -40,8 +44,11 @@ vi.mock("../xr8", async importOriginal => {
     GlTextureRenderer: { pipelineModule: () => ({}), configure: ({ fragmentSource }: { fragmentSource?: string }) => engine.shaders.push(fragmentSource) },
     XrConfig: { device: () => ({ ANY: "any" }), camera: () => ({ BACK: "back" }) },
     addCameraPipelineModules: (modules: XrPipelineModule[]) => engine.modules.push(...modules.filter(m => m.name)),
-    run: () => engine.modules.forEach(module => module.onStart?.({ canvasWidth: 1, canvasHeight: 1 })),
-    stop: () => {},
+    run: () => {
+      engine.runs++;
+      if (!engine.holdStart) engine.modules.forEach(module => module.onStart?.({ canvasWidth: 1, canvasHeight: 1 }));
+    },
+    stop: () => { engine.stops++; },
     clearCameraPipelineModules: () => { engine.modules = []; },
   };
   return {
@@ -267,5 +274,63 @@ describe("ImageTracker recognition data made ahead (#306)", () => {
       properties: { left: 0, top: 0, width: 900, height: 1200, isRotated: true, originalWidth: 900, originalHeight: 1200 },
     });
     tracker.stop();
+  });
+});
+
+describe("ImageTracker camera start (#300): one start at a time, cancelled by stop or pause", () => {
+  beforeEach(() => {
+    engine.holdStart = false;
+    engine.runs = 0;
+    engine.stops = 0;
+  });
+
+  it("a second call while the start is in flight gets the same start – the engine runs once", async () => {
+    const tracker = new ImageTracker(document.createElement("div"), { onUpdate: () => {} }, "/assets/xr8/");
+    const first = tracker.startCamera();
+    const second = tracker.startCamera();
+    expect(second).toBe(first);
+    await first;
+    expect(engine.runs).toBe(1);
+    expect(tracker.hasCamera).toBe(true);
+    tracker.stop();
+  });
+
+  it("stop() during the start: it rejects as cancelled, the camera is not marked started and the engine is stopped", async () => {
+    const { CameraStartCancelled } = await import("../../types/index");
+    engine.holdStart = true;
+    const tracker = new ImageTracker(document.createElement("div"), { onUpdate: () => {} }, "/assets/xr8/");
+    const start = tracker.startCamera();
+    await vi.waitFor(() => expect(engine.runs).toBe(1));
+    tracker.stop();
+    await expect(start).rejects.toBeInstanceOf(CameraStartCancelled);
+    expect(tracker.hasCamera).toBe(false);
+    expect(engine.stops).toBe(1);
+    // A new start after the cancelled one is a start of its own
+    engine.holdStart = false;
+    await tracker.startCamera();
+    expect(tracker.hasCamera).toBe(true);
+    tracker.stop();
+  });
+
+  it("stop() before the engine has loaded: nothing runs", async () => {
+    const { CameraStartCancelled } = await import("../../types/index");
+    const tracker = new ImageTracker(document.createElement("div"), { onUpdate: () => {} }, "/assets/xr8/");
+    const start = tracker.startCamera();
+    tracker.stop();
+    await expect(start).rejects.toBeInstanceOf(CameraStartCancelled);
+    expect(engine.runs).toBe(0);
+    expect(tracker.hasCamera).toBe(false);
+  });
+
+  it("a pause before the camera started cancels the start", async () => {
+    const { CameraStartCancelled } = await import("../../types/index");
+    engine.holdStart = true;
+    const tracker = new ImageTracker(document.createElement("div"), { onUpdate: () => {} }, "/assets/xr8/");
+    const start = tracker.startCamera();
+    await vi.waitFor(() => expect(engine.runs).toBe(1));
+    tracker.pause();
+    await expect(start).rejects.toBeInstanceOf(CameraStartCancelled);
+    expect(tracker.hasCamera).toBe(false);
+    expect(tracker.isPaused).toBe(false);
   });
 });

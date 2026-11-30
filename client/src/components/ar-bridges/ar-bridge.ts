@@ -3,8 +3,9 @@ import { type ArError, type ArStatus, CameraPermissionStatus, CARD_FLIGHT_EVENT,
 import { getEntry, getTarget } from "@/utils/game-config";
 import { EntryCategory } from "@/types";
 import { bookCoverUrl } from "@/utils/book-cover";
-import { readerVisits } from "@/services/reader-visits";
+import { readerVisits, whenVisitsReady } from "@/services/reader-visits";
 import { LazyArScene } from "./lazy-ar-scene";
+import { prefetchTrackingEngine } from "./xr8-base";
 import { reportArError } from "@engine/utils/camera-debug";
 import { getPreparedWindow } from "@engine/utils/prepared-scenes";
 import { getArState } from "./utils/ar-state";
@@ -77,11 +78,9 @@ export class ArBridge extends HTMLElement {
       arScene.on("sceneSeen", id => {
         if (this.game.state.mode === GameMode.SCAN && id !== this.game.state.currentScene) this.game.scenes.switchScene(id);
       }),
-      // The scene is tracked (or its window changed): fetch the window's target images + content into the cache
-      arScene.on("ready", sceneId => void PreloaderService.getInstance().preloadScenes(getPreparedWindow(sceneId).map(scene => scene.id))),
-      game.subscribeToProperty("currentScene", id => {
-        if (id) load(id);
-      }),
+      // The scene is tracked (or its window changed): fetch the window's content into the cache, nearest first (#300 –
+      // the tracker loads the window's targets itself)
+      arScene.on("ready", sceneId => void PreloaderService.getInstance().preloadScenes(getPreparedWindow(sceneId).map(scene => scene.id), sceneId)),
       game.subscribeToProperty("mode", mode => {
         if (mode === GameMode.SCAN) this.scanSince = Date.now();
         this.applyArState();
@@ -89,20 +88,32 @@ export class ArBridge extends HTMLElement {
       game.subscribeToProperty("currentRoute", () => this.applyArState()),
     );
 
-    const scene = game.state.currentScene;
-    if (scene) load(scene);
+    // Every load waits for the visits (#300 step 3: the reader renders before the plugins loaded): scene changes before
+    // them only move the store, and when they start, the latest scene loads with its visit's generation. Subscribed
+    // after the visits' own subscription, so a later switch finds its visit already entered.
+    this.cleanups.push(whenVisitsReady(() => {
+      if (this.arScene !== arScene) return;
+      this.cleanups.push(game.subscribeToProperty("currentScene", id => {
+        if (id) load(id);
+      }));
+      const scene = game.state.currentScene;
+      if (scene) load(scene);
+    }));
     this.applyArState();
     if (lazy) this.scheduleWarmUp(lazy);
   }
 
   /**
-   * Once the loading screen is gone, in idle time: load the AR chunk, fetch the engine's files and the current
-   * scene's target images and content into the browser cache, so the first scan only has to start the camera.
+   * At app ready: the tracking engine's files at `low` priority, at once (#300 – a scan link started them at default
+   * priority when `main.js` ran; this call then shares that download). Then, in idle time after WARM_UP_DELAY_MS: load
+   * the AR chunk and fetch the current scene's target images and content into the browser cache, so the first scan
+   * only has to start the camera.
    */
   private scheduleWarmUp(lazy: LazyArScene) {
     const idle = (run: () => void) =>
       typeof window.requestIdleCallback === "function" ? window.requestIdleCallback(run, { timeout: 4000 }) : window.setTimeout(run, 200);
     const warmUp = () => {
+      void prefetchTrackingEngine("low");
       const timer = window.setTimeout(() => idle(() => {
         if (!this.isConnected) return;
         // A deploy may have removed the AR chunk under the open page: offer the reload before the reader scans

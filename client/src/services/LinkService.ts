@@ -59,6 +59,14 @@ export const parseLink = (pathname: string, search: string): Link | null => {
   return { slug: route, version }; // too many segments: not found
 };
 
+/**
+ * Whether the address opens scan mode by itself (`/scene`, `/scene/<id>` – the links `resolveLink` turns into scan mode
+ * without reading the reader's progress). Read from the address alone, before the configuration: the tracking engine's
+ * download starts on it when `main.js` runs (#300). An entry link (scan mode only for an entry not consulted yet) needs
+ * the progress and is not counted.
+ */
+export const isScanLink = (pathname: string, search = ""): boolean => parseLink(pathname, search)?.slug === "/scene";
+
 /** Path of a route (+ the active scene for scan mode) – what the address bar shows */
 export const pathForRoute = (route: PageRoute | null, currentScene: string | null): string | null => {
   if (!route) return null;

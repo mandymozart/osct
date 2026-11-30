@@ -16,7 +16,7 @@
   "headphonesDescription": "With headphones on, sounds placed in the book come from where they are. Without, they are mixed for the phone's speakers.",
   "textureQualityLabel": "Model detail:",
   "textureQualityChange": "Change",
-  "textureQualityDescription": "Models can load their surfaces in more or less detail. Automatic chooses by your phone and connection. More detail takes longer to load; choose less if your phone gets slow or warm.",
+  "textureQualityDescription": "Models can load their surfaces in more or less detail. Automatic chooses by your phone and connection – on a phone it loads Medium. More detail takes longer to load; choose less if your phone gets slow or warm.",
   "textureQualityAuto": "Automatic",
   "textureQualityLow": "Low",
   "textureQualityMedium": "Medium",
