@@ -81,7 +81,7 @@ describe("FeedbackService", () => {
       service().play("found", "A");
       service().play("found", "A"); // inside the cooldown: no admission, no branch
       service().play("found", "B");
-      expect(route.mock.calls).toEqual([["found", "A"], ["found", "B"]]);
+      expect(route.mock.calls).toEqual([["found", "A", { wait: false }], ["found", "B", { wait: false }]]);
       expect(wav.mock.calls).toEqual([["found"]]);
       expect(vibrate).toHaveBeenCalledTimes(2);
       vi.advanceTimersByTime(4000);

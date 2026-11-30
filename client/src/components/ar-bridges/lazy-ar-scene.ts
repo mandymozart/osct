@@ -1,7 +1,7 @@
 import { type ArSceneEvents, type ArStatus, type EntityData, ErrorCode, type IArScene, type PassData, type SceneInspection, ArState } from "@/types";
 import { Emitter } from "@engine/utils/emitter";
 import { getHasSound } from "@engine/content/game-config";
-import { loadSceneSound, type SceneSoundModule } from "@engine/scene/sound-loader";
+import { experienceSound } from "@/services/reader-sound";
 
 type ArModule = typeof import("./ar");
 
@@ -22,20 +22,15 @@ const AR_EVENTS = Object.keys({
 } satisfies Record<keyof ArSceneEvents, true>) as Array<keyof ArSceneEvents>;
 
 /**
- * The scene's sound engine – only for content with sound (#477): its own chunk, asked for ahead by `prefetchSceneSound`
- * (main.ts, once the configuration is loaded), so it is there before the first gesture. Null: the scene stays silent.
- */
-const sceneSound = (): Promise<SceneSoundModule | null> => (getHasSound() ? loadSceneSound() : Promise.resolve(null));
-
-/**
- * Fetch the sound engine's chunk ahead – right after the configuration loaded, for content with sound only (#477). In the
- * first idle moment (at the latest after 1.5 s): the chunk brings three.js along (the AR chunk needs it too), which should
- * not hold up the first page. The scanner opens much later; the audio context itself is resumed by the first tap anywhere
- * (FeedbackService), so the cold unlock never waits for this chunk.
+ * Fetch the sound engine's chunk ahead and open the experience's sound (#477, #428) – right after the configuration loaded,
+ * for content with sound only. In the first idle moment (at the latest after 1.5 s): the chunk should not hold up the
+ * first page. From then on the experience graph runs headless (`@/services/reader-sound`) – long before the scanner. The
+ * audio context itself is resumed by the first tap anywhere (FeedbackService), inside the gesture; a tap before the chunk
+ * is there plays its cue through FeedbackService's direct path.
  */
 export const prefetchSceneSound = (): void => {
   if (!getHasSound()) return;
-  const load = () => void loadSceneSound().catch(error => console.warn("[ArScene] Could not preload the sound engine:", error));
+  const load = () => void experienceSound().catch(error => console.warn("[ArScene] Could not preload the sound engine:", error));
   if (typeof window.requestIdleCallback === "function") window.requestIdleCallback(load, { timeout: 1500 });
   else window.setTimeout(load, 0);
 };
@@ -174,9 +169,10 @@ export class LazyArScene implements IArScene {
   private create(): Promise<IArScene> {
     if (!this.creating) {
       this.emitter.emit("status", "loading");
-      this.creating = Promise.all([loadArModule(), sceneSound()]).then(([{ createReaderScene }, soundEngine]) => {
+      // The experience's sound (content with sound only): the stage attaches to it instead of making its own (#428)
+      this.creating = Promise.all([loadArModule(), experienceSound()]).then(([{ createReaderScene }, sound]) => {
         if (this.disposed) throw new Error("AR bridge was detached");
-        const arScene = createReaderScene(this.container, this.navigate, soundEngine ?? undefined);
+        const arScene = createReaderScene(this.container, this.navigate, sound ?? undefined);
         // Forward the real scene's events
         AR_EVENTS.forEach(event =>
           arScene.on(event, ((...args: unknown[]) =>

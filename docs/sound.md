@@ -232,7 +232,7 @@ The engine's audio code is split so a reader that needs no sound downloads none 
 
 | Piece | Where | Loads |
 | --- | --- | --- |
-| `audio/context.ts` (the shared `AudioContext`, `acquireAudio`, sample cache, UI cues) | the reader's first code | always – FeedbackService resumes the context on the first tap anywhere (the cold unlock, inside the gesture) and plays the UI cues |
+| `audio/context.ts` (the shared `AudioContext`, `acquireAudio`, sample cache, UI cues) | the reader's first code | always – FeedbackService resumes the context on the first tap anywhere (the cold unlock, inside the gesture); it plays the UI cues itself only for content without sound (#428: with sound they are sources of the experience graph) |
 | `scene/scene-sound.ts` + `audio/*` (graph builder, built-in modules, transport, master limiter and modulation worklets, spatial renderer) | chunk `scene-sound` | reader: only when `contentHasSound(config)` (`content/has-sound.ts`) finds a sound graph with a module (experience or scene `logic.sound`), a node's `sound` component (a Spatial insert too, #478) – requested in the first idle moment after the configuration loaded (`prefetchSceneSound`, at most 1.5 s), so it is there long before the scanner and the first sound; the scene waits for it if it is not. Editor and Claw proof: imported eagerly |
 | `audio/plugin-sound-registry.ts` | with the plugin loader | always: a plugin registers its sound modules at once; a graph that places them is built once the chunk is there. A plugin that only declares `soundModules` does not load the engine |
 | the worklets (`modulation.worklet`, the limiter's source) | added on the scene's audio unlock | only by a lease that carries the engine (`acquireAudio(soundGraphEngine)`); the UI cues' lease only resumes |
@@ -267,18 +267,64 @@ chosen once per admitted occurrence (#439):
    `ui.unlock`) in `experience.logic.sound` replaces that cue's default. These four names are not plugin events: the stage
    keeps their wires in its own registry, never on the public event bus (a plugin's `emit("ui.tap")` is refused as
    before). A target-qualified or scene-graph `ui.*` source is reported and not subscribed.
-3. **The default WAV** (`client/public/assets/sounds/<cue>.wav`).
+3. **The default cue** (`client/public/assets/sounds/<cue>.wav`) – for content with sound an in-graph source of the
+   experience graph (below), otherwise the feedback service's direct path.
 
 A chosen branch is final: if its sound fails after the choice (no graph, a refused provider), it is reported once and
-nothing else plays. If the stage's audio is not unlocked yet, the cue waits for the unlock and is dropped when the
-reader's scene visit changed meanwhile. Saved content from before the checks is read as it is: two markers or a marker
+nothing else plays. Saved content from before the checks is read as it is: two markers or a marker
 without a play inlet is reported and plays the experience's or the default cue. A found wire that reaches the marked
 inlet (`found` on that target, or a raw `targetFound`, also through compound aliases) is refused at publish; in older
 content the stage skips that wire's delivery for the marked target only – other targets, other inlets and the
 `targetFound` broadcast itself (page resume, rules, plugins) stay as they are.
 
-Still open (#428): the headless experience graph before the camera starts, so `ui.*` and the default cue sound through the
-graph from the first trusted tap.
+### The experience's sound before the camera (#428)
+
+In the reader the experience graph belongs to the experience, not to an AR stage (`client/src/services/reader-sound.ts`).
+For content with sound it is created once the engine's chunk is there (`prefetchSceneSound`) and runs headless on the
+landing, tutorial and scan screens: the first trusted pointerdown or click (Sounds on) builds it, and it is bound as the
+feedback owner for the experience's lifetime. Each AR stage attaches its host to this same sound
+(`ArSceneOptions.experienceSound`, `SceneSound.attachHost`) and detaches on teardown: the scene graph closes, the
+experience graph, its `ui.*` subscriptions and the one AudioContext stay. A scan remount subscribes nothing again; a stage
+torn down after the next one attached changes nothing. Without a running stage the experience graph keeps its own frame
+clock. `ui.*` wires, the default cues and haptics wired from other sources therefore work before any camera starts. The
+editor is unchanged: its stage owns its sound, without default cues.
+
+**Default cues in the graph.** The experience graph gets one in-memory sampler per cue that has no authored sound wire
+(`engine/src/scene/feedback-defaults.ts`): `#ui-<cue>` (an id an author cannot write), playing the app's WAV straight into
+the Master, wired from the unqualified `ui.<cue>`. The cue's gain – tick 0.5, tap 0.7, found 0.8, unlock 0.9 – is what
+each output channel carries: the sampler's centred pan spreads the mono file at −3 dB per channel, so its `volume` is the
+gain × √2. Attack and release are 0, so the WAV sounds from its first frame; only the sampler's 3 ms end de-click differs
+from the file. An authored `ui.<cue>` sound wire replaces that cue's default only; a haptic wire replaces none; the
+author's data is never changed (the composed graph is a new object, the same one for the same document).
+
+**Content without sound keeps the direct path.** Loading the engine for four one-shot WAVs would undo #477: the chunk is
+83.3 kB raw / 28.3 kB gzip, while the direct path is a few hundred bytes of the start chunk (`acquireAudio().play`). So
+FeedbackService plays the default WAV itself when no owner is bound – content without sound, or a tap in the first idle
+moment before the chunk arrived.
+
+**Cold tap (option A).** pointerdown and every trusted click resume the shared context synchronously, inside the
+gesture, sharing one in-flight unlock (keyboard activation has no pointerdown; the listener stays, so a context
+suspended later resumes on the next gesture). A cue admitted while its audio is not ready waits for that readiness – each
+occurrence on its own, however long the decode takes: two taps during one unlock give two starts. The owner keeps the
+waiting occurrences in one cancelable collection behind one continuation per unlock attempt; they are dropped when the
+unlock fails, Sounds is switched off, the owner is released or replaced, or (at readiness) their scene visit or found
+target changed. A dropped attempt's late completion is fenced from a later one and holds no reference to the owner. Before
+the page's first trusted gesture – and while the context is suspended with no unlock in flight – a cue is unavailable,
+never queued: no pre-gesture backlog. The haptic plays at admission and is never repeated. FeedbackService's direct path
+follows the same rule with a generation counter.
+
+**Measured** (headless Edge, 48 kHz, fake media; a probe taps everything the app connects to the destination with an
+AudioWorklet recorder and fits each onset against the four WAVs decoded by the same context; graph PCM, not speaker
+output; `%LOCALAPPDATA%/osct-workflow/428/harness/`): cold, an untrusted click gives 0 AudioContexts and 0 PCM blocks.
+The first trusted click on the tutorial's button sounds exactly one onset at context frame 0 – the context's first
+rendered frame – through the Master limiter (no direct gain node): content with sound and no authored cue, `tap` at
+0.7000 / 0.7000 (L / R, residual 3.8·10⁻⁷); without sound, through the direct path, `tap` at 0.7000 (5.9·10⁻¹⁶); with an
+authored `ui.tap` sampler (the unlock WAV, volume 0.6, attack 2 ms) only that sampler, 0.4236 per channel (0.6 × 0.707,
+the 2 ms attack accounts for the rest), no stock tap. One stock tap vibration (10 ms) at admission, one AudioContext. A
+later warm tap through the graph fits 0.6926 (residual 1.8·10⁻³: the sampler starts at `currentTime`, a sub-frame onset;
+the direct path's `start()` fits 0.7000). Scan remount (the `ar-bridge` detached and attached again, the scene page's
+stage rebuilt): both stages share one sound, the old host is detached, still one AudioContext, and a tap before, between
+and after gives exactly one onset each.
 
 ### The haptic module (#443)
 

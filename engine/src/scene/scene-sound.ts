@@ -28,6 +28,7 @@ import type { SoundPresetRef } from "@shared/types/sound-presets";
 import { bindFeedbackOwner, FEEDBACK_SOURCES, FeedbackRoutes } from "./feedback-route";
 import { listensToFound } from "@shared/types/find-cue";
 import { sameData } from "./scene-sound-api";
+import { withDefaultCues } from "./feedback-defaults";
 export { sameVisualEntity } from "./scene-sound-api";
 
 function sameSource(before: SoundModuleData, after: SoundModuleData): boolean {
@@ -108,7 +109,7 @@ function worldPose(object: Object3D): SpatialAudioPose {
   return { positionMetres: position.toArray(), orientation: orientation.normalize().toArray() };
 }
 
-interface SoundHost {
+export interface SoundHost {
   readonly content: SceneContent | null;
   readonly view: ArView | null;
   readonly found: ReadonlySet<string>;
@@ -124,9 +125,26 @@ interface SoundHost {
   visit?(): unknown;
 }
 
-/** Owns the sound graphs, stage gestures and visual feedback for one AR session. */
+export interface SceneSoundOptions {
+  /**
+   * The reader's app base URL (#428): the experience graph gets the default feedback cues as in-graph sources
+   * (`withDefaultCues`). The editor passes none – its graphs are exactly the author's.
+   */
+  defaultCues?: string;
+}
+
+/**
+ * Owns the sound graphs, stage gestures and visual feedback for one AR session – or, in the reader (#428), for the whole
+ * experience: `openExperience()` runs the experience graph headless before any camera starts (landing, tutorial, scan
+ * screens), and each AR stage attaches its host for its lifetime (`attachHost`) and detaches it again, leaving the
+ * experience graph, its `ui.*` subscriptions and the audio lease in place.
+ */
 export class SceneSound {
-  constructor(private readonly host: SoundHost, private readonly spatialAudio?: SceneSpatialAudio) {}
+  private host: SoundHost;
+
+  constructor(private readonly base: SoundHost, private readonly spatialAudio?: SceneSpatialAudio, private readonly options: SceneSoundOptions = {}) {
+    this.host = base;
+  }
 
   private audio: AudioLease | undefined;
   private transport?: SoundTransport;
@@ -166,8 +184,79 @@ export class SceneSound {
     authored: source => !!this.experienceSoundData?.links.some(link => "event" in link.from && !link.from.at && link.from.event === source
       && !hapticDestination(this.experienceSoundData!, link.to)),
     unlock: () => this.unlockSound(),
+    enabled: () => this.host.soundEnabled(),
     report: message => this.reportSound(message),
   });
+
+  /** The experience owns this sound (#428): the feedback binding and the gesture listeners live until `release` */
+  private experienceOwned = false;
+  private stopExperience?: () => void;
+  /** When an attached stage last ticked the graphs (performance.now); the headless loop ticks the experience graph otherwise */
+  private stageTicked = -Infinity;
+
+  /**
+   * The experience's sound before and between AR stages (#428, reader only): its graph – with the default cues – is built on
+   * the first trusted gesture (pointerdown or click, Sounds on) and runs headless: `ui.*` wires, default cues and haptics
+   * from other sources work on the landing, tutorial and scan screens. It is bound as the feedback owner once, for the
+   * experience's lifetime: a scan remount neither subscribes nor builds anything again.
+   */
+  openExperience(): void {
+    if (this.experienceOwned || typeof document === "undefined") return;
+    this.experienceOwned = true;
+    this.syncGraph(getExperience().logic?.sound, true);
+    const unbind = bindFeedbackOwner(this.feedback);
+    const prime = (event: Event) => {
+      if (event.isTrusted && this.host.soundEnabled()) void this.unlockSound();
+    };
+    document.addEventListener("pointerdown", prime, { capture: true, passive: true });
+    document.addEventListener("click", prime, { capture: true });
+    // The clock's own frame functions, taken once: a callback already queued when the experience is released (or its
+    // window torn down) ends at `stopped` instead of reaching for a global that may be gone
+    const raf = globalThis.requestAnimationFrame?.bind(globalThis);
+    const caf = globalThis.cancelAnimationFrame?.bind(globalThis);
+    let frame = 0, last = performance.now(), stopped = false;
+    const loop = (now: number) => {
+      if (stopped || !raf) return;
+      frame = raf(loop);
+      const delta = Math.min(.1, Math.max(0, now - last) / 1000);
+      last = now;
+      // An attached, running stage ticks both graphs itself; without one the experience graph keeps its own clock
+      if (now - this.stageTicked < 100 || !this.experienceSound) return;
+      try {
+        this.experienceSound.mute(this.host.soundEnabled() === false);
+        if (!this.host.clockHeld) this.experienceSound.tick(delta);
+      } catch (error) { this.reportSound(error); }
+    };
+    if (raf) frame = raf(loop);
+    this.stopExperience = () => {
+      stopped = true;
+      caf?.(frame);
+      document.removeEventListener("pointerdown", prime, { capture: true });
+      document.removeEventListener("click", prime, { capture: true });
+      unbind();
+    };
+  }
+
+  /**
+   * An AR stage's host for its lifetime (#428): the stage's content, view and found targets replace the headless host. The
+   * returned detach closes the stage's scene graph and returns to the headless host – only while this host is the
+   * attached one, so a stage torn down after the next one attached changes nothing.
+   */
+  attachHost(host: SoundHost): () => void {
+    this.host = host;
+    return () => {
+      if (this.host !== host) return;
+      this.closeScene();
+      this.host = this.base;
+      this.stageTicked = -Infinity;
+      this.experienceSound?.resume();
+    };
+  }
+
+  /** Whether this host is the attached one (a stage that was replaced leaves the shared sound alone) */
+  attached(host: SoundHost): boolean {
+    return this.host === host;
+  }
 
   private entityOfTarget(target: string): EntityData | undefined {
     const anchor = this.host.content?.anchors.find(item => item.target.id === target);
@@ -200,6 +289,8 @@ export class SceneSound {
   }
 
   private syncGraph(next: SoundData | undefined, experience: boolean): void {
+    // The reader's experience graph carries the default cues (#428): the same composed object for the same document
+    if (experience && this.options.defaultCues !== undefined) next = withDefaultCues(next, this.options.defaultCues);
     const previous = experience ? this.experienceSoundData : this.sceneSoundData;
     if (previous === next) return;
     const graph = experience ? this.experienceSound : this.sceneSound;
@@ -680,6 +771,7 @@ export class SceneSound {
   }
 
   tick(delta: number): void {
+    this.stageTicked = typeof performance !== "undefined" ? performance.now() : 0;
     this.updateSound(delta);
     this.updateSoundDrives();
     this.updateDial();
@@ -690,8 +782,11 @@ export class SceneSound {
   private unlockOnClick = () => { void this.unlockSound(); };
 
   listen(target: EventTarget): void {
-    this.unbindFeedback?.();
-    this.unbindFeedback = bindFeedbackOwner(this.feedback);
+    // The experience's own sound stays bound across stages (#428); a stage-owned one binds while its stage runs
+    if (!this.experienceOwned) {
+      this.unbindFeedback?.();
+      this.unbindFeedback = bindFeedbackOwner(this.feedback);
+    }
     target.addEventListener("click", this.unlockOnClick, true);
     target.addEventListener("pointerdown", this.startSoundDrag as EventListener, true);
     target.addEventListener("pointermove", this.moveSoundDrag as EventListener, true);
@@ -720,6 +815,10 @@ export class SceneSound {
   }
 
   release(): void {
+    this.feedback.invalidate("the sound owner was released");
+    this.stopExperience?.();
+    this.stopExperience = undefined;
+    this.experienceOwned = false;
     this.experienceSound?.dispose();
     this.experienceSound = undefined;
     this.experienceSoundData = undefined;

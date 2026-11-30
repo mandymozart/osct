@@ -7,6 +7,14 @@ are the same for the app, the content build, the server and the MCP server. What
 Sections per version: *Added*, *Changed*, *Fixed*, *Removed* (only those that apply). Versions before
 1.1.2 are in the git history.
 
+## Unreleased
+
+### Changed
+- The experience's sound runs before the camera (#428): for content with sound the reader owns one experience sound from the moment the engine's chunk is there – the first trusted gesture builds the experience graph on the landing, tutorial or scan screen, and AR stages attach to it and detach again, so a scan remount subscribes nothing twice and keeps one AudioContext. The default feedback cues (tick, tap, found, unlock) are in-graph samplers at 0.5 / 0.7 / 0.8 / 0.9 per channel; an authored `ui.<cue>` wire replaces only its cue. Content without sound keeps the direct WAV path and still never loads the engine (#477). (docs/sound.md "The experience's sound before the camera")
+
+### Fixed
+- Cold first tap (#428): every trusted pointerdown and click resumes the audio inside the gesture; a cue admitted while the unlock or decode is pending now plays once readiness arrives (each tap its own start) instead of being dropped, and is dropped only on a failed unlock, Sounds off, or a retired owner or ended visit. Before the first gesture nothing is queued. The unlock listener stays, so a context suspended later resumes on the next tap.
+
 ## 6.30.0 – 2026-11-30
 
 ### Added
