@@ -58,6 +58,7 @@ Sections per version: *Added*, *Changed*, *Fixed*, *Removed* (only those that ap
 
 ### Fixed
 
+- A FLAC original whose frame header ends inside its block size or sample rate bytes is refused before anything past the end is read (#437).
 - The API checks a target's own find cue on every entity and target write, not only at publish, and counts it as the editor and the reader do (#439): `replaces` is "found" on a sound component only, a tree carries at most one, and only a node's first sound component is its find cue.
 - A prepared oscillator onset that is taken back (a #475 batch rejection, an early cancel) no longer cuts the note that plays (#440): the previous voice's taper is undone and it stays the sounding voice until the new onset, so a later `stop` releases it instead of the voice that never sounded.
 - The API refuses an Assign route's non-zero phase exactly as the editor and the reader do (#444/#445): from the graph's own sine, square or saw LFO or a placed node whose first sound component is an LFO; a placed sampler or an unknown source is refused on a scene, experience or sound write and on import, instead of being saved and then refused by the guard.

@@ -2638,6 +2638,25 @@ try {
     check($findError($findBook([$second(), $second()])) === null, "a marked second sound component of a node is no find cue: two such nodes are accepted");
     check(Experiences::findCueMarks((object) ['children' => [$second(), $marked()]], 'e') === ['e.children[1].components[0]'], '… the one marker counted is the node whose first sound component carries it');
 
+    echo "editor: a FLAC original's frame header is read only inside the file (#437)\n";
+    require_once "$root/api/src/FlacStrict.php";
+    // STREAMINFO: 4096-sample blocks, 44.1 kHz mono 16-bit, unknown total, no MD5; then one frame header whose 16-bit block
+    // size (code 7) and 16-bit rate in tens of Hz (code 14) need four bytes after the frame number – only three are there
+    $streamInfo = pack('nn', 4096, 4096) . str_repeat("\0", 6) . pack('N', (44100 << 12) | (15 << 4)) . pack('N', 0) . str_repeat("\0", 16);
+    $truncatedHeader = 'fLaC' . "\x80\x00\x00\x22" . $streamInfo . "\xFF\xF8\x7E\x08\x00\xAA\xBB\xCC";
+    set_error_handler(static function (int $level, string $message): never { throw new ErrorException($message, 0, $level); });
+    try {
+        FlacStrict::validate($truncatedHeader);
+        $flacOutcome = 'accepted';
+    } catch (ApiError $error) {
+        $flacOutcome = $error->getMessage();
+    } catch (ErrorException $error) {
+        $flacOutcome = 'PHP warning: ' . $error->getMessage();
+    } finally {
+        restore_error_handler();
+    }
+    check(str_contains($flacOutcome, 'truncated frame header'), "a frame header cut inside its block size and rate bytes → refused before reading past the end ($flacOutcome)");
+
     echo "editor: a video's width, height and duration (#91)\n";
     require_once "$root/api/src/VideoInfo.php";
     $mp4 = mp4File(1000, 2500, [[0, 0, 'soun'], [640, 360, 'vide']]);

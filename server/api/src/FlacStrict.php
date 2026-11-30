@@ -174,7 +174,9 @@ final class FlacStrict
             $blockCode === 7 => -2,
             default => 256 << ($blockCode - 8),
         };
-        if ($p + 3 > $this->length) self::invalid('truncated frame header');
+        // The optional block size and sample rate bytes, then the CRC-8: all inside the file before any is read (#437)
+        $extra = ($block === -1 ? 1 : ($block === -2 ? 2 : 0)) + ($rateCode === 12 ? 1 : ($rateCode >= 13 ? 2 : 0));
+        if ($p + $extra + 1 > $this->length) self::invalid('truncated frame header');
         if ($block === -1) $block = ord($d[$p++]) + 1;
         elseif ($block === -2) { $block = ((ord($d[$p]) << 8) | ord($d[$p + 1])) + 1; $p += 2; }
         $frameRate = match ($rateCode) {
@@ -187,7 +189,6 @@ final class FlacStrict
         $frameDepth = [0 => $depth, 1 => 8, 2 => 12, 4 => 16, 5 => 20, 6 => 24, 7 => 32][$sizeCode];
         $frameChannels = $assignment < 8 ? $assignment + 1 : 2;
         if ($frameRate !== $rate || $frameDepth !== $depth || $frameChannels !== $channels) self::invalid('frame disagrees with STREAMINFO');
-        if ($p >= $this->length) self::invalid('truncated frame header');
         if (self::crc8($d, $at, $p) !== ord($d[$p])) self::invalid('frame header CRC');
         $this->bit = ($p + 1) * 8;
         $samples = [];
