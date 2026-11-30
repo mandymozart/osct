@@ -58,6 +58,7 @@ Sections per version: *Added*, *Changed*, *Fixed*, *Removed* (only those that ap
 
 ### Fixed
 
+- The API refuses an Assign route's non-zero phase exactly as the editor and the reader do (#444/#445): from the graph's own sine, square or saw LFO or a placed node whose first sound component is an LFO; a placed sampler or an unknown source is refused on a scene, experience or sound write and on import, instead of being saved and then refused by the guard.
 - Publish is available on the Landing workspace again (#476): the dialog waits for the experience's code only while a scene page's stage is mounting or running its auto-load (`plugins.expectStage`); without a stage, or once the scene page leaves, it checks the carried plugins at once.
 - The Publish dialog waits for the stage's first code run (#476): opened while the experience's saved code is still loading, it says "Loading the experience's code…" with Publish off, then checks the carried plugins when the run ends (`plugins.codeLoaded`, the auto-load's end) instead of refusing "Run the saved version of …". A plugin whose run failed names the stage's error in that refusal.
 - A frame-scheduled sampler onset whose time rounds to the next frame no longer sounds one frame at full gain (#438).

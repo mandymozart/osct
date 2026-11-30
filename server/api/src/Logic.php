@@ -115,7 +115,11 @@ final class Logic
     /**
      * A scene's or the experience's `logic` → itself; 400 `$code` naming the first problem
      */
-    public static function check(mixed $value, string $home, string $path = 'logic', string $code = 'invalid-logic'): stdClass
+    /**
+     * @param array<string, string>|Closure(): array<string, string> $placed the placed nodes' sound modules by address
+     *   (`placedSoundModules`) – an Assign route's phase may come from a placed LFO; none known (an instrument) refuses it
+     */
+    public static function check(mixed $value, string $home, string $path = 'logic', string $code = 'invalid-logic', array|Closure $placed = []): stdClass
     {
         $fail = static fn(string $message) => throw new ApiError(400, $code, $message);
         if (!$value instanceof stdClass) $fail("$path must be { rules, canvas? }.");
@@ -123,7 +127,7 @@ final class Logic
             if (!in_array($key, ['rules', 'canvas', 'sound'], true)) $fail("$path.$key: unknown field of logic (rules, canvas, sound).");
         }
         self::rules($value->rules ?? null, $home, "$path.rules", $code);
-        if (property_exists($value, 'sound')) self::sound($value->sound, "$path.sound", $code);
+        if (property_exists($value, 'sound')) self::sound($value->sound, "$path.sound", $code, $placed);
         if (property_exists($value, 'canvas')) self::canvas($value->canvas, "$path.canvas", $code);
         return $value;
     }
@@ -163,7 +167,7 @@ final class Logic
             $owner->logic ??= (object) ['rules' => []];
             $owner->logic->sound = $body->sound;
         }
-        if (isset($owner->logic)) self::check($owner->logic, $sceneId === null ? 'experience' : 'scene');
+        if (isset($owner->logic)) self::check($owner->logic, $sceneId === null ? 'experience' : 'scene', placed: static fn() => self::placedSoundModulesOf($experienceId, $sceneId));
         if ($body->sound !== null) SoundAuthoring::check($experienceId, $sceneId, $body->sound);
         return $revision !== self::soundState($owner)['revision'];
     }
@@ -197,7 +201,54 @@ final class Logic
         }
     }
 
-    private static function sound(mixed $value, string $path, string $code): void
+    /**
+     * Each placed node's sound module by address, as shared/guards/game-config.ts collectSoundNodes reads it (#444/#445):
+     * a node's first sound component, its children at `<target>/<i.j>`
+     * @param iterable<array{0: string, 1: mixed}> $targets [target id, its entity]
+     * @return array<string, string>
+     */
+    public static function placedSoundModules(iterable $targets): array
+    {
+        $modules = [];
+        $walk = static function (mixed $node, string $address) use (&$walk, &$modules): void {
+            if (!$node instanceof stdClass) return;
+            foreach (is_array($node->components ?? null) ? $node->components : [] as $part) {
+                if ($part instanceof stdClass && ($part->type ?? null) === 'sound') {
+                    if (is_string($part->module ?? null)) $modules[$address] = $part->module;
+                    break;
+                }
+            }
+            $prefix = str_contains($address, '/') ? "$address." : "$address/";
+            foreach (is_array($node->children ?? null) ? $node->children : [] as $i => $child) $walk($child, $prefix . $i);
+        };
+        foreach ($targets as [$target, $entity]) $walk($entity, $target);
+        return $modules;
+    }
+
+    /** The stored draft's placed sound modules (`placedSoundModules`): the scene's targets, or every target for the experience */
+    public static function placedSoundModulesOf(string $experienceId, ?string $sceneId): array
+    {
+        $entities = [];
+        foreach (Db::run('SELECT ref, data_json FROM entities WHERE experience_id = :experience', ['experience' => $experienceId])->fetchAll() as $row) {
+            $entities[$row['ref']] = $row['data_json'];
+        }
+        $params = ['experience' => $experienceId];
+        $where = '';
+        if ($sceneId !== null) {
+            $where = ' AND e.scene_id = :scene';
+            $params['scene'] = $sceneId;
+        }
+        $targets = [];
+        foreach (Db::run('SELECT t.data_json FROM targets t JOIN entries e ON e.experience_id = t.experience_id AND e.id = t.entry_id WHERE t.experience_id = :experience' . $where, $params)->fetchAll() as $row) {
+            $target = Editor::decode($row['data_json']);
+            $entity = $target->entity ?? null;
+            if (isset($entity->ref)) $entity = Editor::decode($entities[$entity->ref] ?? null);
+            if (is_string($target->id ?? null)) $targets[] = [$target->id, $entity];
+        }
+        return self::placedSoundModules($targets);
+    }
+
+    private static function sound(mixed $value, string $path, string $code, array|Closure $placed = []): void
     {
         $fail = static fn(string $message) => throw new ApiError(400, $code, $message);
         $text = static fn(mixed $value): bool => is_string($value) && $value !== '';
@@ -404,16 +455,25 @@ final class Logic
             }
             if (property_exists($link, 'phase')) {
                 if (!$assign || !$number($link->phase) || $link->phase < 0 || $link->phase > 1) $fail("$at.phase: expected an Assign route's phase from 0 to 1.");
-                $module = isset($source) && $source ? ($graph->modules->{$source->at} ?? null) : null;
-                if ($link->phase != 0 && $module instanceof stdClass && !($module->module === 'lfo' && !property_exists($module, 'providerRef')
-                    && $source->item === 'out' && ($module->values->wave ?? null) !== 'random')) {
-                    $fail("$at.phase: only a sine, square or saw LFO has a phase to shift.");
+                // As assignPhaseSupported: the graph's own module, else a placed node's sound module (`$placed`), else
+                // unknown – refused; checked when both ends resolve, as soundProblems does
+                if ($link->phase != 0 && isset($source, $leaf)) {
+                    $module = $graph->modules->{$source->at} ?? null;
+                    if (!$module instanceof stdClass) {
+                        if ($placed instanceof Closure) $placed = $placed();
+                        $name = $source->at === 'master' ? 'master' : ($source->at === 'page' ? 'bus' : ($placed[$source->at] ?? null));
+                        $module = $name === null ? null : (object) ['module' => $name];
+                    }
+                    if (!$module instanceof stdClass || !(($module->module ?? null) === 'lfo' && !property_exists($module, 'providerRef')
+                        && $source->item === 'out' && ($module->values->wave ?? null) !== 'random')) {
+                        $fail("$at.phase: only a sine, square or saw LFO has a phase to shift.");
+                    }
                 }
             }
             if (property_exists($link, 'offset') && (!$assign || !$number($link->offset) || abs($link->offset) > 1)) {
                 $fail("$at.offset: expected an Assign route's offset from -1 to 1.");
             }
-            unset($source);
+            unset($source, $leaf);
         }
     }
 

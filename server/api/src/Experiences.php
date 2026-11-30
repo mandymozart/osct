@@ -1011,7 +1011,7 @@ final class Experiences
             Http::json(200, $state);
         }
         if (!property_exists($body, 'logic')) throw new ApiError(400, 'invalid-logic', 'Send { logic: { rules: [{ on, when?, do }], canvas? } } or { logic: null }.');
-        $logic = $body->logic === null ? null : Logic::check($body->logic, 'experience');
+        $logic = $body->logic === null ? null : Logic::check($body->logic, 'experience', placed: static fn() => Logic::placedSoundModulesOf($experienceId, null));
         // As putPasses: the experience's JSON read, changed and written back in one transaction, the row locked
         Db::transaction(static function () use ($experienceId, $logic, $user) {
             $row = self::experience($experienceId, true);
@@ -1859,6 +1859,19 @@ final class Experiences
         if (!Editor::isReadableSchema($version->schema)) $fail("The configuration is of content schema {$version->schema} – the editor reads " . Editor::OLDEST_READABLE_SCHEMA_MAJOR . '.x to ' . Editor::CONTENT_SCHEMA_MAJOR . '.x (a 5.x source: osct plugins listen --dir <folder>, then build it again; a 4.x one: npm run convert:5 first).');
         $experience = $c->experience ?? null;
         if (!$experience instanceof stdClass || !is_string($experience->id ?? null) || !is_string($experience->title ?? null)) $fail('experience needs id and title.');
+        // The configuration's placed sound modules (#444/#445: an Assign route's phase source), by scene or all of them
+        $placedIn = static function (?string $scene) use ($c): array {
+            $entities = ($c->entities ?? null) instanceof stdClass ? $c->entities : new stdClass();
+            $targets = [];
+            foreach (is_array($c->entries ?? null) ? $c->entries : [] as $entry) {
+                $target = $entry->target ?? null;
+                if (!$target instanceof stdClass || !is_string($target->id ?? null) || ($scene !== null && ($entry->scene ?? null) !== $scene)) continue;
+                $entity = $target->entity ?? null;
+                if (is_string($entity->ref ?? null)) $entity = $entities->{$entity->ref} ?? null;
+                $targets[] = [$target->id, $entity];
+            }
+            return Logic::placedSoundModules($targets);
+        };
         foreach (['author', 'publisher', 'sourceOfTruth'] as $key) {
             if (property_exists($experience, $key)) $fail("experience.$key is not a field of schema 4 – the printed book's author and publisher are in experience.book, sourceOfTruth is gone.");
         }
@@ -1874,7 +1887,7 @@ final class Experiences
         if (property_exists($experience, 'landing') && ($problem = Landing::shapeProblem($experience->landing)) !== null) $fail($problem);
         if (property_exists($experience, 'logic')) {
             try {
-                Logic::check($experience->logic, 'experience', 'experience.logic', 'invalid-configuration');
+                Logic::check($experience->logic, 'experience', 'experience.logic', 'invalid-configuration', static fn() => $placedIn(null));
             } catch (ApiError $error) {
                 $fail($error->getMessage());
             }
@@ -1932,7 +1945,7 @@ final class Experiences
             if (property_exists($s, 'group') && !in_array($s->group, $groupIds, true)) $fail("scenes[$i].group names no group of the configuration.");
             try {
                 $s->surfaces = Scenes::checkSurfaces($s->surfaces ?? null, 'invalid-configuration');
-                if (property_exists($s, 'logic')) Logic::check($s->logic, 'scene', 'logic', 'invalid-configuration');
+                if (property_exists($s, 'logic')) Logic::check($s->logic, 'scene', 'logic', 'invalid-configuration', static fn() => $placedIn($id));
             } catch (ApiError $error) {
                 $fail("scenes[$i]." . $error->getMessage());
             }

@@ -287,7 +287,7 @@ final class Scenes
             if (property_exists($body, 'logic')) {
                 if ($body->logic === null) unset($scene->logic);
                 else {
-                    $scene->logic = Logic::check($body->logic, 'scene', 'logic', 'invalid-scene');
+                    $scene->logic = Logic::check($body->logic, 'scene', 'logic', 'invalid-scene', static fn() => Logic::placedSoundModulesOf($experienceId, $sceneId));
                     Logic::checkDraftPresets($experienceId, $scene->logic);
                 }
                 $touched = true;

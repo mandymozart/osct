@@ -1287,6 +1287,35 @@ try {
     check($status === 400, 'a sampler loop that is no true / false is refused (#438)');
     [$status] = call($api, 'PUT', "$soundPath/scenes/$soundScene", ['logic' => $graph('sceneSample')], $editor);
     check($status === 200, 'the scene graph back');
+    // An Assign route's phase (#444/#445) as shared/types/sound.ts assignPhaseSupported takes it: from the graph's own
+    // LFO or a placed node whose first sound component is an LFO; a placed sampler or an unknown source is refused
+    $phaseRoute = static fn(string $from): array => ['rules' => [], 'sound' => ['modules' => ['amp' => ['module' => 'vca']],
+        'links' => [['from' => ['at' => $from, 'item' => 'out'], 'to' => ['at' => 'amp', 'item' => 'gain'], 'assign' => 'r1', 'phase' => 0.25]]]];
+    $phaseBook = [
+        'version' => $soundBook['version'], 'experience' => ['id' => 'phase-proof', 'title' => 'Phase proof'],
+        'initialScene' => 's1', 'scenes' => [[...$configuration['scenes'][0], 'logic' => $phaseRoute('wob')]],
+        'entries' => [['id' => 'wob', 'category' => 'text', 'title' => 'Wob', 'scene' => 's1', 'body' => '', 'tags' => [],
+            'target' => ['id' => 'wob', 'imageSrc' => '/screen.png', 'entity' => ['ref' => 'wobbly']]]],
+        'entities' => ['wobbly' => ['type' => 'group', 'assets' => [], 'components' => [['type' => 'sound', 'module' => 'lfo'], ['type' => 'sound', 'module' => 'sampler']],
+            'children' => [['type' => 'group', 'assets' => [], 'components' => [['type' => 'sound', 'module' => 'sampler']]]]]],
+    ];
+    [$status] = importing($api, 'phase-proof', $editor, json_encode(['create' => true, 'configuration' => $phaseBook], $flags));
+    check($status === 200 || $status === 201, 'an import whose phase route comes from a placed LFO (its first sound component) is accepted');
+    [$status] = call($api, 'PUT', '/editor/experiences/phase-proof/scenes/s1', ['logic' => $phaseRoute('wob')], $editor);
+    check($status === 200, 'a scene PUT: a phase route from a placed LFO is saved');
+    foreach (['wob/0' => 'a placed sampler (a child node)', 'ghost' => 'an unknown source'] as $from => $case) {
+        [$status, $refused] = call($api, 'PUT', '/editor/experiences/phase-proof/scenes/s1', ['logic' => $phaseRoute($from)], $editor);
+        check($status === 400 && str_contains($refused['error']['message'] ?? '', 'phase to shift'), "a scene PUT: a phase route from $case → 400");
+        [$status, $refused] = call($api, 'PUT', '/editor/experiences/phase-proof/logic', ['logic' => $phaseRoute($from)], $editor);
+        check($status === 400 && str_contains($refused['error']['message'] ?? '', 'phase to shift'), "the experience's logic: a phase route from $case → 400");
+    }
+    [$status] = call($api, 'PUT', '/editor/experiences/phase-proof/logic', ['logic' => $phaseRoute('wob')], $editor);
+    check($status === 200, "the experience's logic: a phase route from a placed LFO of any scene is saved");
+    $phaseBook['scenes'][0]['logic'] = $phaseRoute('wob/0');
+    [$status, $refused] = importing($api, 'phase-proof', $editor, json_encode(['configuration' => $phaseBook], $flags));
+    check($status === 400 && str_contains($refused['error']['message'] ?? '', 'phase to shift'), 'an import whose phase route comes from a placed sampler → 400');
+    [$status] = deleting($api, '/editor/experiences/phase-proof', $editor);
+    check($status === 200, 'the phase book goes');
     $soundSpec = (object) ['description' => 'Sample', 'src' => 'audio', 'interface' => (object) [
         'trigger' => ['signal' => 'event'], 'out' => ['signal' => 'audio', 'direction' => 'out']]];
     $factory = '({ context, sample, src }) => { const output = context.createGain(); return { output, async fire() { if (!src) return; const buffer = await sample(src); const player = context.createBufferSource(); player.buffer = buffer; player.connect(output); player.start(); }, dispose() { output.disconnect(); } }; }';
