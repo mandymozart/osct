@@ -1,5 +1,13 @@
 # Handoff – where the OSCT orchestrator left off
 
+## #305 Performance epic: planned and allocated · 2026-11-30
+
+Orchestrator session "#305 Epic: Performance – Orchestrator" (Opus; models.json says Sonnet, so start the next one on Sonnet). The plan, allocation and calibration are [on #305](https://github.com/mandymozart/osct/issues/305#issuecomment-7272447908). Tickets #300, #15, #40, #302, #303, #301, #304 and #298 are now native sub-issues of #305. Labels `complexity:S/M/L` were created and set. #305 is in the In progress lane. No worker has been dispatched yet.
+- **Calibration source**: the agents tracker, `GET <APP_URL>/observations.php` (bearer `API_TOKEN` from `C:\Development\agents\.env`), joined with `GET /api/usage?project=…` through `workflow_trace.attribution` (runs → meter_keys → measurements → `meter_ref.id`). Scripts: `C:\Development\tools\osct\orch-calib.py` and `orch-tokens.py` (copied from this session's scratchpad). Findings: wall time median 1.8× the estimate (flat 12-min defaults 3.5×, 20–30 min estimates held); token forecasts median 6.9× too low; ≈4.5 M input per reviewed unit; OSCT plan reviews need one fix round in 12 of 14 cases. Estimates come from these medians, never flat defaults. Record `timing-estimate` and `input-forecast` per stage before dispatch, so that OSCT collects its own pairs.
+- **Queue**: 1 baseline (#300/#40 measure; the S22 part needs the phone) → 2 #15 check, superseded or not (Haiku, read-only, may run beside 1) → 3 #300 loading policy (L) → 5 #302 KTX2 (L, schema MINOR) → 6 #303 AVIF (needs AVIF target tests on S22 and iPhone) → 7 #301 sound codec (builds on #437 MP3 levels and #477) → 8 #304 release step (the staging run needs Tilman's yes; production is his). Stage 4, #40 frame rate, goes wherever a phone session fits. ≈31 h calibrated wall time sequential, ≈97 M input forecast.
+- **Waiting for Tilman**: go for stage 1; phone sessions (S22, iPhone) for the baseline, #40 and the AVIF target test.
+- Usage reported (#305, billing_mode=subscription, get_usage 2026-11-30T08:04Z: plan limits apply, weekly 41 %, extra usage off).
+
 ## #373 closed · 2026-11-30
 
 Epic #373 and #387 closed (Tilman did the devices and the FLAC test; osct republished as `e9454f955815`, demo still on its readable 6.0 build – republish when convenient). The epic and its 40 children sit in **Review on staging** on the board until the production deploy to main (Tilman's). Open around it: proposal #473 (after Tokyo). Backup `server/db-dumps/staging-20261130-023620-pre-6.29.0.sql` still on disk – delete only on Tilman's word. **Next epic: #305 Performance**, which Tilman starts in his own session (start from the three.js early plugin load noted under #477).
