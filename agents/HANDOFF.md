@@ -1,5 +1,10 @@
 # Handoff – where the OSCT orchestrator left off
 
+## #373 closed · 2026-11-30
+
+Epic #373 and #387 closed (Tilman did the devices and the FLAC test; osct republished as `e9454f955815`, demo still on its readable 6.0 build – republish when convenient). The epic and its 40 children sit in **Review on staging** on the board until the production deploy to main (Tilman's). Open around it: proposal #473 (after Tokyo). Backup `server/db-dumps/staging-20261130-023620-pre-6.29.0.sql` still on disk – delete only on Tilman's word. **Next epic: #305 Performance**, which Tilman starts in his own session (start from the three.js early plugin load noted under #477).
+**Left to clean up** (the cleanup command was refused by the permission check – do it with Tilman's OK): the merged worktrees osct-373-rc, osct-develop-merge, osct-427-refit, osct-428-cues, osct-385-pulse, osct-433-sama-verify, osct-477-split, osct-478-spatial, osct-458-reconcile, osct-446-output, osct-474-map and their merged remote branches (feature/373-release-candidate, 427-harness-refit, 428-cold-cues, 385-module-pulse, 433-sama-verify, 472-trigger-targets, 477-sound-split, 478-spatial-insert, 458-spatial-reconcile, 446-output, 474-spatial-map).
+
 ## #373 follow-ups shipped · 2026-11-30
 
 develop **6.31.0** (`7a21930e`): 6.29.1 re-fitted the #427 harness (reproduces #427: 7.656 / 11.049 dB, 6.021 dB) – #424–#427 closed; 6.30.0 the module pulse on the stage (#385); 6.31.0 the experience's sound before the camera, default cues in the graph, cold-tap readiness (#428). Lap tickets #379–#386 closed with evidence. Each merge: branch CI green, staging deployed. **Epic #373 now waits only on #387**: republish both books (a person), the #437 FLAC test on staging, devices (S22, iPhone – incl. #428's iOS first gesture and the #424–#427 listening), then delete the backup `server/db-dumps/staging-20261130-023620-pre-6.29.0.sql`.
