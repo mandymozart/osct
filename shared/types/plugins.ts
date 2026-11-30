@@ -29,7 +29,7 @@ import { isBuiltInPassType, type PassSpec } from "./passes";
 import { materialSpecProblems, textureSpecProblems, type MaterialSpec, type TextureSpec } from "./materials";
 import { isObject } from "../guards/primitives";
 
-export const PLUGIN_API_VERSION = "4.6";
+export const PLUGIN_API_VERSION = "4.7";
 
 /** One version of the plugin API: what it brought, in the words of its documentation (`code` in backticks) */
 export interface PluginApiVersion {
@@ -48,6 +48,7 @@ export interface PluginApiVersion {
  * `describe_content_model` and the `@since` tags of the members are checked against it
  */
 export const PLUGIN_API_HISTORY: readonly PluginApiVersion[] = [
+  { version: "4.7", issue: 478, summary: "A sound module spec may declare `spatial: true` (an audio inlet `in`): placed on a scene node, its factory's options carry `spatial` – the engine's measured spatial renderer (`createRenderer(tap)`, `setWidthMetres`) and `readPoses()`, the node's and the listener's world poses – and its runtime may offer `connectSpatialTap(tap)`, which takes the channel-preserving tap of a sampler wired straight into `in` instead of the sampler's output. The factory bundle's Spatial insert is built on it." },
   { version: "4.6", issue: 458, summary: "A sound factory's runtime may offer `onSpatialTap(ready)`: a sampler calls `ready({ output, channelCount })` once its sample is decoded and before a queued trigger plays, handing the host the channel-preserving voice sum for a placed Spatial Source. A factory's options carry `sampleSource()` – the delivery URL of a levelled sample, chosen by the reader's quality policy (#437). A sound link's types carry an Assign route's `assign` (its route ID), `phase` and `offset` (#444)." },
   { version: "4.5", issue: 402, summary: "`api.registerSoundModule(type, spec, factory)`: a sound module of the plugin's own – its ports and Inspector fields in the spec, its Web Audio nodes in the factory (released in `dispose()`); a parameter `src: \"audio\"` picks an audio file of the Library. Came with the sound work folded into content schema 7.0." },
   { version: "4.4", issue: 386, summary: "A numeric parameter's optional `ui` (`knob`, `slider` or `scrub`) chooses its Inspector control; a control wire can feed a numeric parameter of a plugin node, component, material or pass through its value hook." },

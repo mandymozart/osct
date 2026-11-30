@@ -10,6 +10,7 @@
   import { pluginSoundFactories } from "@engine/audio/sound";
   import { assignPhaseSupported, newBusId, SOUND_MODULES, pluginSoundSpecs, soundModuleSpec, FACE_CONTROLS, type FaceItem, type SoundLink, type SoundData, type SoundModuleData, type SoundProviderRef } from "@shared/types/sound";
   import { nodeAt, withNode } from "#lib/values.js";
+  import { placeSpatial } from "#lib/logic/spatial-insert.js";
   import { onMount, tick, untrack, type Component } from "svelte";
   import { page } from "$app/state";
   import { replaceState } from "$app/navigation";
@@ -384,14 +385,7 @@
   });
 
   // ── Boxes ──
-  /** A sampler's card stands for its Spatial Source too (#474: the Mix map's dot selects the source, Logic shows its card) */
-  const spatialSourceSelected = (pick: LogicPick | null): boolean => {
-    if (pick?.kind !== "node" || selection.target !== pick.target || selection.onTarget || selection.node.length !== pick.path.length + 1
-      || !pick.path.every((p, i) => selection.node[i] === p) || sceneOfContext(view.context) !== sceneId) return false;
-    const root = stage?.treeOf(pick.target);
-    return !!(root && nodeAt(root, selection.node)?.spatialAudio);
-  };
-  const selectedBox = (box: FlowBox): boolean => !!box.node && (pickSelected(box.node.pick, selection.snapshot(), sceneId, view) || spatialSourceSelected(box.node.pick) ||
+  const selectedBox = (box: FlowBox): boolean => !!box.node && (pickSelected(box.node.pick, selection.snapshot(), sceneId, view) ||
     // a sound card selected here, in the Mix or the Inspector (#435: a strip is its card)
     !box.node.pick && !!box.node.soundAddress && !!selection.sound && selection.sound.scene === soundScene() && selection.sound.at === box.node.soundAddress);
   const pickBox = (box: FlowBox) => {
@@ -890,6 +884,17 @@
     const node = root && nodeAt(root, path);
     // A follower placed from the Library starts on its play-state mode (#442)
     const placement: SoundModuleData = type === "follower" ? { ...module, values: { mode: "play-state" } } : module;
+    // A Spatial insert (#478) is attached to the selected scene node, whatever it is – it follows that node's pose
+    if (soundModuleSpec(type)?.spatial) {
+      if (!doc || !root || !target || !stage || selection.onTarget || inside) {
+        return say("Select the scene node Spatial follows – in the Tree or on the stage – then place it.", true);
+      }
+      const placed = placeSpatial(root, target, path, placement, sound);
+      if (typeof placed === "string") return say(placed, true);
+      void stage.override(target, placed.tree);
+      logicEdit.setSound(doc, placed.sound);
+      return;
+    }
     const onNode = !graphOnly && !pin && !inside && !selection.onTarget && node && ((node.type === "model" && type !== "video") || (node.type === "video" && type === "video"));
     if (onNode && root && target && stage) {
       if (node.components?.some(component => component.type === "sound")) return say("This node already runs a sound module.", true);

@@ -147,7 +147,7 @@
           onchange={view => setMap(view === "map")} /></span>
       {:else}
         <span class="switch-row" data-help-name="Map"
-          data-help="Shows the spatial map beside the strips: the open scene's spatial sources seen from above, the listener (the stage's camera) in the middle. Read-only – a dot selects its Spatial Source."><span class="small muted">Map</span><Toggle
+          data-help="Shows the spatial map beside the strips: the open scene's spatial sources seen from above, the listener (the stage's camera) in the middle. Read-only – a dot selects its Spatial insert."><span class="small muted">Map</span><Toggle
           on={showMap} label="Map" onchange={setMap} /></span>
       {/if}
     {/if}

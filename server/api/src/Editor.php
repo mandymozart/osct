@@ -147,20 +147,9 @@ final class Editor
         }
         if (property_exists($value, 'id') && !is_string($value->id)) throw new ApiError(400, 'invalid-entity', "$path.id must be a string.");
         if (property_exists($value, 'name') && !is_string($value->name)) throw new ApiError(400, 'invalid-entity', "$path.name must be a string.");
+        // #458's Spatial Source is the Spatial insert since #478 (a sound module on the node; Migration7 rewrote drafts)
         if (property_exists($value, 'spatialAudio')) {
-            $spatial = $value->spatialAudio;
-            if ($type !== 'group' || !$spatial instanceof stdClass) {
-                throw new ApiError(400, 'invalid-entity', "$path.spatialAudio must be an object on a group.");
-            }
-            if (property_exists($spatial, 'widthMetres') &&
-                ((!is_float($spatial->widthMetres) && !is_int($spatial->widthMetres)) || !is_finite($spatial->widthMetres) || $spatial->widthMetres < 0)) {
-                throw new ApiError(400, 'invalid-entity', "$path.spatialAudio.widthMetres must be a non-negative distance in metres.");
-            }
-            foreach (array_keys(get_object_vars($spatial)) as $key) {
-                if ($key !== 'widthMetres') {
-                    throw new ApiError(400, 'invalid-entity', "$path.spatialAudio.$key is not a setting: the output mode is the experience's (#446).");
-                }
-            }
+            throw new ApiError(400, 'invalid-entity', "$path.spatialAudio: a Spatial Source is a Spatial insert now – a sound module placed on the node (#478).");
         }
         if (property_exists($value, 'text') && !is_string($value->text)) throw new ApiError(400, 'invalid-entity', "$path.text must be a string.");
         if (property_exists($value, 'color') && !(is_string($value->color) && preg_match('/^#[0-9a-f]{6}$/i', $value->color))) {

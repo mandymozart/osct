@@ -18,6 +18,10 @@
   <h1>Plugin API changes</h1>
   <p class="lead">What each version of the plugin API brought, the newest first. A MINOR only adds; a MAJOR may change what a plugin wrote, and says so here. Deprecated parts keep working until a MAJOR takes them out. Every member links to the <a href="/docs/api/plugins/reference/">reference</a>.</p>
   <nav id="toc" aria-label="On this page"></nav>
+  <h2 id="v4-7">4.7</h2>
+  <p class="muted">#478</p>
+  <p>A sound module spec may declare <code>spatial: true</code> (an audio inlet <code>in</code>): placed on a scene node, its factory's options carry <code>spatial</code> – the engine's measured spatial renderer (<code>createRenderer(tap)</code>, <code>setWidthMetres</code>) and <code>readPoses()</code>, the node's and the listener's world poses – and its runtime may offer <code>connectSpatialTap(tap)</code>, which takes the channel-preserving tap of a sampler wired straight into <code>in</code> instead of the sampler's output. The factory bundle's Spatial insert is built on it.</p>
+
   <h2 id="v4-6">4.6</h2>
   <p class="muted">#458</p>
   <p>A sound factory's runtime may offer <code>onSpatialTap(ready)</code>: a sampler calls <code>ready({ output, channelCount })</code> once its sample is decoded and before a queued trigger plays, handing the host the channel-preserving voice sum for a placed Spatial Source. A factory's options carry <code>sampleSource()</code> – the delivery URL of a levelled sample, chosen by the reader's quality policy (#437). A sound link's types carry an Assign route's <code>assign</code> (its route ID), <code>phase</code> and <code>offset</code> (#444).</p>

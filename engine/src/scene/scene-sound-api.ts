@@ -22,8 +22,8 @@ export function sameData(a: unknown, b: unknown): boolean {
 /** A placed sound edit leaves the playing 3D entity, its video and its tracking lifecycle alone. */
 export function sameVisualEntity(a: EntityData, b: EntityData): boolean {
   if (a === b) return true;
-  const { components: ac, children: ak, spatialAudio: as, ...av } = a;
-  const { components: bc, children: bk, spatialAudio: bs, ...bv } = b;
+  const { components: ac, children: ak, ...av } = a;
+  const { components: bc, children: bk, ...bv } = b;
   if (a.type === "model" && !sameData(soundDriveClips(a), soundDriveClips(b))) return false;
   return sameData(av, bv) && sameData(ac?.filter(part => part.type !== "sound") ?? [], bc?.filter(part => part.type !== "sound") ?? []) &&
     (ak?.length ?? 0) === (bk?.length ?? 0) && (ak ?? []).every((child, i) => sameVisualEntity(child, bk![i]));

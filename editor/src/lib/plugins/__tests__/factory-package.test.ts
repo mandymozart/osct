@@ -43,7 +43,9 @@ describe("inactive OSCT factory package", () => {
     expect(bundle.plugins.slice(0, 3).map(({ id, category, type }) => [id, category, type])).toEqual([
       ["lfo", "logic", "lfo"], ["sampler", "audio", "sampler"], ["voice-sidechain", "audio", "voiceSidechain"],
     ]);
-    expect(Object.fromEntries(bundle.plugins.slice(3).map(({ id, type }) => [id, type]))).toEqual(samaPluginTypes);
+    expect(Object.fromEntries(bundle.plugins.slice(3, -1).map(({ id, type }) => [id, type]))).toEqual(samaPluginTypes);
+    // #478: the Spatial insert after the sama set – it drives the engine's renderer (spec `spatial`), credited like the rest
+    expect(bundle.plugins.at(-1)).toMatchObject({ id: "spatial", type: "spatial", category: "audio", spec: { spatial: true } });
     expect(bundle.instruments?.map(item => item.id)).toEqual(["sama-instrument"]);
     expect(bundle.presets.map(item => item.id)).toEqual(samaPresets);
     expect(bundle.presets.every(item => item.target?.item === "sama-instrument")).toBe(true);

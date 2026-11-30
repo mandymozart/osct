@@ -1,27 +1,65 @@
-# Spatial Audio in the Library
+# Spatial Audio: the Spatial insert
 
-Select a placed sampler in the Tree. In **Library → Nodes → Spatial Audio**, choose **Place** to add a Spatial
-Source inside the sampler. Select that child in the Tree to edit **Position**, **Rotation** and **Width** in metres in
-the Inspector. The renderer uses the child's position and local X axis and the active camera
-in both the editor stage and the reader. Width spreads the original left and right channels along that axis.
-A mono cue uses one emitter at the centre. Speakers use equal-power panning. Headphones use HRTF. The output
-mode is **not** a source's setting: one listener, one output device, so it is the experience's one mode (the
-Inspector shows it read-only; #446's Output face edits it). It can change while a cue plays, with a 50 ms
-crossfade once HRTF is ready, for every spatial source at once. Content schema 7.0 (folded in from #458's
-unreleased 6.11, whose per-source `mode` was dropped).
+**Spatial** (#478) is an item of the factory bundle (`osct/spatial`, factory 1.4.0, credited Mandy Mozart, a
+protected original like the rest of the bundle): an insert in the signal chain – any audio in, placed in the room at
+the scene node it is attached to, out. Tilman, 2026-11-30: *"the idea was to have it be chained in the signal flow,
+so what ever audio i send in will be able to be spatialised"* – *"the spatial node is a factory bundle"*.
 
-In the Mix, a bus a Spatial Source reaches first shows the 3D marker on its strip and on the source's card, and
-its balance is locked (a spatial image is placed by the room, not by the balance). The stage inspection
-`soundSpatialPoses()` reads each source's pose relative to the listener and `soundSpatialDistanceModel()` the
-renderer's distance constants (for #474's map); the editor's `spatialSourceBuses` maps each source to its buses.
+```
+any audio → [Spatial] → bus / Master        position = the scene node it is attached to, listener = the camera
+```
 
-A sampler with a pre-pan tap keeps its own cue, transport, envelope and control inputs. Its spatial return
-feeds the sampler's existing audio wires. In spatial playback the source's pose controls panning. The sampler's
-Pan setting still applies in ordinary playback. A sampler with no tap uses its normal output. Moving the source
-out of the sampler or removing it restores ordinary playback. If a tree contains several Spatial Sources directly
-inside one sampler, the first in tree order supplies the pose.
+**Attaching it.** Select the node it should follow – in the Tree or on the stage: a model, a group, any node – and
+choose **Library → Nodes → Spatial Audio → Place** (or *Spatial* in the Logic canvas's add menu). The Logic panel must
+be open (it places it).
+
+- A node **without** a sound module: Spatial becomes the node's sound component. Wire any source into its `in` in
+  Logic – a Logic sampler, an oscillator, a Sama voice, a bus – and its `out` to a bus or Master. The node needs no
+  sound component of its own beforehand.
+- A node that **already runs** a sound module (a sampler placed on a model): a child group *Spatial* carries it and
+  the module's audio `out` is wired through it (out → Spatial `in`, Spatial `out` → where `out` went) – the shape
+  #458's Spatial Source had.
+- Nothing selected, or the target itself: refused with a hint.
+
+Move or rotate the node to place the sound; its local X axis is the Width's axis. **Width** (metres, 0 … 10, default
+0.2) is the module's control – the Inspector's knob, or a wire. The node's world pose is the source and the active
+camera the listener, in the editor stage and in the reader. Off a scene node (a module of the scene's or the
+experience's graph) Spatial has no place and passes its input on as it is.
+
+**What it renders.** The engine's measured Claw renderer (#424–#427): equal-power panning for speakers, HRTF for
+headphones, the inverse distance law from 25 cm (rolloff 1, 6.02 dB per doubling). The output mode is **not** a
+source's setting: one listener, one output device – the experience's one mode (#446's Output face; a 50 ms
+crossfade once HRTF is ready, for every spatial source at once). The bundle module brings no renderer of its own: it
+drives the engine's through plugin API 4.7 (a spec's `spatial: true`; the factory's `spatial` host –
+`createRenderer(tap)`, `setWidthMetres`, `readPoses()`; the runtime's `connectSpatialTap(tap)`).
+
+**What goes in.**
+
+- **A sampler wired straight into `in`** hands over its channel-preserving tap (#424: after the voices are summed,
+  before its own pan): a mono sample stays one point source, a stereo one keeps L and R, Width apart along the
+  node's X axis. The sampler's Pan does not apply to that wire (the room places it). One tap per sampler, shared by
+  every Spatial it feeds directly.
+- **Anything else** (an oscillator, a Sama voice, an effect, a bus) is taken as it is and summed to **one point
+  source** at the node – a bus through Spatial is one point, not its stereo image. Put the Spatial before the bus
+  (one per source) to place sources apart.
+
+**The Mix and the map** follow the signal through an insert: a bus a Spatial reaches first shows the 3D marker on its
+strip and its balance is locked; the map (#474) shows each Spatial at its node's pose relative to the camera
+(`soundSpatialPoses()`, `spatialSourceBuses`), and a source wired into a Spatial is not listed as direct.
+
+**Reader.** The bundle item is carried into an edition only when the content uses it (#432's closure), and its
+renderer is part of the engine's `scene-sound` chunk, which the reader loads only for content with sound (#477): the
+reader's start is unchanged (481.5 kB raw, as #477 measured).
+
+**#458's Spatial Source** (a group with `spatialAudio` inside a sampler) is gone from the unreleased 7.0: the API, the
+guard and the content build refuse it, and the server's `Migration7` rewrote every draft that had one into this insert
+(same renderer, same Width, the group's pose; the first Spatial Source per node counted, as before). The insert needs
+the factory bundle 1.4.0 installed in the experience (an explicit factory update).
 
 ## Isolated demo preview (#458)
+
+> Since #478 the preparation script below still writes #458's Spatial Source marker, which the API now refuses: run the
+> drafted configuration through `Migration7` (or re-place Spatial on the Claw) before importing it. Kept for the record.
 
 The frozen author-owned export has **demo → 5–6 The switch → screen → Claw** at `screen/2`. The local
 preparation script takes that export, the read-only local content store for its loopback media, and the locally

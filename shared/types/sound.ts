@@ -54,6 +54,12 @@ export interface SoundModuleSpec extends Pick<NodeTypeSpec, "src"> {
   displays?: Record<string, SampleWaveformDisplay>;
   fields?: Record<string, { kind: "audio" | "toggle" | "choice" | "vibrationPattern"; label: string; options?: string[] } | { kind: "number"; label: string; min: number; max: number; default: number }>;
   interface: Record<string, InterfaceItem>;
+  /**
+   * Optional (schema 7.0, #478): the module renders its audio inlet `in` spatially at the scene node it is placed on – the
+   * host hands its factory `spatial` (the engine's renderer and the node's pose) and a sampler wired straight into `in`
+   * gives it its channel-preserving tap. The Mix and the map treat its address as a spatial source. Needs an audio `in`.
+   */
+  spatial?: true;
 }
 export interface SoundPore {
   item: string;
@@ -319,6 +325,8 @@ export function soundSpecProblems(type: string, spec: unknown): string[] {
     }
   }
   if (spec.src !== undefined && spec.src !== "audio") return ["A sound module source must take audio"];
+  if (spec.spatial !== undefined && (spec.spatial !== true || !isObject(spec.interface.in) || spec.interface.in.signal !== "audio" ||
+    spec.interface.in.direction === "out")) return ["A spatial sound module needs an audio inlet \"in\""];
   if (spec.fields !== undefined && (!isObject(spec.fields) || Object.entries(spec.fields).some(([key, field]) =>
     !isObject(field) || typeof field.label !== "string" || !["audio","toggle","choice","number","vibrationPattern"].includes(String(field.kind)) ||
     (field.kind === "number" && (!finite(field.min) || !finite(field.max) || !finite(field.default) || field.min >= field.max || field.default < field.min || field.default > field.max)) ||

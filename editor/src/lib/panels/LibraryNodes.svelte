@@ -15,7 +15,7 @@
   } = $props();
 
   const matches = (text: string) => text.toLowerCase().includes(search.trim().toLowerCase());
-  const showSpatial = $derived(!!placeSpatialSource && matches("Spatial Audio Spatial Source sampler"));
+  const showSpatial = $derived(!!placeSpatialSource && matches("Spatial Audio Spatial insert factory node room"));
   const entries = $derived(palette().filter(e => matches(`${e.label} ${e.kind} ${e.detail} ${e.owner}`)));
   const groups = $derived([
     { label: "Add on the Logic canvas", items: entries.filter(e => e.addable) },
@@ -31,13 +31,13 @@
     <ul aria-label="Spatial Audio">
       <li>
         <span class="text">
-          <span class="label">Spatial Source</span>
-          <span class="detail">Place inside a sampler to position its sound.</span>
+          <span class="label">Spatial</span>
+          <span class="detail">Factory insert (#478): any audio in – placed in the room at the selected node. Wire a source into its in in Logic.</span>
         </span>
         <button type="button" class="pill framed" disabled={!canPlaceSpatialSource} onclick={placeSpatialSource}>Place</button>
       </li>
     </ul>
-    {#if !canPlaceSpatialSource}<p class="muted small">Select a sampler without a Spatial Source.</p>{/if}
+    {#if !canPlaceSpatialSource}<p class="muted small">Select the scene node it follows (a model, a group – any node).</p>{/if}
   {/if}
   {#each groups as group (group.label)}
     <div class="group-head small">{group.label} <span class="muted">{group.items.length}</span></div>

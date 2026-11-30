@@ -16,7 +16,7 @@ if (sha256(historical) !== initialDigest) throw new Error("The historical factor
 const current = JSON.parse(await readFile(manifestPath, "utf8"));
 const starting = JSON.parse(historical);
 const manifest = {
-  id: "osct", version: "1.3.0", author: "Mandy Mozart",
+  id: "osct", version: "1.4.0", author: "Mandy Mozart",
   provenance: null, plugins: [], instruments: [], presets: [],
 };
 const vite = await createServer({
@@ -25,13 +25,14 @@ const vite = await createServer({
   server: { middlewareMode: true, hmr: false, ws: false, watch: null },
 });
 try {
-  const { factoryRegistrationOffset, inspectFactorySource, samaPluginTypes, samaPresets, samaProvenance, validateFactoryPackage }
+  const { factoryRegistrationOffset, inspectFactorySource, osctPluginTypes, samaPluginTypes, samaPresets, samaProvenance, validateFactoryPackage }
     = await vite.ssrLoadModule("/editor/tools/factory/validate.ts");
   manifest.provenance = { sama: { ...samaProvenance, author: manifest.author } };
   const metadata = starting.plugins.map(({ id, type, category, label }) => ({ id, type, category, label }));
   metadata.push(...Object.entries(samaPluginTypes).map(([id, type]) => ({
     id, type, category: id === "sama-lfo" ? "logic" : "audio", provenance: "sama",
   })));
+  metadata.push(...Object.entries(osctPluginTypes).map(([id, type]) => ({ id, type, category: "audio" })));
   for (const item of metadata) {
     const entry = `plugins/${item.id}/index.ts`;
     const source = await readFile(join(product, entry), "utf8");

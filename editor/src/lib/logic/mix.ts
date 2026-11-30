@@ -66,7 +66,7 @@ export function spatialSourceBuses(sound: SoundData, sources: Iterable<string>):
   for (const link of sound.links) {
     if ("event" in link.from) continue;
     const from = resolveSoundPort(link.from, sound.compounds), to = resolveSoundPort(link.to, sound.compounds);
-    if (!from || !to || signalAt(sound, to) !== "audio") continue;
+    if (!from || !to || audioWire(sound, from, to) !== true) continue;
     next.set(from.at, [...next.get(from.at) ?? [], to.at]);
   }
   const buses = new Map<string, Set<string>>();
@@ -84,6 +84,38 @@ export function spatialSourceBuses(sound: SoundData, sources: Iterable<string>):
     buses.set(source, reached);
   }
   return buses;
+}
+
+/**
+ * Whether a wire carries audio: its destination's spec says so, or – a module placed on a scene node is not in the graph's
+ * `modules` (a Spatial insert, #478) – its source's outlet does
+ */
+function audioWire(sound: SoundData, from: SoundPort, to: SoundPort): boolean {
+  return (signalAt(sound, to) ?? signalAt(sound, from)) === "audio";
+}
+
+/**
+ * Every module whose audio runs into a spatial source (#478: a Spatial insert takes any audio in) – the map does not list
+ * those as direct: their place in the room is the insert's
+ */
+export function spatialFeeds(sound: SoundData, sources: Iterable<string>): Set<string> {
+  const back = new Map<string, string[]>();
+  for (const link of sound.links) {
+    if ("event" in link.from) continue;
+    const from = resolveSoundPort(link.from, sound.compounds), to = resolveSoundPort(link.to, sound.compounds);
+    if (!from || !to || !audioWire(sound, from, to)) continue;
+    back.set(to.at, [...back.get(to.at) ?? [], from.at]);
+  }
+  const feeds = new Set<string>();
+  const queue = [...sources];
+  while (queue.length) {
+    for (const from of back.get(queue.shift()!) ?? []) {
+      if (feeds.has(from)) continue;
+      feeds.add(from);
+      queue.push(from);
+    }
+  }
+  return feeds;
 }
 
 /** The buses any spatial source reaches first (`spatialSourceBuses`, merged): the strips with the 3D marker */

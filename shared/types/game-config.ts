@@ -160,8 +160,9 @@ export type AssetType = (typeof ASSET_TYPES)[number];
  * into 7.0 before it was released (slice 3; slice 3's `strip` colour was dropped again in slice 4 – a strip takes its card's
  * colour). Planned as 6.19, but a 6.18 reader's guard refuses them as unknown settings (it has no
  * skip for a sound module's values), so a MAJOR (RULES #10): a 6.x app refuses 7.0 at startup. Nothing was renamed or
- * removed – the change only adds optional values; #458's Spatial Source, a group's `spatialAudio` with `widthMetres`
- * (reserved as 6.11), was folded in before release as well, and so was #446's Output: the `master` module's `ceiling`
+ * removed – the change only adds optional values; #458's Spatial Source (a group's `spatialAudio`, reserved as 6.11) was
+ * folded in and then replaced before release by #478's Spatial insert – a sound module spec's optional `spatial` (the
+ * factory bundle's Spatial, placed on a scene node; drafts are rewritten by `Migration7.php`) – and so was #446's Output: the `master` module's `ceiling`
  * control inlet (−24 … 0 dB, default −1 – the shared output limiter's ceiling) – #442's follower binding: a sound module may carry `videoPlacement` (`{ scene, target, nodeId }`, the video node a follower follows); and #441's effect providers: a sound module spec's field may be a `number` (`min`, `max`, `default` – an IR length, a room size) and a version's `files.json` entry may carry its `sha256` (a published impulse response); and #437's sample levels: a sound module with an audio source may carry `levels` (MP3 quality levels, `./media-levels.ts`, beside its fallback `src`); and #444/#445's Assign routes: a sound link may carry `assign` (its immutable route ID), `phase` (turns) and `offset` beside its signed `depth` (`./sound.ts` SoundLink); and #440's sources and controls: the built-in `osc` and `env` modules, a `vca`'s `cv` audio inlet and `amount`, an `lfo`'s `fade` and `retrigger` – so a 7.0 app reads 6.x content as it is (`OLDEST_READABLE_SCHEMA_MAJOR`
  * stays 6) and no content needs rewriting: the server's `Migration7.php` only marks its 6.x experiences 7.0, an import
  * of a 6.x configuration is stored as 7.0, and a published 6.x version stays readable by a 7.0 app.
@@ -175,7 +176,7 @@ export type AssetType = (typeof ASSET_TYPES)[number];
 export const CONTENT_SCHEMA_VERSION = "7.0";
 /**
  * The oldest content schema MAJOR this contract reads – 6: no 5.x content is read (6.0 renamed a spec's `uses.hears` to
- * `uses.listens`). 7.0 only added a bus's optional `mute`, `solo` and `pan`, a group's optional `spatialAudio` and Master's `ceiling`,
+ * `uses.listens`). 7.0 only added a bus's optional `mute`, `solo` and `pan`, a module spec's optional `spatial` and Master's `ceiling`,
  * so 6.x content is read unchanged.
  */
 export const OLDEST_READABLE_SCHEMA_MAJOR = 6;
@@ -345,8 +346,6 @@ export interface EntityData {
   assets: AssetData[];
   /** Placement: position / rotation / scale (see ./placement.ts); a plugin node type's parameters (schema 2.13, `./node-types.ts`) */
   params?: Record<string, unknown>;
-  /** A group placed directly inside a sampler supplies its spatial audio pose. */
-  spatialAudio?: SpatialAudioSourceData;
   filters?: FilterData[]; // video only, applied in order (see ./filters.ts)
   /**
    * Components applied to this node (schema 2.2 – `componentSpec`): the built-in `animation` on a model and `behaviour`
@@ -366,15 +365,6 @@ export interface EntityData {
   color?: string;
   /** `light` nodes (schema 2.6 – `LIGHT_PARAMS`): kind, colour, intensity, …; every value optional */
   light?: LightData;
-}
-
-/**
- * A Spatial Source (#458, folded into 7.0): the group's world pose places its parent sampler for the listener, with stereo
- * Width in metres. The output mode (speakers / headphones) is not per source: one listener, one output device – it is the
- * experience's one setting (#446's Output face).
- */
-export interface SpatialAudioSourceData {
-  widthMetres?: number;
 }
 
 /** Reference to a shared entity in `GameConfiguration.entities`. */

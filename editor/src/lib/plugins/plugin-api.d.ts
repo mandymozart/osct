@@ -13,6 +13,48 @@ export interface SpatialAudioTap {
 	/** Original decoded channel count. Two channels are in L/R order. */
 	readonly channelCount: number;
 }
+/** Right-handed scene world pose. Orientation maps local axes into world axes. */
+export interface SpatialAudioPose {
+	readonly positionMetres: readonly [
+		x: number,
+		y: number,
+		z: number
+	];
+	readonly orientation: readonly [
+		x: number,
+		y: number,
+		z: number,
+		w: number
+	];
+}
+export interface SpatialAudioPoses {
+	readonly source: SpatialAudioPose;
+	/** Three.js camera convention: local forward is -Z and local up is +Y. */
+	readonly listener: SpatialAudioPose;
+}
+export interface ISpatialAudioRenderer {
+	/** Return to the selected sampler's existing audio connections (for Claw, Duck then Page). */
+	readonly output: AudioNode;
+	/** Null while the source or listener pose is unavailable. */
+	updatePoses(poses: SpatialAudioPoses | null): void;
+	/** Release any connection from the sampler tap and any renderer-owned nodes. */
+	dispose(): void;
+}
+/**
+ * What the host hands a sound module whose spec declares `spatial` and that is placed on a scene node (#478): the engine's
+ * measured Claw renderer (#424–#427) and the poses it renders at – the module drives the renderer, it never brings one
+ * of its own. One host per placed module: its Width and the experience's one output mode (#446) reach every renderer
+ * it made. The node the module is placed on is the source; the active camera is the listener.
+ * @since 4.7
+ */
+export interface SpatialAudioHost {
+	/** A renderer for a mono or stereo tap: a sampler's channel-preserving tap (#424), or the module's own input as one source */
+	createRenderer(tap: SpatialAudioTap): ISpatialAudioRenderer;
+	/** The distance between a stereo tap's L and R emitters, metres (a mono tap is one point and ignores it) */
+	setWidthMetres(widthMetres: number): void;
+	/** The world poses of the node the module is placed on and of the listener now; null while the node's target is not found */
+	readPoses(): SpatialAudioPoses | null;
+}
 interface MediaLevelData {
 	level: number;
 	src: string;
@@ -533,8 +575,6 @@ interface EntityData {
 	assets: AssetData[];
 	/** Placement: position / rotation / scale (see ./placement.ts); a plugin node type's parameters (schema 2.13, `./node-types.ts`) */
 	params?: Record<string, unknown>;
-	/** A group placed directly inside a sampler supplies its spatial audio pose. */
-	spatialAudio?: SpatialAudioSourceData;
 	filters?: FilterData[];
 	/**
 	 * Components applied to this node (schema 2.2 – `componentSpec`): the built-in `animation` on a model and `behaviour`
@@ -554,9 +594,6 @@ interface EntityData {
 	color?: string;
 	/** `light` nodes (schema 2.6 – `LIGHT_PARAMS`): kind, colour, intensity, …; every value optional */
 	light?: LightData;
-}
-interface SpatialAudioSourceData {
-	widthMetres?: number;
 }
 interface EntityRefData {
 	ref: string;
@@ -711,6 +748,12 @@ export interface SoundModuleSpec extends Pick<NodeTypeSpec, "src"> {
 		default: number;
 	}>;
 	interface: Record<string, InterfaceItem>;
+	/**
+	 * Optional (schema 7.0, #478): the module renders its audio inlet `in` spatially at the scene node it is placed on – the
+	 * host hands its factory `spatial` (the engine's renderer and the node's pose) and a sampler wired straight into `in`
+	 * gives it its channel-preserving tap. The Mix and the map treat its address as a spatial source. Needs an audio `in`.
+	 */
+	spatial?: true;
 }
 interface VideoPlacement {
 	scene: string;
@@ -833,6 +876,13 @@ interface Runtime {
 	 * @since 4.6
 	 */
 	onSpatialTap?(ready: (tap: SpatialAudioTap) => void): void;
+	/**
+	 * A spatial module (its spec's `spatial`, #478) takes the channel-preserving tap of a sampler wired straight into its main
+	 * audio inlet instead of the sampler's panned output: a mono sample stays one source, a stereo one keeps L and R. Called
+	 * once per such sampler, when its sample is decoded; the module renders it with its own `spatial` host.
+	 * @since 4.7
+	 */
+	connectSpatialTap?(tap: SpatialAudioTap): void;
 	tick?(dt: number): void;
 	/**
 	 * A control outlet's value at an audio frame (an envelope's trajectory): wires and readers sample this instead of the
@@ -875,6 +925,13 @@ interface ModuleOptions {
 	/** Resolve this placement's exact, digest-verified impulse response independently of sample quality. */
 	impulse?: (lengthSeconds: number) => Promise<AudioBuffer>;
 	sample: (url: string) => Promise<AudioBuffer>;
+	/**
+	 * For a module whose spec declares `spatial`, placed on a scene node: the engine's spatial renderer and the poses of
+	 * that node and the listener (#478). Absent anywhere else (a module of the scene's or the experience's graph, a host
+	 * without a scene) – a spatial module then passes its input on as it is.
+	 * @since 4.7
+	 */
+	spatial?: SpatialAudioHost;
 }
 export type SoundFactory = (options: ModuleOptions) => Runtime;
 interface Target extends Omit<TargetData, "entity"> {

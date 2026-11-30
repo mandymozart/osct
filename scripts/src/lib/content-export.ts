@@ -198,7 +198,6 @@ export function planExport(data: ExperienceExport): ExportPlan {
       });
     }
     if (node.params !== undefined) out.params = addresses(node.params, folder);
-    if (node.spatialAudio !== undefined) out.spatialAudio = node.spatialAudio;
     if (node.filters !== undefined) out.filters = node.filters;
     if (node.components !== undefined) out.components = addresses(node.components, folder);
     if (node.material !== undefined) out.material = addresses(node.material, folder);

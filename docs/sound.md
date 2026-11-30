@@ -112,7 +112,7 @@ The engine's audio code is split so a reader that needs no sound downloads none 
 | Piece | Where | Loads |
 | --- | --- | --- |
 | `audio/context.ts` (the shared `AudioContext`, `acquireAudio`, sample cache, UI cues) | the reader's first code | always – FeedbackService resumes the context on the first tap anywhere (the cold unlock, inside the gesture) and plays the UI cues |
-| `scene/scene-sound.ts` + `audio/*` (graph builder, built-in modules, transport, master limiter and modulation worklets, spatial renderer) | chunk `scene-sound` | reader: only when `contentHasSound(config)` (`content/has-sound.ts`) finds a sound graph with a module (experience or scene `logic.sound`), a node's `sound` component or a `spatialAudio` – requested in the first idle moment after the configuration loaded (`prefetchSceneSound`, at most 1.5 s), so it is there long before the scanner and the first sound; the scene waits for it if it is not. Editor and Claw proof: imported eagerly |
+| `scene/scene-sound.ts` + `audio/*` (graph builder, built-in modules, transport, master limiter and modulation worklets, spatial renderer) | chunk `scene-sound` | reader: only when `contentHasSound(config)` (`content/has-sound.ts`) finds a sound graph with a module (experience or scene `logic.sound`), a node's `sound` component (a Spatial insert too, #478) – requested in the first idle moment after the configuration loaded (`prefetchSceneSound`, at most 1.5 s), so it is there long before the scanner and the first sound; the scene waits for it if it is not. Editor and Claw proof: imported eagerly |
 | `audio/plugin-sound-registry.ts` | with the plugin loader | always: a plugin registers its sound modules at once; a graph that places them is built once the chunk is there. A plugin that only declares `soundModules` does not load the engine |
 | the worklets (`modulation.worklet`, the limiter's source) | added on the scene's audio unlock | only by a lease that carries the engine (`acquireAudio(soundGraphEngine)`); the UI cues' lease only resumes |
 
@@ -228,3 +228,13 @@ The target's `components[i]` owns the sampler and its sample file. Read the auth
 An explicit `null` removes sound. An empty `{"modules":{},"links":[]}` remains authored. An identical valid save keeps the revision, timestamp and history. A competing sound save returns `sound-conflict`: reread and reconcile the graphs. Rules, canvas notes and positions survive concurrent sibling edits. A missing, stale or ambiguous provider returns `sound-provider-unresolved`: check the type and provider, then Run its current saved source to record its Interface. Invalid cable or setting errors identify the authored path. No sound is played by these tools.
 
 For conditional sound writes, every compound alias resolves to its final module and inlet. An inlet declared `accepts: "one"` accepts one incoming cable across all of its aliases. Other inlets on the same module have their own counts. Object property order is immaterial to the revision, including numeric module IDs. Cable and member list order is preserved.
+
+## Spatial insert (#478)
+
+The factory bundle's **Spatial** (`osct/spatial`, factory 1.4.0) places any audio in the room at the scene node it is
+attached to – docs/spatial-audio.md. A module spec's `spatial: true` (content schema 7.0) marks such a module: placed on
+a node, its factory gets `spatial` (the engine's Claw renderer and the node's and listener's poses, plugin API 4.7); a
+sampler wired straight into its `in` hands it the channel-preserving tap (`connectSpatialTap`), anything else is one
+point source. `SceneSound` gives one renderer controller per placed insert (its Width, the experience's output mode);
+`spatialSources()` / `spatialPoses()` list the inserts, so the Mix's 3D marker, locked balance and map follow any
+signal through one.

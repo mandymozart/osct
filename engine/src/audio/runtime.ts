@@ -1,4 +1,4 @@
-import type { SpatialAudioTap } from "./spatial-audio";
+import type { SpatialAudioHost, SpatialAudioTap } from "./spatial-audio";
 import type { SoundModuleData } from "@shared/types/sound";
 
 export type Values = NonNullable<SoundModuleData["values"]>;
@@ -23,6 +23,13 @@ export interface Runtime {
    * @since 4.6
    */
   onSpatialTap?(ready: (tap: SpatialAudioTap) => void): void;
+  /**
+   * A spatial module (its spec's `spatial`, #478) takes the channel-preserving tap of a sampler wired straight into its main
+   * audio inlet instead of the sampler's panned output: a mono sample stays one source, a stereo one keeps L and R. Called
+   * once per such sampler, when its sample is decoded; the module renders it with its own `spatial` host.
+   * @since 4.7
+   */
+  connectSpatialTap?(tap: SpatialAudioTap): void;
   tick?(dt: number): void;
   /**
    * A control outlet's value at an audio frame (an envelope's trajectory): wires and readers sample this instead of the
@@ -67,6 +74,13 @@ interface ModuleOptions {
   /** Resolve this placement's exact, digest-verified impulse response independently of sample quality. */
   impulse?: (lengthSeconds: number) => Promise<AudioBuffer>;
   sample: (url: string) => Promise<AudioBuffer>;
+  /**
+   * For a module whose spec declares `spatial`, placed on a scene node: the engine's spatial renderer and the poses of
+   * that node and the listener (#478). Absent anywhere else (a module of the scene's or the experience's graph, a host
+   * without a scene) – a spatial module then passes its input on as it is.
+   * @since 4.7
+   */
+  spatial?: SpatialAudioHost;
 }
 export type SoundFactory = (options: ModuleOptions) => Runtime;
 export type Factory = SoundFactory;

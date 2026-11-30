@@ -1,7 +1,8 @@
 import { Group, PerspectiveCamera, Quaternion, Vector3 } from "three";
 import { expect, it, vi } from "vitest";
 import * as spatial from "../../audio/claw-spatial-audio";
-import type { SoundData } from "@shared/types/sound";
+import { pluginSoundSpecs, type SoundData } from "@shared/types/sound";
+import type { SoundOptions } from "../../audio/sound";
 import * as audio from "../../audio/context";
 import type { SpatialAudioRoute } from "../../audio/spatial-audio";
 import type { EntityData, Target } from "../../types";
@@ -161,7 +162,7 @@ it("supplies the placed Claw and current camera world poses to the selected rend
   expect(dispose).toHaveBeenCalledOnce();
 });
 
-it("renders a placed Spatial Source at its group's pose with its Width and the experience's one output mode (#458)", async () => {
+it("hands a Spatial insert the Claw renderer at its node's pose with its Width and the experience's one output mode (#478)", async () => {
   const root = new Group();
   root.position.set(1, 2, 3);
   const marker = new Group();
@@ -174,14 +175,16 @@ it("renders a placed Spatial Source at its group's pose with its Width and the e
   const sceneId = "the-switch";
   const found = new Set([target.id]);
   const dispose = vi.fn();
-  graph.mockReturnValue({ mute: vi.fn(), dispose });
+  graph.mockReturnValue({ mute: vi.fn(), dispose, live: new Map(), tune: vi.fn() });
+  pluginSoundSpecs.set("spatialProof", { description: "Spatial proof", spatial: true,
+    interface: { in: { signal: "audio" }, width: { signal: "control", min: 0, max: 10, default: .2 }, out: { signal: "audio", direction: "out" } } });
   let entity = { type: "group", children: [
     { type: "group" }, { type: "group" },
     { type: "model", components: [{ type: "sound", module: "librarySampler" }],
-      children: [{ type: "group", spatialAudio: { widthMetres: .2 } }] },
+      children: [{ type: "group", components: [{ type: "sound", module: "spatialProof", values: { width: .2 } }] }] },
   ] } as EntityData;
-  const controller = { createRenderer: vi.fn(), setWidthMetres: vi.fn(), setMode: vi.fn(), setDistance: vi.fn() };
-  const create = vi.spyOn(spatial, "createClawSpatialAudio").mockReturnValue(controller);
+  const controller = { createRenderer: vi.fn(() => "renderer"), setWidthMetres: vi.fn(), setMode: vi.fn(), setDistance: vi.fn() };
+  const create = vi.spyOn(spatial, "createClawSpatialAudio").mockReturnValue(controller as never);
   try {
     const sound = new SceneSound({
       content: { sceneId, targets: [target], anchors: [{ group: root, target, entity: { object: root, type: "group", nodes: { "2.0": marker } } }] },
@@ -193,46 +196,50 @@ it("renders a placed Spatial Source at its group's pose with its Width and the e
     });
     sound.openSceneSound(sceneId);
     await sound.unlockSound();
+    const options = graph.mock.lastCall![1] as SoundOptions;
+    // only the insert's address has a host; the sampler it follows has none (it plays through the insert's wires)
+    expect(options.spatialHost!("screen/2")).toBeUndefined();
+    const host = options.spatialHost!("screen/2.0")!;
     expect(create).toHaveBeenCalledExactlyOnceWith({ widthMetres: .2, mode: "speakers" });
+    const tap = { output: {} as AudioNode, channelCount: 2 };
+    expect(host.createRenderer(tap)).toBe("renderer");
+    expect(controller.createRenderer).toHaveBeenCalledWith(expect.objectContaining({ sampleRate: 48000 }), tap);
+    host.setWidthMetres(.4);
+    expect(controller.setWidthMetres).toHaveBeenLastCalledWith(.4);
     const graphs = graph.mock.calls.length;
-    expect(sound.spatialSources()).toEqual(["screen/2"]);
-    const route = (graph.mock.lastCall![1].spatialAudio as ReadonlyMap<string, SpatialAudioRoute>).get("screen/2")!;
-    expect(route.createRenderer).toBe(controller.createRenderer);
-    expect(route.readPoses()).toEqual({
+    expect(sound.spatialSources()).toEqual(["screen/2.0"]);
+    expect(host.readPoses()).toEqual({
       source: { positionMetres: [1.25, 2, 3], orientation: [0, 0, 0, 1] },
       listener: { positionMetres: [0, 0, 4], orientation: [0, 0, 0, 1] },
     });
     // #474: the pose relative to the listener – ahead (−z), a little to the right
     const [pose] = sound.spatialPoses();
-    expect(pose.address).toBe("screen/2");
+    expect(pose.address).toBe("screen/2.0");
     expect(pose.origin).toBe("content");
     expect(pose.widthMetres).toBe(.2);
     expect(pose.relative!.positionMetres.map(v => +v.toFixed(6))).toEqual([1.25, 2, -1]);
     expect(pose.relative!.bearingRadians).toBeCloseTo(Math.atan2(1.25, 1));
-    // the Width's axis points to the listener's right; the place on the target is the Spatial Source group
     expect(pose.relative!.axisRadians).toBeCloseTo(0);
     expect(pose.target).toBe("screen");
     expect(pose.sourcePath).toEqual([2, 0]);
     expect(pose.authored).toBeNull();
     expect(sound.spatialDistanceModel()).toEqual({ model: "inverse", refDistanceMetres: .25, rolloff: 1, fadeSeconds: .05 });
 
-    // A Width edit tunes the playing renderer; the output mode is the experience's, never the source's
+    // A Width edit tunes the playing graph (no rebuild); the node moves live; the output mode is the experience's
     entity = structuredClone(entity);
-    (entity.children![2].children![0] as EntityData).spatialAudio = { widthMetres: .4 };
+    ((entity.children![2].children![0] as EntityData).components![0] as unknown as { values: Record<string, number> }).values.width = .4;
     sound.override("screen", target);
     marker.position.x = .5;
     view = { camera: new PerspectiveCamera() } as ArView;
-    expect(route.readPoses()?.source.positionMetres).toEqual([1.5, 2, 3]);
-    expect(controller.setWidthMetres).toHaveBeenLastCalledWith(.4);
-    expect(controller.setMode).toHaveBeenLastCalledWith("speakers");
+    expect(host.readPoses()?.source.positionMetres).toEqual([1.5, 2, 3]);
+    expect(sound.spatialPoses()[0].widthMetres).toBe(.4);
     expect(graph.mock.calls.length).toBe(graphs);
     sound.setOutputMode("headphones");
     expect(sound.outputMode()).toBe("headphones");
     expect(controller.setMode).toHaveBeenLastCalledWith("headphones");
     found.clear();
-    expect(route.readPoses()).toBeNull();
+    expect(host.readPoses()).toBeNull();
     expect(sound.spatialPoses()[0].relative).toBeNull();
-    // no live pose: the draft's place on the target (target widths) – the group's offset, its X axis to the right
     const authored = sound.spatialPoses()[0].authored!;
     expect(authored.positionTargetWidths.map(v => +v.toFixed(6))).toEqual([.5, 0, 0]);
     expect(authored.axisRadians).toBeCloseTo(0);
@@ -240,5 +247,6 @@ it("renders a placed Spatial Source at its group's pose with its Width and the e
     expect(dispose).toHaveBeenCalledOnce();
   } finally {
     create.mockRestore();
+    pluginSoundSpecs.delete("spatialProof");
   }
 });
