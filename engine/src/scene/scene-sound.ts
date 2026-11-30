@@ -210,9 +210,14 @@ export class SceneSound {
     };
     document.addEventListener("pointerdown", prime, { capture: true, passive: true });
     document.addEventListener("click", prime, { capture: true });
-    let frame = 0, last = performance.now();
+    // The clock's own frame functions, taken once: a callback already queued when the experience is released (or its
+    // window torn down) ends at `stopped` instead of reaching for a global that may be gone
+    const raf = globalThis.requestAnimationFrame?.bind(globalThis);
+    const caf = globalThis.cancelAnimationFrame?.bind(globalThis);
+    let frame = 0, last = performance.now(), stopped = false;
     const loop = (now: number) => {
-      frame = requestAnimationFrame(loop);
+      if (stopped || !raf) return;
+      frame = raf(loop);
       const delta = Math.min(.1, Math.max(0, now - last) / 1000);
       last = now;
       // An attached, running stage ticks both graphs itself; without one the experience graph keeps its own clock
@@ -222,9 +227,10 @@ export class SceneSound {
         if (!this.host.clockHeld) this.experienceSound.tick(delta);
       } catch (error) { this.reportSound(error); }
     };
-    frame = requestAnimationFrame(loop);
+    if (raf) frame = raf(loop);
     this.stopExperience = () => {
-      cancelAnimationFrame(frame);
+      stopped = true;
+      caf?.(frame);
       document.removeEventListener("pointerdown", prime, { capture: true });
       document.removeEventListener("click", prime, { capture: true });
       unbind();
