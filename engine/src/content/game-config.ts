@@ -378,9 +378,9 @@ export const getConfigVersion = (): ConfigurationVersion => config.version;
 
 export const getExperience = (): ExperienceData => config.experience;
 
-/** The rules' typed variables (schema 5.0, B7): the experience's declarations, else each one's first set */
 /** Whether the loaded content has any sound for the scene's sound engine (`contentHasSound`, #477) */
 export const getHasSound = (): boolean => hasSound;
+/** The rules' typed variables (schema 5.0, B7): the experience's declarations, else each one's first set */
 export const getVariableTypes = (): ReadonlyMap<string, VariableInfo> => variables;
 
 /**
