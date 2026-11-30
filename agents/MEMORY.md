@@ -4,6 +4,10 @@ Decisions and context that are not obvious from the code. Newest first.
 Add new entries at the top with a date. Tick `[x]` open items when resolved and note the
 outcome in the line (or move it into a dated decision block).
 
+## 2026-11-30 · #373 merges on the builder's proof after recheck 2
+
+- Recheck 2 of the release candidate (d7e58f3c) resolved all eight review-2 findings but found an older blocker (editor DataCloneError from #450's inlet worklet receiving a Svelte proxy – the editor scene goes silent with an audio-rate LFO route; the reader is unaffected). Tilman, 2026-11-30: "Merge on builders proof" – no further independent recheck for that fix; the builder's tests and browser measurement are the gate.
+
 ## 2026-11-30 · Spatial is an insert in the chain, in the factory bundle (#373)
 
 - Tilman: "the idea was to have it be chained in the signal flow, so what ever audio i send in will be able to be spatialised" – "the spatial node is a factory bundle" – "cue it now. its part of the epic". The sampler-only Spatial Source (#458) becomes a Spatial insert (any audio in → out, positioned by the node it is attached to), shipped as a factory bundle item that drives the engine's measured Claw renderer through the plugin API. Ticket filed under #373, queued after #438.
