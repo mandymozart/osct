@@ -659,7 +659,7 @@ final class Logic
         }
     }
 
-    /** The behaviour components of a node tree checked (`Editor::entity` calls it per node); 400 `$code` */
+    /** A sound component's `levels` (#437): the media levels of its fallback audio source; 400 `$code` */
     private static function sampleLevels(stdClass $module, string $at, string $code): void
     {
         if (!property_exists($module, 'levels')) return;
@@ -668,10 +668,18 @@ final class Logic
         $module->levels = Editor::mediaLevels($module->levels, 'audio', "$at.levels", $code);
     }
 
+    /**
+     * The components of a node checked (`Editor::entity` calls it per node): a sound component's levels, a find cue's
+     * `replaces` (#439: "found" on a sound component only, as shared/types/sound.ts componentProblems), a behaviour's
+     * rules; 400 `$code`
+     */
     public static function components(mixed $components, string $path, string $code = 'invalid-entity'): void
     {
         if (!is_array($components)) return;
         foreach ($components as $i => $component) {
+            if ($component instanceof stdClass && property_exists($component, 'replaces') && (($component->type ?? null) !== 'sound' || $component->replaces !== 'found')) {
+                throw new ApiError(400, $code, "{$path}[$i].replaces: expected \"found\" on a node's sound component.");
+            }
             if ($component instanceof stdClass && ($component->type ?? null) === 'sound') self::sampleLevels($component, "{$path}[$i]", $code);
             if ($component instanceof stdClass && ($component->type ?? null) === 'behaviour' && property_exists($component, 'rules')) {
                 self::rules($component->rules, 'entity', "{$path}[$i].rules", $code);

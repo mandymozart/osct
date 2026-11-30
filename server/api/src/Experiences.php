@@ -1567,16 +1567,19 @@ final class Experiences
      */
     public static function validateFindCues(stdClass $book): void
     {
-        $walk = static function ($node, string $path, array &$marks) use (&$walk): void {
+        $shape = static function ($node, string $path) use (&$shape): void {
             if (!$node instanceof stdClass) return;
-            foreach ($node->components ?? [] as $i => $c) {
+            foreach (is_array($node->components ?? null) ? $node->components : [] as $i => $c) {
                 if (!$c instanceof stdClass || !property_exists($c, 'replaces')) continue;
                 if (($c->type ?? null) !== 'sound' || $c->replaces !== 'found') {
                     throw new ApiError(422, 'invalid-find-cue', "$path.components[$i].replaces: expected \"found\" on a node's sound component.");
                 }
-                $marks[] = "$path.components[$i]";
             }
-            foreach ($node->children ?? [] as $i => $child) $walk($child, "$path.children[$i]", $marks);
+            foreach (is_array($node->children ?? null) ? $node->children : [] as $i => $child) $shape($child, "$path.children[$i]");
+        };
+        $walk = static function ($node, string $path, array &$marks) use ($shape): void {
+            $shape($node, $path);
+            $marks = self::findCueMarks($node, $path);
         };
         foreach ($book->entries ?? [] as $i => $entry) {
             $target = $entry->target ?? null;
@@ -1594,6 +1597,24 @@ final class Experiences
                 throw new ApiError(422, 'duplicate-find-cue', "target \"$id\": " . count($marks) . ' sound components replace the find cue (' . implode(' and ', $marks) . ') – keep one.');
             }
         }
+    }
+
+    /**
+     * The find cue markers of one entity tree (#439), as shared/types/find-cue.ts findCueMarkers counts them: a node's
+     * first sound component with `replaces: "found"` – a further sound component of the node is not the node's sound
+     * @return list<string> the markers' component paths
+     */
+    public static function findCueMarks(mixed $node, string $path): array
+    {
+        if (!$node instanceof stdClass) return [];
+        $marks = [];
+        foreach (is_array($node->components ?? null) ? $node->components : [] as $i => $c) {
+            if (!$c instanceof stdClass || ($c->type ?? null) !== 'sound') continue;
+            if (($c->replaces ?? null) === 'found') $marks[] = "$path.components[$i]";
+            break;
+        }
+        foreach (is_array($node->children ?? null) ? $node->children : [] as $i => $child) array_push($marks, ...self::findCueMarks($child, "$path.children[$i]"));
+        return $marks;
     }
 
     /** Sound components on entity trees and standalone modules in either Logic scope. */

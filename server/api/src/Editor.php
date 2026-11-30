@@ -179,6 +179,10 @@ final class Editor
             if ($depth >= self::MAX_NODE_DEPTH) throw new ApiError(400, 'invalid-entity', "$path.children: nodes nest deeper than " . self::MAX_NODE_DEPTH . ' levels.');
             foreach ($value->children as $i => $child) self::entity($child, "$path.children[$i]", $depth + 1, $pluginTypes, $pluginMaterials);
         }
+        // A whole tree (#439): at most one find cue – a shared entity counts for each placement, as the content guard reads it
+        if ($depth === 0 && count($marks = Experiences::findCueMarks($value, $path)) > 1) {
+            throw new ApiError(400, 'invalid-entity', "$path: " . count($marks) . ' sound components replace the find cue (' . implode(' and ', $marks) . ') – keep one.');
+        }
         return $value;
     }
 

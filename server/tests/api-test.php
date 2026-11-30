@@ -819,6 +819,21 @@ try {
     check($status === 200 && $data['target']['id'] === 'racoon' && $data['target']['entity']['params']['position'] === [0, 0.1, 0], 'PUT target → the inline entity changed');
     [$status] = call($api, 'PUT', '/editor/experiences/osct/targets/nope', ['entity' => $racoon], $editor);
     check($status === 404, 'unknown target → 404');
+    // A target's own find cue on write (#439), as shared/types/sound.ts and find-cue.ts take it: `replaces` is "found" on
+    // a sound component, and a tree carries at most one – a node's first sound component counts, a further one does not
+    $cue = static fn(array $extra = []): array => $extra + ['type' => 'sound', 'module' => 'sampler', 'replaces' => 'found'];
+    $cueTree = static fn(array ...$children): array => ['type' => 'group', 'assets' => [], 'children' => array_map(
+        static fn(array $components) => ['type' => 'group', 'assets' => [], 'components' => $components], $children)];
+    foreach ([
+        'replaces "lost"' => [$cueTree([$cue(['replaces' => 'lost'])]), 'replaces: expected "found"'],
+        'replaces on a behaviour' => [$cueTree([['type' => 'behaviour', 'replaces' => 'found']]), 'replaces: expected "found"'],
+        'two markers in one tree' => [$cueTree([$cue()], [$cue()]), '2 sound components replace the find cue'],
+    ] as $case => [$tree, $words]) {
+        [$status, $data] = call($api, 'PUT', '/editor/experiences/osct/entities/castle', $tree, $editor);
+        check($status === 400 && str_contains($data['error']['message'] ?? '', $words), "PUT entity: $case → 400");
+        [$status, $data] = call($api, 'PUT', '/editor/experiences/osct/targets/racoon', ['entity' => $tree], $editor);
+        check($status === 400 && str_contains($data['error']['message'] ?? '', $words), "PUT target: $case → 400");
+    }
     [$status, $data] = call($api, 'PUT', '/editor/experiences/osct/targets/racoon', ['ref' => 'nope'], $editor);
     check($status === 400 && $data['error']['code'] === 'unknown-entity', 'a ref to an unknown entity → 400');
     [, $data] = call($api, 'GET', '/editor/experiences/osct/draft/latest.json', null, $editor);
@@ -1314,6 +1329,12 @@ try {
     $phaseBook['scenes'][0]['logic'] = $phaseRoute('wob/0');
     [$status, $refused] = importing($api, 'phase-proof', $editor, json_encode(['configuration' => $phaseBook], $flags));
     check($status === 400 && str_contains($refused['error']['message'] ?? '', 'phase to shift'), 'an import whose phase route comes from a placed sampler → 400');
+    // #439 on write: only a node's first sound component counts as its find cue (one marker in this tree) – saved
+    $firstSound = static fn(array ...$components) => ['type' => 'group', 'assets' => [], 'components' => $components];
+    $marker = ['type' => 'sound', 'module' => 'sampler', 'replaces' => 'found'];
+    [$status] = call($api, 'PUT', '/editor/experiences/phase-proof/entities/wobbly', ['type' => 'group', 'assets' => [], 'children' => [
+        $firstSound(['type' => 'sound', 'module' => 'sampler'], $marker), $firstSound($marker, $marker)]], $editor);
+    check($status === 200, "PUT entity: a marked second sound component of a node is no find cue – one marker, saved");
     [$status] = deleting($api, '/editor/experiences/phase-proof', $editor);
     check($status === 200, 'the phase book goes');
     $soundSpec = (object) ['description' => 'Sample', 'src' => 'audio', 'interface' => (object) [
@@ -2612,6 +2633,10 @@ try {
     check($twice?->errorCode === 'duplicate-find-cue' && str_contains($twice->getMessage(), 'entities.poster.children[0].components[0] and entities.poster.children[1].components[0]'),
         'two markers in one target → 422 duplicate-find-cue naming both component paths');
     check($findError($findBook([$marked('lost')]))?->errorCode === 'invalid-find-cue', 'replaces other than "found" → 422 invalid-find-cue');
+    // Counted as shared/types/find-cue.ts findCueMarkers does (#439): only a node's first sound component is its find cue
+    $second = static fn() => (object) ['type' => 'group', 'components' => [(object) ['type' => 'sound', 'module' => 'sampler'], (object) ['type' => 'sound', 'module' => 'sampler', 'replaces' => 'found']]];
+    check($findError($findBook([$second(), $second()])) === null, "a marked second sound component of a node is no find cue: two such nodes are accepted");
+    check(Experiences::findCueMarks((object) ['children' => [$second(), $marked()]], 'e') === ['e.children[1].components[0]'], '… the one marker counted is the node whose first sound component carries it');
 
     echo "editor: a video's width, height and duration (#91)\n";
     require_once "$root/api/src/VideoInfo.php";
