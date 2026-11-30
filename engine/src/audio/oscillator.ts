@@ -33,6 +33,10 @@ interface Voice {
   peak: number;
   ended: boolean;
 }
+/** A voice's tail as `release` rewrites it */
+type Tail = Pick<Voice, "gateOff" | "peak" | "release">;
+/** The voice a prepared onset ends, with its tail before and after that onset's taper */
+interface Handoff { previous: Voice; before: Tail; tapered: Tail }
 
 /**
  * The built-in monophonic oscillator (#440). `trigger` starts one phase-zero voice at the admitted time and retires the
@@ -54,6 +58,11 @@ export const oscillator: Factory = ({ context, live, settings }) => {
   let current: Voice | undefined;
   /** Prepared voices whose onset is still ahead (#440, #475), by onset: each becomes `current` when it starts sounding */
   let queued: Voice[] = [];
+  /**
+   * What each prepared voice's onset did to the voice it ends (#440): that voice, its tail before and after the taper – a
+   * cancel before the onset puts the tail back, up to the next prepared onset that still comes
+   */
+  const handoffs = new Map<Voice, Handoff>();
   let held = false;
   let disposed = false;
   const levelAt = (v: Voice, time: number) => time < v.gateOff
@@ -102,17 +111,18 @@ export const oscillator: Factory = ({ context, live, settings }) => {
     v.gain.disconnect();
     voices.delete(v);
     queued = queued.filter(q => q !== v);
+    handoffs.delete(v);
     if (current === v) current = undefined;
   };
+  const tailOf = (v: Voice): Tail => ({ gateOff: v.gateOff, peak: v.peak, release: v.release });
 
   function start(time: number): PreparedSound | undefined {
     if (held || disposed || context.state !== "running") return;
     sounding();
     // The voice this onset ends: the last prepared one before it, else the sounding one – its taper is undone on a cancel
     const previous = [...queued].reverse().find(q => q.onset <= time && !q.ended) ?? current;
-    const before = previous && { gateOff: previous.gateOff, peak: previous.peak, release: previous.release };
+    const before = previous && tailOf(previous);
     if (previous) release(previous, time, OSC_TAPER);
-    const tapered = previous && { gateOff: previous.gateOff, peak: previous.peak, release: previous.release };
     const { length, attack, release: tail, semi } = live.values;
     let source: AudioScheduledSourceNode;
     if (settings.wave === "noise") source = noise(context);
@@ -143,6 +153,7 @@ export const oscillator: Factory = ({ context, live, settings }) => {
       queued.push(v);
       queued.sort((a, b) => a.onset - b.onset);
     } else current = v;
+    if (previous && before) handoffs.set(v, { previous, before, tapered: tailOf(previous) });
     source.onended = () => retire(v);
     source.start(time);
     source.stop(v.gateOff + v.release);
@@ -156,10 +167,18 @@ export const oscillator: Factory = ({ context, live, settings }) => {
         // Taken back before it sounded (a #475 batch rejection, an early cancel): it never becomes the sounding voice, and
         // the voice it would have ended keeps its note – unless something else changed that voice's tail since
         queued = queued.filter(q => q !== v);
-        if (!previous || !before || !tapered || previous.ended) return;
-        if (previous.gateOff !== tapered.gateOff || previous.peak !== tapered.peak || previous.release !== tapered.release) return;
-        Object.assign(previous, before);
-        reschedule(previous, time);
+        const handoff = handoffs.get(v);
+        handoffs.delete(v);
+        if (!handoff || handoff.previous.ended) return;
+        const { previous: ended, before: tail, tapered } = handoff;
+        if (ended.gateOff !== tapered.gateOff || ended.peak !== tapered.peak || ended.release !== tapered.release) return;
+        Object.assign(ended, tail);
+        reschedule(ended, time);
+        // The next prepared onset ended this one: the restored voice ends there instead, and a cancel of that one restores it
+        const next = queued.find(q => !q.ended && handoffs.get(q)?.previous === v);
+        if (!next) return;
+        release(ended, next.onset, OSC_TAPER);
+        handoffs.set(next, { previous: ended, before: tail, tapered: tailOf(ended) });
       },
     };
   }
@@ -203,6 +222,7 @@ export const oscillator: Factory = ({ context, live, settings }) => {
       }
       current = undefined;
       queued = [];
+      handoffs.clear();
     },
     resume() { held = false; },
     dispose() {

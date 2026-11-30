@@ -125,6 +125,29 @@ describe("a prepared onset that is taken back leaves the playing note alone (#44
     } finally { graph.dispose(); }
   });
 
+  it("two queued onsets, the middle one taken back: the playing note comes back only up to the third onset", () => {
+    const { audio, tones, graph, prepare, first } = setup();
+    try {
+      const middle = prepare(4800)!;
+      const third = prepare(9600)!;
+      // the playing note tapers at .1, the middle one at .2 (both + 2 ms)
+      expect(lastStop(tones[0])).toBeCloseTo(.102, 9);
+      expect(lastStop(tones[1])).toBeCloseTo(.202, 9);
+      audio.currentTime = .05;
+      middle.cancel(0);
+      // the playing note keeps on – to the third onset, not to its own end (.46), so it does not overlap the third voice
+      expect(lastStop(tones[0])).toBeCloseTo(.202, 9);
+      expect(first.linearRampToValueAtTime).toHaveBeenLastCalledWith(0, .202);
+      expect(first.setValueAtTime).toHaveBeenLastCalledWith(1, .2);
+      expect(lastStop(tones[1])).toBeCloseTo(.1, 9);
+      // the third taken back too: the playing note runs to its own end again
+      third.cancel(0);
+      expect(lastStop(tones[0])).toBeCloseTo(.46, 9);
+      expect(first.linearRampToValueAtTime).toHaveBeenLastCalledWith(0, .46);
+      expect(lastStop(tones[2])).toBeCloseTo(.2, 9);
+    } finally { graph.dispose(); }
+  });
+
   it("an onset that was not taken back becomes the sounding voice at its frame", () => {
     const { audio, tones, graph, events, prepare } = setup();
     try {
