@@ -15,7 +15,8 @@ const version = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" })
 assert.equal(execFileSync("git", ["status", "--porcelain"], { encoding: "utf8" }), "", "Candidate must be clean");
 const port = Number(process.env.OSCT_CLAW_CDP_PORT ?? 9366);
 const local = "http://127.0.0.1:" + port;
-const url = "http://127.0.0.1:5195/claw-proof.html?inspect";
+const proofPort = Number(process.env.OSCT_CLAW_PROOF_PORT ?? 5195);
+const url = "http://127.0.0.1:" + proofPort + "/claw-proof.html?inspect";
 const preview = await fetch(url, { signal: AbortSignal.timeout(5000) });
 assert.ok(preview.ok && (await preview.text()).includes('id="trigger"'), "Start the isolated Claw proof first");
 const socketCheck = createServer();
@@ -95,7 +96,7 @@ const ready = () => evaluate("!document.querySelector('#trigger').disabled");
 
 function captureCase(config, recorderCode) {
   return (async () => {
-    const { control, edges, starts, automation, compressors, media } = measureClaw;
+    const { control, edges, starts, automation, compressors, worklets, media } = measureClaw;
     const { camera, nodeObject, soundValue } = clawProof.scene.inspect();
     const source = nodeObject("screen", [2]);
     const { context, output, spatialOutput, channelCount } = clawProof.renderer;
@@ -109,15 +110,49 @@ function captureCase(config, recorderCode) {
     const split = incoming(gains[0])[0];
     const tap = channelCount === 1 ? split : incoming(split)[0];
     const dryPan = destinations(tap).find(node => node instanceof StereoPannerNode);
-    const limiter = compressors.at(-1);
-    const [master] = incoming(limiter);
+    // The shared Master is one gain into one limiter wired to the destination: the
+    // #442 limiter worklet, or the native compressor when the worklet cannot load.
+    const limiters = [...worklets].filter(([, name]) => name === "osct-master-limiter").map(([node]) => node)
+      .concat(compressors).filter(node => destinations(node).includes(context.destination));
+    const limiter = limiters.at(-1);
+    const masterInputs = limiter ? [...new Set(incoming(limiter))] : [];
+    const [master] = masterInputs;
     const [duck] = destinations(output);
     const [page] = destinations(duck);
-    const [session] = destinations(page);
-    if (speakers.length !== channelCount || headphones.length !== channelCount || !dryPan ||
-        !destinations(session).includes(master) || !destinations(limiter).includes(context.destination)) {
+    // Between Page and Master the combined graph has the scene's bus channels and
+    // session output (#434). Find that chain and record it: it is not measured.
+    const chainFrom = start => {
+      const previous = new Map([[start, undefined]]);
+      const queue = [start];
+      while (queue.length) {
+        const node = queue.shift();
+        if (node === master) break;
+        for (const next of destinations(node)) {
+          if (next instanceof AudioNode && !previous.has(next) && !(next instanceof AudioWorkletNode)) {
+            previous.set(next, node);
+            queue.push(next);
+          }
+        }
+      }
+      if (!previous.has(master)) return undefined;
+      const chain = [];
+      for (let node = previous.get(master); node && node !== start; node = previous.get(node)) chain.unshift(node);
+      return chain;
+    };
+    const chain = page && master ? chainFrom(page) : undefined;
+    if (speakers.length !== channelCount || headphones.length !== channelCount || !dryPan || !limiter ||
+        masterInputs.length !== 1 || !(master instanceof GainNode) || !chain) {
       throw new Error("Unexpected placed Claw / sampler route");
     }
+    const masterChain = () => ({
+      limiter: worklets.get(limiter) ?? limiter.constructor.name,
+      master: master.gain.value,
+      chain: chain.map(node => ({
+        node: node.constructor.name,
+        ...(node instanceof GainNode ? { gain: node.gain.value } : {}),
+        ...(node instanceof StereoPannerNode ? { pan: node.pan.value, channelCount: node.channelCount } : {}),
+      })),
+    });
     const video = media.at(-1).mediaElement;
     if (!video.paused) control("video");
     const deadline = performance.now() + 4500;
@@ -165,6 +200,7 @@ function captureCase(config, recorderCode) {
       pitch: soundValue("screen/2", "pitch"),
       duck: duck.gain.value,
       page: page.gain.value,
+      masterChain: masterChain(),
       trim: clawProof.trim,
       muffle: document.getElementById("muffle").valueAsNumber,
       videoPaused: video.paused,
