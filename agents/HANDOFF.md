@@ -1,5 +1,9 @@
 # Handoff – where the OSCT orchestrator left off
 
+## #373 follow-ups shipped · 2026-11-30
+
+develop **6.31.0** (`7a21930e`): 6.29.1 re-fitted the #427 harness (reproduces #427: 7.656 / 11.049 dB, 6.021 dB) – #424–#427 closed; 6.30.0 the module pulse on the stage (#385); 6.31.0 the experience's sound before the camera, default cues in the graph, cold-tap readiness (#428). Lap tickets #379–#386 closed with evidence. Each merge: branch CI green, staging deployed. **Epic #373 now waits only on #387**: republish both books (a person), the #437 FLAC test on staging, devices (S22, iPhone – incl. #428's iOS first gesture and the #424–#427 listening), then delete the backup `server/db-dumps/staging-20261130-023620-pre-6.29.0.sql`.
+
 ## #373 shipped to staging · 2026-11-30
 
 **develop = 6.29.0** (`ce4acc24`, merge of `feature/373-release-candidate`), staging deployed and migrated: health 6.29.0, both books (osct, demo) at content schema 7.0, live builds untouched. Backup before the cut: `server/db-dumps/staging-20261130-023620-pre-6.29.0.sql` (real accounts, local only); rollback = 6.27.1 (`2b99974b`) + that dump. Two independent build reviews with focused rechecks on #373; the last fix (editor DataCloneError) merged on the builder's proof by Tilman's decision. Closed: #430–#446, #452, #458, #459, #472, #474–#478.
