@@ -118,3 +118,13 @@ describe("the fields", () => {
     expect(parseValue(null, "calm")).toEqual({ ok: true, value: "calm" });
   });
 });
+
+describe("sound tracking cards", () => {
+  it.each([["resume", "targetFound"], ["hold", "targetLost"]])("fires the canonical event on the %s card", (port, event) => {
+    const scene = { id: "door", label: "Door", targets: [], sound: { modules: {}, links: [] } };
+    const doc = { scenes: [scene] };
+    const node = project(doc, DOOR).nodes.find(n => n.id === "sound:default:" + port)!;
+    expect(node.label).toBe(event);
+    expect(stageItems(node, doc, where(DOOR))[0]).toMatchObject({ disabled: null, action: { kind: "fire", event, ask: false } });
+  });
+});

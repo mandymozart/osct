@@ -1,7 +1,9 @@
+import { soundModuleSpec } from "@shared/types/sound";
+import { soundFaceItems } from "./sound-face";
 import type { LogicCanvas, LogicCanvasPoint } from "@engine/types";
 import { LOGIC_SIZE, layoutLogic, type LayoutSize } from "./layout";
 import { neverFires, stubNeverFires } from "./navigation";
-import { CARD_HEAD, CARD_W, GRID, GROUP_COLOURS, PIN_ROW, deckSignal, snap, snapUp, type DeckSignal } from "./signals";
+import { CARD_HEAD, CARD_W, GRID, GROUP_COLOURS, PIN_ROW, deckSignal, signalToken, snap, snapUp, type DeckSignal } from "./signals";
 import { typeWords } from "./spec-ports";
 import type { Context, DisplayRow, GraphNode, PortKind, PortSpec, Signal, Stub, View } from "./types";
 
@@ -96,6 +98,23 @@ export interface FlowBox {
   rows: FlowRow[];
 }
 
+/** Full-width face items occupy their own vertical space between paired pin rows. */
+export const WAVEFORM_ROW = 2 * GRID;
+export function waveformRows(node: GraphNode | null, rows: ReturnType<typeof rowsOf>) {
+  const spec = node?.soundModule && soundModuleSpec(node.soundModule.module);
+  if (!spec?.displays) return [];
+  const entries = soundFaceItems(spec, "node", node?.face);
+  const orders = new Map(entries.map(entry => [entry.name, entry.face.order]));
+  return entries.flatMap(entry => {
+    if (entry.type !== "display" || entry.face.control !== "wave") return [];
+    const before = Array.from({ length: rows.count }, (_, i) => {
+      const names = [rows.ins[i], rows.outs[i]].filter(port => port?.id.startsWith("sound:"));
+      return names.length ? Math.min(...names.map(port => orders.get(port.label) ?? 0)) : -Infinity;
+    }).findIndex(order => order >= entry.face.order);
+    return [{ ...entry, before: before < 0 ? rows.count : before }];
+  });
+}
+
 /** A display row as drawn: its id and its text */
 export interface FlowRow {
   id: DisplayRow["id"];
@@ -179,9 +198,10 @@ export const noteView = (context: Context): string | undefined =>
   context.level === "entity" ? `${context.target}${context.path.length ? `/${context.path.join(".")}` : ""}` : undefined;
 
 /** A port as drawn */
-const flowPort = ({ id, label, signal, dir, kind, type, owner }: PortSpec): FlowPort => ({
+const flowPort = ({ id, label, signal, dir, kind, type, owner, detail }: PortSpec): FlowPort => ({
   id, label, signal, deck: deckSignal(signal, type, kind), dir,
   ...(kind ? { kind, owner, detail: type ? typeWords(type) : kind === "action" ? "a rule's verb" : kind === "event" ? "an event, by name" : undefined } : {}),
+  ...(!kind && detail ? { detail } : {}),
 });
 
 const portsOf = (spec: readonly PortSpec[], used: readonly FlowPort[]): FlowPort[] => {
@@ -205,13 +225,14 @@ export const DISPLAY_ROW = 1.25 * GRID;
 export const DIVIDER = GRID / 4;
 
 /** A display row's words: `reads hasKey, scene`, `goes to 3–4` */
-export const rowText = (row: DisplayRow): string => `${row.id === "goto" ? "goes to" : row.id} ${row.names.join(", ")}`;
+export const rowText = (row: DisplayRow): string =>
+  row.id === "meter" || row.id === "mode" ? row.names.join(", ") : `${row.id === "goto" ? "goes to" : row.id} ${row.names.join(", ")}`;
 
 /** A box's height: its head, a row per named port and its display rows, grown to the grid (folded: the head alone) */
-export const boxHeight = (ports: readonly FlowPort[], folded = false, displayRows = 0): number => {
+export const boxHeight = (ports: readonly FlowPort[], folded = false, displayRows = 0, waveforms = 0): number => {
   const { count } = rowsOf(ports);
-  if (folded || (!count && !displayRows)) return BOX_HEAD;
-  return snapUp(BOX_HEAD + count * PORT_ROW + (displayRows ? DIVIDER + displayRows * DISPLAY_ROW : 0) + GRID / 4);
+  if (folded || (!count && !displayRows && !waveforms)) return BOX_HEAD;
+  return snapUp(BOX_HEAD + count * PORT_ROW + waveforms * WAVEFORM_ROW + (displayRows ? DIVIDER + displayRows * DISPLAY_ROW : 0) + GRID / 4);
 };
 
 /** A handle's id: the port's id with its side, so an inlet and an outlet of one name stay apart */
@@ -221,11 +242,20 @@ export const handleId = (port: Pick<FlowPort, "id" | "dir">): string => `${port.
  * The deck's colour of a box's kind: the signal of what it gives (its first outlet), else muted – a scene or a group is a
  * scene, a stub or a far box far, a variable its value
  */
-export const kindColour = (node: GraphNode | null, ports: readonly FlowPort[]): DeckSignal | null => {
+export const kindColour = (node: GraphNode | null, ports: readonly FlowPort[] = portsOf(node?.ports ?? [], [])): DeckSignal | null => {
   if (!node || node.far) return "far";
   if (node.kind === "scene" || node.kind === "group") return "scene";
   return ports.find(p => p.dir === "out" && p.id !== "do")?.deck ?? null;
 };
+
+/**
+ * The colour a box is drawn in (its head's tint, its border, its icon): a folded group's own colour, else its kind's signal
+ * token, else muted. The Logic card and the Mix strip both take it from here (#435 slice 4, Tilman 2026-11-29: *"no
+ * specific bus colors unless they are different types of nodes. I want that to be in sync."*) – a node type's colour moves
+ * both.
+ */
+export const boxColour = (box: Pick<FlowBox, "colour" | "pill">): string =>
+  box.pill ? box.pill.colour : box.colour ? `var(${signalToken(box.colour)})` : "var(--muted)";
 
 /** The frame round boxes: their bounds padded (1rem at the sides and below, 2rem on top for the head) */
 export const frameOf = (boxes: readonly { x: number; y: number; w: number; h: number }[]): { x: number; y: number; w: number; h: number } => {
@@ -240,7 +270,11 @@ export const flowOf = (view: View, canvas: LogicCanvas | undefined = undefined, 
   const folds = new Set(canvas?.folds ?? []);
   const positions: Record<string, LogicCanvasPoint> = canvas?.positions ?? {};
   // The tallest box sets the rows' height: a box with exposed ports must not reach into the next one
-  const size = { ...base, h: Math.max(base.h, ...view.nodes.map(n => boxHeight(n.ports.filter(p => !p.hidden).map(flowPort), folds.has(n.id), n.rows?.length ?? 0))) };
+  const heights = view.nodes.map(node => {
+    const ports = node.ports.filter(p => !p.hidden).map(flowPort);
+    return boxHeight(ports, folds.has(node.id), node.rows?.length ?? 0, waveformRows(node, rowsOf(ports)).length);
+  });
+  const size = { ...base, h: Math.max(base.h, ...heights) };
   // A reference places like a wire: a variable a plugin reads before it, one it sets after it
   const refs = view.refs ?? [];
   const refEdges = refs.map(r => (r.dir === "in" ? { from: r.to, to: r.from[0], label: r.from[1] } : { from: r.from[0], to: r.to, label: r.from[1] }));
@@ -313,9 +347,15 @@ export const flowOf = (view: View, canvas: LogicCanvas | undefined = undefined, 
     const rows = (node.rows ?? []).map(row => ({ id: row.id, text: rowText(row) }));
     return {
       id: node.id, x: snap(at.x), y: snap(at.y), node, stub: null, ports, hidden: node.ports.filter(p => p.hidden).map(flowPort),
-      w: CARD_W, h: boxHeight(ports, folded, rows.length), colour: kindColour(node, ports), pinned: !!positions[node.id], folded, rows,
+      w: CARD_W, h: boxHeight(ports, folded, rows.length, waveformRows(node, rowsOf(ports)).length), colour: kindColour(node, ports), pinned: !!positions[node.id], folded, rows,
     };
   });
+  // The experience's Output (#446) stands at the level's right edge: after every other box, wherever it was dragged
+  const outputBox = boxes.find(b => b.node?.output === "card");
+  if (outputBox && boxes.length > 1) {
+    const right = Math.max(...boxes.filter(b => b !== outputBox).map(b => b.x + b.w));
+    if (outputBox.x < right + size.gapX / 2) outputBox.x = snap(right + size.gapX);
+  }
   // A wire's colour is its source port's (a value's type: a number control, true / false a vote …)
   const portAt = new Map([...boxes, ...stubBoxes].flatMap(b => b.ports.map(p => [`${b.id}|${handleId(p)}`, p] as const)));
   for (const wire of wires) wire.deck = portAt.get(`${wire.source}|${wire.sourcePort}`)?.deck ?? wire.deck;

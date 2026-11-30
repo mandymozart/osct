@@ -21,6 +21,14 @@ describe("GraphicsService", () => {
     expect(listener).toHaveBeenCalledTimes(1);
   });
 
+  it("Headphones (#446): the listener's output, kept on this device once turned on; anything but true reads as speakers", () => {
+    const graphics = new GraphicsService();
+    graphics.setSettings({ headphones: true });
+    expect(new GraphicsService().getSettings()).toEqual({ onionSky: false, surroundings: false, headphones: true });
+    localStorage.setItem(GRAPHICS_STORAGE_KEY, JSON.stringify({ onionSky: false, surroundings: false, headphones: "yes" }));
+    expect(new GraphicsService().getSettings().headphones).toBeUndefined();
+  });
+
   it("hands out copies: changing one does not change the settings", () => {
     const graphics = new GraphicsService();
     graphics.getSettings().onionSky = true;

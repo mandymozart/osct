@@ -63,10 +63,31 @@ From Phase 12 – `.mind` compilation in the content builder:
 
 ## Phase 8 – Sound design and haptic feedback  `[ ]` (added 2026-09-26 – after the designers' feedback, during or after the content phase)
 
-**Sound design as a system: epic #373** (2026-11-25, Tilman) – samarecordings' engine as a modular sound engine: events →
-slots (experience: the 2D app; target: in place, stereo or 3D/HRTF) → base engine + synth plugins (`registerSynth`), one
-patchable mixer (buses, inserts, effect plugins, ducking patches) with video and voice, presets and samples in the Library. Concept `agents/research/2026-11-25-sound-design.md`,
-drafts `agents/design/sound-design.html`; decisions D1–D15 open.
+**Sound design as a system: epic #373** (2026-11-25, Tilman) – samarecordings' engine as one sound network woven with SCUTOONS'
+spores (one dogma): audio spores and threads on the Logic canvas, instruments with presets in the Library, synth/effect plugins
+(`registerAudioSpore`), one mixer with video and voice, experience and in-place target sound (stereo / HRTF), knobs and one LFO assigned to many knobs, modules with a face (the inspector) and an inside (a Logic level); nothing across the network yet. Concept
+`agents/research/2026-11-25-sound-design.md` (round 4), drafts `agents/design/sound-design.html`; decisions D1–D16 open.
+
+- [x] #426 Local Claw proof with mono/stereo cues and dry/spatial comparison in The switch.
+- [ ] #427 Instrumented spatial measurements and physical tracking and listening checks.
+
+**The build, in three laps** (2026-11-26, Tilman; concept §14 and **§15 the model**: Interface · node, Inspector and body face · pores; drawings `agents/design/sound-*.html` and `shots/`; built by Codex; the sandbox demo
+`agents/design/claw-faces/` stays the reference):
+- [x] **Lap 1 – the engine and the contract, proven locally**: the Interface, modules as components on model nodes / on the
+  scene / on the experience, links (schema 6.5), `engine/src/audio/` (lfo, sampler, video, follower, vca, the page bus with
+  hold on lost and resume on found, the implicit master), pores as press zones, cards with ports and wires and the Inspector
+  section, the proof scene `sound-lab` (the demo book's page 5–6: two LFOs, one claw, the video's voice ducking the claw). Branch
+  `feature/373-sound-lap1`, local instance only – nothing into `develop`, staging untouched. Done when Tilman's morning
+  test passes.
+  Tickets: #379 contract · #380 engine · #381 scene hookup · #382 proof scene · #383 Logic canvas · #384 close the lap ·
+  #385 3D faces (stretch); label `agent:codex`.
+- [x] **Lap 2 – review and refactor**: the coupling tight (one door into the audio engine, one `AudioContext`), the faces
+  nailed in (node faces with controls, Create face from selection, a module's inside, the body face with gestures, the
+  mapping tool, macros) – #386. Local review branch `feature/373-sound-lap2`.
+- [ ] **Lap 3 – staging**: merge, today's sounds replaced by the engine (default weave), experience-wide sound effects, the
+  landing page's scene with sound as the proof – #387.
+- [~] **Spatial Audio Library and real demo (#458)**: authored source placement and local editor/reader rendering.
+  Parent verification on the disposable demo, device tracking and listening, and the Factory rollout are open.
 
 Built as a first step (2026-09-26, `FeedbackService`, see MEMORY): events tick (spread slider), tap
 (buttons), found, unlock; generated chiptune placeholder sounds (a calm second take was reverted 2026-09-26); Info → Settings "Sound & vibration".

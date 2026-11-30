@@ -13,8 +13,21 @@ another MAJOR ("… was built against plugin API 3.1, this engine runs 4.0 – n
 again; stored sources are rewritten with `osct plugins listen` (`--dir` a content source, `--experience` / `--all` the
 instance's database – [content](content.md) "Schema and app versions").
 
+**Plugin API 4.5** (#402, content schema 7.0 – developed as 4.4 with the unreleased sound schema 6.7) adds `registerSoundModule(type, spec, factory)`.
+The spec declares the ports and Inspector fields saved with the book. A sound plugin declares `src: "audio"` to select an audio file
+from the current Library and stores its URL on that instance. Each factory owns its Web Audio nodes and releases
+them in `dispose()`. Download the plugin from Code and import its ZIP into another book to carry its source and interface.
+The complete LFO and Sampler examples live in `fixtures/sound-lab/plugins/`.
+
+**Plugin API 4.6** (#458, developed as 4.5) adds the optional `onSpatialTap(ready)` to a sound factory's runtime. A sampler calls
+`ready({ output, channelCount })` once it has decoded the sample and before playing a queued trigger. Give the host
+the channel-preserving voice sum before the sampler's stereo panner. Opted-in mono or stereo routes use the tap
+and return to their existing audio links. See [Spatial Audio](spatial-audio.md) for placement and preview.
+
 **Plugin API 4.1** (content schema 6.3, #361): `api.registerCardLook` – how the marginalia card is picked up, in code ("A
 card look" below).
+
+**Plugin API 4.4** (#386, developed as 4.3 – develop's released 4.3 is #378 below) adds an optional `ui` to numeric parameters. Use `knob`, `slider` or `scrub` to choose the Inspector control. A control wire can feed a numeric parameter of a plugin node, component, material or post-processing pass through its existing value hook.
 
 **Plugin API 4.2** (#376): a look's context knows its target, who named it and its node, with `shown()` and
 `overlay()` ("Where it plays, and its own objects on the page" below). Additive – 4.1 plugins run unchanged.
@@ -1282,6 +1295,11 @@ is declared with the specs that run registered (`registered`, below); one that d
 than the saved source, is declared without them – its types are known when it loads. A bundle above 256 KB is a warning in the
 publish's confirm, never a stop; a plugin that does not build stops the publish with its file and line. Only saved sources go – the Code tab's unsaved edits do not. Whether the server compiles them instead once a server
 of ours can run Node is #266.
+
+For sound, the stage records the resolved module names and complete Interfaces after running saved files.
+The API binds this record to SHA-256 digests of the saved source files and the compiled module. The Library
+uses its names to find referencing cards. Publish checks both digests and the Interface before creating a version.
+After a source-only transfer, the editor can run the saved plugin with its usual permission prompt to open its draft.
 
 **From the content source, with the content build**: the content build – the same one
 that builds the experience from its source – type-checks every plugin, bundles it, runs it once to learn what it

@@ -30,6 +30,22 @@ describe("who the guard asks about", () => {
     ]);
   });
 
+  it("only exempts a verified original and asks again after a foreign edit to its clone", async () => {
+    const original = { ...stored[1], id: "sampler", factoryCodeHash: "a".repeat(64) };
+    const clone = { ...stored[1], id: "sampler-copy-1", sourceRevision: "a", lineage: { item: "sampler" } };
+    const first = pluginGuard.check("destination", [original, clone], [], ME);
+    await Promise.resolve();
+    expect(pluginGuard.asking?.sources.map(source => source.id)).toEqual([clone.id]);
+    pluginGuard.answer("skip");
+    expect([...(await first).keys()]).toEqual([clone.id]);
+    const later = pluginGuard.check("destination", [original, { ...clone, sourceRevision: "b" }], [], ME);
+    await Promise.resolve();
+    expect(pluginGuard.asking?.sources.map(source => source.id)).toEqual([clone.id]);
+    pluginGuard.answer("run");
+    expect(await later).toEqual(new Map());
+    expect(await pluginGuard.check("destination", [{ ...clone, updatedBy: ME }], [], ME)).toEqual(new Map());
+  });
+
   it("names a person by the local part of their address", () => {
     expect(whoName("ben@example.org")).toBe("ben");
     expect(whoName(null)).toBe("an account no longer on this instance");

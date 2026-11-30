@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { runStagePlugin } from "#lib/stage/plugin-run.js";
   import { writeStoredJson } from "#lib/storage.js";
   import { onMount, tick, untrack } from "svelte";
   import { resolve } from "$app/paths";
@@ -44,6 +45,8 @@
   import { recognitionFrames } from "#lib/recognition-frames.svelte.js";
   import { plugins } from "#lib/plugins.svelte.js";
   import { nodeAt } from "#lib/values.js";
+  import { soundModuleSpec } from "@shared/types/sound";
+  import { logicDrag } from "#lib/logic-drag.svelte.js";
   import { queueTreeSaves } from "#lib/tree-autosave.js";
   import type { EntityData } from "@engine/types";
   import { selection } from "#lib/selection.svelte.js";
@@ -63,6 +66,7 @@
   import type { TabSpec } from "#lib/components/float-tabs.js";
   import HistoryPanel from "#lib/panels/HistoryPanel.svelte";
   import LogicPanel from "#lib/panels/LogicPanel.svelte";
+  import MixPanel from "#lib/panels/mix/MixPanel.svelte";
   import LogPanel from "#lib/panels/LogPanel.svelte";
   import StageVariables from "#lib/panels/StageVariables.svelte";
   import type { LogicPick } from "#lib/logic/types.js";
@@ -108,6 +112,7 @@
     { id: "info", name: "Info", icon: "info", home: "info", about: "The name and description of the control under the pointer or in focus." },
     { id: "history", name: "History", icon: "history", home: "history", about: "Every saved change of the experience: filter by scene, kind or person; revert one, or jump back to a point (#312)." },
     { id: "logic", name: "Logic", icon: "nodes", home: "logic", about: "The experience's logic as a graph, one level at a time (#239, #334): the experience, a group, a scene, a target's entity – a click selects, a double-click opens a level." },
+    { id: "mix", name: "Mix", icon: "mix", home: "mix", about: "The buses of the Mix's open level, one strip each in the canvas's order, and Master: meters, faders, balance, Mute and Solo, out (#435). Its level tabs move it; while Logic is open the two follow each other. A strip is its bus's card – the Inspector shows it." },
   ];
   /**
    * `?render[=view]` (#89, render-view.ts): the stage alone at a view preset, for the MCP server's `render_scene` – no
@@ -165,6 +170,9 @@
       place: at("bottom-right", 0, 0, { closed: true }), size: { w: 28, h: 20 }, min: { w: 16, h: 8 } },
     { id: "logic", name: "Logic", icon: "nodes", about: "The experience's logic as a graph, one level at a time (#239, #334): the experience, a group, a scene, a target's entity – a click selects, a double-click opens a level.",
       place: at("bottom-right", 0, 0, { closed: true }), size: { w: 48, h: 24 }, min: { w: 18, h: 10 } },
+    // The Mix (#435 slice 4, Tilman 2026-11-29: "i always considered the mixer its own panel"): a panel of its own
+    { id: "mix", name: "Mix", icon: "mix", about: "The buses of the Mix's open level, one strip each in the canvas's order, and Master: meters, faders, balance, Mute and Solo, out (#435). Its level tabs move it; while Logic is open the two follow each other. A strip is its bus's card – the Inspector shows it.",
+      place: at("top-right", 25, 2.5, { closed: true }), size: { w: 40, h: 28 }, min: { w: 14, h: 12 } },
   ];
   /**
    * The panels and their tabs (#318), remembered per workspace with the layout; a layout stored before #318 keeps its
@@ -369,12 +377,20 @@
   // content follows, and the stage builds the open scene again (the engine reads a scene's and the experience's rules when
   // the scene opens) ──
   $effect(() => logicEdit.enter(experienceId));
-  logicEdit.onsaved = async id => {
-    if (id !== experienceId) return;
+  logicEdit.onsaved = async (id, changedScene) => {
+    if (disposed || id !== experienceId) return;
     await content.load(id);
     // Not awaited: the autosave's chain must not wait for the stage (a stage still building would hold every later save)
-    void stage?.refresh().catch(() => {});
+    if (!disposed && id === experienceId) void stage?.rulesSaved(changedScene).catch(failed);
   };
+  // Preview the current draft immediately, including edits made during a save or while a different scene was open.
+  $effect(() => {
+    const current = stage;
+    if (!current || current.sceneId !== sceneId || content.experienceId !== experienceId ||
+        !["running", "ready", "paused"].includes(current.status)) return;
+    const scene = logicEdit.sound(sceneId), experience = logicEdit.sound();
+    untrack(() => current.syncSound(sceneId, scene, experience));
+  });
   $effect(() => {
     if (!environmentShown) environmentEdit.picking = null;
   });
@@ -479,7 +495,7 @@
     revisionSeen = revision;
     untrack(() => {
       // #352: plugin changes are revertable – the plugins and the stage's copies follow
-      void Promise.all([reloadContent(), entries.load(experienceId), environmentEdit.load(experienceId, true), scenes.load(experienceId, true), plugins.afterRevert(experienceId, stage)])
+      void Promise.all([reloadContent(), entries.load(experienceId), environmentEdit.load(experienceId, true), scenes.load(experienceId, true), plugins.afterRevert(experienceId, stage, () => pluginGuard.check(experienceId, plugins.stored, plugins.declared(), session.user?.email ?? null, { ask: !render }))])
         .finally(() => (panelsRevision = revision));
     });
   });
@@ -560,18 +576,49 @@
     const t = selection.target && !selection.onTarget ? stage?.treeOf(selection.target) : undefined;
     return t ? (nodeAt(t, selection.node) ?? t).type : null;
   });
+  /**
+   * The Spatial insert (#478, the factory bundle's `spatial`) is attached to the selected scene node – any node, with or
+   * without a sound module (`placeSpatial`, editor/src/lib/logic/spatial-insert.ts); the Logic panel places it
+   */
+  const spatialParent = $derived.by(() => {
+    void plugins.version;
+    const target = selection.target;
+    if (!target || selection.onTarget || !stage || !soundModuleSpec("spatial")?.spatial) return null;
+    const tree = stage.treeOf(target);
+    return tree && nodeAt(tree, selection.node) ? { target, path: selection.node } : null;
+  });
+  const placeSpatialSource = () => {
+    if (!spatialParent) return;
+    if (logicDrag.ondrop) logicDrag.ondrop("sound:spatial");
+    else logicDrag.refused = "Open the Logic panel to place Spatial.";
+  };
 
   let disposed = false;
   /** Load the draft (unless it is loaded) and build the stage on it; a failure shows in the stage area with a retry */
   const start = async () => {
     loadError = null;
+    // #476: the stage's auto-load is coming – a Publish opened meanwhile waits for it (until it ran or this page leaves)
+    if (!stage) plugins.expectStage(experienceId);
     try {
-      if (content.experienceId !== experienceId) {
-        const error = await content.load(experienceId);
-        if (error) {
-          loadError = `${error.msg}${error.details?.[0] ? ` – ${error.details[0]}` : ""}`;
-          return;
+      let recovered = false;
+      let error = content.experienceId === experienceId ? content.error : await content.load(experienceId);
+      // A source-only import can have sound cards before its first run on this installation.
+      if (error?.details?.some(detail => detail.includes("unknown sound module"))) {
+        await plugins.load(experienceId);
+        if (plugins.stored.length) {
+          const declined = await pluginGuard.check(experienceId, plugins.stored, [], session.user?.email ?? null, { ask: !render });
+          if (disposed) return;
+          plugins.declined.clear();
+          declined.forEach((why, id) => plugins.declined.set(id, why));
+          await plugins.autoLoad(experienceId, { runPlugin: runStagePlugin, refresh: async () => {} }, { refresh: false });
+          error = await content.load(experienceId);
+          recovered = !error;
         }
+      }
+      if (error) {
+        loadError = `${error.msg}${error.details?.[0] ? ` – ${error.details[0]}` : ""}`;
+        plugins.stageGone(experienceId);
+        return;
       }
       if (disposed || !container) return;
       if (!stage) {
@@ -627,13 +674,14 @@
         // The Code tab's saved sources run when the stage starts (#269): their looks and components are known at once
         const started = stage;
         // before the first scene builds, so its nodes find what the code registers (#340)
-        started.onStarted = () => plugins.autoLoad(experienceId, started, { refresh: false });
+        started.onStarted = recovered ? null : () => plugins.autoLoad(experienceId, started, { refresh: false });
         // Their content modules never load: a saved source runs instead, a declined plugin not at all (#340)
         started.keptPlugins = () => [...plugins.stored.map(p => p.id), ...plugins.declined.keys()];
       }
       await stage.open(sceneId);
     } catch (e) {
       loadError = errorText(e);
+      plugins.stageGone(experienceId);
     }
   };
 
@@ -648,6 +696,7 @@
     void start();
     return () => {
       disposed = true;
+      plugins.stageGone(experienceId);
       pluginGuard.dismiss();
       void stage?.dispose();
       stage = null;
@@ -1097,6 +1146,16 @@
   };
   /** Shift or Ctrl held turns snapping around while dragging (#190) */
   const snapKey = (event: KeyboardEvent) => stage?.setSnapModifier(event.shiftKey || event.ctrlKey);
+  // An SVG or a remounted panel can leave keyboard focus on the document body.
+  // Only a pointer interaction on the stage gives its destructive shortcut that fallback.
+  let stageOwnsDelete = false;
+  $effect(() => {
+    const track = (event: Event) => {
+      if (event.target instanceof Element) stageOwnsDelete = !!event.target.closest(".stage-host, .box-select");
+    };
+    window.addEventListener("pointerdown", track, true);
+    return () => window.removeEventListener("pointerdown", track, true);
+  });
   const onKey = (event: KeyboardEvent) => {
     if (event.key === "Shift" || event.key === "Control") snapKey(event);
     // Ctrl / ⌘ + L, in a field too: the Library and its search (#330)
@@ -1106,7 +1165,7 @@
       return;
     }
     // A key sent to the window or the document (no element – a plugin may dispatch one) is the page's too
-    if (event.target instanceof Element && event.target.closest("input, textarea, select")) return;
+    if (event.target instanceof Element && event.target.closest('input, textarea, select, [role="slider"]')) return;
     if (event.key === "ArrowLeft") step(-1);
     if (event.key === "ArrowRight") step(1);
     const tool = TOOL_KEYS[event.key.toLowerCase()];
@@ -1124,7 +1183,12 @@
     // Esc deselects a selected surface (#314, the Surface mode): the scene is selected again
     if (event.key === "Escape" && selection.surface && !picking) selection.clear();
     // Delete removes the selected node (the tree does the same when it has the focus and stops the event)
-    if ((event.key === "Delete" || event.key === "Backspace") && removeSelectedNode()) event.preventDefault();
+    if (event.key === "Delete" || event.key === "Backspace") {
+      const target = event.target;
+      const onStage = target instanceof Element && target.closest(".stage-host, .box-select");
+      const unfocused = target === document.body || target === window || target === document;
+      if ((onStage || (unfocused && stageOwnsDelete)) && removeSelectedNode()) event.preventDefault();
+    }
   };
   const onKeyUp = (event: KeyboardEvent) => {
     if (event.key === "Shift" || event.key === "Control") snapKey(event);
@@ -1330,6 +1394,9 @@
     <HistoryPanel current={sceneId} />
   {:else if t === "logic"}
     <LogicPanel {experienceId} {sceneId} {stage} onpick={pickLogic} onmove={moveToLogic} />
+  {:else if t === "mix"}
+    <!-- A strip selected: the Inspector shows its bus (a strip is its card), with Logic closed too -->
+    <MixPanel {experienceId} {sceneId} {stage} onpick={() => floats.showTab("inspector")} />
   {:else}
     <!-- A revert written (#312): the forms start again from the draft -->
     <div class="float-body inspector">{#key panelsRevision}{@render panelTabs(t)}{/key}</div>
@@ -1358,7 +1425,7 @@
   {:else if shown === "environment"}
     <div class="body"><EnvironmentPanel {experienceId} /></div>
   {:else if shown === "library"}
-    <div class="body"><LibraryPanel {experienceId} nodeType={selectedNodeType} targetId={selection.target} onuse={useAsset} onusetarget={useAsTargetImage} onchanged={reloadContent} onopencode={() => openTab("code")} /></div>
+    <div class="body"><LibraryPanel {experienceId} nodeType={selectedNodeType} targetId={selection.target} onuse={useAsset} onusetarget={useAsTargetImage} onchanged={reloadContent} onopencode={() => openTab("code")} {placeSpatialSource} canPlaceSpatialSource={!!spatialParent} /></div>
   {:else if shown === "code"}
     <div class="body code"><CodePanel {experienceId} {stage} /></div>
   {:else if shown === "log"}

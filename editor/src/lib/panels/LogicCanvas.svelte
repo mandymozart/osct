@@ -2,6 +2,7 @@
   /** A gesture's target on the canvas: a box, a wire (by the view's edge id) or the empty canvas */
   export type CanvasTarget =
     | { kind: "box"; box: import("#lib/logic/flow.js").FlowBox }
+    | { kind: "pin"; box: string; port: string; dir: "in" | "out" }
     | { kind: "wire"; edge: string; label: string }
     | { kind: "pane" }
     /** A group's frame head (#334) */
@@ -14,7 +15,7 @@
   import { SelectionMode, SvelteFlow, type Edge, type Node } from "@xyflow/svelte";
   import LogicViewControls from "./LogicViewControls.svelte";
   import "@xyflow/svelte/dist/base.css";
-  import { NOTE_NODE, frameOf, type Flow, type FlowBox, type FlowNote } from "#lib/logic/flow.js";
+  import { NOTE_NODE, frameOf, handleId, type Flow, type FlowBox, type FlowNote } from "#lib/logic/flow.js";
   import { GRID } from "#lib/logic/signals.js";
   import type { LiveState } from "#lib/logic/live.js";
   import LogicBox, { type LogicBoxData } from "./LogicBox.svelte";
@@ -65,8 +66,8 @@
    * number), a lit box its pulse and a variable's new value (`LogicBox`). Distinct from the pointer's `lit` / `dim`.
    */
   let {
-    flow, live = null, level, selected, flash, editable, onpick, onenter, canconnect, onconnect, onselect, onmenu, takesfrom, onrefused, onwiredrop, onexpose, onplace, onfold,
-    fireable, onfire, ongroupfold, ongroupcolour, ongrouprename, onnoteedit,
+    flow, live = null, level, selected, flash, editable, onpick, onenter, canconnect, onconnect, onselect, onblank, onmenu, takesfrom, onrefused, onwiredrop, onexpose, onplace, onfold,
+    rangeFor, litAssign = [], routeArc, assign, onsound, readsound, readLevel, outputReading, onheadphones, fireable, onfire, ongroupfold, ongroupcolour, ongrouprename, onnoteedit,
   }: {
     flow: Flow;
     /** What the stage lit just now (the panel's live feedback); null: nothing */
@@ -82,6 +83,7 @@
     canconnect: (from: [string, string], to: [string, string]) => boolean;
     onconnect: (from: [string, string], to: [string, string]) => void;
     /** The selection on the canvas changed: its box ids and its wires (the view's edge ids) – Delete is the panel's */
+    onblank?: () => void;
     onselect: (boxes: string[], edges: string[]) => void;
     /** A right click (or a long press): where, on what, and where on the flow (the empty canvas: a new box is pinned there) */
     onmenu: (at: { x: number; y: number }, target: CanvasTarget, flowAt?: { x: number; y: number }) => void;
@@ -96,6 +98,17 @@
     /** An event box whose ▶ fires it on the stage now (#334); none: no ▶ */
     fireable?: (box: FlowBox) => boolean;
     /** A box's ▶: fire its event on the stage */
+    litAssign?: readonly [string,string][];
+    /** The selected Assign route's arc (#445): on its knob, dragging the outer ring edits the route's signed depth */
+    routeArc?: { at: readonly [string,string]; depth: number; offset: number; scale: number; edit: (depth: number) => void };
+    assign?: (box: FlowBox, item: string) => boolean;
+    rangeFor?: LogicBoxData["rangeFor"];
+    onsound?: LogicBoxData["onsound"];
+    readLevel?: (id: string) => string | undefined;
+    /** The Output's L/R meter and Headphones switch (#446) */
+    outputReading?: LogicBoxData["outputReading"];
+    onheadphones?: LogicBoxData["onheadphones"];
+    readsound?: (box: FlowBox, item: string, samples?: Float32Array<ArrayBuffer>) => number | undefined;
     onfire?: (box: FlowBox) => void;
     /** Boxes dragged and let go: where they are now (box id → its place) */
     onplace: (positions: Record<string, { x: number; y: number }>) => void;
@@ -109,9 +122,10 @@
   } = $props();
 
   /** Select these boxes, as a click would (`add`: to what is selected) – the group menu's Select boxes */
-  export function selectBoxes(ids: string[], add = false) {
+  export function selectBoxes(ids: string[], add = false, focus = false) {
     if (!editable) return;
     choose(add ? [...new Set([...chosen.nodes, ...ids])] : ids, add ? [...chosen.edges] : []);
+    if (focus) canvas.focus({ preventScroll: true });
   }
   /** A screen point on the flow (null before the flow is up) – N adds a note at the pointer */
   export function flowPoint(at: { x: number; y: number }): { x: number; y: number } | null {
@@ -154,16 +168,14 @@
 
   /** A frame's node id */
   const FRAME = "frame:";
-  /** Bumped when a drag ends without a new flow (nothing moved, or refused): the boxes go back to the flow's places */
-  let redraw = $state(0);
   /** While boxes are dragged: hovering lights nothing (a new drawing would drop the drag) */
-  let moving = false;
+  let moving = $state(false);
 
   let nodes = $state.raw<Node[]>([]);
   let edges = $state.raw<Edge[]>([]);
   // Before the DOM: a new level's canvas mounts with its own boxes, so it fits them
   $effect.pre(() => {
-    void redraw;
+    if (moving) return;
     const neverBox = new Set(flow.wires.filter(w => w.never).flatMap(w => [w.source, w.target].filter(id => id.startsWith("stub:"))));
     const frames: Node<LogicFrameData>[] = flow.groups.filter(g => !g.folded).map(group => ({
       id: `${FRAME}${group.id}`, type: "frame", position: { x: group.x, y: group.y }, zIndex: -1, draggable: editable, dragHandle: ".frame-head",
@@ -186,7 +198,7 @@
       data: {
         box, selected: selected(box), flash: flash === box.id, dim: !!lit && !lit.has(box.id), hover: hovered === box.id, never: neverBox.has(box.id), editable,
         takes: dragging ? dragging.get(box.id) ?? NONE : null, live: live?.boxes.get(box.id) ?? null, onpick, onenter, onexpose, onfold,
-        fire: fireable?.(box) ?? false, onfire,
+        fire: fireable?.(box) ?? false, onfire, rangeFor, litPorts:litAssign.filter(([id])=>id===box.id).map(([,port])=>port), routeArc: routeArc?.at[0]===box.id ? routeArc : undefined, assign, onsound, readsound, readLevel, outputReading, onheadphones,
       },
     }));
     nodes = [...frames, ...boxes, ...notes];
@@ -284,7 +296,7 @@
     starts = new Map();
     carried = new Set();
     if (Object.keys(positions).length) onplace(positions);
-    redraw++;
+
   };
 
   /** A handle's id back to the port it stands for (`out:do` → `do`) */
@@ -305,12 +317,18 @@
     chosen = { nodes: new Set(nodeIds), edges: new Set(edgeIds) };
     onselect(nodeIds, edgeIds.map(id => wireOf(id)?.edge ?? id));
   };
+  let canvas: HTMLDivElement;
+  const clearPane = () => {
+    canvas.focus({ preventScroll: true });
+    choose([], []);
+    onblank?.();
+  };
 </script>
 
-<div class="flow" class:editable role="presentation" data-drop="logic" onpointerleave={() => (hovered = null)}>
+<div bind:this={canvas} class="flow" class:editable role="presentation" tabindex="-1" data-drop="logic" onpointerleave={() => (hovered = null)}>
   {#key level}
     <SvelteFlow bind:nodes bind:edges {nodeTypes} {edgeTypes} fitView fitViewOptions={{ padding: 0.12, maxZoom: 1.2 }} minZoom={0.1} maxZoom={2}
-      nodesDraggable={editable} snapGrid={[GRID, GRID]} selectNodesOnDrag={false}
+      autoPanOnNodeDrag={false} nodesDraggable={editable} snapGrid={[GRID, GRID]} selectNodesOnDrag={false}
       nodesConnectable={editable} elementsSelectable={editable} zoomOnDoubleClick={false} proOptions={{ hideAttribution: true }}
       deleteKey={null} selectionKey={null} multiSelectionKey={editable ? "Shift" : null}
       selectionOnDrag={editable} selectionMode={SelectionMode.Partial} panOnDrag={editable ? [1] : true} panActivationKey="Space"
@@ -338,9 +356,16 @@
         wireStart = null;
         const from = state.fromHandle;
         // xyflow names no handle it would not take: the one under the pointer is where the wire was let go
-        const to = state.toHandle ?? handleAt(event);
+        const to = handleAt(event) ?? state.toHandle;
         if (editable && state.isValid !== true && from?.nodeId && to?.nodeId && `${to.nodeId}|${to.id}` !== `${from.nodeId}|${from.id}`) {
-          onrefused([from.nodeId, portOf(from.id)], [to.nodeId, portOf(to.id)]);
+          const startPort: [string, string] = [from.nodeId, portOf(from.id)];
+          const endPort: [string, string] = [to.nodeId, portOf(to.id)];
+          const reverse = from.type === "target";
+          const source = reverse ? endPort : startPort;
+          const target = reverse ? startPort : endPort;
+          // A moving canvas can put the final socket under the pointer after the last mousemove.
+          if (to.id?.startsWith(reverse ? "out:" : "in:") && canconnect(source, target)) onconnect(source, target);
+          else onrefused(source, target);
         } else if (editable && state.isValid !== true && from?.nodeId && from.id && !to && start) {
           // Let go over no handle (#334): the menu of what can be made there and wired to the port
           const at = "clientX" in event ? { x: event.clientX, y: event.clientY } : { x: event.changedTouches[0]?.clientX ?? 0, y: event.changedTouches[0]?.clientY ?? 0 };
@@ -364,17 +389,24 @@
         if (editable && !box.stub && !box.pill) choose(event.shiftKey ? [...chosen.nodes, node.id] : [node.id], event.shiftKey ? [...chosen.edges] : []);
         onpick(box);
       }}
-      onedgeclick={({ edge, event }) => { if (editable && wireOf(edge.id)) choose(event.shiftKey ? [...chosen.nodes] : [], event.shiftKey ? [...chosen.edges, edge.id] : [edge.id]); }}
-      onpaneclick={() => choose([], [])}
+      onedgeclick={({ edge, event }) => {
+        if (!editable || !wireOf(edge.id)) return;
+        choose(event.shiftKey ? [...chosen.nodes] : [], event.shiftKey ? [...chosen.edges, edge.id] : [edge.id]);
+        canvas.focus({ preventScroll: true });
+      }}
+      onpaneclick={clearPane}
       onnodecontextmenu={({ node, event }) => {
         event.preventDefault();
         const box = boxOf(node);
         const note = noteOf(node);
         const at = point(event);
+        const handle = (event.target as Element | null)?.closest(".svelte-flow__handle")?.getAttribute("data-handleid");
+        const port = box?.ports.find(port => handleId(port) === handle && port.id.startsWith("sound:"));
+        if (box && port) return onmenu(at, { kind: "pin", box: box.id, port: port.id, dir: port.dir });
         onmenu(at, box ? { kind: "box", box } : note ? { kind: "note", note } : { kind: "pane" }, toFlow?.(at));
       }}
       onedgecontextmenu={({ edge, event }) => { event.preventDefault(); const w = wireOf(edge.id); if (w) onmenu(point(event), { kind: "wire", edge: w.edge, label: w.label }); }}
-      onpanecontextmenu={({ event }) => { event.preventDefault(); const at = point(event); onmenu(at, { kind: "pane" }, toFlow?.(at)); }}
+      onpanecontextmenu={({ event }) => { event.preventDefault(); clearPane(); const at = point(event); onmenu(at, { kind: "pane" }, toFlow?.(at)); }}
       onnodepointerenter={({ node }) => { if (!moving && node.type === "logic") hovered = node.id; }} onnodepointerleave={({ node }) => { if (hovered === node.id) hovered = null; }}>
       <LogicViewControls onflow={f => (toFlow = f)} />
     </SvelteFlow>

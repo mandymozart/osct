@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { PLUGIN_API_PATH } from "@shared/plugins/type-check";
-import { codeKeys, codeTheme, crc32, hexColour, downloadFiles, EDITOR_OPTIONS, pluginModelPath, runMarker, zipFiles } from "../code-editor";
+import { codeKeys, codeTheme, crc32, hexColour, downloadFiles, EDITOR_OPTIONS, pluginModelPath, runMarker, whenModeReady, zipFiles } from "../code-editor";
 
 // Monaco's own values: KeyMod.CtrlCmd = 1 << 11, KeyCode.Enter = 3, KeyCode.KeyS = 49
 const KEYS = { KeyMod: { CtrlCmd: 2048 }, KeyCode: { Enter: 3, KeyS: 49 } };
@@ -107,5 +107,28 @@ describe("the download", () => {
     }
     expect(read).toEqual(files);
     expect(view.getUint32(at, true)).toBe(0x02014b50);
+  });
+});
+
+describe("whenModeReady", () => {
+  it("waits for Monaco's lazy TypeScript setup instead of failing a Publish before the Code tab opened (#352/#366)", async () => {
+    let calls = 0;
+    const wait = vi.fn(async () => {});
+    const get = async () => {
+      calls += 1;
+      if (calls < 4) throw "TypeScript not registered!";
+      return "worker";
+    };
+    await expect(whenModeReady(get, { wait })).resolves.toBe("worker");
+    expect(calls).toBe(4);
+    expect(wait).toHaveBeenCalledTimes(3);
+  });
+
+  it("passes another refusal on at once and gives up on the refusal after its time", async () => {
+    const wait = vi.fn(async () => {});
+    await expect(whenModeReady(async () => { throw new Error("worker crashed"); }, { wait })).rejects.toThrow("worker crashed");
+    expect(wait).not.toHaveBeenCalled();
+    await expect(whenModeReady(async () => { throw "TypeScript not registered!"; }, { wait, stepMs: 10, timeoutMs: 50 })).rejects.toThrow("not registered");
+    expect(wait).toHaveBeenCalledTimes(5);
   });
 });

@@ -34,6 +34,8 @@ final class Assets
         'vtt' => 'subtitles',
         // The editor stage's own sky and light (#371) – never content
         'hdr' => 'hdri',
+        'instrument' => 'instrument',
+        'preset' => 'preset',
     ];
     public const MIMES = [
         'glb' => 'model/gltf-binary', 'gltf' => 'model/gltf+json',
@@ -43,9 +45,11 @@ final class Assets
         'glsl' => 'text/x-glsl; charset=utf-8', 'frag' => 'text/x-glsl; charset=utf-8', 'vert' => 'text/x-glsl; charset=utf-8', 'wgsl' => 'text/wgsl; charset=utf-8',
         'vtt' => 'text/vtt; charset=utf-8',
         'hdr' => 'image/vnd.radiance',
+        'instrument' => 'application/json',
+        'preset' => 'application/json',
     ];
     /** The kinds whose files are text – source code, a video's subtitles (`Subtitles`): checked as text, at most TEXT_MAX_BYTES */
-    public const TEXT_KINDS = ['shader', 'subtitles'];
+    public const TEXT_KINDS = ['shader', 'subtitles', 'instrument', 'preset'];
     /** A source file (a shader, a script) larger than this is refused – a plugin source's limit */
     public const TEXT_MAX_BYTES = Plugins::MAX_SOURCE_BYTES;
     /** The content types a text file may be sent as besides text/* (a browser sends octet-stream for a type it does not know) */
@@ -65,14 +69,165 @@ final class Assets
         // Every use of every file, read once (#298, `AssetNames::usesOf` – the one source the delete check and the names share)
         $uses = AssetNames::usesOf($experienceId);
         $assets = array_map(fn(array $row) => self::summary($row, count($uses[(string) $row['url']] ?? [])), $rows);
-        $assets = array_merge($assets, self::imported($experienceId, is_string($kind) && $kind !== '' ? $kind : null, $uses));
+        $sidecars = [];
+        $assets = array_merge($assets, self::imported($experienceId, is_string($kind) && $kind !== '' ? $kind : null, $uses, $sidecars));
         $credits = self::creditsOf($experienceId);
         // Where each file is used first – the Library groups by it (#298): its scene (null: experience-wide), order, more uses
         foreach ($assets as $i => $asset) {
             $assets[$i]['credits'] = $credits[$asset['url']] ?? null;
             $assets[$i]['place'] = AssetNames::place($uses[$asset['url']] ?? []);
         }
-        Http::json(200, ['assets' => $assets]);
+        $documents = !is_string($kind) || $kind === '' || in_array($kind, ['instrument', 'preset'], true)
+            ? FactoryDocuments::summaries($experienceId) : [];
+        if (is_string($kind) && $kind !== '') $documents = array_values(array_filter($documents, fn($document) => $document['kind'] === $kind));
+        Http::json(200, ['assets' => $assets, 'modelSidecars' => $sidecars, ...($documents ? ['factoryDocuments' => $documents] : [])]);
+    }
+
+    /** Library documents use the asset's ID and version as their pinned identity. */
+    public static function instrument(string $experienceId, string $assetId): never
+    {
+        Editor::user();
+        [$version, $bytes, $sha256] = self::documentBytes($experienceId, $assetId, 'instrument', $_GET['version'] ?? null);
+        Http::json(200, ['id' => $assetId, 'version' => $version, 'sha256' => $sha256, 'definition' => self::instrumentDocument($bytes)]);
+    }
+
+    public static function preset(string $experienceId, string $assetId): never
+    {
+        Editor::user();
+        Http::json(200, self::readPreset($experienceId, $assetId, $_GET['version'] ?? null));
+    }
+
+    /** Internal pinned read, including provenance for closure preflight. The caller owns auth and its read transaction. */
+    public static function readPreset(string $experienceId, string $assetId, mixed $version): array
+    {
+        [$revision, $bytes, $sha256] = self::documentBytes($experienceId, $assetId, 'preset', $version);
+        return ['ref' => ['kind' => 'project', 'id' => $assetId], 'version' => $revision, 'sha256' => $sha256, 'definition' => self::presetDocument($bytes)];
+    }
+
+    public static function presets(string $experienceId): never
+    {
+        Editor::user();
+        Experiences::exists($experienceId);
+        Http::json(200, ['documents' => self::projectPresets($experienceId)]);
+    }
+
+    /** Verified current project documents, used by authoring and Library closure. */
+    public static function projectPresets(string $experienceId): array
+    {
+        $rows = Db::run("SELECT id, version, path, sha256 FROM assets WHERE experience_id = :experience AND kind = 'preset' AND status = 'active' ORDER BY name, id",
+            ['experience' => $experienceId])->fetchAll();
+        $store = ContentStore::assets();
+        $documents = [];
+        foreach ($rows as $row) {
+            $bytes = $store->get((string) $row['path']);
+            if ($bytes === null || !hash_equals((string) $row['sha256'], hash('sha256', $bytes))) {
+                throw new ApiError(409, 'preset-digest-conflict', "Preset {$row['id']} version {$row['version']} is missing or differs from its stored digest.");
+            }
+            $documents[] = (object) ['ref' => (object) ['kind' => 'project', 'id' => $row['id']], 'version' => (int) $row['version'],
+                'sha256' => $row['sha256'], 'definition' => self::presetDocument($bytes)];
+        }
+        return $documents;
+    }
+
+    public static function libraryDocument(string $experienceId, string $assetId, string $kind, int $revision): array
+    {
+        [$version, $bytes, $sha256] = self::documentBytes($experienceId, $assetId, $kind, (string) $revision);
+        return ['kind' => $kind, 'version' => $version, 'sha256' => $sha256, 'bytes' => $bytes, 'definition' =>
+            $kind === 'instrument' ? self::instrumentDocument($bytes) : self::presetDocument($bytes)];
+    }
+
+    /** #432 transfer: a document's bytes are a valid instrument or preset (the upload's own check), else 400 invalid-library */
+    public static function checkDocument(string $kind, string $bytes, string $path): void
+    {
+        try {
+            $kind === 'instrument' ? self::instrumentDocument($bytes) : self::presetDocument($bytes);
+        } catch (ApiError $error) {
+            throw new ApiError(400, 'invalid-library', "$path: " . $error->getMessage());
+        }
+    }
+
+    /**
+     * #432 transfer: one transferred Library document as a new asset with its revisions 1…n, inside the caller's
+     * transaction. Every file written is added to `$written` (the caller removes them when the transaction fails).
+     * @param array{id: string, kind: string, name: string, texts: list<string>} $asset
+     * @param array<string, mixed> $user
+     */
+    public static function importDocument(string $experienceId, array $asset, array $user, array &$written): void
+    {
+        $extension = $asset['kind'];
+        $store = ContentStore::assets();
+        $now = Editor::nowMs();
+        $versions = [];
+        foreach ($asset['texts'] as $i => $data) {
+            $path = self::path($experienceId, $asset['id'], $i + 1, $extension);
+            $versions[] = ['version' => $i + 1, 'path' => $path, 'url' => self::url($store, $path), 'size' => strlen($data), 'sha' => hash('sha256', $data), 'data' => $data];
+        }
+        $last = $versions[count($versions) - 1];
+        Db::run('INSERT INTO assets (id, experience_id, name, kind, mime, size, sha256, width, height, duration_ms, version, path, url, status, created_by, created_at, updated_at)
+                 VALUES (:id, :experience, :name, :kind, :mime, :size, :sha, NULL, NULL, NULL, :version, :path, :url, :status, :by, :created, :updated)',
+            ['id' => $asset['id'], 'experience' => $experienceId, 'name' => "{$asset['name']}.$extension", 'kind' => self::KINDS[$extension],
+             'mime' => self::MIMES[$extension], 'size' => $last['size'], 'sha' => $last['sha'], 'version' => $last['version'], 'path' => $last['path'],
+             'url' => $last['url'], 'status' => 'active', 'by' => $user['id'], 'created' => $now, 'updated' => $now]);
+        foreach ($versions as $v) {
+            if ($extension === 'preset') self::checkPresetTarget($experienceId, $v['data']);
+            $store->put($v['path'], $v['data'], self::MIMES[$extension]);
+            $written[] = $v['path'];
+            Db::run('INSERT INTO asset_versions (id, asset_id, version, path, url, size, sha256, mime, created_by, created_at) VALUES (:id, :asset, :version, :path, :url, :size, :sha, :mime, :by, :at)',
+                ['id' => Db::uuid(), 'asset' => $asset['id'], 'version' => $v['version'], 'path' => $v['path'], 'url' => $v['url'], 'size' => $v['size'], 'sha' => $v['sha'],
+                 'mime' => self::MIMES[$extension], 'by' => $user['id'], 'at' => $now]);
+        }
+    }
+
+    /** #432 transfer: takes back the files of a failed import */
+    public static function removeFiles(array $paths): void
+    {
+        $store = ContentStore::assets();
+        foreach ($paths as $path) self::deleteFile($store, $path);
+    }
+
+    private static function documentBytes(string $experienceId, string $assetId, string $kind, mixed $version): array
+    {
+        $asset = self::row($experienceId, $assetId);
+        if ($asset['kind'] !== $kind) throw new ApiError(404, "$kind-not-found", "This asset is not a $kind.");
+        $version = is_int($version) ? (string) $version : ($version ?? (string) $asset['version']);
+        if (!is_string($version) || !preg_match('/^[1-9][0-9]{0,9}$/D', $version)) {
+            throw new ApiError(400, 'invalid-version', "Send a positive $kind version.");
+        }
+        $stored = Db::one('SELECT path, sha256 FROM asset_versions WHERE asset_id = :id AND version = :version', ['id' => $assetId, 'version' => (int) $version]);
+        $bytes = $stored ? ContentStore::assets()->get((string) $stored['path']) : null;
+        if ($bytes === null) throw new ApiError(404, "$kind-version-not-found", "No $kind version $version.");
+        $sha256 = hash('sha256', $bytes);
+        if (!hash_equals((string) $stored['sha256'], $sha256)) throw new ApiError(409, "$kind-digest-conflict", "$kind version $version differs from its stored digest.");
+        return [(int) $version, $bytes, $sha256];
+    }
+
+    private static function presetDocument(string $bytes): stdClass
+    {
+        $document = json_decode($bytes);
+        Logic::checkPresetDocument($document, 'preset', 'invalid-preset');
+        return $document;
+    }
+
+    private static function checkPresetTarget(string $experienceId, string $bytes): void
+    {
+        $document = self::presetDocument($bytes);
+        $ref = $document->instrument;
+        if ($ref->kind === 'project') {
+            [, $data] = self::documentBytes($experienceId, $ref->id, 'instrument', $_GET['instrumentVersion'] ?? null);
+            $definition = self::instrumentDocument($data);
+        } else {
+            $version = $_GET['instrumentVersion'] ?? null;
+            $definition = is_string($version) && preg_match('/^[1-9][0-9]{0,9}$/D', $version)
+                ? FactoryDocuments::instrumentDefinition($experienceId, $ref->bundle, $ref->item, (int) $version)
+                : null;
+            if ($definition === null) throw new ApiError(400, 'invalid-preset', 'The factory instrument is not installed.');
+        }
+        foreach ($document->values as $key => $value) {
+            $spec = $definition->controls->$key->spec ?? null;
+            if (!$spec || $value < $spec->min || $value > $spec->max || (($spec->integer ?? false) && floor($value) !== (float) $value)) {
+                throw new ApiError(400, 'invalid-preset', "preset.values.$key: no compatible instrument control.");
+            }
+        }
     }
 
     /**
@@ -183,7 +338,7 @@ final class Assets
      * @param ?array<string, list<array<string, mixed>>> $uses
      * @return array<int, array<string, mixed>>
      */
-    private static function imported(string $experienceId, ?string $kind, ?array $uses = null): array
+    private static function imported(string $experienceId, ?string $kind, ?array $uses = null, ?array &$sidecars = null): array
     {
         $experience = Db::one('SELECT files_json, assets_base, updated_at, created_at FROM experiences WHERE id = :id', ['id' => $experienceId]);
         $files = Editor::decode($experience['files_json'] ?? null);
@@ -201,6 +356,7 @@ final class Assets
             $url = (string) $urls[$i];
             $file = $files->{$path};
             $extension = strtolower(pathinfo(parse_url($url, PHP_URL_PATH) ?: $url, PATHINFO_EXTENSION));
+            if ($sidecars !== null && $kind === null && !isset(self::KINDS[$extension])) $sidecars[] = $url;
             if (!isset(self::KINDS[$extension]) || ($kind !== null && self::KINDS[$extension] !== $kind)) continue;
             $result[] = [
                 'id' => 'import-' . substr(sha1($url), 0, 16), 'name' => $names[$url] ?? rawurldecode(basename(parse_url($url, PHP_URL_PATH) ?: $url)),
@@ -228,6 +384,60 @@ final class Assets
         $files = Editor::decode($experience['files_json'] ?? null);
         $extension = strtolower(pathinfo(parse_url($url, PHP_URL_PATH) ?: $url, PATHINFO_EXTENSION));
         return $files instanceof stdClass && property_exists($files, $url) && (self::KINDS[$extension] ?? null) === 'image';
+    }
+
+    public static function checkSampleDestination(string $experience, string $asset, int $version, bool $lock = false): array
+    {
+        $row = self::row($experience, $asset, $lock);
+        if ($row['kind'] !== 'audio' || (int)$row['version'] !== $version) {
+            throw new ApiError(409, 'sample-version-conflict', 'The destination sample has changed. Reload it before replacing.');
+        }
+        return $row;
+    }
+
+    /** Install only from a locked, complete attempt. Unique storage keys also isolate rollback cleanup. */
+    public static function installSample(array $a, array $parts, ContentStore $store, ?array $receipt = null): array
+    {
+        $experience = $a['experience_id'];
+        $id = $a['asset_id'];
+        $version = (int)$a['expected_version'] + 1;
+        $prior = $version > 1 ? self::checkSampleDestination($experience, $id, $version - 1, true) : null;
+        $revision = $a['id'];
+        $user = Editor::user();
+        $now = Editor::nowMs();
+        $levels = [];
+        foreach ([64,128,192] as $level) {
+            $data = $parts[$level];
+            $path = "$experience/$id/$revision/$level.mp3";
+            $store->put($path, $data, 'audio/mpeg');
+            $levels[$level] = [$path,self::url($store, $path),strlen($data),hash('sha256', $data)];
+        }
+        [$path,$url,$size,$sha] = $levels[128];
+        $name = self::useName($experience, pathinfo($a['filename'], PATHINFO_FILENAME) . '.mp3', 'mp3');
+        $duration = (int)round(1000 * $a['source_frames'] / $a['source_rate']);
+        if ($prior) {
+            Db::run("UPDATE assets SET name=?,mime='audio/mpeg',size=?,sha256=?,duration_ms=?,version=?,path=?,url=?,updated_at=? WHERE id=?",
+                [$name,$size,$sha,$duration,$version,$path,$url,$now,$id]);
+        } else {
+            Db::run("INSERT INTO assets (id,experience_id,name,kind,mime,size,sha256,duration_ms,version,path,url,status,created_by,created_at,updated_at)
+                VALUES (?,?,?,'audio','audio/mpeg',?,?,?,?,?,?,'active',?,?,?)",
+                [$id,$experience,$name,$size,$sha,$duration,$version,$path,$url,$user['id'],$now,$now]);
+        }
+        Db::run("INSERT INTO asset_versions (id,asset_id,version,path,url,size,sha256,mime,created_by,created_at) VALUES (?,?,?,?,?,?,?,'audio/mpeg',?,?)",
+            [$revision,$id,$version,$path,$url,$size,$sha,$user['id'],$now]);
+        foreach ($levels as $level => $file) {
+            Db::run('INSERT INTO sample_renditions (revision_id,level,path,url,size,sha256) VALUES (?,?,?,?,?,?)', [$revision,$level,...$file]);
+        }
+        SampleOriginals::retain($revision,$a['filename'],$parts['original'],$receipt);
+        $changed = $prior ? self::relink($experience,$prior['url'],$url,$user) : 0;
+        return ['asset' => self::summary(self::row($experience,$id),count(self::usagesOf($experience,['url'=>$url,'id'=>$id]))),
+            'relinked'=>$changed,'converted'=>false];
+    }
+
+    public static function sampleLevels(string $url): array
+    {
+        return array_map(static fn($r) => ['level'=>(int)$r['level'],'src'=>$r['url']],
+            Db::run('SELECT r.level,r.url FROM sample_renditions r JOIN asset_versions v ON v.id=r.revision_id WHERE v.url=? ORDER BY r.level', [$url])->fetchAll());
     }
 
     /**
@@ -280,7 +490,7 @@ final class Assets
         [$name, $extension, $data, $converted] = self::image(...self::file());
         $name = self::useName($experienceId, $name, $extension);
         $sha = hash('sha256', $data);
-        $same = Db::one('SELECT * FROM assets WHERE experience_id = :experience AND sha256 = :sha AND status = :status', ['experience' => $experienceId, 'sha' => $sha, 'status' => 'active']);
+        $same = $extension === 'preset' ? null : Db::one('SELECT * FROM assets WHERE experience_id = :experience AND sha256 = :sha AND status = :status AND kind = :kind', ['experience' => $experienceId, 'sha' => $sha, 'status' => 'active', 'kind' => self::KINDS[$extension]]);
         if ($same) {
             // The file keeps its place and its uses; it is listed under the name it was uploaded with last
             if ($same['name'] !== $name) {
@@ -289,32 +499,49 @@ final class Assets
             }
             Http::json(200, ['asset' => self::summary($same, count(self::usagesOf($experienceId, $same))), 'converted' => $converted]);
         }
+        $row = self::storeNew($experienceId, $name, $extension, $data, $sha, $user);
+        Http::json(201, ['asset' => self::summary($row, 0), 'converted' => $converted]);
+    }
+
+    public static function cloneFactoryInstrument(string $experience, string $name, string $bytes, array $user, callable $verify): array
+    {
+        self::instrumentDocument($bytes);
+        $row = self::storeNew($experience, self::storedName($name, 'instrument'), 'instrument', $bytes, hash('sha256', $bytes), $user, $verify);
+        return self::summary($row, 0);
+    }
+
+    private static function storeNew(string $experience, string $name, string $extension, string $data, string $sha, array $user, ?callable $verify = null): array
+    {
         $id = Db::uuid();
-        $path = self::path($experienceId, $id, 1, $extension);
+        $path = self::path($experience, $id, 1, $extension);
         $store = ContentStore::assets();
-        // The URL before the file: a refusal there (no APP_URL) leaves nothing behind
+        // Resolve the URL first. A configuration refusal leaves no file behind.
         $url = self::url($store, $path);
         [$width, $height, $duration] = self::dimensions($data, $extension);
         $now = Editor::nowMs();
         $row = [
-            'id' => $id, 'experience_id' => $experienceId, 'name' => $name, 'kind' => self::KINDS[$extension], 'mime' => self::MIMES[$extension],
+            'id' => $id, 'experience_id' => $experience, 'name' => $name, 'kind' => self::KINDS[$extension], 'mime' => self::MIMES[$extension],
             'size' => strlen($data), 'sha256' => $sha, 'width' => $width, 'height' => $height, 'duration_ms' => $duration, 'version' => 1,
             'path' => $path, 'url' => $url, 'status' => 'active', 'created_by' => $user['id'], 'created_at' => $now, 'updated_at' => $now,
         ];
         // The file first, then its rows in one transaction; rows that cannot be written take the file with them (no orphan)
         $store->put($path, $data, self::MIMES[$extension]);
         try {
-            Db::transaction(function () use ($row, $user, $now) {
+            Db::transaction(function () use ($experience, $extension, $data, $row, $user, $now, $verify) {
+                Experiences::experienceRow($experience, true);
+                if ($extension === 'preset') self::checkPresetTarget($experience, $data);
+                if ($verify) $verify();
                 Db::run('INSERT INTO assets (id, experience_id, name, kind, mime, size, sha256, width, height, duration_ms, version, path, url, status, created_by, created_at, updated_at)
                          VALUES (:id, :experience_id, :name, :kind, :mime, :size, :sha256, :width, :height, :duration_ms, :version, :path, :url, :status, :created_by, :created_at, :updated_at)', $row);
                 Db::run('INSERT INTO asset_versions (id, asset_id, version, path, url, size, sha256, mime, created_by, created_at) VALUES (:id, :asset, 1, :path, :url, :size, :sha, :mime, :by, :at)',
                     ['id' => Db::uuid(), 'asset' => $row['id'], 'path' => $row['path'], 'url' => $row['url'], 'size' => $row['size'], 'sha' => $row['sha256'], 'mime' => $row['mime'], 'by' => $user['id'], 'at' => $now]);
+                Experiences::touchExperience($experience);
             });
         } catch (Throwable $error) {
             self::deleteFile($store, $path);
             throw $error;
         }
-        Http::json(201, ['asset' => self::summary($row, 0), 'converted' => $converted]);
+        return $row;
     }
 
     /**
@@ -339,7 +566,12 @@ final class Assets
         // next number instead of writing the same path. The file goes first; rows that cannot be written take it with them
         // – inside the transaction, while no other replace can have written that path.
         [$url, $relinked] = Db::transaction(function () use ($experienceId, $assetId, $name, $extension, $data, $width, $height, $duration, $now, $user, $store) {
+            Experiences::experienceRow($experienceId, true);
             $current = self::row($experienceId, $assetId, true);
+            if (in_array($extension, ['instrument', 'preset'], true) && (string) $current['version'] !== ($_GET['version'] ?? null)) {
+                throw new ApiError(409, "$extension-version-conflict", "The $extension changed. Reopen it before editing.");
+            }
+            if ($extension === 'preset') self::checkPresetTarget($experienceId, $data);
             $version = (int) $current['version'] + 1;
             $path = self::path($experienceId, $assetId, $version, $extension);
             $url = self::url($store, $path);
@@ -350,6 +582,7 @@ final class Assets
                      'version' => $version, 'path' => $path, 'url' => $url, 'now' => $now, 'id' => $assetId]);
                 Db::run('INSERT INTO asset_versions (id, asset_id, version, path, url, size, sha256, mime, created_by, created_at) VALUES (:id, :asset, :version, :path, :url, :size, :sha, :mime, :by, :at)',
                     ['id' => Db::uuid(), 'asset' => $assetId, 'version' => $version, 'path' => $path, 'url' => $url, 'size' => strlen($data), 'sha' => hash('sha256', $data), 'mime' => self::MIMES[$extension], 'by' => $user['id'], 'at' => $now]);
+                Experiences::touchExperience($experienceId);
                 return [$url, self::relink($experienceId, $current['url'], $url, $user)];
             } catch (Throwable $error) {
                 self::deleteFile($store, $path);
@@ -385,12 +618,14 @@ final class Assets
         $paths = Db::transaction(static function () use ($experienceId, $assetId, $user): array {
             $asset = self::row($experienceId, $assetId, true);
             $versions = Db::run('SELECT version, path, url FROM asset_versions WHERE asset_id = :id ORDER BY version', ['id' => $assetId])->fetchAll();
+            $renditionPaths = Db::run('SELECT r.path FROM sample_renditions r JOIN asset_versions v ON v.id=r.revision_id WHERE v.asset_id=?', [$assetId])->fetchAll(PDO::FETCH_COLUMN);
             Db::run('DELETE FROM asset_versions WHERE asset_id = :id', ['id' => $assetId]);
             Db::run('DELETE FROM assets WHERE id = :id', ['id' => $assetId]);
             // A forced delete takes the surface reference images that showed it (#314) – a change each
             SurfaceReferences::dropUrl($experienceId, (string) $asset['url'], $user);
             Experiences::recordChange($experienceId, $user, 'asset', $assetId, Editor::encode(self::before($asset, $versions)), 'null');
-            return array_column($versions, 'path');
+            Experiences::touchExperience($experienceId);
+            return array_values(array_unique([...array_column($versions, 'path'), ...$renditionPaths]));
         });
         Removal::deleteStoredFiles($paths);
         Http::json(204, null);
@@ -422,7 +657,87 @@ final class Assets
         $text = in_array(self::KINDS[$extension], self::TEXT_KINDS, true);
         $data = self::body($text ? self::TEXT_MAX_BYTES : Config::int('ASSET_MAX_BYTES'), $text ? self::TEXT_MAX_BYTES . ' bytes' : 'ASSET_MAX_BYTES');
         if ($text) self::checkText($name, $extension, $data);
+        if ($extension === 'instrument') self::instrumentDocument($data);
+        if ($extension === 'preset') self::presetDocument($data);
         return [$name, $extension, $data];
+    }
+
+    public static function instrumentDocument(string $data): stdClass
+    {
+        $value = json_decode($data);
+        $fail = static fn(string $path, string $message) => throw new ApiError(400, 'invalid-instrument', "instrument.$path: $message");
+        if (!$value instanceof stdClass) $fail('definition', 'expected a JSON object');
+        if (!is_string($value->name ?? null) || trim($value->name) === '' || mb_strlen($value->name) > 100) $fail('name', 'enter a name of 1–100 characters');
+        Logic::check((object) ['rules' => [], 'sound' => $value->graph ?? null], 'experience', 'instrument', 'invalid-instrument');
+        $graph = $value->graph;
+        $groups = $graph->compounds ?? new stdClass();
+        $root = $value->root ?? null;
+        $output = $value->output ?? null;
+        if (!is_string($root) || !isset($groups->$root)) $fail('root', 'choose a compound inside the graph');
+        if (!is_string($output) || !isset($groups->$root->interface->$output)) $fail('output', 'choose an existing public port');
+        if (!($value->controls ?? null) instanceof stdClass) $fail('controls', 'expected named public controls');
+        $seen = [];
+        $visit = static function (string $id, string $path) use (&$visit, &$seen, $groups, $graph, $fail): void {
+            if (isset($seen[$id]) || !preg_match('/^[A-Za-z0-9_-]{1,96}$/D', $id)
+                || in_array($id, ['page', 'master', 'constructor', 'prototype', '__proto__'], true)) $fail($path, "recursive, repeated or invalid address $id");
+            $seen[$id] = true;
+            if (isset($groups->$id)) {
+                if (isset($graph->modules->$id) || property_exists($groups->$id, 'instrument')) $fail($path, "duplicate address or nested Library instrument $id");
+                foreach ($groups->$id->members as $index => $member) $visit($member, "graph.compounds.$id.members[$index]");
+            } elseif (!isset($graph->modules->$id) || in_array($graph->modules->$id->module, ['video', 'master'], true)) {
+                $fail($path, "unresolved or scene-dependent member $id");
+            }
+        };
+        $visit($root, 'root');
+        if (count($seen) !== count(get_object_vars($groups)) + count(get_object_vars($graph->modules))) $fail('graph', 'all members must belong to the root');
+        $resolve = static function (mixed $port, string $path) use ($groups, $graph, $fail): stdClass {
+            if (!$port instanceof stdClass || !is_string($port->at ?? null) || !is_string($port->item ?? null)) $fail($path, 'expected an internal port');
+            while (isset($groups->{$port->at})) {
+                $port = $groups->{$port->at}->interface->{$port->item} ?? null;
+                if (!$port instanceof stdClass) $fail($path, 'unresolved compound port');
+            }
+            if (!isset($graph->modules->{$port->at})) $fail($path, 'port must name an internal module');
+            return $port;
+        };
+        foreach ($groups as $id => $group) foreach ($group->interface as $name => $port) $resolve($port, "graph.compounds.$id.interface.$name");
+        foreach ($graph->links as $index => $link) {
+            $resolve($link->from, "graph.links[$index].from");
+            $resolve($link->to, "graph.links[$index].to");
+        }
+        $targets = [];
+        foreach ($value->controls as $id => $control) {
+            $at = "controls.$id";
+            if (!$control instanceof stdClass || !is_string($control->label ?? null) || trim($control->label) === '' || mb_strlen($control->label) > 100) $fail("$at.label", 'enter a label of 1–100 characters');
+            $port = $resolve($groups->$root->interface->$id ?? null, "$at.target");
+            $target = $resolve($control->target ?? null, "$at.target");
+            if ($port->at !== $target->at || $port->item !== $target->item) $fail("$at.target", 'expected the resolved public inlet');
+            $key = json_encode([$target->at, $target->item]);
+            if (isset($targets[$key])) $fail("$at.target", 'inlet already has a public identity');
+            $targets[$key] = true;
+            $spec = $control->spec ?? null;
+            if (!$spec instanceof stdClass || ($spec->signal ?? null) !== 'control' || !is_numeric($spec->min ?? null)
+                || !is_numeric($spec->max ?? null) || !is_numeric($spec->default ?? null) || $spec->min > $spec->default || $spec->default > $spec->max) {
+                $fail("$at.spec", 'expected numeric range and default');
+            }
+        }
+        // #472: further internal event inlets a public event inlet also fires (Sama: filter envelope, LFO reset)
+        if (property_exists($value, 'triggerTargets')) {
+            if (!$value->triggerTargets instanceof stdClass) $fail('triggerTargets', 'expected event targets by public inlet');
+            foreach ($value->triggerTargets as $id => $ports) {
+                $at = "triggerTargets.$id";
+                $primary = $resolve($groups->$root->interface->$id ?? null, $at);
+                if (!is_array($ports) || !$ports) $fail($at, 'expected internal event inlets');
+                $seen = [json_encode([$primary->at, $primary->item]) => true];
+                foreach ($ports as $index => $port) {
+                    if (!$port instanceof stdClass || !is_string($port->at ?? null) || !isset($graph->modules->{$port->at})) $fail("{$at}[$index]", 'expected an internal module port');
+                    $target = $resolve($port, "{$at}[$index]");
+                    $key = json_encode([$target->at, $target->item]);
+                    if (isset($seen[$key])) $fail("{$at}[$index]", 'repeated event inlet');
+                    $seen[$key] = true;
+                }
+            }
+        }
+        return $value;
     }
 
     /**
@@ -498,7 +813,7 @@ final class Assets
         // Windows registers .ts as an MPEG transport stream (video/mp2t, video/vnd.dlna.mpeg-tts), so a browser sends that
         // type for a TypeScript file – the bytes decide below
         $stream = $extension === 'ts' && str_starts_with($type, 'video/') && (str_contains($type, 'mp2t') || str_contains($type, 'mpeg-tts'));
-        $textual = str_starts_with($type, 'text/') || in_array($type, self::TEXT_TYPES, true) || $stream;
+        $textual = str_starts_with($type, 'text/') || in_array($type, self::TEXT_TYPES, true) || $stream || (in_array($extension, ['instrument', 'preset'], true) && $type === 'application/json');
         if (!$textual) throw new ApiError(400, 'invalid-file', "\"$name\" was sent as $type – a source file is text.");
         if (str_contains($data, "\0") || !preg_match('//u', $data)) throw new ApiError(400, 'invalid-file', "\"$name\" is no text file (UTF-8 without binary bytes).");
     }
@@ -589,27 +904,94 @@ final class Assets
         return array_map(static fn(array $use) => ['kind' => (string) $use['kind'], 'ref' => (string) $use['ref']], $uses[(string) $asset['url']] ?? []);
     }
 
+    /** Standalone sound modules take their file in src; older samplers keep it in values.sample. */
+    private static function relinkModule(stdClass $module, string $from, string $to, array $levels, array $oldLevels): bool
+    {
+        $direct = ($module->src ?? null) === $from;
+        $legacy = ($module->values->sample ?? null) === $from;
+        if (!$direct && !$legacy) return false;
+        if ($legacy) $module->values->sample = $to;
+        if ($direct) $module->src = $to;
+        // Retain an explicitly authored manual stack. Replace only levels supplied by this Library revision.
+        if (!isset($module->levels)) {
+            if ($levels) $module->levels = $levels;
+        } else {
+            $previous = array_column($oldLevels, 'src', 'level');
+            $next = array_column($levels, 'src', 'level');
+            $remaining = [];
+            foreach ($module->levels as $entry) {
+                $level = $entry->level ?? 0;
+                if (isset($previous[$level]) && ($entry->src ?? null) === $previous[$level]) {
+                    if (!isset($next[$level])) continue;
+                    $entry->src = $next[$level];
+                }
+                $remaining[] = $entry;
+            }
+            if ($remaining) $module->levels = $remaining;
+            else unset($module->levels);
+        }
+        return true;
+    }
+
+    private static function relinkSound(stdClass $document, string $from, string $to, array $levels, array $oldLevels): bool
+    {
+        $changed = false;
+        foreach ($document->logic->sound->modules ?? [] as $module) {
+            $changed = self::relinkModule($module, $from, $to, $levels, $oldLevels) || $changed;
+        }
+        return $changed;
+    }
+
+    private static function relinkComponents(mixed $value, string $from, string $to, array $levels, array $oldLevels): void
+    {
+        if (!$value instanceof stdClass && !is_array($value)) return;
+        if ($value instanceof stdClass && ($value->type ?? null) === 'sound' && isset($value->module)) {
+            self::relinkModule($value, $from, $to, $levels, $oldLevels);
+            return;
+        }
+        foreach ($value as $child) self::relinkComponents($child, $from, $to, $levels, $oldLevels);
+    }
+
     /** Every row naming `$from` now names `$to` (a change per row); returns how many rows changed */
     private static function relink(string $experienceId, string $from, string $to, array $user): int
     {
         $count = 0;
-        $swap = static fn(string $json): string => str_replace(Editor::encode($from), Editor::encode($to), $json);
-        // The experience's environment (its world model or sky): only that field of the experience's JSON, nothing else of the experience
+        $levels = self::sampleLevels($to);
+        $oldLevels = self::sampleLevels($from);
+        $swap = static function (string $json) use ($from, $to, $levels, $oldLevels): string {
+            if (!str_contains($json, Editor::encode($from))) return $json;
+            if ($levels || $oldLevels) {
+                $document = Editor::decode($json);
+                self::relinkComponents($document, $from, $to, $levels, $oldLevels);
+                $json = Editor::encode($document);
+            }
+            return str_replace(Editor::encode($from), Editor::encode($to), $json);
+        };
         $experience = Db::one('SELECT experience_json FROM experiences WHERE id = :id' . Db::forUpdate(), ['id' => $experienceId]);
         $decoded = Editor::decode($experience['experience_json'] ?? null);
-        if ($decoded instanceof stdClass && ($decoded->environment ?? null) instanceof stdClass) {
-            $changed = false;
+        if ($decoded instanceof stdClass) {
+            $sound = self::relinkSound($decoded, $from, $to, $levels, $oldLevels);
+            $environment = false;
             foreach (['worldSrc', 'skySrc'] as $key) {
                 if (($decoded->environment->{$key} ?? null) !== $from) continue;
                 $decoded->environment->{$key} = $to;
-                $changed = true;
+                $environment = true;
             }
-            if ($changed) {
+            if ($sound || $environment) {
                 $json = Editor::encode($decoded);
                 Db::run('UPDATE experiences SET experience_json = :experience WHERE id = :id', ['experience' => $json, 'id' => $experienceId]);
-                Experiences::recordChange($experienceId, $user, 'environment', $experienceId, $experience['experience_json'], $json);
+                $kind = $sound ? ($environment ? 'experience' : 'logic') : 'environment';
+                Experiences::recordChange($experienceId, $user, $kind, $experienceId, $experience['experience_json'], $json);
                 $count++;
             }
+        }
+        foreach (Scenes::rows($experienceId, true) as $row) {
+            $scene = Editor::decode($row['data_json']);
+            if (!$scene instanceof stdClass || !self::relinkSound($scene, $from, $to, $levels, $oldLevels)) continue;
+            $json = Editor::encode($scene);
+            Db::run('UPDATE scenes SET data_json = :data WHERE experience_id = :experience AND id = :id', ['data' => $json, 'experience' => $experienceId, 'id' => $row['id']]);
+            Experiences::recordChange($experienceId, $user, Scenes::KIND, $row['id'], $row['data_json'], $json);
+            $count++;
         }
         foreach (Db::run('SELECT id, image_src, data_json FROM targets WHERE experience_id = :experience', ['experience' => $experienceId])->fetchAll() as $row) {
             $json = $swap($row['data_json']);
@@ -651,7 +1033,11 @@ final class Assets
     /** @param array<string, mixed> $row */
     private static function summary(array $row, int $usages): array
     {
+        $levels = $row['kind'] === 'audio' ? self::sampleLevels($row['url']) : [];
         return [
+            ...($levels ? ['levels' => $levels, 'canDownloadOriginal' => Auth::token() === null &&
+                Db::value('SELECT o.depositor_id FROM sample_originals o JOIN asset_versions v ON v.id=o.revision_id WHERE v.asset_id=? AND v.version=?',
+                    [$row['id'], $row['version']]) === Editor::user()['id']] : []),
             'id' => $row['id'], 'name' => $row['name'], 'kind' => $row['kind'], 'mime' => $row['mime'], 'size' => (int) $row['size'],
             'width' => $row['width'] === null ? null : (int) $row['width'], 'height' => $row['height'] === null ? null : (int) $row['height'],
             'durationMs' => ($row['duration_ms'] ?? null) === null ? null : (int) $row['duration_ms'],

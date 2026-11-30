@@ -1,8 +1,24 @@
 <script lang="ts">
+  import { updateFace, withSoundSetting, soundFaceItems } from "#lib/logic/sound-face.js";
+  import { compoundView, wrapSound } from "#lib/logic/sound-compound.js";
+  import { instrumentPorts, placeInstrument, prepareInstrument, setInstrumentValue } from "#lib/logic/instruments.js";
+  import { instrumentName, library, type LibraryInstrument } from "#lib/library.svelte.js";
+  import { errorText } from "#lib/api.js";
+  import InstrumentForm from "./InstrumentForm.svelte";
+  import { connectSound, deleteSoundSelection, editSoundLink, graphSoundCard } from "#lib/logic/sound.js";
+  import { plugins as soundPlugins } from "#lib/plugins.svelte.js";
+  import { pluginSoundFactories } from "@engine/audio/sound";
+  import { assignPhaseSupported, newBusId, SOUND_MODULES, pluginSoundSpecs, soundModuleSpec, FACE_CONTROLS, type FaceItem, type SoundLink, type SoundData, type SoundModuleData, type SoundProviderRef } from "@shared/types/sound";
+  import { nodeAt, withNode } from "#lib/values.js";
+  import { placeSpatial } from "#lib/logic/spatial-insert.js";
   import { onMount, tick, untrack, type Component } from "svelte";
   import { page } from "$app/state";
   import { replaceState } from "$app/navigation";
   import Icon from "#lib/components/Icon.svelte";
+  import AssignRoutePicker from "#lib/components/faces/AssignRoutePicker.svelte";
+  import { assignedLeaf, editAssignRoute, isAssignRoute, newRouteId, type AssignPatch, type RouteSelection } from "#lib/logic/assign-route.js";
+  import { projectAssignThreads, type AssignMember } from "#lib/logic/assign-threads.js";
+  import WireMapping from "./WireMapping.svelte";
   import Toggle from "#lib/components/Toggle.svelte";
   import { content } from "#lib/content.svelte.js";
   import { session } from "#lib/session.svelte.js";
@@ -11,25 +27,33 @@
   import { logicTypes, project, type LogicContent } from "#lib/logic/project.js";
   import { NOT_RUNNING, parsePayload, parseValue, stageItems, type StageAction, type StageItem } from "#lib/logic/fire.js";
   import { describePayload } from "#lib/stage/event-log.js";
-  import { NOTE_NODE, flowOf, handleId, type FlowBox } from "#lib/logic/flow.js";
+  import { NOTE_NODE, flowOf, handleId, noteView, type FlowBox } from "#lib/logic/flow.js";
   import { DECK_SIGNALS } from "#lib/logic/signals.js";
   import { addHit, emptyLive, freshLines, liveHit, liveIndex, markSeen, nodeNames, prune, LIVE_MS, type LiveState } from "#lib/logic/live.js";
   import { readStored, writeStored } from "#lib/storage.js";
   import { issueRows, issueSummary, issuesOpen, type IssueRow } from "#lib/logic/issues.js";
   import type { LogicCanvas } from "@engine/types";
   import {
-    decodeContext, encodeContext, followSelection, levelName, parentLevel, pickSelected, sameContext, sceneOfContext, searchIndex, searchLogic,
+    decodeLogicLocation, encodeLogicLocation, encodeContext, followSelection, levelName, parentLevel, pickSelected, sameContext, sceneOfContext, searchIndex, searchLogic,
     stageMove, type SearchHit, type StageMove,
   } from "#lib/logic/navigation.js";
   import type { Context, LogicPick, Op, RulePlace, RuleRef } from "#lib/logic/types.js";
-  import { apply, refOf, takesWire, type OpResult } from "#lib/logic/apply.js";
+  import { apply, refOf, takesWire, withoutCanvasBoxes, type OpResult } from "#lib/logic/apply.js";
   import { logicEdit } from "#lib/logic-edit.svelte.js";
   import { addChoices, wireChoices, type AddChoice, type AddContext, type WireFrom } from "#lib/logic/palette.js";
   import { logicDrag } from "#lib/logic-drag.svelte.js";
   import type { Stage } from "#lib/stage/stage.svelte.js";
   import type { CanvasTarget } from "./LogicCanvas.svelte";
+  import type { StickPosition } from "#lib/components/faces/StickPad.svelte";
   import LogicMenu, { type LogicMenuItem } from "./LogicMenu.svelte";
   import SignalPin from "./SignalPin.svelte";
+  import { soundRanges } from "#lib/logic/sound-ranges.js";
+  import { soundReadings } from "#lib/logic/live.js";
+  import { mixLevel } from "#lib/logic/mix-level.svelte.js";
+  import { connectOutput, inletBus, outputCard, outputFaceView, withOutputValue, OUTPUT, type OutputMode } from "#lib/logic/output.js";
+  import { masterCeiling } from "#lib/logic/mix.js";
+  import { MixMeters } from "#lib/logic/mix-meters.svelte.js";
+  import { getPreview, subscribePreview, updatePreview } from "#lib/stage/preview.js";
 
   /**
    * The **Logic** panel (#239, #334 L-T3 – research §6): the experience's logic as a graph, **one level at a time** – the
@@ -109,25 +133,103 @@
   // ── The level: one place, one setter ──
   /** The level the URL names – a scene's level only on its own scene's route */
   const fromUrl = untrack(() => {
-    const asked = decodeContext(page.url.searchParams.get("logic"));
-    const scene = asked && sceneOfContext(asked);
+    const asked = decodeLogicLocation(page.url.searchParams.get("logic"));
+    const scene = asked && sceneOfContext(asked.context);
     return asked && (scene === null || scene === sceneId) ? asked : null;
   });
-  let context = $state<Context>(untrack(() => fromUrl ?? { level: "scene", scene: sceneId }));
+  /**
+   * Opened while the Mix panel shows (#435 slice 4): Logic starts at the Mix's level – the two follow each other while
+   * both are open; else the URL's level
+   */
+  const fromMix = untrack(() => {
+    const at = mixLevel.mixShown ? mixLevel.level(experienceId) : null;
+    const scene = at && sceneOfContext(at.context);
+    return at && (scene === null || scene === sceneId) ? at : null;
+  });
+  let context = $state<Context>(untrack(() => fromMix?.context ?? fromUrl?.context ?? { level: "scene", scene: sceneId }));
   /** The search's pick: drawn marked until the level changes */
   let flash = $state<string | null>(null);
   /** The view moves with the selection elsewhere (§6.3, the reverse) */
   let follow = $state(true);
+  const pane = Symbol("Logic pane");
 
   /** The one way the level changes; `stage`: the workspace follows (a move made here – not one that follows the workspace) */
   const go = (next: Context, { stage = true, mark = null as string | null } = {}) => {
     flash = mark;
     if (sameContext(next, context)) return;
+    menu = null;
+    assigning = null;
+    inside = undefined;
     context = next;
     if (stage) onmove(stageMove(next));
   };
 
-  const view = $derived(project(logic, context));
+  let inside = $state<string | undefined>(untrack(() => fromMix ? fromMix.inside : fromUrl?.inside));
+  $effect(() => {
+    if (inside && content.experienceId === experienceId && !content.loading && !soundData()?.compounds?.[inside] && !atOutput) {
+      inside = undefined;
+    }
+  });
+  /** The Output face is open (#446): the experience's level with its Master entered */
+  const atOutput = $derived(inside === OUTPUT && context.level === "experience");
+  /** The listener's output, this person's preview setting (#446) – the Output shows it, the face's device out switches it */
+  let outputMode = $state<OutputMode>(untrack(() => getPreview().headphones ? "headphones" : "speakers"));
+  $effect(() => subscribePreview(state => { outputMode = state.headphones ? "headphones" : "speakers"; }));
+  const setHeadphones = (on: boolean) => updatePreview({ headphones: on });
+  /** The placed sources the preview renders spatially – read again when the stage (re)loads a scene */
+  const spatialSources = $derived.by(() => {
+    void stage?.status;
+    void stage?.sceneId;
+    void stage?.soundRevision;
+    return stage?.soundSpatialSources?.() ?? [];
+  });
+  const projected = $derived.by(() => { void soundPlugins.version; return project(logic, context); });
+  const rangeFor = $derived(soundRanges(soundData(), Object.fromEntries(projected.nodes.flatMap(node =>
+    node.soundAddress && node.soundModule ? [[node.soundAddress, node.soundModule] as const] : []))));
+  const view = $derived.by(() => {
+    const view = projected, sound = soundData();
+    if (!sound) return atOutput ? outputFaceView(view, { modules: {}, links: [] }, outputMode, masterCeiling(logic.sound)) : outputCard(view, { modules: {}, links: [] }, outputMode);
+    const compound = atOutput ? outputFaceView(view, sound, outputMode, masterCeiling(sound)) : outputCard(compoundView(view,sound,inside), sound, outputMode);
+    // #435: a placed source the scene renders in 3D shows the marker on its card, as its bus's strip does. A card whose
+    // marker changes is a new object (#458): a box keeps its card, so a mutated one would not draw the marker.
+    const nested = { ...compound, nodes: compound.nodes.map(node => {
+      const spatial = !!node.soundAddress && spatialSources.includes(node.soundAddress);
+      return !!node.spatial === spatial ? node : { ...node, spatial };
+    }) };
+    const faces = (soundScene() ? logic.scenes.find(s=>s.id===soundScene())?.canvas : logic.canvas)?.faces;
+    for (const node of nested.nodes) if (node.exposedItems) {
+      node.face = faces?.[node.id]?.node;
+      const slots = new Map(node.ports.map((p, i) => [p.id, node.face?.[p.id.slice("sound:".length)]?.order ?? i]));
+      node.ports.sort((a, b) => slots.get(a.id)! - slots.get(b.id)!);
+    }
+    return nested;
+  });
+  let soundLevels = $state<Record<string, string>>({});
+
+  $effect(() => {
+    const source = stage;
+    const doc = context.level === "experience";
+    if (!source || !view.nodes.some(node => node.soundAddress)) return;
+    const timer = window.setInterval(() => {
+      const next = soundReadings(view, (at, item) => source.soundValue(at, item, doc));
+      if (JSON.stringify(next) !== JSON.stringify(soundLevels)) soundLevels = next;
+    }, 180);
+    return () => window.clearInterval(timer);
+  });
+  const readLevel = (id: string) => soundLevels[id];
+  // The Output's L/R meter (#446): the output after the limiter, open only while the Output card or face is drawn. A meter
+  // taps the output and has no destination of its own, so drawing the Output never adds a second one.
+  const outputShown = $derived(view.nodes.some(node => node.output === "card" || node.output === "master"));
+  let outputMeters = $state.raw<MixMeters | null>(null);
+  $effect(() => {
+    const source = stage;
+    if (!source || !outputShown) return;
+    const meters = new MixMeters((at, experience, frames) => source.soundMeter(at, experience, frames));
+    meters.set([{ key: "output", at: null, experience: true }]);
+    outputMeters = meters;
+    return () => { meters.stop(); if (outputMeters === meters) outputMeters = null; };
+  });
+  const outputReading = () => outputMeters?.readings.output;
   /** The level's canvas: its scene's (the scene and entity levels) or the experience's; the group level keeps none */
   const levelCanvas = $derived.by((): LogicCanvas | undefined => {
     const at = context;
@@ -135,8 +237,59 @@
     if (at.level === "group") return undefined;
     return logic.scenes.find(s => s.id === at.scene)?.canvas;
   });
-  const flow = $derived(flowOf(view, levelCanvas));
-  const levelKey = $derived(encodeContext(context));
+  const owner = $derived(JSON.stringify([experienceId,soundScene() ?? null]));
+  // The route ID is saved in the link (#444/#445, schema 7.0): the bundles are projected from the saved graph itself
+  const authorGraph = $derived(soundData());
+  const threads = $derived.by(() => {
+    const graph = authorGraph;
+    if (!graph) return {threads:[],cables:view.edges};
+    return projectAssignThreads(view,graph,new Set(graph.links.filter(isAssignRoute)));
+  });
+  const flow = $derived(flowOf(threads.threads.length ? {...view,edges:[...threads.cables,...threads.threads.map(t=>({
+    ...t.members[0].edge,id:"assign:"+t.id,label:t.label,sound:undefined
+  }))]} : view, levelCanvas));
+  const pickedThread = $derived(threads.threads.find(t=>pickedWires.length===1 && pickedWires[0]==="assign:"+t.id));
+  let focusedMember = $state<RouteSelection|null>(null);
+  const focusedRoute = $derived(focusedMember?.owner===owner
+    ? pickedThread?.members.find(m => isAssignRoute(m.link) && m.link.assign===focusedMember!.routeId) : undefined);
+  const litAssign = $derived(pickedThread?.members.filter(m => !focusedMember || m===focusedRoute).map(m=>m.edge.to) ?? []);
+  /** The selected route's own arc on its knob (#445): drag the outer ring to edit its signed depth */
+  const routeArc = $derived.by(() => {
+    const member = focusedRoute, graph = authorGraph;
+    if (!member || !graph || !editable) return undefined;
+    const spec = soundModuleSpec(graph.modules[member.leaf.at]?.module ?? "")?.interface[member.leaf.item];
+    const min = spec?.min ?? 0, max = spec?.max ?? 1;
+    const scale = min < 0 && max > 0 ? Math.max(-min, max) : max - min;
+    const selection = focusedMember!;
+    return { at: member.edge.to, depth: member.link.depth ?? 1, offset: (member.link.offset ?? 0) * scale, scale,
+      edit: (depth: number) => editMember(selection, { depth }) };
+  });
+  /** Why a route's source has no phase to shift (#444): only the built-in sine, square and saw LFO has one */
+  const phaseReason = (member: AssignMember) => assignPhaseSupported(authorGraph?.modules[member.source.at], member.source.item)
+    ? undefined : "Phase needs a sine, square or saw LFO: this source only gives its current value.";
+  function saveAssigned(graph:SoundData) {
+    logicEdit.setSound(soundScene(),graph);
+  }
+  function editMember(selection:RouteSelection,patch:AssignPatch|null) {
+    if (!editable || !authorGraph) return;
+    const links=editAssignRoute(owner,authorGraph.links,selection,patch);
+    if (links!==authorGraph.links) saveAssigned({...authorGraph,links});
+  }
+  const levelKey = $derived(encodeLogicLocation(context, inside));
+  // The Mix panel's level follows Logic's (#435 slice 4) – and Logic goes where the Mix moved, while both are open
+  $effect(() => {
+    const [at, group] = [context, inside];
+    untrack(() => mixLevel.set(experienceId, at, group, "logic"));
+  });
+  $effect(() => {
+    const asked = mixLevel.by === "mix" ? mixLevel.level(experienceId) : null;
+    if (!asked) return;
+    untrack(() => {
+      if (sameContext(asked.context, context) && asked.inside === inside) return;
+      go(asked.context);
+      inside = asked.inside;
+    });
+  });
 
   // ── Live feedback (#334, Tilman 2026-11-21): the stage's new lines light their wires and boxes for a moment ──
   const LIVE_KEY = "osct-editor-logic-trace";
@@ -195,7 +348,7 @@
 
   // A level from the URL: the workspace shows it too (a node selected, a group, the experience)
   onMount(() => {
-    if (fromUrl && fromUrl.level !== "scene") onmove(stageMove(fromUrl));
+    if (fromUrl && fromUrl.context.level !== "scene") onmove(stageMove(fromUrl.context));
   });
 
   // The URL carries the level (`?logic=`, decision L8) – again after a route change, which drops the query
@@ -224,7 +377,7 @@
   $effect(() => {
     const state = selection.snapshot();
     const id = sceneId;
-    if (!follow) return;
+    if (!follow || selection.clearedBy === pane) return;
     untrack(() => {
       const next = followSelection(view, state, id);
       go(next, { stage: false, mark: sameContext(next, context) ? flash : null });
@@ -232,22 +385,35 @@
   });
 
   // ── Boxes ──
-  const selectedBox = (box: FlowBox): boolean => !!box.node && pickSelected(box.node.pick, selection.snapshot(), sceneId, view);
+  const selectedBox = (box: FlowBox): boolean => !!box.node && (pickSelected(box.node.pick, selection.snapshot(), sceneId, view) ||
+    // a sound card selected here, in the Mix or the Inspector (#435: a strip is its card)
+    !box.node.pick && !!box.node.soundAddress && !!selection.sound && selection.sound.scene === soundScene() && selection.sound.at === box.node.soundAddress);
   const pickBox = (box: FlowBox) => {
     if (box.pill) return;
     if (box.stub) return enterBox(box);
     if (box.node?.pick) onpick(box.node.pick);
+    else if (box.node?.soundAddress) {
+      const at = box.node.soundAddress;
+      const doc = soundScene();
+      if (soundData()?.modules[at] || soundData()?.compounds?.[at]) selection.selectSound(at, doc);
+    }
   };
   const enterBox = (box: FlowBox) => {
+    if (box.node?.output === "card") { inside = OUTPUT; return; }
+    if (box.id.startsWith("compound:")) {
+      const at = box.node?.soundAddress;
+      if (at && !soundData()?.compounds?.[at]?.instrument) inside = at;
+      return;
+    }
     if (box.pill) return foldBox(box, false);
     if (box.stub) {
       const near = box.stub.side === "in" ? box.stub.edge.to[0] : box.stub.edge.from[0];
       go(box.stub.far, { mark: near });
     } else if (box.node?.enter) go(box.node.enter);
   };
-  const goUp = () => { if (up) go(up); };
+  const goUp = () => { if (inside) inside = Object.entries(soundData()?.compounds ?? {}).find(([,g]) => g.members.includes(inside!))?.[0]; else if (up) go(up); };
   const keydown = (e: KeyboardEvent) => {
-    const typing = (e.target as HTMLElement | null)?.closest("input, textarea, select");
+    const typing = (e.target as HTMLElement | null)?.closest('input, textarea, select, [role="slider"]');
     if (typing) return;
     // Delete and Backspace here are the panel's: the workspace's own (remove the selected tree node) never sees them
     if (e.key === "Delete" || e.key === "Backspace") e.stopPropagation();
@@ -257,8 +423,6 @@
       const boxes = flow.boxes.filter(b => picked.includes(b.id));
       const notes = picked.filter(id => id.startsWith(NOTE_NODE)).map(id => id.slice(NOTE_NODE.length));
       if (boxes.length || pickedWires.length || notes.length) removeBoxes(boxes, pickedWires, notes);
-      picked = [];
-      pickedWires = [];
     } else if (e.key === "Backspace" || (e.altKey && e.key === "ArrowUp")) {
       e.preventDefault();
       goUp();
@@ -303,6 +467,7 @@
       e.preventDefault();
       choose(hits[0]);
     } else if (e.key === "Escape") {
+      assigning = null;
       query = "";
       searchOpen = false;
     }
@@ -345,7 +510,164 @@
     for (const change of result.canvas) logicEdit.setCanvas(change);
     say(result.words);
   };
-  const canConnect = (from: [string, string], to: [string, string]) => editable && apply({ op: "connect", from, to }, logic, context).ok;
+  function soundScene() { return context.level === "scene" || context.level === "entity" ? context.scene : undefined; }
+  function soundData() {
+    const scene = soundScene();
+    return scene ? logic.scenes.find(item => item.id === scene)?.sound : logic.sound;
+  };
+  let savingInstrument = $state<{ at: string; scene?: string; outputs: string[]; controls: { id: string }[] } | null>(null);
+  const startInstrument = (at: string) => {
+    const graph = soundData();
+    if (!graph) return;
+    const ports = instrumentPorts(graph, at);
+    savingInstrument = { at, scene: soundScene(),
+      outputs: ports.filter(port => port.spec.signal === "audio" && port.spec.direction === "out").map(({ id }) => id),
+      controls: ports.filter(port => port.spec.signal === "control" && port.spec.direction !== "out").map(({ id }) => ({ id })),
+    };
+  };
+  const saveInstrument = async (name: string, output: string, labels: Record<string, string>) => {
+    const intent = savingInstrument;
+    const projectId = experienceId;
+    const graph = soundData();
+    if (!intent || !graph || !editable || soundScene() !== intent.scene) throw new Error("Reopen the group to save it as an instrument.");
+    const scenePorts = projected.nodes.flatMap(node => node.ports.flatMap(port => port.sound && "item" in port.sound ? [port.sound] : []));
+    const prepared = prepareInstrument(graph, intent.at, name, output, labels, scenePorts);
+    const asset = await library.saveInstrument(projectId, prepared.definition);
+    if (experienceId !== projectId || soundScene() !== intent.scene || soundData() !== graph) {
+      throw new Error(`Saved ${name} in the Library. The Logic group changed while saving. Reopen it to fold the current group.`);
+    }
+    logicEdit.setSound(intent.scene, prepared.fold(asset));
+    say(`Saved ${name.trim()} in the Library.`);
+  };
+  const addInstrument = async (asset: LibraryInstrument, pin?: Pin | null) => {
+    if (!editable) return say(readOnlyHint ?? "Open an editable Logic level.", true);
+    if ("ref" in asset && soundPlugins.autoLoading) return say("The factory instrument's sound modules are loading.", true);
+    const projectId = experienceId, doc = soundScene(), parent = inside, location = levelKey;
+    if (parent && soundData()?.compounds?.[parent]?.instrument) return say("Place the instrument outside the existing Library placement.", true);
+    try {
+      const saved = await library.readInstrument(projectId, asset);
+      if (experienceId !== projectId || levelKey !== location) return;
+      const result = placeInstrument(soundData() ?? { modules: {}, links: [] }, saved, saved.definition,
+        projected.nodes.flatMap(node => node.soundAddress ? [node.soundAddress] : []), parent);
+      logicEdit.setSound(doc, result.sound);
+      const id = `compound:${result.at}`;
+      if (pin) canvasOp({ edit: "place", positions: { [id]: pin } });
+      selection.selectSound(result.at, doc);
+      await tick();
+      if (levelKey === location) canvasRef?.selectBoxes?.([id], false, true);
+    } catch (error) { say(errorText(error), true); }
+  };
+  $effect(() => {
+    if (library.experienceId !== experienceId) void library.load(experienceId);
+  });
+  let assigning = $state<[string,string] | null>(null);
+  const assignFace = (box: FlowBox, item: string): boolean => {
+    if (!assigning) return false;
+    const next = soundConnection(assigning,[box.id,item]);
+    if (!next || !authorGraph) return false;
+    const source=soundPort(assigning), dest=soundPort([box.id,item]);
+    if (!source?.sound || !("item" in source.sound) || !dest?.sound || !("item" in dest.sound)) return false;
+    const candidate={from:source.sound,to:dest.sound,assign:newRouteId(authorGraph.links)};
+    const existing=assignedLeaf(authorGraph,candidate);
+    if (existing) {
+      const thread=threads.threads.find(t=>t.members.some(m=>isAssignRoute(m.link) && m.link.assign===existing.assign));
+      if(thread) pickedWires=["assign:"+thread.id];
+      return true;
+    }
+    if (!dest.many && next===soundData()) return false;
+    const old=soundData()!.links;
+    const kept=authorGraph.links.filter((_,i)=>next.links.includes(old[i]));
+    saveAssigned({...authorGraph,links:[...kept,candidate]});
+    return true;
+  };
+  const editFaceValue = (box: FlowBox, item: string | StickPosition, value?: number | null) => {
+    const node = box.node, exposed = typeof item === "string" ? node?.exposedItems?.[item] : undefined;
+    const graph = soundData(), at = exposed?.port.at ?? node?.soundAddress;
+    if (!editable || !node || !at || !graph) return;
+    let updateValues: (values: SoundModuleData["values"]) => SoundModuleData["values"];
+    if (typeof item === "string") {
+      if (assigning) { assignFace(box,"sound:"+item); return; }
+      const inlet = exposed?.port.item ?? item;
+      // A compound's public event inlet fires through the placement, so an instrument's trigger targets fire with it (#472).
+      if (value === undefined) { void (exposed && node.soundAddress ? stage?.fireSound(node.soundAddress,item,!soundScene()) : stage?.fireSound(at,inlet,!soundScene())); return; }
+      if (node.soundAddress && graph.compounds?.[node.soundAddress]?.instrument?.controls[item]) {
+        const bound = setInstrumentValue(graph, node.soundAddress, item, value);
+        if (bound) logicEdit.setSound(soundScene(), bound);
+        return;
+      }
+      updateValues = values => withSoundSetting(values, inlet, value);
+    } else {
+      if (assigning || node.soundModule?.module !== "stick") return;
+      updateValues = values => ({ ...values, ...item });
+    }
+    const pick = exposed?.pick ?? node.pick;
+    if (pick?.kind === "node" && stage) {
+      const tree = stage.treeOf(pick.target);
+      const entity = tree && nodeAt(tree,pick.path);
+      if (tree && entity) void stage.override(pick.target,withNode(tree,pick.path,{ ...entity, components:entity.components?.map(c => c.type === "sound" ? { ...c, values:updateValues(c.values as SoundModuleData["values"]) } : c) }));
+    } else if (at === OUTPUT && typeof item === "string" && (item === "gain" || item === "ceiling")) {
+      // The Output's master gain and the limiter's ceiling (#446): the graph's own Master, made when first set
+      logicEdit.setSound(soundScene(), withOutputValue(graph, item, value ?? null));
+    } else if (graph.modules[at]) {
+      const mod = graph.modules[at];
+      logicEdit.setSound(soundScene(),{ ...graph, modules:{ ...graph.modules,[at]:{ ...mod, values:updateValues(mod.values) } } });
+    }
+  };
+  const setFace = (id: string, kind: "node" | "inspector", name: string, patch: Partial<FaceItem>) => {
+    const scene = soundScene();
+    let faces = levelCanvas?.faces ?? {};
+    const ids = kind === "inspector" && picked.includes(id) ? picked : [id];
+    for (const cardId of ids) {
+      const card = view.nodes.find(n => n.id === cardId);
+      const spec = card?.exposedItems ? { interface: Object.fromEntries(Object.entries(card.exposedItems).map(([n,i])=>[n,i.spec])) } :
+        card?.soundModule && soundModuleSpec(card.soundModule.module);
+      const entry = spec && soundFaceItems(spec, kind).find(entry => entry.name === name);
+      if (entry) faces = updateFace(faces, cardId, kind, name, entry.base, patch);
+    }
+    const canvas = { ...levelCanvas, faces };
+    logicEdit.setCanvas(scene ? { doc:"scene", scene, canvas } : { doc:"experience", canvas });
+  };
+  const soundPort = ([id, port]: [string, string]) => {
+    const node = view.nodes.find(item => item.id === id);
+    const pin = node?.ports.find(item => item.id === port);
+    if (pin && !pin.sound && node?.kind === "event" && pin.dir === "out") {
+      const own = node.pick?.kind === "node" ? node.pick : undefined;
+      const at = own ? (own.path.length ? `${own.target}/${own.path.join(".")}` : own.target) : undefined;
+      return { ...pin, sound: { event: node.label, ...(at ? { at } : {}) } };
+    }
+    return pin;
+  };
+  const soundConnection = (from: [string, string], to: [string, string]): SoundData | undefined => {
+    const source = soundPort(from);
+    const target = soundPort(to);
+    const sound = soundData();
+    if (!sound || !source || !target) return;
+    if (inside && (from[0] === "border:in" || to[0] === "border:out")) {
+      const group = sound.compounds?.[inside];
+      const input = from[0] === "border:in";
+      const port = input ? target.sound : source.sound;
+      const alias = input ? from[1] : to[1];
+      if (!group || !port || !("item" in port) || !group.members.includes(port.at) ||
+          source.dir !== "out" || target.dir !== "in" || source.signal !== target.signal) return;
+      return { ...sound, compounds: { ...sound.compounds, [inside]: {
+        ...group, interface: { ...group.interface, [alias]: port }
+      } } };
+    }
+    // A named inlet of the Output (#446): a bus's route to Master, or a wire into that bus – found by its id now
+    if (inletBus(sound, to[1]) && source.sound && "item" in source.sound && source.dir === "out" && source.signal === "audio") {
+      return connectOutput(sound, source.sound, to[1]);
+    }
+    return connectSound(sound, source, target);
+  };
+  const canConnect = (from: [string, string], to: [string, string]) =>
+    editable && (!!soundConnection(from, to) || apply({ op: "connect", from, to }, logic, context).ok);
+  const editSoundEdge = (id: string, patch?: Partial<SoundLink>): boolean => {
+    const sound = soundData();
+    const link = view.edges.find(edge => edge.id === id)?.sound;
+    if (!editable || !sound || !link) return false;
+    logicEdit.setSound(soundScene(), editSoundLink(sound, link, patch));
+    return true;
+  };
   /** The handles that take a wire dragged from a port (the canvas lights them): every port on the other side the op would take */
   const takesFrom = (from: [string, string], dir: "in" | "out"): Map<string, Set<string>> => {
     const takes = new Map<string, Set<string>>();
@@ -353,8 +675,12 @@
     const ports = takesWire(logic, context, from, dir);
     for (const box of flow.boxes) {
       const ids = ports.get(box.id);
-      if (!ids || box.stub) continue;
-      for (const port of box.ports) if (ids.has(port.id) && port.dir === (dir === "in" ? "out" : "in")) takes.set(box.id, (takes.get(box.id) ?? new Set()).add(handleId(port)));
+      if (box.stub) continue;
+      for (const port of box.ports) {
+        const end: [string, string] = [box.id, port.id];
+        if (port.dir === dir || !(ids?.has(port.id) || (dir === "in" ? soundConnection(end, from) : soundConnection(from, end)))) continue;
+        takes.set(box.id, (takes.get(box.id) ?? new Set()).add(handleId(port)));
+      }
     }
     return takes;
   };
@@ -370,6 +696,8 @@
    * the menu of its events first (the wire picks one)
    */
   const connectWire = (from: [string, string], to: [string, string]) => {
+    const sound = soundConnection(from, to);
+    if (sound) return logicEdit.setSound(soundScene(), sound);
     const ends = [from, to].map(([id, port]) => ({ node: view.nodes.find(n => n.id === id), port }));
     const end = ends.find(e => e.node?.kind === "plugin" && (e.port === "emits" || e.port === "listens"));
     const names = end ? (end.port === "emits" ? end.node!.bus?.emits : end.node!.bus?.listens) ?? [] : [];
@@ -449,6 +777,9 @@
   let picked = $state<string[]>([]);
   /** The wires selected on the canvas (the view's edge ids): Delete disconnects them */
   let pickedWires = $state<string[]>([]);
+  const selectedControl = $derived(pickedWires.length === 1
+    ? view.edges.find(edge => edge.id === pickedWires[0] && edge.sound && edge.signal === "control")
+    : undefined);
   $effect.pre(() => {
     void levelKey;
     picked = [];
@@ -503,6 +834,20 @@
     if (!add) return menu?.items ?? [];
     const choices = add.from ? wireChoices(addContext, add.from, { query: menuQuery }) : addChoices(addContext, { kind: add.kind, query: menuQuery });
     const rows = choices.map(c => rowOf(c, add.pin));
+    if (!add.from && !add.kind) {
+      for (const asset of library.experienceId === experienceId ? library.instruments() : []) {
+        const label = instrumentName(asset);
+        if (`instrument ${label}`.toLowerCase().includes(menuQuery.trim().toLowerCase())) {
+          rows.push({ key: `instrument:${asset.id}`, label, group: "Instruments",
+            disabled: "ref" in asset && soundPlugins.autoLoading ? "Loading sound modules" : null,
+            select: () => void addInstrument(asset, add.pin) });
+        }
+      }
+      for (const [type, label] of soundTypes) {
+        if (!`sound ${label}`.toLowerCase().includes(menuQuery.trim().toLowerCase())) continue;
+        rows.push({ key: `sound:${type}`, label, group: "Sound", select: () => addSound(type, add.pin) });
+      }
+    }
     // A right click on the empty canvas: a note there, too (schema 5.3)
     const pin = add.pin;
     if (pin && !add.from && !add.kind && "add note".includes(menuQuery.trim().toLowerCase())) {
@@ -511,6 +856,67 @@
     return rows;
   });
   /** The menu's head: the verb and the kind – where it goes is the breadcrumb's (Tilman, 2026-11-21) */
+  const soundTypes = $derived.by(() => {
+    void soundPlugins.version;
+    return [
+    ["macro", "Macro"], ["stick", "XY stick"], ["video", "Video sound"], ["follower", "Follower"], ["vca", "VCA"], ["osc", "Oscillator"], ["env", "Envelope"], ["haptic", "Haptic"],
+      ...Array.from(pluginSoundSpecs, ([type, spec]) => [type, spec.label ?? type]),
+    ];
+  });
+  const soundProvider = (type: string): SoundProviderRef | undefined => {
+    const registration = pluginSoundFactories.get(type);
+    const candidates = soundPlugins.stored.filter(source => source.soundModules?.includes(type));
+    const source = candidates.length === 1 && candidates[0].id === registration?.owner ? candidates[0] : undefined;
+    if (!source) return;
+    return source.factory
+      ? { kind: "factory", bundle: "osct", item: source.factory.item }
+      : { kind: "project", id: source.id };
+  };
+  const addSound = (type: string, pin?: Pin | null, graphOnly = false) => {
+    const providerRef = soundProvider(type);
+    // A bus gets its stable identity once, here (#435): the Mix and the host address it by the id, a rename keeps it
+    const doc = soundScene();
+    const sound = soundData() ?? { modules: {}, links: [] };
+    const module: SoundModuleData = { ...(type === "bus" && { id: newBusId() }), module: type, ...(providerRef && { providerRef }) };
+    const target = selection.target;
+    const path = selection.node;
+    const root = doc && target && stage ? stage.treeOf(target) : undefined;
+    const node = root && nodeAt(root, path);
+    // A follower placed from the Library starts on its play-state mode (#442)
+    const placement: SoundModuleData = type === "follower" ? { ...module, values: { mode: "play-state" } } : module;
+    // A Spatial insert (#478) is attached to the selected scene node, whatever it is – it follows that node's pose
+    if (soundModuleSpec(type)?.spatial) {
+      if (!doc || !root || !target || !stage || selection.onTarget || inside) {
+        return say("Select the scene node Spatial follows – in the Tree or on the stage – then place it.", true);
+      }
+      const placed = placeSpatial(root, target, path, placement, sound);
+      if (typeof placed === "string") return say(placed, true);
+      void stage.override(target, placed.tree);
+      logicEdit.setSound(doc, placed.sound);
+      return;
+    }
+    const onNode = !graphOnly && !pin && !inside && !selection.onTarget && node && ((node.type === "model" && type !== "video") || (node.type === "video" && type === "video"));
+    if (onNode && root && target && stage) {
+      if (node.components?.some(component => component.type === "sound")) return say("This node already runs a sound module.", true);
+      void stage.override(target, withNode(root, path, { ...node, components: [...node.components ?? [], { type: "sound", ...placement }] }));
+      if (!soundData()) logicEdit.setSound(doc, sound);
+      return;
+    }
+    if (type === "video") return say("Select a video node to add its sound.", true);
+    let at = type;
+    for (let index = 2; sound.modules[at] || sound.compounds?.[at] || view.nodes.some(n => n.soundAddress === at); index++) at = `${type}-${index}`;
+    const group = inside && sound.compounds?.[inside];
+    logicEdit.setSound(doc, { ...sound, modules: { ...sound.modules, [at]: placement },
+      ...(inside && group && { compounds: { ...sound.compounds, [inside]: { ...group, members: [...group.members, at] } } })
+    });
+    if (pin) canvasOp({ edit: "place", positions: { ["sound:" + at]: pin } });
+    selection.selectSound(at, doc);
+    const level = levelKey;
+    const id = `sound:${at}`;
+    void tick().then(() => {
+      if (levelKey === level && flow.boxes.some(box => box.id === id)) canvasRef?.selectBoxes?.([id], false, true);
+    });
+  };
   const addHead = (kind: string | null) => `Add${kind ? ` ${kind}` : ""}`;
   const openAdd = (at: Pin, kind: string | null = null, pin: Pin | null = null) => {
     if (!editable) return say(readOnlyHint ?? "Read-only here.", true);
@@ -522,32 +928,66 @@
   };
   /** A wire let go on the empty canvas (#334): what can be made there and wired to its port, pinned where it was let go */
   const wireDrop = (from: [string, string], dir: "in" | "out", at: Pin, flowAt: Pin | null) => {
+    const soundPin = soundPort(from);
+    if (editable && soundPin?.sound) {
+      const choices: LogicMenuItem[] = [];
+      for (const node of view.nodes) for (const port of node.ports) {
+        if (!port.sound || port.dir === dir) continue;
+        const end: [string,string] = [node.id,port.id];
+        const a = dir === "out" ? from : end, b = dir === "out" ? end : from;
+        if (soundConnection(a,b)) choices.push({ key:JSON.stringify(end),label:node.label+" · "+port.label,select:()=>connectWire(a,b) });
+      }
+      menu = {at,head:dir==="out"?"Connect to inlet":"Connect from outlet",add:null,items:choices};
+      return;
+    }
     if (!editable) return say(readOnlyHint ?? "Read-only here.", true);
     const node = view.nodes.find(n => n.id === from[0]);
     if (!node) return;
     const port = node.ports.find(p => p.id === from[1] && p.dir === dir);
     menuQuery = "";
+    if (port?.sound) {
+      const items = view.nodes.flatMap(box => box.ports.flatMap(other => {
+        const end: [string, string] = [box.id, other.id];
+        const [source, target] = dir === "in" ? [end, from] : [from, end];
+        return soundConnection(source, target)
+          ? [{ key: JSON.stringify(end), label: `${box.label} · ${other.label}`, select: () => connectWire(source, target) }]
+          : [];
+      }));
+      menu = { at, head: `${dir === "in" ? "Feed" : "Connect"} ${node.label} · ${port.label}`, add: null, items };
+      return;
+    }
     menu = { at, head: `Add – wired to ${node.label}${port?.label ? ` · ${port.label}` : ""}`, add: { kind: null, from: { node, port: from[1], dir }, pin: flowAt }, items: [] };
   };
-  /** Delete on what is selected: one wire or one rule per op (the ids of the rest change with it) */
   /**
-   * Delete on what is selected (one wire or rule, or everything a selection box took – #334): the wires first, then the
-   * rules from the last one up (an earlier rule's index stays right), each op on the documents the one before left; what
-   * is refused is skipped and said. A node, an event or a variable is not deleted here.
+   * Delete selected notes, wires, rules and graph-owned sound cards. Rules go from the last one up so their indexes
+   * stay valid. Sound links are matched to the original selection before deleting cards can change wire indexes.
    */
   const removeBoxes = (boxes: FlowBox[], edges: string[], notes: string[] = []) => {
+    if (!editable) return say(readOnlyHint ?? "Read-only here.", true);
+    canvasRef?.selectBoxes?.([]);
+    picked = [];
+    pickedWires = [];
+    const sound = soundData();
+    edges=edges.filter(id=>!id.startsWith("assign:"));
+    if(!edges.length && !boxes.length && !notes.length) return;
+    const cuts = view.edges.filter(edge => edges.includes(edge.id) && edge.sound);
+    const cutIds = new Set(cuts.map(edge => edge.id));
+    const nodes = boxes.flatMap(box => box.node && !box.stub && !box.pill ? [box.node] : []);
+    const deleted = sound && deleteSoundSelection(sound, nodes, new Set(cuts.map(edge => edge.sound!)));
+    const removed = new Set(deleted?.removed.values());
     const refs = boxes.flatMap(b => (b.node?.kind === "rule" ? [ruleRefOf(b.id)] : [])).filter((r): r is RuleRef => r !== null).sort((x, y) => y.rule - x.rule);
-    const others = boxes.filter(b => b.node && b.node.kind !== "rule");
+    const kept = nodes.find(node => node.kind !== "rule" && !removed.has(node.id));
+    const owner = graphSoundCard(sound, kept)?.owner;
+    const keptReason = kept && (owner !== undefined ? `${kept.label} belongs to the ${owner} sound module.`
+      : kept.pick?.kind === "node" ? `${kept.label} can be deleted from the scene tree.`
+        : `${kept.label} is protected at this level.`);
     // Notes first (an empty text removes one), then the wires, then the rules from the last one up
     const ops: Op[] = [
       ...notes.map((note): Op => ({ op: "canvas", edit: { edit: "noteText", note, text: "" } })),
-      ...edges.map((edge): Op => ({ op: "disconnect", edge })), ...refs.map((ref): Op => ({ op: "removeRule", home: { ...ref, part: "on" } })),
+      ...edges.filter(edge => !cutIds.has(edge)).map((edge): Op => ({ op: "disconnect", edge })),
+      ...refs.map((ref): Op => ({ op: "removeRule", home: { ...ref, part: "on" } })),
     ];
-    if (!ops.length) {
-      if (others.length) say(`${others[0].node!.label}: only rules and wires are deleted here – a node goes in the tree, an event or a variable with the rules that name it.`, true);
-      return;
-    }
-    if (ops.length === 1) return run(ops[0]);
+    if (ops.length === 1 && !deleted && !kept) return run(ops[0]);
     let docs = logic;
     let merged: Extract<OpResult, { ok: true }> | null = null;
     const refused: string[] = [];
@@ -563,9 +1003,21 @@
         canvas: [...merged.canvas.filter(c => !result.canvas.some(n => key(n) === key(c))), ...result.canvas],
       };
     }
-    if (!merged) return say(refused[0] ?? "Nothing deleted.", true);
-    const done = ops.length - refused.length;
-    push({ ...merged, words: `Deleted ${done} of the selection (${[notes.length && `${notes.length} note${notes.length === 1 ? "" : "s"}`, edges.length && `${edges.length} wire${edges.length === 1 ? "" : "s"}`, refs.length && `${refs.length} rule${refs.length === 1 ? "" : "s"}`].filter(Boolean).join(", ")})${refused.length ? ` – ${refused.length} refused: ${refused[0]}` : ""}${others.length ? " – nodes, events and variables stay" : ""}.` });
+    if (!merged && !deleted) return say(refused[0] ?? keptReason ?? "Nothing deleted.", true);
+    const count = ops.length - refused.length + removed.size + cuts.length;
+    const detail = [refused[0], keptReason].filter(Boolean).join(" ");
+    const words = `${count === 1 ? "Deleted 1 item" : `Deleted ${count} items`}.${detail ? ` ${detail}` : ""}`;
+    if (deleted) {
+      const scene = soundScene();
+      const canvas = merged ? (scene ? docs.scenes.find(item => item.id === scene)?.canvas : docs.canvas) : levelCanvas;
+      const here = noteView(context);
+      const nextCanvas = withoutCanvasBoxes(canvas, removed, note => note.view === here ? flow.notes.find(drawn => drawn.id === note.id) : undefined);
+      if (merged) push({ ...merged, words });
+      logicEdit.setSound(scene, deleted.sound, removed.size ? { canvas: nextCanvas } : undefined);
+      if (selection.sound?.scene === scene && selection.sound && deleted.removed.has(selection.sound.at)) selection.sound = null;
+      if (assigning && removed.has(assigning[0])) assigning = null;
+      if (!merged) say(words);
+    } else if (merged) push({ ...merged, words });
   };
   // ── Testing on the stage (#334): fire an event, set a variable, run a rule – the running stage only, never the draft ──
   const types = $derived(logicTypes(logic));
@@ -638,6 +1090,7 @@
 
   const openMenu = (at: Pin, target: CanvasTarget, flowAt?: Pin) => {
     if (target.kind === "pane") return openAdd(at, null, flowAt ?? null);
+    if (target.kind === "pin") return wireDrop([target.box, target.port], target.dir, at, null);
     if (target.kind === "group") return groupMenu(target.group, at);
     if (target.kind === "note") {
       const note = target.note;
@@ -650,13 +1103,82 @@
       return;
     }
     if (target.kind === "wire") {
-      menu = { at, head: `Wire ${target.label}`, add: null, items: [
-        { key: "disconnect", label: "Disconnect", detail: "Delete", disabled: editable ? null : readOnlyHint, select: () => run({ op: "disconnect", edge: target.edge }) },
-      ] };
+      if (target.edge.startsWith("assign:")) {pickedWires=[target.edge];return;}
+      const edge = view.edges.find(edge => edge.id === target.edge);
+      const items: LogicMenuItem[] = [{
+        key: "disconnect", label: "Disconnect", detail: "Delete", disabled: editable ? null : readOnlyHint,
+        select: () => { if (!editSoundEdge(target.edge)) run({ op: "disconnect", edge: target.edge }); },
+      }];
+      if (edge?.sound && edge.signal === "control" && editable) items.push({
+        key: "depth", label: "Set depth…", detail: String(edge.sound.depth ?? 1),
+        select: () => askMenu({ at, head: "Control wire depth", add: null, items: [], input: {
+          placeholder: "-1 to 1", label: "Depth", items: typed => {
+            const depth = Number(typed);
+            const valid = !!typed.trim() && Number.isFinite(depth) && Math.abs(depth) <= 1;
+            return [{ key: "depth", label: "Set depth", detail: typed, disabled: valid ? null : "Enter a number from -1 to 1.",
+              select: () => { if (valid) editSoundEdge(target.edge, {depth}); } }];
+          },
+        } }),
+      });
+      menu = { at, head: `Wire ${target.label}`, add: null, items };
       return;
     }
     const box = target.box;
     const items: LogicMenuItem[] = [];
+    if (box.id.startsWith("compound:") && box.node?.detail !== "instrument") items.push({key:"inside",label:"Enter module",select:()=>enterBox(box)});
+    if (editable && box.node?.soundAddress && !box.node.far) {
+      const groupAt = box.node.soundAddress;
+      const group = soundData()?.compounds?.[groupAt];
+      if (group && !group.instrument) items.push({key:"save-instrument",label:"Save as instrument…",select:()=>startInstrument(groupAt)});
+      const members = picked.includes(box.id) ? view.nodes.filter(n => picked.includes(n.id)) : [box.node];
+      items.push({key:"make-module",label:"Create node face from selection", detail:"Make module",select:() => {
+        const graph = soundData(), wrapped = graph && wrapSound(graph,members,inside);
+        if (wrapped) logicEdit.setSound(soundScene(),wrapped.sound);
+      }});
+      const bodies = members.filter(member => member.pick?.kind === "node" && member.soundModule);
+      const editBody = (member: typeof bodies[number]) => {
+        if (member.pick) onpick(member.pick);
+        void tick().then(() => document.querySelector<HTMLDetailsElement>("[data-body-face]")?.setAttribute("open", ""));
+      };
+      if (bodies.length) items.push({ key: "body-face", label: "Create body face from selection", select: () => {
+        if (bodies.length === 1) editBody(bodies[0]);
+        else menu = { at, head: "Choose the body to map", add: null, items: bodies.map(member => ({
+          key: member.id, label: member.label, select: () => editBody(member)
+        })) };
+      } });
+    }
+    if (editable && (box.node?.soundModule || box.node?.exposedItems)) {
+      const spec = box.node.exposedItems ? {interface:Object.fromEntries(Object.entries(box.node.exposedItems).map(([n,i])=>[n,i.spec]))} : soundModuleSpec(box.node.soundModule!.module)!;
+      const outlet = Object.keys(spec.interface).find(k => spec.interface[k].direction === "out" && spec.interface[k].signal === "control");
+      if (outlet) items.push({ key:"assign",label: assigning ? "Finish Assign" : "Assign to controls",select:() => { assigning = assigning ? null : [box.id,"sound:"+outlet]; } });
+      for (const kind of ["node","inspector"] as const) items.push({key:"face:"+kind,label:kind === "inspector" ? "Create inspector face from selection…" : "Edit node face…",select:() => {
+        const entries = soundFaceItems(spec, kind, levelCanvas?.faces?.[box.id]?.[kind]);
+        const first = Math.min(0, ...entries.map(entry => entry.face.order)) - 1;
+        menu = { at, head:"Choose a face item", add:null, items:entries.map(entry => ({
+          key: entry.name, label: entry.name, select: () => {
+            const { name, face: f } = entry;
+            const firstSlot = { key:"first", label:"Move to first slot", select:() => setFace(box.id,kind,name,{order:first}) };
+            if (entry.type === "display") {
+              menu = { at, head:name, add:null, items:[
+                { key:"visible", label:f.control === "wave" ? "Hide waveform" : "Show waveform",
+                  select:() => setFace(box.id,kind,name,{control:f.control === "wave" ? "none" : "wave"}) }, firstSlot,
+              ] };
+              return;
+            }
+            const item = entry.spec;
+            const choices = item.direction === "out" ? ["none","wave","scope","level","steps"] : item.signal === "control" ? ["none","knob","scrub","pills","toggle","level"] : item.signal === "event" ? ["none","button"] : ["none","level"];
+            menu = { at,head:name,add:null,items:[
+              ...FACE_CONTROLS.filter(c => choices.includes(c)).map(control => ({key:control,label:control,select:() => setFace(box.id,kind,name,{control})})),
+              {key:"port",label:f.port ? "Hide port" : "Show port",select:() => setFace(box.id,kind,name,{port:!f.port})},
+              ...(kind === "inspector" ? [{key:"section",label:"Set section…",select:()=>askMenu({at,head:"Inspector section",add:null,items:[],input:{
+                placeholder:"Section name",label:"Section",items:typed=>[{key:"save",label:typed || "Main section",select:()=>setFace(box.id,kind,name,{section:typed.trim() || undefined})}]
+              }})}] : []),
+              firstSlot,
+            ] };
+          }
+        })) };
+      } });
+    }
     if (box.node?.enter || box.stub) items.push({ key: "enter", label: box.stub ? "Go there" : "Open its level", detail: "Double-click", select: () => enterBox(box) });
     if (box.node?.pick) items.push({ key: "pick", label: "Select", detail: "In the tree and the Inspector", select: () => pickBox(box) });
     // Testing on the stage (#334): read-only levels too – it changes the running stage, not the draft
@@ -667,6 +1189,10 @@
     } else if (box.node?.kind === "node" && box.node.pick?.kind === "node") {
       items.push({ key: "add", label: "Add a rule on this node…", disabled: editable ? null : readOnlyHint, select: () => { picked = [box.id]; void tick().then(() => openAdd(at)); } });
     }
+    const graphCard = !box.stub && graphSoundCard(soundData(), box.node);
+    if (graphCard) items.push({ key: "delete-sound", label: "Delete sound module", detail: "Delete",
+      disabled: graphCard.owner === undefined ? (editable ? null : readOnlyHint) : `This card belongs to the ${graphCard.owner} sound module.`,
+      select: () => removeBoxes([box], []) });
     if (box.pill) return groupMenu(box.pill.id, at);
     if (box.node) {
       items.push({ key: "fold", label: box.folded ? "Open the box" : "Fold to its head", disabled: editable ? null : readOnlyHint, select: () => foldBox(box, !box.folded) });
@@ -691,7 +1217,29 @@
   // A node type dragged from the Library lands here while the canvas is there
   $effect(() => {
     if (!Canvas) return;
-    logicDrag.ondrop = (kind, at) => openAdd(at, kind);
+    logicDrag.ondrop = (kind, at) => {
+      if (kind.startsWith("sound:")) {
+        const type = kind.slice("sound:".length);
+        if (!editable) return say(readOnlyHint ?? "Read-only here.", true);
+        // A Fundamental (#477): a built-in module of the core – no provider; a click places it as the canvas's menu does
+        // (on the selected node where that fits), a drop at the point it was let go
+        if (Object.prototype.hasOwnProperty.call(SOUND_MODULES, type) && type !== "master") {
+          addSound(type, at && canvasRef?.flowPoint?.(at), !!at);
+          return;
+        }
+        if (soundProvider(type)?.kind !== "factory") {
+          return say("The factory module is not registered in this draft.", true);
+        }
+        addSound(type, at && canvasRef?.flowPoint?.(at), true);
+        return;
+      }
+      if (!kind.startsWith("instrument:")) {
+        if (at) openAdd(at, kind);
+        return;
+      }
+      const asset = library.experienceId === experienceId && library.instruments().find(asset => `instrument:${asset.id}` === kind);
+      if (asset) void addInstrument(asset, at && canvasRef?.flowPoint?.(at));
+    };
     return () => { logicDrag.ondrop = null; };
   });
 
@@ -731,9 +1279,10 @@
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div class="logic" onkeydown={keydown} onpointermovecapture={e => (pointer = { x: e.clientX, y: e.clientY })}>
   <div class="bar">
-    <button type="button" class="icon-button" disabled={!up} onclick={goUp} aria-label="Up one level" title="Up one level (Backspace)"
+    <button type="button" class="icon-button" disabled={!up && !inside} onclick={goUp} aria-label="Up one level" title="Up one level (Backspace)"
       data-help-name="Up one level" data-help="Goes to the level above: from a target's entity to its scene, from a scene to its group or the experience. Backspace or Alt+↑ too."><Icon name="up" /></button>
     <nav class="crumbs" aria-label="Logic levels">
+      {#if assigning}<button type="button" class="crumb" onclick={()=>assigning=null}>Finish Assign</button>{/if}
       {#each view.levels as level, i (encodeContext(level))}
         {#if i > 0}<span class="sep" aria-hidden="true">›</span>{/if}
         {#if i < view.levels.length - 1}
@@ -742,6 +1291,7 @@
           <span class="crumb current" aria-current="location">{levelName(logic, level)}</span>
         {/if}
       {/each}
+      {#if inside}<span class="sep">›</span><span class="crumb current">{atOutput ? "Output" : inside}</span>{/if}
     </nav>
     <div class="search">
       <Icon name="search" />
@@ -782,20 +1332,23 @@
       </label>
     </div>
   </div>
-  <div class="legend small" aria-label="Legend: the signals">
-    {#each LEGEND as signal (signal)}
-      <span class="sig" title={SIGNAL_WORDS[signal]}><SignalPin {signal} />{signal}</span>
-    {/each}
-    {#if never}
-      <span class="wire never" data-help-name="Never fires"
-        data-help="An event between two scenes: the engine builds the rules of the open scene only, so an event a rule emits in one scene never reaches another scene's rules. Plugins listen to every scene."><svg viewBox="0 0 24 6" aria-hidden="true"><line x1="0" y1="3" x2="24" y2="3" /></svg>never fires</span>
+  <div class="legend-area">
+    <div class="legend small" aria-label="Legend: the signals">
+      {#each LEGEND as signal (signal)}
+        <span class="sig" title={SIGNAL_WORDS[signal]}><SignalPin {signal} />{signal}</span>
+      {/each}
+      {#if never}
+        <span class="wire never" data-help-name="Never fires"
+          data-help="An event between two scenes: the engine builds the rules of the open scene only, so an event a rule emits in one scene never reaches another scene's rules. Plugins listen to every scene."><svg viewBox="0 0 24 6" aria-hidden="true"><line x1="0" y1="3" x2="24" y2="3" /></svg>never fires</span>
+      {/if}
+    </div>
+    {#if readOnlyHint}
+      <p class="read-only small muted">{readOnlyHint}</p>
     {/if}
+    <p class="status small" role="status" aria-live="polite">
+      {#if status}<span class:danger={status.refused}>{status.text}</span>{/if}
+    </p>
   </div>
-  {#if status}
-    <p class="status small" class:danger={status.refused} role="status" aria-live="polite">{status.text}</p>
-  {:else if readOnlyHint}
-    <p class="status small muted">{readOnlyHint}</p>
-  {/if}
   {#if content.loading && !content.scenes.length}
     <p class="muted small">Loading the draft…</p>
   {:else if !view.nodes.length && !view.stubs.length && !flow.notes.length}
@@ -803,10 +1356,15 @@
   {:else if canvasError}
     <p class="danger small">The graph could not load: {canvasError}</p>
   {:else if Canvas}
-    <Canvas bind:this={canvasRef} {flow} {live} level={levelKey} selected={selectedBox} {flash} {editable} onpick={pickBox} onenter={enterBox} canconnect={canConnect}
+    <Canvas bind:this={canvasRef} {flow} {live} {readLevel} {outputReading} onheadphones={setHeadphones} level={levelKey} selected={selectedBox} {flash} {editable} onpick={pickBox} onenter={enterBox} canconnect={canConnect}
       onconnect={connectWire}
+      onblank={() => { if (context.level === "experience") selection.selectExperience(); else selection.clear(pane); }}
       onselect={(ids: string[], wires: string[]) => { picked = ids; pickedWires = wires; }} onmenu={openMenu}
       takesfrom={takesFrom} onrefused={refused} onwiredrop={wireDrop} onexpose={exposeMenu}
+      {rangeFor} {litAssign} {routeArc} assign={assigning ? assignFace : undefined} onsound={editFaceValue} readsound={(box: FlowBox,item: string,samples?: Float32Array<ArrayBuffer>) => {
+        const p = box.node?.exposedItems?.[item]?.port;
+        return box.node?.soundAddress ? stage?.soundValue(p?.at ?? box.node.soundAddress,p?.item ?? item,!soundScene(),samples) : undefined;
+      }}
       {fireable} onfire={fireBox}
       onplace={(positions: Record<string, { x: number; y: number }>) => canvasOp({ edit: "place", positions })} onfold={foldBox}
       ongroupfold={(group: string, folded: boolean) => canvasOp({ edit: "foldGroup", group, folded })} ongroupcolour={(group: string) => canvasOp({ edit: "groupColour", group })}
@@ -839,13 +1397,38 @@
       {/if}
     </section>
   {/if}
+  {#if editable && threads.threads.length && !pickedThread}
+    <div class="sound-depth" role="group" aria-label="Assign threads">
+      {#each threads.threads as t (t.id)}
+        <button type="button" class="crumb" onclick={()=>{picked=[];pickedWires=["assign:"+t.id];}}>
+          {t.members[0].source.at} → {t.members[0].link.to.at} · {t.label}
+        </button>
+      {/each}
+    </div>
+  {/if}
+  {#if pickedThread && editable}
+    {#key pickedThread.id}
+      <div class="sound-depth"><AssignRoutePicker {owner} label={pickedThread.label} members={pickedThread.members} {phaseReason} onselect={route=>focusedMember=route} onedit={editMember} initiallyOpen /></div>
+    {/key}
+  {/if}
+  {#if selectedControl?.sound && editable}
+    <div class="sound-depth">
+      <WireMapping wire={selectedControl.sound} onchange={patch => { if (selectedControl) editSoundEdge(selectedControl.id, patch); }}/>
+    </div>
+  {/if}
+
   {#if menu}
     <LogicMenu at={menu.at} head={menu.head} items={menuItems} filter={!!menu.add || !!menu.input} placeholder={menu.input?.placeholder} fieldLabel={menu.input?.label}
       bind:query={menuQuery} onclose={() => (menu = null)} />
   {/if}
+  {#if savingInstrument}
+    <InstrumentForm title="Save as instrument" outputs={savingInstrument.outputs} controls={savingInstrument.controls}
+      onsave={saveInstrument} onclose={() => (savingInstrument = null)} />
+  {/if}
 </div>
 
 <style>
+  .sound-depth { display: flex; align-items: center; gap: .5rem; padding: .25rem .5rem; }
   .logic { display: flex; flex-direction: column; gap: .375rem; min-height: 0; flex: 1; padding: .375rem .5rem .5rem; }
   .bar { display: flex; align-items: center; gap: .375rem; flex-wrap: wrap; }
   .crumbs { display: flex; align-items: center; gap: .125rem; min-width: 0; flex: 1; overflow: hidden; white-space: nowrap; }
@@ -869,13 +1452,18 @@
   .hit-label { font-weight: 600; }
   .hit-where { font-size: var(--text-small); color: var(--muted); }
   .none { padding: .25rem .5rem; }
+  .legend-area { position: relative; display: flex; flex-direction: column; gap: .375rem; }
   .legend { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem; color: var(--muted); }
   .sig { display: inline-flex; align-items: center; gap: .1875rem; margin-right: .25rem; }
   .wire { display: inline-flex; align-items: center; gap: .1875rem; margin-left: .25rem; }
   .wire svg { width: 1.5rem; height: .375rem; }
   .wire line { stroke: var(--muted); stroke-width: 1.5; }
   .wire.never line { stroke-dasharray: 1 4; stroke-width: 1; }
-  .status { margin: 0; overflow-wrap: anywhere; }
+  .read-only, .status { margin: 0; overflow-wrap: anywhere; }
+  .status {
+    position: absolute; inset-block-start: calc(100% + .375rem); inset-inline: 0; z-index: 4; pointer-events: none;
+  }
+  .status span { display: block; inline-size: fit-content; padding: .25rem .5rem; border: 1px solid var(--line); background: var(--surface); }
   /* The issues bar: one quiet line under the graph, a list when open; colour only for an error (RULES #38) */
   .issues { display: flex; flex-direction: column; border-top: 1px solid var(--line); margin: 0 -.5rem -.5rem; }
   .issues-line, .issue {

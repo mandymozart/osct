@@ -50,9 +50,9 @@ describe("checkEntity – the shared guard over one entity", () => {
 describe("pluginTypes – what a source registers, read from its text", () => {
   it("finds registerComponent, registerLayer, registerNodeType and registerPass calls with any quote", () => {
     const source = `export const register = (api) => {\n  api.registerLayer("tint", SPEC, { glsl });\n  api.registerComponent('spin', SPEC2, apply);\n  api.registerComponent(\`spin\`, SPEC2, apply);\n  api.registerNodeType( "sparkle", SPEC3, build);\n  api.registerPass('scan', SPEC4, factory);\n};`;
-    expect(pluginTypes(source)).toEqual({ components: ["spin"], layers: ["tint"], nodeTypes: ["sparkle"], passes: ["scan"], materials: [], textures: [], appearances: [], cardLooks: [] });
-    expect(pluginTypes("nothing here")).toEqual({ components: [], layers: [], nodeTypes: [], passes: [], materials: [], textures: [], appearances: [], cardLooks: [] });
-    expect(pluginTypes(`api.registerMaterial("water", S, b);\napi.registerTexture('caustics', S, d);`)).toEqual({ components: [], layers: [], nodeTypes: [], passes: [], materials: ["water"], textures: ["caustics"], appearances: [], cardLooks: [] });
+    expect(pluginTypes(source)).toEqual({ components: ["spin"], layers: ["tint"], nodeTypes: ["sparkle"], passes: ["scan"], materials: [], textures: [], appearances: [], cardLooks: [], soundModules: [] });
+    expect(pluginTypes("nothing here")).toEqual({ components: [], layers: [], nodeTypes: [], passes: [], materials: [], textures: [], appearances: [], cardLooks: [], soundModules: [] });
+    expect(pluginTypes(`api.registerMaterial("water", S, b);\napi.registerTexture('caustics', S, d);`)).toEqual({ components: [], layers: [], nodeTypes: [], passes: [], materials: ["water"], textures: ["caustics"], appearances: [], cardLooks: [], soundModules: [] });
   });
 });
 
@@ -76,7 +76,7 @@ describe("checkEntity with an experience – its plugins' types (#90)", () => {
       "passes[0].lines: expected a number from 10 to 800, got 5",
       'passes[1].type: "scanLine" is not one of bloom, vignette, grade or a pass of the experience\'s plugins (scanLines)',
     ]);
-    const withSource = experience([{ id: "grain", components: [], layers: [], nodeTypes: [], passes: ["filmGrain"], materials: [], textures: [], appearances: [], cardLooks: [] }]);
+    const withSource = experience([{ id: "grain", components: [], layers: [], nodeTypes: [], passes: ["filmGrain"], materials: [], textures: [], appearances: [], cardLooks: [], soundModules: [] }]);
     expect(checkPasses([{ type: "filmGrain", amount: 0.1 }], "passes", withSource)).toEqual({ problems: [], unverified: ["filmGrain"] });
     // A declared plugin that recorded nothing may register any pass
     expect(checkPasses([{ type: "glow" }], "passes", experience([], [recorded, { id: "old", src: "/o.js", api: "1.0" }]))).toEqual({ problems: [], unverified: ["glow"] });
@@ -90,7 +90,7 @@ describe("checkEntity with an experience – its plugins' types (#90)", () => {
 
   it("knows what the declared plugins recorded and what the sources register; complete only without sources and with every plugin recorded", () => {
     expect(knownPluginTypes(experience())).toEqual({ components: ["tint"], nodeTypes: ["sparkle"], materials: ["water"], textures: ["caustics"], passes: ["scanLines"], appearances: [], cardLooks: [], complete: true });
-    expect(knownPluginTypes(experience([{ id: "glow", components: [], layers: ["glow"], nodeTypes: ["beam"], passes: ["grain"], materials: [], textures: [], appearances: [], cardLooks: [] }]))).toEqual({ components: ["tint", "glow"], nodeTypes: ["sparkle", "beam"], materials: ["water"], textures: ["caustics"], passes: ["scanLines", "grain"], appearances: [], cardLooks: [], complete: false });
+    expect(knownPluginTypes(experience([{ id: "glow", components: [], layers: ["glow"], nodeTypes: ["beam"], passes: ["grain"], materials: [], textures: [], appearances: [], cardLooks: [], soundModules: [] }]))).toEqual({ components: ["tint", "glow"], nodeTypes: ["sparkle", "beam"], materials: ["water"], textures: ["caustics"], passes: ["scanLines", "grain"], appearances: [], cardLooks: [], complete: false });
     expect(knownPluginTypes(experience([], [recorded, { id: "old", src: "/o.js", api: "1.0" }])).complete).toBe(false);
   });
 
@@ -108,9 +108,9 @@ describe("checkEntity with an experience – its plugins' types (#90)", () => {
     expect(checkEntity({ type: "group", assets: [], children: [{ type: "sparkel", assets: [] }] }, "entity", experience()).problems).toEqual([
       expect.stringMatching(/^entity\.children\[0\]\.type: "sparkel" is not .*sparkle/),
     ]);
-    const withSource = checkEntity({ type: "sparkel", assets: [] }, "entity", experience([{ id: "glow", components: [], layers: [], nodeTypes: ["beam"], passes: [], materials: [], textures: [], appearances: [], cardLooks: [] }]));
+    const withSource = checkEntity({ type: "sparkel", assets: [] }, "entity", experience([{ id: "glow", components: [], layers: [], nodeTypes: ["beam"], passes: [], materials: [], textures: [], appearances: [], cardLooks: [], soundModules: [] }]));
     expect(withSource).toEqual({ problems: [], unknownComponents: [], unverifiedNodeTypes: ["sparkel"], unknownMaterials: [] });
-    expect(checkEntity({ type: "beam", assets: [] }, "entity", experience([{ id: "glow", components: [], layers: [], nodeTypes: ["beam"], passes: [], materials: [], textures: [], appearances: [], cardLooks: [] }])).unverifiedNodeTypes).toEqual([]);
+    expect(checkEntity({ type: "beam", assets: [] }, "entity", experience([{ id: "glow", components: [], layers: [], nodeTypes: ["beam"], passes: [], materials: [], textures: [], appearances: [], cardLooks: [], soundModules: [] }])).unverifiedNodeTypes).toEqual([]);
     // Named unlike a plugin's: refused once, whatever the experience has
     const dashed = checkEntity({ type: "holo-gram", assets: [] }, "entity", experience());
     expect(dashed.problems).toHaveLength(1);
@@ -123,7 +123,7 @@ describe("checkEntity with an experience – its plugins' types (#90)", () => {
       expect.stringMatching(/^entity\.material\.params\.caustics: expected a texture/),
     ]);
     expect(checkEntity({ type: "model", assets: [], material: { type: "lava" } }, "entity", experience()).problems).toEqual([expect.stringMatching(/material "lava" is not registered .*\(water\)/)]);
-    const withSource = checkEntity({ type: "model", assets: [], material: { type: "lava" } }, "entity", experience([{ id: "hot", components: [], layers: [], nodeTypes: [], passes: [], materials: ["lava"], textures: [], appearances: [], cardLooks: [] }]));
+    const withSource = checkEntity({ type: "model", assets: [], material: { type: "lava" } }, "entity", experience([{ id: "hot", components: [], layers: [], nodeTypes: [], passes: [], materials: ["lava"], textures: [], appearances: [], cardLooks: [], soundModules: [] }]));
     expect(withSource).toEqual({ problems: [], unknownComponents: [], unverifiedNodeTypes: [], unknownMaterials: [] });
     expect(checkEntity({ type: "model", assets: [], material: { type: "lava" } }).unknownMaterials).toEqual(["lava"]);
     expect(usesPluginTypes({ type: "model", assets: [], material: { type: "water" } })).toBe(true);
@@ -149,9 +149,9 @@ describe("describeContentModel – the contract as an agent reads it", () => {
     expect(model.entity.nodeTypes).toEqual([...ENTITY_TYPES]);
     expect(model.entity.nodeTypes).toEqual(expect.arrayContaining(["group", "model", "video", "image", "text"]));
     expect(Object.keys(model.filters.types)).toEqual(["chromaKey"]);
-    expect(Object.keys(model.components.builtIn)).toEqual(["animation", "reveal", "found", "lost", "behaviour"]);
+    expect(Object.keys(model.components.builtIn)).toEqual(["sound", "animation", "reveal", "found", "lost", "behaviour"]);
     // the behaviour's rules are no parameters: their grammar in words, with an example the contract accepts (#88)
-    expect(model.components.behaviour.actions).toEqual(["play", "pause", "stop", "show", "hide", "set", "emit", "goto"]);
+    expect(model.components.behaviour.actions).toEqual(["play", "pause", "stop", "show", "hide", "set", "emit", "goto", "@preset", "sound"]);
     expect(model.logic.addresses).toEqual({ goto: "scene:<sceneId>", node: "target:<targetId>/<node name>" });
     expect(checkEntity({ type: "group", assets: [], components: [model.components.behaviour.example] }).problems).toEqual([]);
     expect(model.placement.params.position.unit).toBe("target widths");
@@ -175,7 +175,7 @@ describe("describeContentModel – the contract as an agent reads it", () => {
         { id: "tint", src: "/assets/content/plugins/tint/plugin.js", api: "1.2", registered: { passes: { scan: { description: "Scan lines.", params: {} } } } },
         { id: "old", src: "/assets/content/plugins/old/plugin.js", api: "1.0" },
       ],
-      sources: [{ id: "glow", components: [], layers: ["glow"], nodeTypes: [], passes: [], materials: [], textures: [], appearances: [], cardLooks: [] }],
+      sources: [{ id: "glow", components: [], layers: ["glow"], nodeTypes: [], passes: [], materials: [], textures: [], appearances: [], cardLooks: [], soundModules: [] }],
     }) as any;
     expect(model.components.declaredPlugins).toEqual([
       { id: "tint", src: "/assets/content/plugins/tint/plugin.js", api: "1.2", recorded: true },

@@ -31,7 +31,7 @@ describe("plugins in the configuration", () => {
   it("accepts a declared plugin and lets its component types through – the plugin registers them at load", () => {
     const plugins = [{ id: "tint", src: "/assets/content/plugins/tint/plugin.js", api: "1.0" }];
     expect(problemsOf(config({ plugins }, [{ type: "tint", opacity: 0.4 }]))).toEqual([]);
-    expect(problemsOf(config({}, [{ type: "tint", opacity: 0.4 }]))).toEqual(['entries[0].target.entity.components[0].type: "tint" is not one of animation, reveal, found, lost, behaviour']);
+    expect(problemsOf(config({}, [{ type: "tint", opacity: 0.4 }]))).toEqual(['entries[0].target.entity.components[0].type: "tint" is not one of sound, animation, reveal, found, lost, behaviour']);
     expect(problemsOf(config({ plugins }, [{ type: "animation" }]))).toEqual(["entries[0].target.entity.components[0]: animation applies to model nodes, not to a video"]);
   });
 
@@ -53,7 +53,7 @@ describe("plugins in the configuration", () => {
     const recorded = { id: "tint", src: "/assets/content/plugins/tint/plugin.js", api: "1.2", registered: { components: { tint: TINT }, nodeTypes: { sparkle: SPARKLE }, passes: {} } };
     const at2_14 = (extra: Record<string, unknown>, components?: unknown[]) => {
       const c = config(extra, components);
-      return { ...c, version: { ...c.version, schema: "6.14" } };
+      return { ...c, version: { ...c.version, schema: "6.17" } };
     };
     const withNode = (node: Record<string, unknown>, plugins: unknown[], schema = "2.14") => ({ ...at2_14({ plugins }), version: { version: "x", timestamp: "t", schema }, entities: { fx: { assets: [], ...node } } });
 
@@ -63,7 +63,7 @@ describe("plugins in the configuration", () => {
         "entries[0].target.entity.components[0].opacity: expected a number from 0 to 1, got 4",
         "entries[0].target.entity.components[0].glow: unknown parameter of tint (opacity)",
       ]);
-      expect(problemsOf(at2_14({ plugins: [recorded] }, [{ type: "tnit" }]))).toEqual(['entries[0].target.entity.components[0].type: "tnit" is not one of animation, reveal, found, lost, behaviour, tint']);
+      expect(problemsOf(at2_14({ plugins: [recorded] }, [{ type: "tnit" }]))).toEqual(['entries[0].target.entity.components[0].type: "tnit" is not one of sound, animation, reveal, found, lost, behaviour, tint']);
     });
 
     it("checks a plugin node type's parameters, refuses a node type no declared plugin registers – unless the content is newer", () => {
@@ -73,7 +73,7 @@ describe("plugins in the configuration", () => {
         'entities.fx.type: "sparkel" is not a node type – neither built in (group, model, video, image, text, light) nor registered by a plugin of the experience (sparkle)',
       ]);
       // A later MINOR may add a built-in node type this app does not know: it renders nothing, the content loads
-      expect(problemsOf(withNode({ type: "hologram" }, [recorded], "6.99"))).toEqual([]);
+      expect(problemsOf(withNode({ type: "hologram" }, [recorded], "7.99"))).toEqual([]);
     });
 
     it("lets an unknown type pass while a declared plugin recorded nothing (an older build) – what the others recorded is still checked", () => {

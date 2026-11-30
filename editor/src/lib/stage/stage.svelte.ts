@@ -1,19 +1,21 @@
+import type { PeakMeter } from "@engine/audio/peak-meter";
+import type { SoundData } from "@shared/types/sound";
 import { SvelteMap } from "svelte/reactivity";
 import type { SurfacePlace, TargetPlace } from "@shared/types/game-config";
 import type { EnvironmentData } from "@shared/types/environment";
 import type { ExperienceAppearance, Moment } from "@shared/types/appearance";
-import { getPlugins, getTarget } from "@engine/content/game-config";
-import { keepPlugin, pluginRegistryRevision, resetPlugins } from "@engine/scene/plugins";
+import { getEntityRef, getPlugins, getTarget, getTargetsUsingEntity, getVariableTypes } from "@engine/content/game-config";
+import { setVariableTypes } from "@engine/scene/plugin-runtime";
+import { keepPlugin, pluginRegistryRevision } from "@engine/scene/plugins";
 import type { HandRun, RuleHome, VarScope, VarValue } from "@engine/scene";
 import type { EntityData, NodeTimeline, PassData } from "@engine/types";
 import { nodeAt, removeNode, withNode } from "#lib/values.js";
 import { plugins } from "#lib/plugins.svelte.js";
-import { adoptRecordedSpecs } from "#lib/plugins/recorded.js";
-import { LOG_MAX, NO_ANSWER, REMOVED_ENTITY, type RunResult, type SurfacePick, type SurfaceSnapshot } from "./stage-types";
+import { LOG_MAX, REMOVED_ENTITY, type RunResult, type SurfacePick, type SurfaceSnapshot } from "./stage-types";
 import type { SurfaceReferences } from "./surfaces";
 import type { GizmoPlacement, StageTool } from "./gizmo";
 import type { PickFilter, StagePick } from "./pick";
-import { runPluginCode } from "./plugin-run";
+import { runStagePlugin } from "./plugin-run";
 import { type CameraFocus, type GhostPlace, type PickKeys, StageCore } from "./stage-core.svelte";
 import type { AxisView } from "./preview";
 
@@ -67,6 +69,8 @@ export class Stage {
   overrides = new SvelteMap<string, EntityData>();
   /** The Live switch (#269): on, the entities move by themselves; off, their clock holds (the looks play on) */
   live = $state(true);
+  /** Moves on every tree override: the panels that read the stage's sound nodes (the Mix's 3D sources) read them again */
+  soundRevision = $state(0);
   /**
    * The stage starts: the Code tab's saved sources are installed now (#269, `plugins.autoLoad`) – **before the first scene
    * builds**, so its nodes find the components, node types, materials and looks they name (no "No component … registered"
@@ -226,6 +230,12 @@ export class Stage {
     this.registryChanged();
   }
 
+  /** The loaded draft's rules can infer an experience-wide type even when their own scene has closed. */
+  async rulesSaved(changedScene?: string): Promise<void> {
+    setVariableTypes(getVariableTypes());
+    if (!changedScene || changedScene === this.sceneId) await this.refresh();
+  }
+
   /** The open scene's surfaces changed in the draft: the stage lays them out again at once */
   relayout(): void {
     this.core.relayout();
@@ -258,9 +268,17 @@ export class Stage {
 
   /** Show a target's entity with other values than the content's (live edit), `null` = the content's again; resolves once the stage built it */
   async override(targetId: string, entity: EntityData | null): Promise<void> {
-    if (entity) this.overrides.set(targetId, entity);
-    else this.overrides.delete(targetId);
-    this.core.override(targetId, entity);
+    // Shared aliases edit one document. Publish the same pending tree to every consumer before the next edit.
+    // Removing the root unlinks only this target. An alias waiting to be unlinked keeps its removal.
+    const ref = entity !== Stage.REMOVED && getEntityRef(targetId);
+    const targets = ref ? getTargetsUsingEntity(ref) : [targetId];
+    for (const id of targets) {
+      if (id !== targetId && this.overrides.get(id) === Stage.REMOVED) continue;
+      if (entity) this.overrides.set(id, entity);
+      else this.overrides.delete(id);
+      this.core.override(id, entity);
+    }
+    this.soundRevision += 1;
     this.registryChanged();
   }
 
@@ -268,8 +286,14 @@ export class Stage {
    * The draft holds a target's live tree now (its save ran): the stage keeps showing the tree – no rebuild, clips and
    * videos play on – and the tree is no override any more. A tree edited again meanwhile stays one.
    */
-  async adopt(targetId: string, saved: EntityData): Promise<void> {
-    if (this.overrides.get(targetId) === saved) this.overrides.delete(targetId);
+  async adopt(targetId: string, saved: EntityData, siblings: readonly string[] = []): Promise<void> {
+    if (this.disposed) return;
+    for (const id of [targetId, ...siblings]) {
+      const pending = this.overrides.get(id);
+      if (pending && pending !== saved) continue;
+      if (pending) this.overrides.delete(id);
+      this.core.adoptEntity(id, pending === saved);
+    }
   }
 
   /** Show the scene with these post-processing passes instead of the draft's (live edit), `null` = the draft's again */
@@ -355,6 +379,11 @@ export class Stage {
   }
 
   /** A model node's timeline (the animation component), null for other nodes or before the stage built it */
+  soundMeshes(target: string, path: number[]) { return this.core.soundMeshes(target, path); }
+  pickSoundMesh(target: string, path: number[], pick: (name: string, point: [number, number, number]) => void) {
+    return this.core.pickSoundMesh(target, path, pick);
+  }
+
   timeline(targetId: string, path: number[]): NodeTimeline | null {
     return this.core.timeline(targetId, path);
   }
@@ -482,6 +511,43 @@ export class Stage {
     return this.core.tap(targetId);
   }
 
+  syncSound(sceneId: string, scene: SoundData | undefined, experience: SoundData | undefined): void {
+    this.core.syncSound(sceneId, scene, experience);
+  }
+
+  fireSound(at: string, item: string, experience?: boolean): Promise<void> | undefined {
+    return this.core.fireSound(at, item, experience);
+  }
+
+  soundValue(at: string, item: string, experience?: boolean, samples?: Float32Array<ArrayBuffer>): number | undefined {
+    return this.core.soundValue(at, item, experience, samples);
+  }
+
+  /** The Mix's meters and readouts (#435) – see `StageCore.soundMeter` */
+  soundMeter(at: string | null, experience: boolean, windowFrames: number): Promise<PeakMeter | undefined> {
+    return this.core.soundMeter(at, experience, windowFrames);
+  }
+
+  soundBusHeard(at: string, experience: boolean): boolean | undefined {
+    return this.core.soundBusHeard(at, experience);
+  }
+
+  soundSpatialSources(): string[] {
+    return this.core.soundSpatialSources();
+  }
+
+  soundOutputMode(): "speakers" | "headphones" {
+    return this.core.soundOutputMode();
+  }
+
+  soundSpatialPoses() {
+    return this.core.soundSpatialPoses();
+  }
+
+  soundSpatialDistanceModel() {
+    return this.core.soundSpatialDistanceModel();
+  }
+
   /** Empty the timeline (variables and progress stay) */
   clearEvents(): void {
     this.core.clearEvents();
@@ -493,13 +559,7 @@ export class Stage {
    * blocks it – the auto-load's mark skips that source at the next open, `plugins.autoLoad`).
    */
   runPlugin(id: string, code: string, timeoutMs?: number): Promise<RunResult> {
-    const run = runPluginCode(id, code);
-    if (!timeoutMs) return run;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const late = new Promise<RunResult>(resolve => {
-      timer = setTimeout(() => resolve({ ok: false, error: `${NO_ANSWER} within ${Math.round(timeoutMs / 1000)} s` }), timeoutMs);
-    });
-    return Promise.race([run, late]).finally(() => clearTimeout(timer));
+    return runStagePlugin(id, code, timeoutMs);
   }
 
   /** The workspace closes: the stage goes, the plugins' lines stop, the registry is emptied (the draft's recorded specs stay known) */
@@ -510,8 +570,6 @@ export class Stage {
     this.cleanups = [];
     await this.core.dispose();
     this.host.remove();
-    resetPlugins();
-    adoptRecordedSpecs(getPlugins());
-    plugins.version += 1;
+    plugins.resetRegistry();
   }
 }

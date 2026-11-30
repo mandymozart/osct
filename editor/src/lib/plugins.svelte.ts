@@ -1,21 +1,23 @@
 import { SvelteMap } from "svelte/reactivity";
-import { nodeTypeFailure, pluginNodeTypesOf, uninstallPlugin } from "@engine/scene/plugins";
+import { nodeTypeFailure, pluginNodeTypesOf, resetPlugins, uninstallPlugin } from "@engine/scene/plugins";
+import { adoptRecordedSpecs } from "#lib/plugins/recorded.js";
 import { getPlugins } from "@engine/content/game-config";
 import type { EntityData } from "@engine/types";
-import { deletePlugin, errorText, getPlugin, listPlugins, putPlugin, replacePluginFile, uploadPlugin, type PluginSource, type PluginSummary } from "./api";
+import { cloneFactoryPlugin, deletePlugin, errorText, getPlugin, listPlugins, putPlugin, recordPluginSound, replacePluginFile, uploadPlugin, type PluginSource, type PluginSummary } from "./api";
 import { library } from "./library.svelte";
 import type { CompileError } from "#lib/plugins/compile.js";
 import { buildPlugin } from "#lib/plugins/bundle.js";
 import { PLUGIN_ENTRY, pluginText, sortPluginFiles, type PluginFile } from "@shared/types/plugins";
 import type { PluginOrigin } from "@shared/api/editor";
 import type { Stage } from "#lib/stage/stage.svelte.js";
-import { NO_ANSWER, type StageLog } from "#lib/stage/stage-types.js";
+import { NO_ANSWER, type RunResult, type StageLog } from "#lib/stage/stage-types.js";
 import { trackUnsaved } from "#lib/unsaved.js";
 import { unsavedPlugin } from "#lib/library-code.js";
 import { nodeAt, withNode } from "./values";
 import { autosave } from "./autosave.svelte";
 import { verifiedRepair, type VerifiedRepair } from "@shared/plugins/repairs";
 import type { PluginSources, PluginTypeProblem } from "@shared/plugins/type-check";
+import { shadowsBuiltInSound } from "#lib/publish-plugins.js";
 
 /** A node made code whose new type has not built yet: it shows as it was until its plugin's code builds it (#199) */
 export interface PendingSwitch {
@@ -181,6 +183,11 @@ export const JOURNAL_LINES = 100;
  * A Run also reports a node type of the plugin that did not build on the stage (its error, as a Run's), and switches a
  * node made code (`pending`) once its type builds – until then the node keeps its old type on the stage.
  */
+async function executableHash(code: string): Promise<string> {
+  const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(code));
+  return Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, "0")).join("");
+}
+
 class Plugins {
   experienceId = $state<string | null>(null);
   /** The sources stored for the experience */
@@ -213,6 +220,20 @@ class Plugins {
   readonly status = new SvelteMap<string, SourceStatus>();
   /** The saved sources are being loaded onto a new stage */
   autoLoading = $state(false);
+  /** The experience whose stage finished its first auto-load (#476): until then its saved sources have not run */
+  autoLoaded = $state<string | null>(null);
+  /**
+   * The experience whose stage is about to start its auto-load (#476): the scene page marks it when it mounts and clears
+   * it when it leaves. Only then does the Publish dialog wait – a workspace without a stage (Landing) runs no code to wait for
+   */
+  stagePending = $state<string | null>(null);
+  /**
+   * The experience whose saved code `runHere` ran in this page without a stage (#476: Landing, an experience without scenes):
+   * its registrations stay for the Publish until that page leaves (`leaveRunHere`)
+   */
+  private ranHere: string | null = null;
+  /** Whoever waits for the stage's code run to end (`codeLoaded`) */
+  private codeWaiters: Array<() => void> = [];
   /** The stored files of each plugin as last read or saved (`filesKey`): a run of the same files runs the saved version */
   private storedText = new Map<string, string>();
   /** The size of each plugin's last bundle (#352: the 256 KB warning), by id */
@@ -301,11 +322,33 @@ class Plugins {
     return (await this.readStored(experienceId, id)).files;
   }
 
+  ranFrom(id: string, files: readonly PluginFile[]): boolean {
+    const ran = this.ran.get(id);
+    return !!ran && filesKey(ran) === filesKey(files);
+  }
+
   /** A stored plugin as the API answers it: its files and its link */
-  async readStored(experienceId: string, id: string): Promise<{ files: PluginFile[]; origin: PluginOrigin | null }> {
+  async readStored(experienceId: string, id: string): Promise<{ files: PluginFile[]; origin: PluginOrigin | null; sourceRevision?: string }> {
     const { plugin } = await getPlugin(experienceId, id);
     this.storedText.set(id, filesKey(plugin.files));
-    return { files: plugin.files, origin: plugin.origin ?? null };
+    return { files: plugin.files, origin: plugin.origin ?? null, sourceRevision: plugin.sourceRevision };
+  }
+
+  private async recordRun(experienceId: string, id: string, files: readonly PluginFile[], code: string, ran: Extract<RunResult, { ok: true }>): Promise<void> {
+    const names = Object.keys(ran.soundModules ?? {});
+    if (this.stateOf(id, files).state !== "saved") return;
+    // A saved run that registers no sound is recorded too (verified empty, #387) – it also retires a previous record with
+    // sound types; only a run the server already recorded empty for these files is not sent again
+    const row = this.stored.find(plugin => plugin.id === id);
+    if (!names.length && row?.soundRecordCurrent && !row.hasSoundRecord) return;
+    const saved = await this.readStored(experienceId, id);
+    if (filesKey(saved.files) !== filesKey(files)) return;
+    if (!saved.sourceRevision) throw new Error("The server cannot record sound Interfaces for these files.");
+    const hash = await executableHash(code);
+    const { usages } = await recordPluginSound(experienceId, id, saved.sourceRevision, hash, ran.soundModules ?? {});
+    if (this.experienceId === experienceId) {
+      this.stored = this.stored.map(row => row.id === id ? { ...row, usages, soundModules: names, hasSoundRecord: names.length > 0, soundRecordCurrent: true } : row);
+    }
   }
 
   /** A stored plugin's text, read now – its files one after the other */
@@ -329,6 +372,78 @@ class Plugins {
     return "unknown – no plugin registers it";
   }
 
+  /**
+   * The experience's saved code has not finished its first run on the stage (#476): the auto-load is running, a source is
+   * loading, or a mounted stage has not started it yet (`expectStage`). Ends with the auto-load (`codeLoaded`), failed
+   * sources included, or when the stage's page leaves first (`stageGone`). Without a stage (Landing) nothing waits.
+   */
+  get loadingCode(): boolean {
+    if (this.autoLoading || [...this.status.values()].some(s => s.state === "loading")) return true;
+    if (this.autoLoaded === this.experienceId || this.stagePending !== this.experienceId) return false;
+    return this.stored.some(row => !shadowsBuiltInSound(row.factory));
+  }
+
+  /** A stage for this experience is mounting (#476): its auto-load follows, the Publish dialog waits for it */
+  expectStage(experienceId: string): void {
+    if (this.autoLoaded !== experienceId) this.stagePending = experienceId;
+  }
+
+  /** Whether the experience's saved code has not run in this page and no stage is coming to run it (#476: Landing) */
+  needsRunHere(experienceId: string): boolean {
+    return this.experienceId === experienceId && !this.loadingCode && this.autoLoaded !== experienceId &&
+      this.stagePending !== experienceId && this.stored.some(row => !shadowsBuiltInSound(row.factory));
+  }
+
+  /**
+   * No stage runs the experience's code (#476: a Publish from the Landing workspace): the saved sources run in this page as a
+   * stage's auto-load would – after the guard (#340) said which may – so the publish carries their registrations and
+   * sound Interfaces. With a stage mounting or loading, it waits for that one instead.
+   */
+  async runHere(experienceId: string, run: RunStage["runPlugin"], guard: () => Promise<ReadonlyMap<string, string>>): Promise<void> {
+    if (this.loadingCode) return this.codeLoaded();
+    if (!this.needsRunHere(experienceId)) return;
+    const declined = await guard();
+    if (!this.needsRunHere(experienceId)) return this.codeLoaded();
+    this.declined.clear();
+    declined.forEach((why, id) => this.declined.set(id, why));
+    this.ranHere = experienceId;
+    await this.autoLoad(experienceId, { runPlugin: run, refresh: async () => {} }, { refresh: false });
+  }
+
+  /**
+   * The page that ran the saved code without a stage (`runHere`) leaves: its registrations go with it, as a closing stage's
+   * do, so the next experience – its stage, its Landing hero – starts with none of this one's types (#476)
+   */
+  leaveRunHere(): void {
+    if (this.ranHere === null) return;
+    this.ranHere = null;
+    this.resetRegistry();
+  }
+
+  /**
+   * This page's plugin registry is emptied (a stage closes, a page that ran the code here leaves): the draft's recorded
+   * specs stay known, and the saved code counts as not run here any more – the next Publish without a stage runs it again
+   */
+  resetRegistry(): void {
+    resetPlugins();
+    adoptRecordedSpecs(getPlugins());
+    this.autoLoaded = null;
+    this.version += 1;
+  }
+
+  /** The stage's page left or failed before its auto-load ran (#476): nothing is coming – whoever waits goes on */
+  stageGone(experienceId: string): void {
+    if (this.stagePending !== experienceId) return;
+    this.stagePending = null;
+    if (!this.loadingCode) this.codeWaiters.splice(0).forEach(resolve => resolve());
+  }
+
+  /** Resolves when the stage's auto-load ends (at once when the code is not loading) – no polling */
+  codeLoaded(): Promise<void> {
+    if (!this.loadingCode) return Promise.resolve();
+    return new Promise(resolve => this.codeWaiters.push(resolve));
+  }
+
   /** The stored sources that are not on the stage: failed or skipped, with why */
   failed(): Array<{ id: string; error: string }> {
     return [...this.status].flatMap(([id, s]) => (s.state === "failed" || s.state === "skipped" ? [{ id, error: s.error }] : []));
@@ -343,7 +458,7 @@ class Plugins {
    * and a page that froze on it (the mark stays in the browser) skips it the next time it opens. The Code tab's log
    * and the Run's error stay the Run's.
    */
-  async autoLoad(experienceId: string, stage: RunStage, { refresh = true }: { refresh?: boolean } = {}): Promise<void> {
+  async autoLoad(experienceId: string, stage: Pick<RunStage, "runPlugin" | "refresh">, { refresh = true }: { refresh?: boolean } = {}): Promise<void> {
     if (this.autoLoading) return;
     this.autoLoading = true;
     try {
@@ -353,7 +468,9 @@ class Plugins {
       let loaded = 0;
       /** The source the stage stopped answering at: the rest wait (the stage is likely still in it) */
       let stuck: string | null = null;
-      for (const { id } of this.stored) {
+      for (const { id, factoryCodeHash, factory } of this.stored) {
+        // A factory original of a built-in type only names the built-in (#459): nothing to run
+        if (shadowsBuiltInSound(factory)) continue;
         if (stuck) {
           this.status.set(id, { state: "failed", error: `not loaded – the stage stopped answering at ${stuck}` });
           continue;
@@ -376,6 +493,10 @@ class Plugins {
             this.status.set(id, { state: "failed", error: buildErrorText(result.error) });
             continue;
           }
+          if (factoryCodeHash) {
+            const actual = await executableHash(result.code);
+            if (actual !== factoryCodeHash) throw new Error("Compiled source differs from the installed factory executable.");
+          }
           this.bundleSize.set(id, new TextEncoder().encode(result.code).length);
           writeHung(experienceId, id);
           const ran = await stage.runPlugin(id, result.code, AUTO_LOAD_TIMEOUT_MS);
@@ -386,6 +507,7 @@ class Plugins {
             this.status.set(id, { state: "failed", error: ran.error });
             continue;
           }
+          await this.recordRun(experienceId, id, files, result.code, ran);
           this.ran.set(id, files);
           this.status.set(id, this.stateOf(id, files));
           loaded += 1;
@@ -407,6 +529,10 @@ class Plugins {
       console.warn(`[code] the saved sources did not load: ${errorText(e)}`);
     } finally {
       this.autoLoading = false;
+      this.autoLoaded = experienceId;
+      if (this.stagePending === experienceId) this.stagePending = null;
+      const waiting = this.codeWaiters.splice(0);
+      for (const resolve of waiting) resolve();
     }
   }
 
@@ -474,10 +600,15 @@ class Plugins {
    * whose saved version moved is read and run on the stage again, one that is gone leaves the stage; the Code tab's open
    * plugin follows unless it holds unsaved edits.
    */
-  async afterRevert(experienceId: string, stage: RunStage | null): Promise<void> {
-    const before = new Map(this.stored.map(p => [p.id, `${p.updatedAt}|${p.size}`]));
+  async afterRevert(experienceId: string, stage: RunStage | null, check: () => Promise<Map<string, string>>): Promise<void> {
+    const before = new Map(this.stored.map(p => [p.id, `${p.updatedAt}|${p.size}|${p.sourceRevision ?? ""}|${p.updatedBy ?? ""}`]));
     await this.load(experienceId);
-    const now = new Map(this.stored.map(p => [p.id, `${p.updatedAt}|${p.size}`]));
+    const now = new Map(this.stored.map(p => [p.id, `${p.updatedAt}|${p.size}|${p.sourceRevision ?? ""}|${p.updatedBy ?? ""}`]));
+    if (stage) {
+      const declined = await check();
+      this.declined.clear();
+      declined.forEach((why, id) => this.declined.set(id, why));
+    }
     let changed = false;
     for (const id of before.keys()) {
       if (now.has(id)) continue;
@@ -496,14 +627,30 @@ class Plugins {
       changed = true;
       if (this.code.open === id && !this.code.unsaved) this.code.load(files, true, origin);
       if (!stage) continue;
+      const skipped = this.declined.get(id);
+      if (skipped) {
+        uninstallPlugin(id);
+        this.status.set(id, { state: "skipped", error: skipped });
+        continue;
+      }
+      if (shadowsBuiltInSound(this.stored.find(row => row.id === id)?.factory)) continue;
       const result = await buildPlugin(files, id);
       if ("error" in result) {
         this.status.set(id, { state: "failed", error: buildErrorText(result.error) });
         continue;
       }
+      const expected = this.stored.find(row => row.id === id)?.factoryCodeHash;
+      if (expected && await executableHash(result.code) !== expected) {
+        uninstallPlugin(id);
+        this.status.set(id, { state: "failed", error: "Compiled source differs from the installed factory executable." });
+        continue;
+      }
       const ran = await stage.runPlugin(id, result.code);
       this.status.set(id, ran.ok ? { state: "saved" } : { state: "failed", error: ran.error });
-      if (ran.ok) this.ran.set(id, files);
+      if (ran.ok) {
+        await this.recordRun(experienceId, id, files, result.code, ran);
+        this.ran.set(id, files);
+      }
     }
     if (!changed) return;
     // A verdict follows the saved files it was given (#366): the moved ones are checked again
@@ -604,6 +751,13 @@ class Plugins {
     return this.keep(await replacePluginFile(experienceId, id, file));
   }
 
+  async cloneFactory(experienceId: string, id: string): Promise<string> {
+    const clone = await cloneFactoryPlugin(experienceId, id);
+    await this.load(experienceId);
+    if (this.error) throw new Error(this.error);
+    return clone.id;
+  }
+
   /** Remove a source; refused while the draft uses what it registers (409 plugin-in-use with the usages) unless forced */
   async remove(experienceId: string, id: string, force = false): Promise<void> {
     this.error = null;
@@ -621,8 +775,8 @@ class Plugins {
   private keep(plugin: PluginSource): PluginSummary {
     const usages = this.stored.find(p => p.id === plugin.id)?.usages ?? 0;
     const summary: PluginSummary = {
-      id: plugin.id, size: plugin.size, fileCount: plugin.files.length, origin: plugin.origin ?? null, usages,
-      updatedAt: plugin.updatedAt, updatedBy: plugin.updatedBy,
+      id: plugin.id, size: plugin.size, fileCount: plugin.files.length, origin: plugin.origin ?? null, usages, hasSoundRecord: plugin.hasSoundRecord,
+      soundRecordCurrent: plugin.soundRecordCurrent, updatedAt: plugin.updatedAt, updatedBy: plugin.updatedBy,
     };
     this.stored = [...this.stored.filter(p => p.id !== plugin.id), summary].sort((a, b) => a.id.localeCompare(b.id));
     void library.refresh();
@@ -639,6 +793,11 @@ class Plugins {
     this.runError = null;
     this.logs = [];
     try {
+      const factory = this.stored.find(row => row.id === id)?.factory;
+      if (shadowsBuiltInSound(factory)) {
+        this.runError = { plugin: id, message: `${factory?.type} is built in – this factory original only names it, there is nothing to run`, line: null };
+        return false;
+      }
       const result = await buildPlugin(files, id);
       if ("error" in result) {
         this.runError = { ...result.error, plugin: id };
@@ -656,6 +815,7 @@ class Plugins {
         this.runFailed(id, ran.error);
         return false;
       }
+      if (this.experienceId) await this.recordRun(this.experienceId, id, files, result.code, ran);
       this.ran.set(id, [...files]);
       if (this.stored.some(p => p.id === id)) this.status.set(id, this.stateOf(id, files));
       this.lastRun = { plugin: id, types: ran.types };

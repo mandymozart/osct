@@ -1,3 +1,4 @@
+import type { Target } from "@engine/types";
 /**
  * The editor's preview (three-free, main chunk): the AR scene runs over a simulated camera picture – the mock
  * tracker and the mock stage (`ar/mock-tracker.ts`, `ar/mock-stage.ts`) stand in for the camera and the engine.
@@ -151,6 +152,11 @@ export interface PreviewSettings {
   top: TopId;
   /** The size models with a texture set show their map at (the reader's texture quality, previewed) */
   textureQuality: TextureQuality;
+  /**
+   * The listener's output the preview renders spatial sources for (#446, the Output face's Headphones switch): this
+   * person's preview setting, like the reader's own Headphones setting – never written into the experience
+   */
+  headphones: boolean;
   /** 0 = still, 1 = a hand holding a phone */
   wobble: number;
   /**
@@ -224,7 +230,7 @@ export const isNodeHidden = (hidden: readonly string[], targetId: string, path: 
 const STORAGE_KEY = "osct-preview";
 
 const DEFAULTS: PreviewSettings = {
-  view: "reader", shading: "rendered", orbit: null, hdri: "wooden_studio_17", hdriOn: true, desk: true, meshLines: false, top: DEFAULT_TOP, textureQuality: "auto", wobble: 0, grid: false, gridMm: 10, origin: "top-left",
+  view: "reader", shading: "rendered", orbit: null, hdri: "wooden_studio_17", hdriOn: true, desk: true, meshLines: false, top: DEFAULT_TOP, textureQuality: "auto", headphones: false, wobble: 0, grid: false, gridMm: 10, origin: "top-left",
   axis: true, floorGrid: true, floorMm: 50, wallGrid: false, wallZ: -500, targetMarks: false, snap: false, snapTo: [...SNAP_TARGETS], snapMove: 1, snapRotate: 15, snapScale: 0.1,
 };
 
@@ -319,6 +325,7 @@ export const parseSettings = (parsed: unknown): PreviewSettings => {
     meshLines: stored.meshLines === true,
     top: storedTop(stored),
     textureQuality: isTextureQuality(stored.textureQuality) ? stored.textureQuality : DEFAULTS.textureQuality,
+    headphones: stored.headphones === true,
     wobble: typeof stored.wobble === "number" && Number.isFinite(stored.wobble) ? Math.min(1, Math.max(0, stored.wobble)) : 0,
     grid: stored.grid === true,
     gridMm: typeof stored.gridMm === "number" && Number.isFinite(stored.gridMm) ? clampGrid(stored.gridMm) : DEFAULTS.gridMm,
@@ -387,6 +394,26 @@ export const setTargetHidden = (targetId: string, hidden: boolean): void => {
   const without = state.hidden.filter(id => id !== targetId);
   updatePreview({ hidden: hidden ? [...without, targetId] : without });
 };
+
+type PreviewTarget = Pick<Target, "id" | "entity" | "imageSrc">;
+
+export const isSoundVideoTarget = (target: PreviewTarget): boolean =>
+  target.entity?.type === "video" && !!target.entity.components?.some(c => c.type === "sound" && c.module === "video");
+
+/** The mock tracker emits the event with its target ID after updating the anchor and media. */
+export function simulateTrackingEvent(event: "targetFound" | "targetLost", targets: readonly PreviewTarget[], requested: unknown): string | null {
+  const images = targets.filter(target => target.imageSrc);
+  if (!images.length) return "This scene has no image targets.";
+  const videos = images.filter(isSoundVideoTarget);
+  const candidates = videos.length === 1 ? videos : images;
+  const id = requested ?? (candidates.length === 1 ? candidates[0].id : undefined);
+  if (id === undefined) return "Fire with a payload and choose a targetId from this scene.";
+  if (!images.some(target => target.id === id) || typeof id !== "string") return "Unknown targetId for this scene.";
+  const hidden = event === "targetLost";
+  if (getPreview().hidden.includes(id) === hidden) return hidden ? "The target is already lost." : "The target is already found.";
+  setTargetHidden(id, hidden);
+  return null;
+}
 
 /** Show or hide a node of a target's entity on the stage only (#311): it and its children are not drawn */
 export const setNodeHidden = (targetId: string, path: readonly number[], hidden: boolean): void => {

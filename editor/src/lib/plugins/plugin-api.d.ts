@@ -7,6 +7,58 @@ import { AnimationClip, Group, Material, Object3D, PerspectiveCamera, Texture, V
 import { Pass } from 'three/examples/jsm/postprocessing/Pass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 
+/** Channel-preserving sampler output after the voices have been summed and before authored pan. */
+export interface SpatialAudioTap {
+	readonly output: AudioNode;
+	/** Original decoded channel count. Two channels are in L/R order. */
+	readonly channelCount: number;
+}
+/** Right-handed scene world pose. Orientation maps local axes into world axes. */
+export interface SpatialAudioPose {
+	readonly positionMetres: readonly [
+		x: number,
+		y: number,
+		z: number
+	];
+	readonly orientation: readonly [
+		x: number,
+		y: number,
+		z: number,
+		w: number
+	];
+}
+export interface SpatialAudioPoses {
+	readonly source: SpatialAudioPose;
+	/** Three.js camera convention: local forward is -Z and local up is +Y. */
+	readonly listener: SpatialAudioPose;
+}
+export interface ISpatialAudioRenderer {
+	/** Return to the selected sampler's existing audio connections (for Claw, Duck then Page). */
+	readonly output: AudioNode;
+	/** Null while the source or listener pose is unavailable. */
+	updatePoses(poses: SpatialAudioPoses | null): void;
+	/** Release any connection from the sampler tap and any renderer-owned nodes. */
+	dispose(): void;
+}
+/**
+ * What the host hands a sound module whose spec declares `spatial` and that is placed on a scene node (#478): the engine's
+ * measured Claw renderer (#424–#427) and the poses it renders at – the module drives the renderer, it never brings one
+ * of its own. One host per placed module: its Width and the experience's one output mode (#446) reach every renderer
+ * it made. The node the module is placed on is the source; the active camera is the listener.
+ * @since 4.7
+ */
+export interface SpatialAudioHost {
+	/** A renderer for a mono or stereo tap: a sampler's channel-preserving tap (#424), or the module's own input as one source */
+	createRenderer(tap: SpatialAudioTap): ISpatialAudioRenderer;
+	/** The distance between a stereo tap's L and R emitters, metres (a mono tap is one point and ignores it) */
+	setWidthMetres(widthMetres: number): void;
+	/** The world poses of the node the module is placed on and of the listener now; null while the node's target is not found */
+	readPoses(): SpatialAudioPoses | null;
+}
+interface MediaLevelData {
+	level: number;
+	src: string;
+}
 declare enum EntryCategory {
 	Glossary = "glossary",
 	Video = "video",
@@ -109,7 +161,8 @@ export type ComponentParamSpec = ParamText & ({
 	kind: "color";
 	default: string;
 } | {
-	kind: "number";
+	kind: "number"; /** The Inspector control it asks for (plugin API 4.4, #386) */
+	ui?: "scrub" | "knob" | "slider";
 	default: number;
 	min: number;
 	max: number;
@@ -229,10 +282,6 @@ interface TextureSetData {
 	/** At least one, each size once, smallest first */
 	sizes: TextureSizeData[];
 }
-interface MediaLevelData {
-	level: number;
-	src: string;
-}
 /** Schema 5.1: `actions`, `events`, `uses` (`SpecLogic`) as a component's @since 1.1 */
 export interface PassSpec extends SpecLogic {
 	/** @since 1.1 */
@@ -245,28 +294,6 @@ interface PassData {
 	/** Optional (schema 2.22, #233): `false` switches the pass off – it keeps its place and values, the chain skips it */
 	enabled?: boolean;
 	[param: string]: unknown;
-}
-declare const NODE_SRC_KINDS: readonly [
-	"none",
-	"glb",
-	"video",
-	"image"
-];
-export type NodeSrcKind = (typeof NODE_SRC_KINDS)[number];
-/**
- * A node type's spec; schema 5.1 adds `actions`, `events` and `uses` (`SpecLogic`, the Logic view's ports)
- * @since 1.2
- */
-export interface NodeTypeSpec extends SpecLogic {
-	/** @since 1.2 */
-	description: string;
-	/** The file its `src` takes (default `none`: the node has no file) @since 1.2 */
-	src?: NodeSrcKind;
-	/**
-	 * Its parameters, set in the node's `params` (never `position`, `rotation` or `scale` – the placement's)
-	 * @since 1.2
-	 */
-	params: Record<string, ComponentParamSpec>;
 }
 /** Schema 5.1: `actions`, `events`, `uses` (`SpecLogic`) as a component's @since 1.4 */
 export interface MaterialSpec extends SpecLogic {
@@ -288,6 +315,26 @@ interface MaterialData {
 	type: string;
 	params?: Record<string, unknown>;
 }
+type LibraryDocumentRef = {
+	kind: "project";
+	id: string;
+} | {
+	kind: "factory";
+	bundle: string;
+	item: string;
+};
+interface SoundPresetRef {
+	ref: LibraryDocumentRef;
+	version: number;
+}
+interface InstrumentPresetDefinition {
+	name: string;
+	instrument: LibraryDocumentRef;
+	values: Record<string, number>;
+}
+interface SoundPresetDocument extends SoundPresetRef {
+	definition: InstrumentPresetDefinition;
+}
 declare const BEHAVIOUR_SCOPES: readonly [
 	"scene",
 	"stage",
@@ -297,6 +344,10 @@ declare const BEHAVIOUR_SCOPES: readonly [
 type BehaviourScope = (typeof BEHAVIOUR_SCOPES)[number];
 type BehaviourValue = string | number | boolean;
 interface LogicCanvas {
+	faces?: Record<string, {
+		node?: FacePatch;
+		inspector?: FacePatch;
+	}>;
 	groups?: LogicCanvasGroup[];
 	notes?: LogicCanvasNote[];
 	folds?: string[];
@@ -328,6 +379,8 @@ interface LogicData {
 	rules: Record<string, unknown>[];
 	/** Authoring data of the editor's Logic view – never in a reader's configuration */
 	canvas?: LogicCanvas;
+	/** The sound modules and links that play with this logic */
+	sound?: SoundData;
 }
 interface ParamTextOptions {
 	/** @since 3.1 */
@@ -605,6 +658,293 @@ interface EntryData {
 	tags: string[];
 	target?: TargetData;
 }
+declare const NODE_SRC_KINDS: readonly [
+	"none",
+	"glb",
+	"video",
+	"image",
+	"audio"
+];
+export type NodeSrcKind = (typeof NODE_SRC_KINDS)[number];
+/**
+ * A node type's spec; schema 5.1 adds `actions`, `events` and `uses` (`SpecLogic`, the Logic view's ports)
+ * @since 1.2
+ */
+export interface NodeTypeSpec extends SpecLogic {
+	/** @since 1.2 */
+	description: string;
+	/** The file its `src` takes (default `none`: the node has no file) @since 1.2 */
+	src?: NodeSrcKind;
+	/**
+	 * Its parameters, set in the node's `params` (never `position`, `rotation` or `scale` – the placement's)
+	 * @since 1.2
+	 */
+	params: Record<string, ComponentParamSpec>;
+}
+type SoundSignal = "control" | "audio" | "event";
+interface InterfaceItem {
+	signal: SoundSignal;
+	direction?: "in" | "out";
+	min?: number;
+	max?: number;
+	default?: number;
+	unit?: string;
+	integer?: boolean;
+	/** Another inlet supplies the default until this inlet is set or wired. */
+	defaultFrom?: string;
+	accepts?: "one" | "many";
+	/** How a link without a range moves this control (#472). `linear` (the default) adds depth × signal × the range;
+	 * `octaves` multiplies the value by 2^(depth × signal × log2(max / min) / 2), so a full-depth bipolar signal spans
+	 * the whole range from its geometric middle. Needs `min` > 0. Links with a range stay in the control's units. */
+	modulation?: "linear" | "octaves";
+}
+declare const FACE_CONTROLS: readonly [
+	"none",
+	"knob",
+	"scrub",
+	"button",
+	"pills",
+	"toggle",
+	"wave",
+	"scope",
+	"level",
+	"steps"
+];
+type FaceControl = typeof FACE_CONTROLS[number];
+interface FaceItem {
+	control: FaceControl;
+	port: boolean;
+	order: number;
+	section?: string;
+}
+type FacePatch = Record<string, Partial<FaceItem>>;
+/** A read-only editor view over the registered audio source. Bindings name the module's control inlets.
+ * start is normalized, length/attack/release are seconds, and pitch is in semitones.
+ * playhead and reverse name runtime readings: file position (0..1, absent while idle) and direction (0/1). */
+export interface SampleWaveformDisplay {
+	kind: "sampleWaveform";
+	source: "src";
+	start?: string;
+	length?: string;
+	attack?: string;
+	release?: string;
+	pitch?: string;
+	playhead?: string;
+	reverse?: string;
+}
+export interface SoundModuleSpec extends Pick<NodeTypeSpec, "src"> {
+	description: string;
+	label?: string;
+	displays?: Record<string, SampleWaveformDisplay>;
+	fields?: Record<string, {
+		kind: "audio" | "toggle" | "choice" | "vibrationPattern";
+		label: string;
+		options?: string[];
+	} | {
+		kind: "number";
+		label: string;
+		min: number;
+		max: number;
+		default: number;
+	}>;
+	interface: Record<string, InterfaceItem>;
+	/**
+	 * Optional (schema 7.0, #478): the module renders its audio inlet `in` spatially at the scene node it is placed on – the
+	 * host hands its factory `spatial` (the engine's renderer and the node's pose) and a sampler wired straight into `in`
+	 * gives it its channel-preserving tap. The Mix and the map treat its address as a spatial source. Needs an audio `in`.
+	 */
+	spatial?: true;
+	/**
+	 * The public event inlets a rule or a plugin's `sound.play` / `sound.stop` fire directly (#438): an address names the
+	 * module, never a port. Without it the module cannot be played or stopped by address.
+	 * @since 4.6
+	 */
+	transport?: Partial<Record<"play" | "stop", string>>;
+}
+interface VideoPlacement {
+	scene: string;
+	target: string;
+	nodeId: string;
+}
+type SoundProviderRef = {
+	kind: "factory";
+	bundle: "osct";
+	item: string;
+} | {
+	kind: "project";
+	id: string;
+};
+interface SoundModuleData {
+	/**
+	 * A `bus` module's stable identity (schema 6.18, #435, reserved with #387): written once when the bus is made, kept when
+	 * the module's key (its name) changes, never reused. The host addresses the bus by it (`soundBusIdentities`); a bus
+	 * without one is addressed by its key, as before.
+	 */
+	id?: string;
+	levels?: MediaLevelData[];
+	videoPlacement?: VideoPlacement;
+	src?: string;
+	module: string;
+	providerRef?: SoundProviderRef;
+	values?: Record<string, number | string | boolean>;
+}
+interface SoundPort {
+	at: string;
+	item: string;
+}
+interface SoundEvent {
+	event: string;
+	at?: string;
+}
+interface SoundLink {
+	from: SoundPort | SoundEvent;
+	to: SoundPort;
+	/** Signed, −1 … 1 (default 1). */
+	depth?: number;
+	/** Destination units at the low and high ends of the source control. Not on an Assign route. */
+	range?: [
+		number,
+		number
+	];
+	/** Not on an Assign route. */
+	curve?: "linear" | "ease-in" | "ease-out";
+	/**
+	 * An Assign route (schema 7.0, #444/#445): its immutable ID, unique within the graph (`ASSIGN_ROUTE_PATTERN`). Edits,
+	 * selection and deletion address a route by it. An Assign route goes from a control outlet to a control inlet, has no
+	 * `range` or `curve`, and one (resolved source outlet, resolved destination inlet) pair has at most one Assign route; an
+	 * ordinary link between the same ports stays a separate link. Contribution = depth × source sample at the route's
+	 * phase + offset, in the inlet's units (`modulatedValue`).
+	 */
+	assign?: string;
+	/** Assign only: turns added to the source's phase, 0 … 1 (default 0). Non-zero only from a built-in sine, square or saw LFO. */
+	phase?: number;
+	/** Assign only: normalised signed offset added after depth, −1 … 1 (default 0). */
+	offset?: number;
+}
+interface SoundCompound {
+	members: string[];
+	interface: Record<string, SoundPort>;
+	instrument?: SoundInstrumentBinding;
+}
+interface SoundInstrumentBinding {
+	id: string;
+	revision: number;
+	sha256?: string;
+	name: string;
+	output: string;
+	controls: Record<string, {
+		label: string;
+		default: number;
+	}>;
+	values?: Record<string, number>;
+	/** Older placements use their project asset ID as the reference. A factory original's `id` is `factory:<bundle>:<item>` (#459). */
+	ref?: LibraryDocumentRef;
+	preset?: SoundPresetRef;
+	/** Slot 0 is own values. Array entries are slots 1 onward; null keeps a retired slot reserved. */
+	presetChoices?: Array<SoundPresetRef | null>;
+	/** Further event inlets inside the placement that a public event inlet also fires, by public item (#472).
+	 * The ports name the placement's own modules. The engine fires modulation sources first, then re-evaluates the
+	 * placement's modulation, then the other targets and last the inlet the public item resolves to. */
+	triggerTargets?: Record<string, SoundPort[]>;
+}
+interface SoundData {
+	compounds?: Record<string, SoundCompound>;
+	modules: Record<string, SoundModuleData>;
+	links: SoundLink[];
+	/** Pinned preset projections required by this graph's local authoring and playback paths. */
+	presets?: SoundPresetDocument[];
+}
+interface PreparedSound {
+	/** True while a delivered voice can still be stopped. */
+	readonly active?: boolean;
+	/** A modulation source's control outlets as they will read at the occurrence frame (#472, e.g. an LFO after its reset). */
+	readonly projected?: Readonly<Record<string, number>>;
+	cancel(effectiveFrame: number): void;
+}
+type Values = NonNullable<SoundModuleData["values"]>;
+interface SoundLive {
+	values: Record<string, number>;
+	fired: Record<string, number>;
+}
+interface Runtime {
+	/** Explicit provider opt-in to the standard deterministic LFO outlet. */
+	oscillatorOutlet?: "out";
+	/** The oscillator outlet sampled this many turns ahead (an Assign route's phase, #444); a random wave gives its current value. */
+	shifted?(turns: number): number;
+	modulationParam?(item: string): AudioParam | undefined;
+	input?: AudioNode;
+	/** Resolve an additional named audio inlet when a cable is attached. */
+	connectInput?(name: string): AudioNode | undefined;
+	inputs?: Readonly<Record<string, AudioNode>>;
+	output?: AudioNode;
+	/**
+	 * A sampler can publish its pre-pan tap once its decoded layout is known, before any voice starts.
+	 * @since 4.6
+	 */
+	onSpatialTap?(ready: (tap: SpatialAudioTap) => void): void;
+	/**
+	 * A spatial module (its spec's `spatial`, #478) takes the channel-preserving tap of a sampler wired straight into its main
+	 * audio inlet instead of the sampler's panned output: a mono sample stays one source, a stereo one keeps L and R. Called
+	 * once per such sampler, when its sample is decoded; the module renders it with its own `spatial` host.
+	 * @since 4.7
+	 */
+	connectSpatialTap?(tap: SpatialAudioTap): void;
+	tick?(dt: number): void;
+	/**
+	 * A control outlet's value at an audio frame (an envelope's trajectory): wires and readers sample this instead of the
+	 * last ticked value.
+	 * @since 4.6
+	 */
+	controlValue?(item: string, frame: number): number | undefined;
+	/** Optional display telemetry, read on demand and separate from the module's wireable ports. */
+	read?(name: string): number | undefined;
+	/**
+	 * An event on a named inlet. `live` (since 4.6, #438) says whether this delivery may still sound: a sampler that waits
+	 * for its decode checks it again before it starts the voice (the caller's authority, the graph's hold, mute and
+	 * disposal). Without a wait it can be ignored.
+	 */
+	fire?(item: string, live?: () => boolean): void;
+	prepareTrigger?(frame: number, payload?: unknown): PreparedSound | undefined;
+	/**
+	 * Prepare a scheduled edge on a named event inlet other than `trigger` (an envelope's gateOn/gateOff, an LFO's
+	 * retrigger) at an absolute context frame. Without it, that inlet takes ordinary delivery.
+	 * @since 4.6
+	 */
+	prepareEvent?(item: string, frame: number, payload?: unknown): PreparedSound | undefined;
+	hold?(): void;
+	resume?(): void;
+	dispose(): void;
+}
+type ScheduledBeat = ((effectiveFrame?: number) => void) & {
+	rebase(frame: number, effectiveFrame?: number): boolean;
+};
+interface ModuleOptions {
+	scheduleEvent?: (event: string, frame: number, payload?: unknown) => ScheduledBeat | undefined;
+	src?: string;
+	/**
+	 * The delivery URL for a levelled sample, chosen by the reader's quality policy (#437). The built-in and the fixture
+	 * sampler ask it again for every play (#438): each play keeps the rendition it was admitted with.
+	 * @since 4.6
+	 */
+	sampleSource?: () => string;
+	context: AudioContext;
+	id: string;
+	settings: Values;
+	live: SoundLive;
+	selectedVideo?: () => HTMLVideoElement | undefined;
+	video?: () => HTMLVideoElement | undefined;
+	/** Resolve this placement's exact, digest-verified impulse response independently of sample quality. */
+	impulse?: (lengthSeconds: number) => Promise<AudioBuffer>;
+	sample: (url: string) => Promise<AudioBuffer>;
+	/**
+	 * For a module whose spec declares `spatial`, placed on a scene node: the engine's spatial renderer and the poses of
+	 * that node and the listener (#478). Absent anywhere else (a module of the scene's or the experience's graph, a host
+	 * without a scene) – a spatial module then passes its input on as it is.
+	 * @since 4.7
+	 */
+	spatial?: SpatialAudioHost;
+}
+export type SoundFactory = (options: ModuleOptions) => Runtime;
 interface Target extends Omit<TargetData, "entity"> {
 	entryId: string;
 	sceneId: string;
@@ -1310,6 +1650,11 @@ export interface PluginApi {
 	 * @since 1.4
 	 */
 	registerTexture<const S extends TextureSpec>(type: string, spec: S, draw: TextureDraw<ParamsOf<S>>): void;
+	/**
+	 * Register an audio or control module. The factory gets one card's settings, live ports and audio context.
+	 * @since 4.5
+	 */
+	registerSoundModule(type: string, spec: SoundModuleSpec, factory: SoundFactory): void;
 	/**
 	 * A look of the plugin's own: how an entity appears and disappears. The factory runs once per animation with the
 	 * entity, its anchor, the resolved parameters and the moment (`AppearanceContext`) and returns

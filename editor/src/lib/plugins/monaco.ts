@@ -2,7 +2,7 @@ import * as monaco from "monaco-editor";
 import EditorWorker from "monaco-editor/editor/editor.worker?worker";
 import TypeScriptWorker from "monaco-editor/language/typescript/ts.worker?worker";
 import pluginApi from "./plugin-api.d.ts?raw";
-import { codeKeys, codeTheme, type CodeAction, EDITOR_OPTIONS, pluginModelPath, runMarker } from "./code-editor";
+import { codeKeys, codeTheme, type CodeAction, EDITOR_OPTIONS, pluginModelPath, runMarker, whenModeReady } from "./code-editor";
 import { threeTypesByPath } from "./three-types";
 import { codeLanguage } from "#lib/library-code.js";
 import type { PluginFile } from "@shared/types/plugins";
@@ -172,7 +172,8 @@ export const typeCheckPlugins = async (sources: readonly PluginSources[]): Promi
       }
     }
     if (!checked.length) return [];
-    const worker = await (await ts.getTypeScriptWorker())(...checked.map(c => c.model.uri));
+    // The models above made Monaco set its TypeScript mode up – asynchronously: wait for it (a Publish before the Code tab opened)
+    const worker = await (await whenModeReady(() => ts.getTypeScriptWorker()))(...checked.map(c => c.model.uri));
     const problems: PluginTypeProblem[] = [];
     for (const { plugin, file, model } of checked) {
       const name = model.uri.toString();

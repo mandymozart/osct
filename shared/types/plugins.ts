@@ -1,3 +1,4 @@
+import { soundSpecProblems, type SoundModuleSpec } from "./sound";
 /**
  * Plugins: the experience's own code as content (content schema 2.4, agents/research/2026-10-29-code-in-the-editor.md).
  * A plugin is a folder `plugins/<id>/` of the content source with an `index.ts` that exports `register(api)`; the
@@ -28,7 +29,7 @@ import { isBuiltInPassType, type PassSpec } from "./passes";
 import { materialSpecProblems, textureSpecProblems, type MaterialSpec, type TextureSpec } from "./materials";
 import { isObject } from "../guards/primitives";
 
-export const PLUGIN_API_VERSION = "4.3";
+export const PLUGIN_API_VERSION = "4.7";
 
 /** One version of the plugin API: what it brought, in the words of its documentation (`code` in backticks) */
 export interface PluginApiVersion {
@@ -47,6 +48,10 @@ export interface PluginApiVersion {
  * `describe_content_model` and the `@since` tags of the members are checked against it
  */
 export const PLUGIN_API_HISTORY: readonly PluginApiVersion[] = [
+  { version: "4.7", issue: 478, summary: "A sound module spec may declare `spatial: true` (an audio inlet `in`): placed on a scene node, its factory's options carry `spatial` – the engine's measured spatial renderer (`createRenderer(tap)`, `setWidthMetres`) and `readPoses()`, the node's and the listener's world poses – and its runtime may offer `connectSpatialTap(tap)`, which takes the channel-preserving tap of a sampler wired straight into `in` instead of the sampler's output. The factory bundle's Spatial insert is built on it." },
+  { version: "4.6", issue: 458, summary: "A sound factory's runtime may offer `onSpatialTap(ready)`: a sampler calls `ready({ output, channelCount })` once its sample is decoded and before a queued trigger plays, handing the host the channel-preserving voice sum for a placed Spatial Source. A factory's options carry `sampleSource()` – the delivery URL of a levelled sample, chosen by the reader's quality policy (#437). A sound link's types carry an Assign route's `assign` (its route ID), `phase` and `offset` (#444). A sound module spec may declare `transport: { play, stop }` – the event inlets a rule's `sound` action and an addressed play or stop fire; a runtime's `fire(item, live)` receives the delivery's liveness, which a sampler waiting for its decode checks again before it starts a voice (#438)." },
+  { version: "4.5", issue: 402, summary: "`api.registerSoundModule(type, spec, factory)`: a sound module of the plugin's own – its ports and Inspector fields in the spec, its Web Audio nodes in the factory (released in `dispose()`); a parameter `src: \"audio\"` picks an audio file of the Library. Came with the sound work folded into content schema 7.0." },
+  { version: "4.4", issue: 386, summary: "A numeric parameter's optional `ui` (`knob`, `slider` or `scrub`) chooses its Inspector control; a control wire can feed a numeric parameter of a plugin node, component, material or pass through its value hook." },
   { version: "4.3", issue: 378, summary: "three.js's types under the API's name: `import type { Mesh, ShaderMaterial } from \"osct-plugin-api\"` types what a plugin builds with `api.three`. Every member says since when it is there (`@since`); deprecated ones say what replaces them (`@deprecated`)." },
   { version: "4.2", issue: 376, summary: "A look's context knows where it plays: `target` (its printed image as a URL, size, proportions), `source` (the experience's look or the entity's own `reveal` / `found` / `lost` component) and `node`, with `shown(value)` (what the code on the entity sees) and `overlay(object)` (the look's own objects on the page, kept out of contact shadows and picking)." },
   { version: "4.1", schema: "6.3", issue: 361, summary: "`api.registerCardLook`: how the marginalia card is picked up, in code." },
@@ -93,6 +98,7 @@ export interface PluginRegistrations {
   /** Its materials (`registerMaterial`, API 1.4 – schema 2.17), type → spec */
   materials?: Record<string, MaterialSpec>;
   /** Its procedural textures (`registerTexture`, API 1.4 – schema 2.17), type → spec */
+  soundModules?: Record<string, SoundModuleSpec>;
   textures?: Record<string, TextureSpec>;
   /** Its looks (`registerAppearance`, API 1.8 – schema 2.29), type → spec */
   appearances?: Record<string, AppearanceSpec>;
@@ -136,7 +142,7 @@ export const pluginProblems = (raw: unknown, path = "plugins"): string[] => {
   return problems;
 };
 
-const KINDS = ["components", "nodeTypes", "passes", "materials", "textures", "appearances", "cardLooks"] as const;
+const KINDS = ["components", "nodeTypes", "passes", "materials", "textures", "appearances", "cardLooks", "soundModules"] as const;
 
 /** Problems of a plugin's recorded `registered`: every spec checked as the engine checks it when the plugin registers it */
 export const registrationProblems = (raw: unknown, path: string): string[] => {
@@ -151,6 +157,7 @@ export const registrationProblems = (raw: unknown, path: string): string[] => {
       ...(isBuiltInPassType(type) ? [`"${type}" is a built-in pass`] : []),
     ],
     materials: materialSpecProblems,
+    soundModules: soundSpecProblems,
     textures: textureSpecProblems,
     // A look's spec is a component's without nodeTypes, too; never a built-in look's name
     appearances: (type, spec) => [
@@ -181,6 +188,7 @@ export interface RecordedRegistrations {
   nodeTypes: Map<string, NodeTypeSpec>;
   passes: Map<string, PassSpec>;
   materials: Map<string, MaterialSpec>;
+  soundModules: Map<string, SoundModuleSpec>;
   textures: Map<string, TextureSpec>;
   appearances: Map<string, AppearanceSpec>;
   cardLooks: Map<string, AppearanceSpec>;
@@ -196,7 +204,7 @@ export const recordedRegistrations = (plugins: unknown): RecordedRegistrations =
   const recorded = {
     components: new Map<string, unknown>(), nodeTypes: new Map<string, unknown>(), passes: new Map<string, unknown>(),
     materials: new Map<string, unknown>(), textures: new Map<string, unknown>(), appearances: new Map<string, unknown>(),
-    cardLooks: new Map<string, unknown>(),
+    soundModules: new Map<string, unknown>(), cardLooks: new Map<string, unknown>(),
     complete: Array.isArray(plugins),
   };
   for (const plugin of Array.isArray(plugins) ? plugins : []) {

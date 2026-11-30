@@ -5,7 +5,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>MCP tools reference – OSCT docs</title>
-  <meta name="description" content="Every tool of the OSCT MCP server (59) with its parameters: reading, scenes, targets, texts, files, plugins, import, history, render_scene, publish.">
+  <meta name="description" content="Every tool of the OSCT MCP server (61) with its parameters: reading, scenes, targets, texts, files, plugins, import, history, render_scene, publish.">
   <meta name="robots" content="noindex">
   <link rel="icon" href="/favicon.ico">
   <link rel="stylesheet" href="/docs/docs.css">
@@ -16,14 +16,14 @@
 <main class="reference">
   <p class="kicker">API</p>
   <h1>MCP tools reference</h1>
-  <p class="lead">All 59 tools of the MCP server with their parameters, straight from the server's own definitions. For connecting an agent and the rules it works under, read the <a href="/docs/api/mcp/">MCP server</a> guide first.</p>
+  <p class="lead">All 61 tools of the MCP server with their parameters, straight from the server's own definitions. For connecting an agent and the rules it works under, read the <a href="/docs/api/mcp/">MCP server</a> guide first.</p>
   <nav id="toc" aria-label="On this page"></nav>
   <div class="table"><table>
     <tr><th>Area</th><th>Tools</th></tr>
     <tr><td><a href="#start">Start</a></td><td class="wrap"><a href="#whoami"><code>whoami</code></a> · <a href="#update_server"><code>update_server</code></a> · <a href="#sign_in_request"><code>sign_in_request</code></a> · <a href="#sign_in_verify"><code>sign_in_verify</code></a> · <a href="#describe_content_model"><code>describe_content_model</code></a></td></tr>
-    <tr><td><a href="#reading">Reading</a></td><td class="wrap"><a href="#list_experiences"><code>list_experiences</code></a> · <a href="#get_experience"><code>get_experience</code></a> · <a href="#list_scenes"><code>list_scenes</code></a> · <a href="#get_scene"><code>get_scene</code></a> · <a href="#get_entries"><code>get_entries</code></a> · <a href="#get_entity"><code>get_entity</code></a> · <a href="#get_draft"><code>get_draft</code></a></td></tr>
+    <tr><td><a href="#reading">Reading</a></td><td class="wrap"><a href="#list_experiences"><code>list_experiences</code></a> · <a href="#get_experience"><code>get_experience</code></a> · <a href="#list_scenes"><code>list_scenes</code></a> · <a href="#get_scene"><code>get_scene</code></a> · <a href="#get_entries"><code>get_entries</code></a> · <a href="#get_entity"><code>get_entity</code></a> · <a href="#get_draft"><code>get_draft</code></a> · <a href="#get_sound"><code>get_sound</code></a></td></tr>
     <tr><td><a href="#scenes">Scenes, surfaces and groups</a></td><td class="wrap"><a href="#add_scene"><code>add_scene</code></a> · <a href="#put_scene"><code>put_scene</code></a> · <a href="#put_surface"><code>put_surface</code></a> · <a href="#set_surface_reference"><code>set_surface_reference</code></a> · <a href="#move_scenes"><code>move_scenes</code></a> · <a href="#delete_scene"><code>delete_scene</code></a> · <a href="#group_scenes"><code>group_scenes</code></a> · <a href="#rename_group"><code>rename_group</code></a> · <a href="#ungroup"><code>ungroup</code></a></td></tr>
-    <tr><td><a href="#content">Targets and AR content</a></td><td class="wrap"><a href="#add_entry"><code>add_entry</code></a> · <a href="#put_target"><code>put_target</code></a> · <a href="#put_entity"><code>put_entity</code></a></td></tr>
+    <tr><td><a href="#content">Targets and AR content</a></td><td class="wrap"><a href="#add_entry"><code>add_entry</code></a> · <a href="#put_target"><code>put_target</code></a> · <a href="#put_entity"><code>put_entity</code></a> · <a href="#put_sound"><code>put_sound</code></a></td></tr>
     <tr><td><a href="#texts">Texts</a></td><td class="wrap"><a href="#update_entry"><code>update_entry</code></a> · <a href="#delete_entry"><code>delete_entry</code></a> · <a href="#update_experience"><code>update_experience</code></a></td></tr>
     <tr><td><a href="#look">Look</a></td><td class="wrap"><a href="#put_experience_passes"><code>put_experience_passes</code></a> · <a href="#put_experience_appearance"><code>put_experience_appearance</code></a> · <a href="#put_environment"><code>put_environment</code></a></td></tr>
     <tr><td><a href="#landing">The landing page</a></td><td class="wrap"><a href="#put_experience_landing"><code>put_experience_landing</code></a> · <a href="#put_experience_landing_texts"><code>put_experience_landing_texts</code></a></td></tr>
@@ -132,6 +132,16 @@
     <tr id="get_draft-part"><td><code>part</code></td><td class="wrap"><code>&quot;manifest&quot; | &quot;configuration&quot; | &quot;files&quot;</code></td><td class="wrap"></td></tr>
   </table></div>
   <details><summary>Details</summary><p><code>manifest</code> (build, hash), <code>configuration</code> (the whole game configuration, content schema 3.0, assembled from the rows now) or <code>files</code> (its files.json). Large – prefer get_scene for one scene.</p></details>
+  <h3 id="get_sound"><code>get_sound</code> <span class="who">reads</span></h3>
+  <p>Read authored experience.logic.sound or scene.logic.sound with its sound-only revision.</p>
+  <pre><code>get_sound { experience, scope, scene? }</code></pre>
+  <div class="table"><table>
+    <tr><th>Parameter</th><th>Type</th><th>What</th></tr>
+    <tr id="get_sound-experience"><td><code>experience</code></td><td class="wrap"><code>string</code></td><td class="wrap"></td></tr>
+    <tr id="get_sound-scope"><td><code>scope</code></td><td class="wrap"><code>&quot;experience&quot; | &quot;scene&quot;</code></td><td class="wrap"></td></tr>
+    <tr id="get_sound-scene"><td><code>scene</code> <span class="muted">optional</span></td><td class="wrap"><code>string</code></td><td class="wrap"></td></tr>
+  </table></div>
+  <details><summary>Details</summary><p>Null means absent.</p></details>
 
   <h2 id="scenes">Scenes, surfaces and groups</h2>
   <h3 id="add_scene"><code>add_scene</code> <span class="who">writes</span></h3>
@@ -295,6 +305,18 @@
     <tr id="put_entity-entity"><td><code>entity</code></td><td class="wrap"><code>object</code></td><td class="wrap">EntityData – the node tree (describe_content_model)</td></tr>
   </table></div>
   <details><summary>Details</summary><p>type, assets, params, filters, components, children, text, color; describe_content_model). Checked against the content contract before it is sent; the API records a change. Every target with { ref } shows it.</p></details>
+  <h3 id="put_sound"><code>put_sound</code> <span class="who">writes</span></h3>
+  <p>Replace a complete authored sound graph using the get_sound revision.</p>
+  <pre><code>put_sound { experience, scope, scene?, expectedSoundRevision, sound }</code></pre>
+  <div class="table"><table>
+    <tr><th>Parameter</th><th>Type</th><th>What</th></tr>
+    <tr id="put_sound-experience"><td><code>experience</code></td><td class="wrap"><code>string</code></td><td class="wrap"></td></tr>
+    <tr id="put_sound-scope"><td><code>scope</code></td><td class="wrap"><code>&quot;experience&quot; | &quot;scene&quot;</code></td><td class="wrap"></td></tr>
+    <tr id="put_sound-scene"><td><code>scene</code> <span class="muted">optional</span></td><td class="wrap"><code>string</code></td><td class="wrap"></td></tr>
+    <tr id="put_sound-expectedSoundRevision"><td><code>expectedSoundRevision</code></td><td class="wrap"><code>string</code></td><td class="wrap"></td></tr>
+    <tr id="put_sound-sound"><td><code>sound</code></td><td class="wrap"><code>object | null</code></td><td class="wrap"></td></tr>
+  </table></div>
+  <details><summary>Details</summary><p>Explicit null clears sound. On sound-conflict, read again and reconcile. Sibling rules and layout are preserved.</p></details>
 
   <h2 id="texts">Texts</h2>
   <h3 id="update_entry"><code>update_entry</code> <span class="who">writes</span></h3>
@@ -399,9 +421,9 @@
   <div class="table"><table>
     <tr><th>Parameter</th><th>Type</th><th>What</th></tr>
     <tr id="list_assets-experience"><td><code>experience</code></td><td class="wrap"><code>string</code></td><td class="wrap">the experience's id (list_experiences)</td></tr>
-    <tr id="list_assets-kind"><td><code>kind</code> <span class="muted">optional</span></td><td class="wrap"><code>&quot;glb&quot; | &quot;gltf&quot; | &quot;video&quot; | &quot;image&quot; | &quot;audio&quot; | &quot;shader&quot; | &quot;subtitles&quot; | &quot;hdri&quot;</code></td><td class="wrap"></td></tr>
+    <tr id="list_assets-kind"><td><code>kind</code> <span class="muted">optional</span></td><td class="wrap"><code>&quot;glb&quot; | &quot;gltf&quot; | &quot;video&quot; | &quot;image&quot; | &quot;audio&quot; | &quot;shader&quot; | &quot;subtitles&quot; | &quot;hdri&quot; | &quot;instrument&quot; | &quot;preset&quot;</code></td><td class="wrap"></td></tr>
   </table></div>
-  <details><summary>Details</summary><p>id, name, kind (glb | gltf | video | image | audio | shader | subtitles | hdri), mime, size, width / height (pixels, images and videos), durationMs (videos), version, url (what nodes and targets name – and what a plugin loads a shader by, api.loadText(url)), usages (a shader's: the plugin sources that name its url), credits (the picture credits line, null: none yet – set_asset_credits). width / height / durationMs are read from the file on upload – null when unknown (an imported file, an older upload). A video plane is one target width wide and as high as the file's proportions; scale a portrait video's node by width / height to keep it within the target's width, and time an animation by durationMs. <code>imported</code>: a file of the content import (no upload) – read-only.</p></details>
+  <details><summary>Details</summary><p>id, name, kind (glb | gltf | video | image | audio | shader | subtitles | hdri | instrument | preset), mime, size, width / height (pixels, images and videos), durationMs (videos), version, url (what nodes and targets name – and what a plugin loads a shader by, api.loadText(url)), usages (a shader's: the plugin sources that name its url), credits (the picture credits line, null: none yet – set_asset_credits). width / height / durationMs are read from the file on upload – null when unknown (an imported file, an older upload). A video plane is one target width wide and as high as the file's proportions; scale a portrait video's node by width / height to keep it within the target's width, and time an animation by durationMs. <code>imported</code>: a file of the content import (no upload) – read-only.</p></details>
   <h3 id="upload_asset"><code>upload_asset</code> <span class="who">writes</span></h3>
   <p>Uploads a file from this computer into the experience's library.</p>
   <pre><code>upload_asset { experience, file, name?, fit?, entry?, scene?, surface? }</code></pre>

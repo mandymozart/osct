@@ -11,6 +11,12 @@ final class Db
     /** Whether `transaction()` has one open (PDO does not know about SQLite's hand-written BEGIN IMMEDIATE) */
     private static bool $inTransaction = false;
 
+    public static function reconnect(): void
+    {
+        if (self::$inTransaction) throw new LogicException('Cannot reconnect during a transaction.');
+        self::$pdo = null;
+    }
+
     public static function pdo(): PDO
     {
         if (self::$pdo) return self::$pdo;
@@ -44,7 +50,7 @@ final class Db
      * a TO b`, #319) is skipped when the old name is gone – so a new database, which the CREATE TABLEs make with the new
      * names, and one renamed already pass it. Each form is also skipped when its table is missing: on MariaDB a column
      * check of a missing table throws (`SHOW COLUMNS`). After the statements, the data steps (`Migration4`, #320;
-     * `Migration5`, #334 – every rule's condition an expression; `Migration6`, #341 – a spec's `uses.listens`) rewrite the JSON the renames left in the old shape – again
+     * `Migration5`, #334 – every rule's condition an expression; `Migration6`, #341 – a spec's `uses.listens`; `Migration7`, #435 – 6.x experiences marked 7.0, nothing rewritten) rewrite the JSON the renames left in the old shape – again
      * only what still has it.
      * @return int statements in the schema
      */
@@ -70,6 +76,7 @@ final class Db
         Migration4::run();
         Migration5::$last = Migration5::run();
         Migration6::$last = Migration6::run();
+        Migration7::$last = Migration7::run();
         return count($statements);
     }
 

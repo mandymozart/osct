@@ -131,7 +131,7 @@ function freePort(): int
 }
 
 /** Starts the API on a free port with these settings; returns its base URL */
-function startApi(array $settings): string
+function startApi(array $settings, ?string $router = null): string
 {
     global $root, $processes;
     $port = freePort();
@@ -140,7 +140,7 @@ function startApi(array $settings): string
     $env['OSCT_CONFIG_FILE'] = '/nonexistent'; // never a developer's config.local.php
     // OSCT_TEST_PHP_ARGS: extra arguments for the API's php, e.g. "-d extension=gd" where php.ini does not load GD (#298)
     $extra = array_values(array_filter(explode(' ', (string) getenv('OSCT_TEST_PHP_ARGS'))));
-    $command = [PHP_BINARY, ...$extra, '-S', "127.0.0.1:$port", '-t', $root, "$root/api/index.php"];
+    $command = [PHP_BINARY, ...$extra, '-S', "127.0.0.1:$port", '-t', $root, $router ?? "$root/api/index.php"];
     $processes[] = proc_open($command, [1 => ['file', sys_get_temp_dir() . '/osct-api-test.log', 'a'], 2 => ['file', sys_get_temp_dir() . '/osct-api-test.log', 'a']], $pipes, $root, $env);
     for ($i = 0; $i < 50; $i++) {
         if (@fsockopen('127.0.0.1', $port)) return "http://127.0.0.1:$port/api";
@@ -154,6 +154,22 @@ function call(string $base, string $method, string $path, ?array $body = null, ?
 {
     $headers = [...["Origin: $origin", 'Content-Type: application/json'], ...$extraHeaders];
     if ($token) $headers[] = "Authorization: Bearer $token";
+    // A publish names its receipt (#432 slice 2): like the editor, prepare first unless the test sends `receipt` itself
+    if ($method === 'POST' && preg_match('#^/editor/experiences/[^/]+/publish$#D', $path)) {
+        // A raw body is decoded to objects, so `{}` stays an object when it is sent again
+        $sent = $rawBody !== null ? json_decode($rawBody) : (object) ($body ?? []);
+        if ($sent instanceof stdClass && !property_exists($sent, 'receipt')) {
+            [$preparedStatus, $prepared] = call($base, 'GET', "$path/prepare", null, $token, $origin, null, $extraHeaders);
+            if ($preparedStatus === 200 && is_string($prepared['receipt'] ?? null)) {
+                if ($rawBody !== null) {
+                    $sent->receipt = $prepared['receipt'];
+                    $rawBody = json_encode($sent);
+                } else {
+                    $body = [...($body ?? []), 'receipt' => $prepared['receipt']];
+                }
+            }
+        }
+    }
     $context = stream_context_create(['http' => [
         'method' => $method, 'header' => implode("\r\n", $headers), 'ignore_errors' => true,
         'content' => $rawBody ?? ($body === null ? '' : json_encode($body)),
@@ -674,6 +690,16 @@ try {
     $bad['entities']['castle']['type'] = 'hologram';
     [$status, $data] = importing($api, 'osct', $editor, json_encode(['configuration' => $bad], $flags));
     check($status === 400 && $data['error']['code'] === 'invalid-entity', 'an unknown entity type → 400 invalid-entity');
+    // #478: #458's Spatial Source (a group's spatialAudio) is the Spatial insert now – a sound module on the node; Migration7 rewrote drafts
+    foreach ([
+        [['type' => 'group', 'assets' => [], 'spatialAudio' => ['widthMetres' => 0.2]], 'spatialAudio', 'a Spatial Source'],
+        [['type' => 'text', 'assets' => [], 'text' => 'x', 'spatialAudio' => []], 'spatialAudio', 'spatialAudio on a non-group'],
+    ] as [$child, $field, $what]) {
+        $bad = $configuration;
+        $bad['entities']['castle']['children'] = [$child];
+        [$status, $data] = importing($api, 'osct', $editor, json_encode(['configuration' => $bad], $flags));
+        check($status === 400 && $data['error']['code'] === 'invalid-entity' && str_contains($data['error']['message'], $field), "$what → 400 invalid-entity naming $field");
+    }
     $bad = $configuration;
     $bad['entries'][1]['target']['entity'] = ['ref' => 'ghost'];
     [$status, $data] = importing($api, 'osct', $editor, json_encode(['configuration' => $bad], $flags));
@@ -760,7 +786,7 @@ try {
     echo "editor: draft\n";
     [$status, $manifest, $headers] = call($api, 'GET', '/editor/experiences/osct/draft/latest.json?t=1', null, $editor);
     check($status === 200 && preg_match('/^[0-9a-f]{12}$/', $manifest['build']) === 1 && strlen($manifest['hash']) === 64 && str_starts_with($manifest['hash'], $manifest['build'])
-        && $manifest['schema'] === '6.0' && $manifest['version'] === $appVersion && isset($manifest['activatedAt']), 'draft latest.json is a content manifest');
+        && $manifest['schema'] === current_schema() && $manifest['version'] === $appVersion && isset($manifest['activatedAt']), 'draft latest.json is a content manifest – the 6.0 import stored as the current schema (7.0 reads 6.x as it is, #435)');
     check(in_array('Cache-Control: no-store', $headers, true), 'the draft is never cached');
     $withToken = stream_context_create(['http' => ['header' => "Authorization: Bearer $editor"]]);
     $rawDraft = (string) file_get_contents("$api/editor/experiences/osct/draft/{$manifest['build']}/game.config.json", false, $withToken);
@@ -793,6 +819,21 @@ try {
     check($status === 200 && $data['target']['id'] === 'racoon' && $data['target']['entity']['params']['position'] === [0, 0.1, 0], 'PUT target → the inline entity changed');
     [$status] = call($api, 'PUT', '/editor/experiences/osct/targets/nope', ['entity' => $racoon], $editor);
     check($status === 404, 'unknown target → 404');
+    // A target's own find cue on write (#439), as shared/types/sound.ts and find-cue.ts take it: `replaces` is "found" on
+    // a sound component, and a tree carries at most one – a node's first sound component counts, a further one does not
+    $cue = static fn(array $extra = []): array => $extra + ['type' => 'sound', 'module' => 'sampler', 'replaces' => 'found'];
+    $cueTree = static fn(array ...$children): array => ['type' => 'group', 'assets' => [], 'children' => array_map(
+        static fn(array $components) => ['type' => 'group', 'assets' => [], 'components' => $components], $children)];
+    foreach ([
+        'replaces "lost"' => [$cueTree([$cue(['replaces' => 'lost'])]), 'replaces: expected "found"'],
+        'replaces on a behaviour' => [$cueTree([['type' => 'behaviour', 'replaces' => 'found']]), 'replaces: expected "found"'],
+        'two markers in one tree' => [$cueTree([$cue()], [$cue()]), '2 sound components replace the find cue'],
+    ] as $case => [$tree, $words]) {
+        [$status, $data] = call($api, 'PUT', '/editor/experiences/osct/entities/castle', $tree, $editor);
+        check($status === 400 && str_contains($data['error']['message'] ?? '', $words), "PUT entity: $case → 400");
+        [$status, $data] = call($api, 'PUT', '/editor/experiences/osct/targets/racoon', ['entity' => $tree], $editor);
+        check($status === 400 && str_contains($data['error']['message'] ?? '', $words), "PUT target: $case → 400");
+    }
     [$status, $data] = call($api, 'PUT', '/editor/experiences/osct/targets/racoon', ['ref' => 'nope'], $editor);
     check($status === 400 && $data['error']['code'] === 'unknown-entity', 'a ref to an unknown entity → 400');
     [, $data] = call($api, 'GET', '/editor/experiences/osct/draft/latest.json', null, $editor);
@@ -881,7 +922,7 @@ try {
     check($status === 200 && $first['env'] === 'local' && preg_match('/^[0-9a-f]{12}$/', $first['build']) === 1 && str_starts_with($first['hash'], $first['build']) && isset($first['publishedAt']), 'publish → env, build, hash');
     check(is_file("$storeDir/local/osct/{$first['build']}/game.config.json") && is_file("$storeDir/local/osct/{$first['build']}/files.json") && is_file("$storeDir/local/osct/latest.json") && is_file("$storeDir/local/osct/versions.json"), 'the version folder, versions.json and latest.json are in the store dir');
     [$status, $landing] = call($api, 'GET', "/content/local/osct/{$first['build']}/landing.json");
-    check($status === 200 && $landing['format'] === 2 && $landing['schema'] === '6.0' && $landing['experience'] === 'osct' && $landing['title'] === 'Test Experience'
+    check($status === 200 && $landing['format'] === 2 && $landing['schema'] === current_schema() && $landing['experience'] === 'osct' && $landing['title'] === 'Test Experience'
         && $landing['author'] === 'Someone' && $landing['publisher'] === 'Building Fictions' && $landing['cover'] === '/assets/content/layout/sheets/cover.jpg'
         && $landing['images'] === ['/assets/content/entries/racoon/img.jpg', '/assets/content/entries/castle/img.jpg'] && $landing['hero']['pages'] === [1, 2]
         && $landing['hero']['plugins'] === [['id' => 'tint', 'src' => '/assets/content/plugins/tint/plugin.js', 'api' => '1.0']] && !isset($landing['hero']['appearance']),
@@ -892,7 +933,7 @@ try {
     check(($published['experience']['landing']['texts']['de']['intro'] ?? null) === "Zu {title}\nvon {author}" && ($published['experience']['landing']['scene'] ?? null) === 's1',
         '#365: the readers\' configuration keeps a landing with its pick (texts and shop with it)');
     [$status, $data, $headers] = call($api, 'GET', '/content/local/osct/latest.json');
-    check($status === 200 && $data['build'] === $first['build'] && $data['hash'] === $first['hash'] && $data['schema'] === '6.0' && $data['version'] === $appVersion && isset($data['activatedAt']), 'GET /content/local/latest.json serves the manifest (no token needed)');
+    check($status === 200 && $data['build'] === $first['build'] && $data['hash'] === $first['hash'] && $data['schema'] === current_schema() && $data['version'] === $appVersion && isset($data['activatedAt']), 'GET /content/local/latest.json serves the manifest (no token needed)');
     check(in_array('Cache-Control: no-cache', $headers, true), 'latest.json is revalidated');
     [$status, $data, $headers] = call($api, 'GET', "/content/local/osct/{$first['build']}/game.config.json");
     check($status === 200 && $data['version']['hash'] === $first['hash'] && $data['entities']['castle']['params']['scale'] === 2, 'the published game.config.json is the draft');
@@ -1043,7 +1084,7 @@ try {
     [, $draftManifest] = call($api, 'GET', '/editor/experiences/osct/draft/latest.json', null, $editor);
     $byUrl = array_column($export['files'] ?? [], null, 'url');
     check($status === 200 && $export['experience'] === 'osct' && $export['source'] === ['kind' => 'draft'] && $export['build'] === $draftManifest['build'] && $export['hash'] === $draftManifest['hash']
-        && $export['schema'] === '6.0' && $export['appVersion'] === $appVersion && $export['configuration']['experience']['id'] === 'osct' && $export['configuration']['version']['hash'] === $export['hash'],
+        && $export['schema'] === current_schema() && $export['appVersion'] === $appVersion && $export['configuration']['experience']['id'] === 'osct' && $export['configuration']['version']['hash'] === $export['hash'],
         'export: the draft\'s configuration with its build and hash, as the draft endpoints assemble it');
     check(($byUrl['/assets/content/entries/racoon/racoon.glb'] ?? null) === ['url' => '/assets/content/entries/racoon/racoon.glb', 'path' => '/assets/content/entries/racoon/racoon.glb', 'origin' => 'import', 'size' => 1234, 'sha256' => null, 'v' => 'abcdef012345'],
         'export: a file of the import with its size and v from files.json (no full sha256 recorded)');
@@ -1214,6 +1255,674 @@ try {
     check($status === 409 && $data['error']['code'] === 'duplicate-id', '… a second create of the same slug → 409 duplicate-id');
 
     // The export file: an import body as it is – exported, then imported back (round trip)
+    // #402: isolated book, so rejected requests must leave its version history empty.
+    $soundBook = [
+        'version' => [...$configuration['version'], 'schema' => current_schema()],
+        'experience' => ['id' => 'sound-proof', 'title' => 'Sound proof'],
+        'initialScene' => 's1', 'scenes' => [$configuration['scenes'][0]],
+        'entries' => [['id' => 'screen', 'category' => 'text', 'title' => 'Screen', 'scene' => 's1', 'body' => '', 'tags' => [],
+            'target' => ['id' => 'screen', 'imageSrc' => '/screen.png', 'entity' => ['ref' => 'claw']]]],
+        'entities' => ['claw' => ['type' => 'group', 'assets' => [],
+            'components' => [['type' => 'sound', 'module' => 'nodeSample']]]],
+    ];
+    $soundBook['entries'][] = ['id' => 'inline', 'category' => 'text', 'title' => 'Inline', 'scene' => 's1', 'body' => '', 'tags' => [],
+        'target' => ['id' => 'inline', 'imageSrc' => '/screen.png', 'entity' => ['type' => 'group', 'assets' => [], 'components' => [['type' => 'sound', 'module' => 'sampler']]]]];
+    $graph = static fn(string $type): array => ['rules' => [], 'sound' => ['modules' => ['sample' => ['module' => $type]], 'links' => []]];
+    $soundBook['experience']['logic'] = $graph('bookSample');
+    $soundBook['scenes'][0]['logic'] = $graph('sceneSample');
+    $soundPath = '/editor/experiences/sound-proof';
+    [$status] = importing($api, 'sound-proof', $editor, json_encode(['create' => true, 'configuration' => $soundBook], $flags));
+    check($status === 200 || $status === 201, 'import disposable sound book');
+    // A bus's id and pan (schema 7.0, #435); the six strip colours of slice 3 were dropped (Tilman, 2026-11-29)
+    $busGraph = static fn(array $bus): array => ['logic' => ['rules' => [], 'sound' => ['modules' => ['Sama' => $bus], 'links' => []]]];
+    $soundScene = $soundBook['scenes'][0]['id'];
+    [$status] = call($api, 'PUT', "$soundPath/scenes/$soundScene", $busGraph(['module' => 'bus', 'id' => 'bus-sama', 'values' => ['pan' => -0.2]]), $editor);
+    check($status === 200, 'a bus with an id and a pan is saved');
+    [$status] = call($api, 'PUT', "$soundPath/scenes/$soundScene", $busGraph(['module' => 'bus', 'values' => ['mute' => true, 'solo' => false, 'gain' => 0, 'pan' => 1]]), $editor);
+    check($status === 200, 'a bus with mute, solo, gain and pan in range is saved');
+    // As shared/types/sound.ts soundModuleProblems refuses them (the editor's and the reader's guard): never stored
+    foreach (['mute "yes"' => ['mute' => 'yes'], 'solo 1' => ['solo' => 1], 'pan 5' => ['pan' => 5], 'gain 7' => ['gain' => 7],
+        'gain −0.1' => ['gain' => -0.1], 'pan "0"' => ['pan' => '0'], 'the dropped strip' => ['strip' => 3], 'the hold event' => ['hold' => 1]] as $case => $values) {
+        [$status, $refused] = call($api, 'PUT', "$soundPath/scenes/$soundScene", $busGraph(['module' => 'bus', 'values' => $values]), $editor);
+        check($status === 400 && str_contains($refused['error']['message'] ?? '', '.modules.Sama.values.'), "a bus value $case is refused");
+    }
+    // The Output's Master (#446, schema 7.0): the reserved address holds the master module, its gain and ceiling
+    $masterGraph = static fn(array $master): array => ['logic' => ['rules' => [], 'sound' => ['modules' => ['master' => $master], 'links' => []]]];
+    [$status] = call($api, 'PUT', "$soundPath/scenes/$soundScene", $masterGraph(['module' => 'master', 'values' => ['gain' => 0.8, 'ceiling' => -6]]), $editor);
+    check($status === 200, 'a Master with a gain and a ceiling is saved');
+    [$status] = call($api, 'PUT', "$soundPath/scenes/$soundScene", $masterGraph(['module' => 'bus']), $editor);
+    check($status === 400, 'the reserved master address refuses another module');
+    [$status] = call($api, 'PUT', "$soundPath/scenes/$soundScene", $masterGraph(['module' => 'master', 'values' => ['ceiling' => -30]]), $editor);
+    check($status === 400, 'a ceiling below −24 dB is refused');
+    // The sampler's loop toggle (schema 7.0, #438): true / false only
+    $loopGraph = static fn($loop): array => ['logic' => ['rules' => [], 'sound' => ['modules' => ['bed' => ['module' => 'sampler', 'values' => ['loop' => $loop]]], 'links' => []]]];
+    [$status] = call($api, 'PUT', "$soundPath/scenes/$soundScene", $loopGraph(true), $editor);
+    check($status === 200, 'a looping sampler is saved (#438)');
+    [$status] = call($api, 'PUT', "$soundPath/scenes/$soundScene", $loopGraph(1), $editor);
+    check($status === 400, 'a sampler loop that is no true / false is refused (#438)');
+    [$status] = call($api, 'PUT', "$soundPath/scenes/$soundScene", ['logic' => $graph('sceneSample')], $editor);
+    check($status === 200, 'the scene graph back');
+    // An Assign route's phase (#444/#445) as shared/types/sound.ts assignPhaseSupported takes it: from the graph's own
+    // LFO or a placed node whose first sound component is an LFO; a placed sampler or an unknown source is refused
+    $phaseRoute = static fn(string $from): array => ['rules' => [], 'sound' => ['modules' => ['amp' => ['module' => 'vca']],
+        'links' => [['from' => ['at' => $from, 'item' => 'out'], 'to' => ['at' => 'amp', 'item' => 'gain'], 'assign' => 'r1', 'phase' => 0.25]]]];
+    $phaseBook = [
+        'version' => $soundBook['version'], 'experience' => ['id' => 'phase-proof', 'title' => 'Phase proof'],
+        'initialScene' => 's1', 'scenes' => [[...$configuration['scenes'][0], 'logic' => $phaseRoute('wob')]],
+        'entries' => [['id' => 'wob', 'category' => 'text', 'title' => 'Wob', 'scene' => 's1', 'body' => '', 'tags' => [],
+            'target' => ['id' => 'wob', 'imageSrc' => '/screen.png', 'entity' => ['ref' => 'wobbly']]]],
+        'entities' => ['wobbly' => ['type' => 'group', 'assets' => [], 'components' => [['type' => 'sound', 'module' => 'lfo'], ['type' => 'sound', 'module' => 'sampler']],
+            'children' => [['type' => 'group', 'assets' => [], 'components' => [['type' => 'sound', 'module' => 'sampler']]]]]],
+    ];
+    [$status] = importing($api, 'phase-proof', $editor, json_encode(['create' => true, 'configuration' => $phaseBook], $flags));
+    check($status === 200 || $status === 201, 'an import whose phase route comes from a placed LFO (its first sound component) is accepted');
+    [$status] = call($api, 'PUT', '/editor/experiences/phase-proof/scenes/s1', ['logic' => $phaseRoute('wob')], $editor);
+    check($status === 200, 'a scene PUT: a phase route from a placed LFO is saved');
+    foreach (['wob/0' => 'a placed sampler (a child node)', 'ghost' => 'an unknown source'] as $from => $case) {
+        [$status, $refused] = call($api, 'PUT', '/editor/experiences/phase-proof/scenes/s1', ['logic' => $phaseRoute($from)], $editor);
+        check($status === 400 && str_contains($refused['error']['message'] ?? '', 'phase to shift'), "a scene PUT: a phase route from $case → 400");
+        [$status, $refused] = call($api, 'PUT', '/editor/experiences/phase-proof/logic', ['logic' => $phaseRoute($from)], $editor);
+        check($status === 400 && str_contains($refused['error']['message'] ?? '', 'phase to shift'), "the experience's logic: a phase route from $case → 400");
+    }
+    [$status] = call($api, 'PUT', '/editor/experiences/phase-proof/logic', ['logic' => $phaseRoute('wob')], $editor);
+    check($status === 200, "the experience's logic: a phase route from a placed LFO of any scene is saved");
+    $phaseBook['scenes'][0]['logic'] = $phaseRoute('wob/0');
+    [$status, $refused] = importing($api, 'phase-proof', $editor, json_encode(['configuration' => $phaseBook], $flags));
+    check($status === 400 && str_contains($refused['error']['message'] ?? '', 'phase to shift'), 'an import whose phase route comes from a placed sampler → 400');
+    // #439 on write: only a node's first sound component counts as its find cue (one marker in this tree) – saved
+    $firstSound = static fn(array ...$components) => ['type' => 'group', 'assets' => [], 'components' => $components];
+    $marker = ['type' => 'sound', 'module' => 'sampler', 'replaces' => 'found'];
+    [$status] = call($api, 'PUT', '/editor/experiences/phase-proof/entities/wobbly', ['type' => 'group', 'assets' => [], 'children' => [
+        $firstSound(['type' => 'sound', 'module' => 'sampler'], $marker), $firstSound($marker, $marker)]], $editor);
+    check($status === 200, "PUT entity: a marked second sound component of a node is no find cue – one marker, saved");
+    [$status] = deleting($api, '/editor/experiences/phase-proof', $editor);
+    check($status === 200, 'the phase book goes');
+    $soundSpec = (object) ['description' => 'Sample', 'src' => 'audio', 'interface' => (object) [
+        'trigger' => ['signal' => 'event'], 'out' => ['signal' => 'audio', 'direction' => 'out']]];
+    $factory = '({ context, sample, src }) => { const output = context.createGain(); return { output, async fire() { if (!src) return; const buffer = await sample(src); const player = context.createBufferSource(); player.buffer = buffer; player.connect(output); player.start(); }, dispose() { output.disconnect(); } }; }';
+    $soundNames = ['bookSample', 'nodeSample', 'sceneSample'];
+    $soundCode = '// api.registerSoundModule("oldSampler", spec, factory)' . "\n" . 'export const register = api => {' . implode('', array_map(static fn($type) =>
+        'const ' . $type . ' = "' . $type . '";api.registerSoundModule(' . $type . ',' . json_encode($soundSpec) . ',' . $factory . ');', $soundNames)) . '};';
+    [$status] = call($api, 'PUT', "$soundPath/plugins/sample", ['source' => $soundCode], $editor);
+    check($status === 200 || $status === 201, 'save the sample provider');
+    $publishSound = static fn(array $plugins): array => call($api, 'POST', "$soundPath/publish", ['env' => 'local', 'plugins' => $plugins], $editor);
+    [, $soundSource] = call($api, 'GET', "$soundPath/plugins/sample", null, $editor);
+    $revision = $soundSource['plugin']['sourceRevision'] ?? '';
+    $registeredSound = ['soundModules' => array_fill_keys($soundNames, $soundSpec)];
+    $provider = ['id' => 'sample', 'api' => '4.4', 'code' => $soundCode, 'registrationRevision' => $revision];
+    $receipt = ['sourceRevision' => $revision, 'codeHash' => hash('sha256', $soundCode)] + $registeredSound;
+    [$status] = $publishSound([$provider + ['registered' => $registeredSound]]);
+    check($status === 409, 'unrecorded sound Interface cannot be asserted by publish');
+    [$status] = call($api, 'PUT', "$soundPath/plugins/sample/registration", $receipt, $editor);
+    check($status === 200, 'record a successful run for the exact saved files');
+    [, $listed] = call($api, 'GET', "$soundPath/plugins", null, $editor);
+    [, $used] = call($api, 'GET', "$soundPath/plugins/sample/usages", null, $editor);
+    check(($listed['plugins'][0]['soundModules'] ?? []) === $soundNames && ($listed['plugins'][0]['usages'] ?? 0) === 3
+        && ($used['registers']['soundModules'] ?? []) === $soundNames, 'fresh draft and Library see all constant registrations, ignoring the commented name');
+    [$status] = call($api, 'DELETE', "$soundPath/plugins/sample", null, $editor);
+    check($status === 409, 'Library protects the referenced constant provider');
+
+    // #430: a Library document's server version is independent of the Logic placement.
+    $instrument = ['name' => 'Nested sampler', 'root' => 'root', 'output' => 'audio', 'controls' => [
+        'pitch' => ['label' => 'Pitch', 'target' => ['at' => 'voice', 'item' => 'pitch'],
+            'spec' => ['signal' => 'control', 'min' => -24, 'max' => 24, 'default' => 0]],
+    ], 'graph' => ['modules' => ['voice' => ['module' => 'sampler']], 'links' => [], 'compounds' => [
+        'box' => ['members' => ['voice'], 'interface' => ['audio' => ['at' => 'voice', 'item' => 'out'], 'pitch' => ['at' => 'voice', 'item' => 'pitch']]],
+        'root' => ['members' => ['box'], 'interface' => ['audio' => ['at' => 'box', 'item' => 'audio'], 'pitch' => ['at' => 'box', 'item' => 'pitch']]],
+    ]]];
+    $brokenInstrument = $instrument;
+    $brokenInstrument['graph']['compounds']['box']['members'][] = 'root';
+    [$status, $invalid] = upload($api, 'POST', "$soundPath/assets", json_encode($brokenInstrument), 'Broken.instrument', $editor);
+    check($status === 400 && $invalid['error']['code'] === 'invalid-instrument', 'Library rejects recursive instrument ownership');
+    [$status, $created] = upload($api, 'POST', "$soundPath/assets", json_encode($instrument), 'Nested sampler.instrument', $editor);
+    check($status === 201 && $created['asset']['kind'] === 'instrument', 'save a named instrument in the project Library');
+    $documentId = $created['asset']['id'];
+    $documentPath = "$soundPath/assets/$documentId";
+    [$status, $versionOne] = call($api, 'GET', "$documentPath/instrument?version=1", null, $editor);
+    check($status === 200 && $versionOne['id'] === $documentId && $versionOne['definition'] === $instrument
+        && $versionOne['sha256'] === $created['asset']['sha256'], 'reopen the pinned nested graph, public IDs and digest');
+    $patched = $instrument;
+    $patched['controls']['pitch']['label'] = 'Sample pitch';
+    [$status, $versionTwo] = upload($api, 'PUT', "$documentPath/file?version=1", json_encode($patched), 'Nested sampler.instrument', $editor);
+    check($status === 200 && $versionTwo['asset']['id'] === $documentId && $versionTwo['asset']['version'] === 2, 'label edit keeps the stable Library identity and creates a version');
+    [$status] = upload($api, 'PUT', "$documentPath/file?version=1", json_encode($instrument), 'Nested sampler.instrument', $editor);
+    check($status === 409, 'a stale label edit cannot replace a newer version');
+    [, $instrumentFiles] = call($api, 'GET', "$soundPath/assets?kind=instrument", null, $editor);
+    [, $pinned] = call($api, 'GET', "$documentPath/instrument?version=1", null, $editor);
+    [, $latest] = call($api, 'GET', "$documentPath/instrument", null, $editor);
+    check(array_column($instrumentFiles['assets'], 'id') === [$documentId] && $pinned['definition'] === $instrument
+        && $latest['definition'] === $patched, 'Library reopens the renamed control while a pinned definition stays intact');
+
+    $placement = ['id' => $documentId, 'revision' => 1, 'sha256' => $versionOne['sha256'], 'name' => 'Nested sampler', 'output' => 'audio',
+        'controls' => ['pitch' => ['label' => 'Pitch', 'default' => 0]], 'values' => ['pitch' => 3]];
+    $previous = $soundBook['scenes'][0]['logic'];
+    $placed = ['rules' => [], 'sound' => $instrument['graph']];
+    $placed['sound']['modules']['voice']['values'] = ['pitch' => 3];
+    $placed['sound']['compounds']['root']['instrument'] = $placement;
+    [$status] = call($api, 'PUT', "$soundPath/scenes/s1", ['logic' => $placed], $editor);
+    [, $draftVersion] = call($api, 'GET', "$soundPath/draft/latest.json", null, $editor);
+    [, $reopenedDraft] = call($api, 'GET', "$soundPath/draft/{$draftVersion['build']}/game.config.json", null, $editor);
+    check($status === 200 && ($reopenedDraft['scenes'][0]['logic']['sound']['compounds']['root']['instrument'] ?? null) === $placement,
+        'save and reopen the Logic placement with the original revision and its own values');
+
+    // #431: named project files are stable Library documents, and only a placement's pin changes on recall.
+    $presetTarget = ['kind' => 'project', 'id' => $documentId];
+    $presetA = ['name' => 'Preset A', 'instrument' => $presetTarget, 'values' => ['pitch' => 12]];
+    $presetB = ['name' => 'Preset B', 'instrument' => $presetTarget, 'values' => new stdClass()];
+    $savePreset = static fn(array $doc) => upload($api, 'POST', "$soundPath/assets?instrumentVersion=1", json_encode($doc), $doc['name'] . '.preset', $editor, 'application/json');
+    [$statusA, $assetA] = $savePreset($presetA);
+    [$statusB, $assetB] = $savePreset($presetB);
+    [$duplicateStatus, $distinct] = $savePreset($presetA);
+    $idA = $assetA['asset']['id'];
+    $idB = $assetB['asset']['id'];
+    check($statusA === 201 && $statusB === 201 && $duplicateStatus === 201 && $idA !== $idB && $idA !== $distinct['asset']['id'], 'each Save as preset creates a distinct identity');
+    [$status, $a] = call($api, 'GET', "$soundPath/assets/$idA/preset?version=1", null, $editor);
+    [, $b] = call($api, 'GET', "$soundPath/assets/$idB/preset?version=1", null, $editor);
+    [, $catalog] = call($api, 'GET', "$soundPath/assets/presets", null, $editor);
+    check($status === 200 && $a['definition'] === $presetA && $a['sha256'] === $assetA['asset']['sha256']
+        && count($catalog['documents'] ?? []) === 3, 'get pinned preset revision and reopen the preset catalog');
+    $pinA = ['ref' => $a['ref'], 'version' => $a['version']];
+    $pinB = ['ref' => $b['ref'], 'version' => $b['version']];
+    $b['definition']['values'] = new stdClass();
+    $selected = $placed;
+    $selected['sound']['presets'] = [$a, $b];
+    $selected['sound']['compounds']['root']['instrument']['preset'] = $pinA;
+    $selected['sound']['compounds']['root']['instrument']['presetChoices'] = [$pinA, $pinB];
+    $selected['sound']['modules']['voice']['values']['pitch'] = 12;
+    $selected['rules'] = [['on' => 'switchPreset', 'do' => ['@preset' => ['at' => 'root', 'preset' => $pinB]]]];
+    [$status] = call($api, 'PUT', "$soundPath/scenes/s1", ['logic' => $selected], $editor);
+    $missingSelection = $selected;
+    $missingSelection['rules'][0]['do']['@preset']['preset']['version'] = 2;
+    [$rejected, $error] = call($api, 'PUT', "$soundPath/scenes/s1", ['logic' => $missingSelection], $editor);
+    [, $draftVersion] = call($api, 'GET', "$soundPath/draft/latest.json", null, $editor);
+    [, $reopenedDraft] = call($api, 'GET', "$soundPath/draft/{$draftVersion['build']}/game.config.json", null, $editor);
+    $saved = $reopenedDraft['scenes'][0]['logic']['sound']['compounds']['root']['instrument'] ?? null;
+    check($status === 200 && $rejected === 400 && $error['error']['code'] === 'invalid-preset'
+        && $saved['preset'] === $pinA && $saved['values'] === ['pitch' => 3], 'a missing pinned rule revision leaves the saved placement and own settings intact');
+    call($api, 'PUT', "$soundPath/scenes/s1", ['logic' => $previous], $editor);
+    $changedSpec = clone $soundSpec;
+    $changedSpec->description = 'Earlier Interface';
+    [$status] = $publishSound([$provider + ['registered' => ['soundModules' => array_fill_keys($soundNames, $changedSpec)]]]);
+    check($status === 409, 'same names and current revision cannot mask a stale Interface');
+    [$status, $failure] = $publishSound([]);
+    check($status === 409 && ($failure['error']['soundModules'] ?? []) === $soundNames, 'missing compiled sound provider reports node, scene and experience types');
+    [$status] = $publishSound([$provider]);
+    check($status === 409, 'compiled code without its recorded sound Interface cannot provide a used type');
+    $registeredSound = ['soundModules' => array_fill_keys($soundNames, $soundSpec)];
+    [$status] = $publishSound([$provider + ['registered' => ['soundModules' => ['oldSample' => $soundSpec]]]]);
+    check($status === 409, 'renamed sound registration rejected before publish');
+    [$status] = $publishSound([array_replace($provider, ['code' => str_replace('nodeSample', 'previousSample', $soundCode), 'registered' => $registeredSound])]);
+    check($status === 409, 'outdated compiled sound provider rejected before publish');
+    [$status] = $publishSound([array_replace($provider, ['registrationRevision' => 'old revision', 'registered' => $registeredSound])]);
+    check($status === 409, 'an older Interface with unchanged type names cannot publish');
+    [, $history] = call($api, 'GET', "$soundPath/versions", null, $editor);
+    check($history['versions'] === [], 'failed sound publishes produce no version');
+    require_once __DIR__ . '/sound-races.php';
+    foreach (['scene' => "$soundPath/scenes/s1", 'experience' => "$soundPath/logic"] as $scope => $writePath) {
+        $readPath = $scope === 'scene' ? "$writePath/logic/sound" : "$writePath/sound";
+        [$status, $original] = call($api, 'GET', $readPath, null, $editor);
+        check($status === 200 && isset($original['revision']), "$scope authored sound revision");
+        $put = static fn($revision, $sound) => call($api, 'PUT', $writePath, ['expectedSoundRevision' => $revision, 'sound' => $sound], $editor);
+        $soundDb = connect('test');
+        $entityRows = static fn() => [
+            $soundDb->query("SELECT data_json FROM targets WHERE experience_id='sound-proof' ORDER BY id")->fetchAll(PDO::FETCH_COLUMN),
+            $soundDb->query("SELECT data_json FROM entities WHERE experience_id='sound-proof' ORDER BY ref")->fetchAll(PDO::FETCH_COLUMN),
+        ];
+        $targetsBefore = $entityRows();
+        $audit = static fn() => $soundDb->query("SELECT updated_at, (SELECT COUNT(*) FROM changes WHERE experience_id = 'sound-proof') AS changes_count FROM experiences WHERE id = 'sound-proof'")->fetch(PDO::FETCH_ASSOC);
+        $sampleType = $scope === 'scene' ? 'sceneSample' : 'bookSample';
+        $baseGraph = $graph($sampleType)['sound'];
+        $siblings = ['rules' => [], 'canvas' => ['positions' => (object) ['saved' => ['x' => 65, 'y' => 89]]]];
+        call($api, 'PUT', $writePath, ['logic' => $siblings + ['sound' => $baseGraph]], $editor);
+        [$denied] = call($api, 'PUT', $writePath, ['expectedSoundRevision' => $original['revision'], 'sound' => null], $chief);
+        check($denied === 403, "$scope read-only role cannot clear sound");
+        $numeric = (object) ['2' => ['module' => 'macro'], '1' => ['module' => 'macro']];
+        [$numStatus, $numbers] = $put($original['revision'], ['modules' => $numeric, 'links' => []]);
+        $numericStamp = $audit();
+        [$replayed, $sameNumbers] = $put($numbers['revision'], ['links' => [], 'modules' => (object) array_reverse((array)$numeric, true)]);
+        check($numStatus === 200 && $replayed === 200 && $numbers['revision'] === $sameNumbers['revision'] && $audit() === $numericStamp, "$scope numeric module ids in MCP order do not change revision, timestamp or history");
+        $put($numbers['revision'], $baseGraph);
+        $auditBefore = $audit();
+        soundRaces($scope, $writePath, $original['revision'], $baseGraph, $editor, $settings);
+        [$status, $same] = $put($original['revision'], $baseGraph);
+        check($status === 200 && $same['revision'] === $original['revision'] && $audit() === $auditBefore, "$scope identical valid save preserves timestamp/history across sibling edit");
+        $wired = $baseGraph;
+        $wired['compounds'] = ['box' => ['members' => ['sample'], 'interface' => ['out' => ['at' => 'sample', 'item' => 'out']]]];
+        $wired['links'] = [['from' => ['at' => 'screen', 'item' => 'out'], 'to' => ['at' => 'master', 'item' => 'in']],
+            ['from' => ['at' => 'box', 'item' => 'out'], 'to' => ['at' => 'master', 'item' => 'in']]];
+        $wired['links'][] = ['from' => ['at' => 'inline', 'item' => 'out'], 'to' => ['at' => 'master', 'item' => 'in']];
+        [$status, $connected] = $put($original['revision'], $wired);
+        check($status === 200 && $connected['sound'] === $wired && (int)$audit()['changes_count'] === (int)$auditBefore['changes_count'] + 1, "$scope target and compound wires saved with one change");
+        [, $readBack] = call($api, 'GET', $readPath, null, $editor);
+        check($readBack === $connected, "$scope canonical saved graph reopens");
+        $current = $audit();
+        foreach (['unknown' => 'unknown', 'direction' => 'trigger'] as $case => $badPort) {
+            $bad = $wired;
+            $bad['links'][0]['from']['item'] = $badPort;
+            [$badStatus, $failure] = $put($connected['revision'], $bad);
+            check($badStatus === 400 && str_contains($failure['error']['message'], 'links[0].from.item') && $audit() === $current, "$scope $case port refused with no writes");
+        }
+        $exclusive = clone $soundSpec;
+        $exclusive->interface = (object) ['trigger' => ['signal' => 'event', 'accepts' => 'one'], 'out' => ['signal' => 'audio', 'direction' => 'out']];
+        call($api, 'PUT', "$soundPath/plugins/sample/registration", array_replace($receipt, ['soundModules' => array_fill_keys($soundNames, $exclusive)]), $editor);
+        $double = $wired;
+        $double['compounds']['box']['interface']['fire'] = ['at' => 'sample', 'item' => 'trigger'];
+        $double['compounds']['outer'] = ['members' => ['box'], 'interface' => ['nestedFire' => ['at' => 'box', 'item' => 'fire']]];
+        $double['links'][] = ['from' => ['event' => 'go'], 'to' => ['at' => 'sample', 'item' => 'trigger']];
+        $double['links'][] = ['from' => ['event' => 'again'], 'to' => ['at' => 'outer', 'item' => 'nestedFire']];
+        [$badStatus, $failure] = $put($connected['revision'], $double);
+        check($badStatus === 400 && str_contains($failure['error']['message'], 'links[4].to') && $audit() === $current, "$scope compound alias shares inlet cardinality and refusal writes nothing");
+        $currentSpec = clone $soundSpec;
+        $currentSpec->description = 'Revised documentation, identical Interface';
+        $changedReceipt = array_replace($receipt, ['soundModules' => array_fill_keys($soundNames, $currentSpec)]);
+        call($api, 'PUT', "$soundPath/plugins/sample/registration", $changedReceipt, $editor);
+        [$compatible] = $put($connected['revision'], $wired);
+        check($compatible === 200 && $audit() === $current, "$scope compatible provider revision can replay");
+        $currentSpec->interface = (object) ['trigger' => ['signal' => 'event']];
+        call($api, 'PUT', "$soundPath/plugins/sample/registration", $changedReceipt, $editor);
+        [$invalid, $problem] = $put($connected['revision'], $wired);
+        check($invalid === 400 && str_contains($problem['error']['message'], 'out') && $audit() === $current, "$scope replay checks removed provider port before no-op");
+        call($api, 'PUT', "$soundPath/plugins/sample/registration", $receipt, $editor);
+        [, $log] = call($api, 'GET', "$soundPath/changes?limit=1", null, $editor);
+        check(($log['changes'][0]['after']['logic']['canvas'] ?? null) === $siblings['canvas'] || ($log['changes'][0]['after']['logic']['canvas']['positions']['saved']['x'] ?? null) === 65, "$scope latest layout survives");
+        [$undo] = call($api, 'POST', "$soundPath/changes/revert", ['ids' => [$log['changes'][0]['id']], 'apply' => true], $editor);
+        [, $restored] = call($api, 'GET', $readPath, null, $editor);
+        check($undo === 200 && $restored['revision'] === $original['revision'], "$scope standard history restores sound");
+        // The 7.0 graph through the conditional writer (#373 round 7): a bus's stable id, mute / solo / pan, Master's ceiling
+        $mixed = $wired; // on the restored original: the history check above reverted the latest change
+        $mixed['modules']['room'] = ['id' => 'bus-room', 'module' => 'bus', 'values' => ['mute' => false, 'solo' => true, 'pan' => -0.5]];
+        $mixed['modules']['master'] = ['module' => 'master', 'values' => ['ceiling' => -6]];
+        $mixed['links'][] = ['from' => ['at' => 'room', 'item' => 'out'], 'to' => ['at' => 'master', 'item' => 'in']];
+        [$status, $mixedSaved] = $put($original['revision'], $mixed);
+        [, $mixedRead] = call($api, 'GET', $readPath, null, $editor);
+        check($status === 200 && ($mixedRead['sound']['modules']['room']['id'] ?? null) === 'bus-room'
+            && ($mixedRead['sound']['modules']['master']['values']['ceiling'] ?? null) === -6, "$scope 7.0 bus id, mute/solo/pan and Master ceiling saved through put_sound");
+        $unknownField = $mixed;
+        $unknownField['modules']['room']['strip'] = '#ff0000';
+        [$status, $failure] = $put($mixedSaved['revision'] ?? '', $unknownField);
+        check($status === 400 && ($failure['error']['code'] ?? '') === 'unsupported-sound-field', "$scope a field the writer does not know is still refused");
+        [$status, $back] = $put($mixedSaved['revision'] ?? '', $restored['sound']);
+        check($status === 200 && $back['revision'] === $original['revision'], "$scope 7.0 graph replaced back");
+        [$status, $empty] = $put($original['revision'], ['modules' => (object) [], 'links' => []]);
+        check($status === 200, "$scope replace only sound");
+        [$status, $absent] = $put($empty['revision'], null);
+        check($status === 200 && $absent['sound'] === null && $absent['revision'] !== $empty['revision'], "$scope empty and absent distinct");
+        $current = $audit();
+        [$status, $again] = $put($absent['revision'], null);
+        check($status === 200 && $again === $absent && $audit() === $current, "$scope already absent clear is a no-op");
+        call($api, 'PUT', $writePath, ['logic' => null], $editor);
+        $noWrapper = $audit();
+        [$status] = $put($absent['revision'], null);
+        check($status === 200 && $audit() === $noWrapper, "$scope absent clear without wrapper makes no change");
+        [$status] = $put($empty['revision'], null);
+        check($entityRows() === $targetsBefore, "$scope inline and shared target rows preserved byte-for-byte");
+        check($status === 409, "$scope stale sound revision rejected");
+        if ($scope === 'experience') {
+            // A haptic on the reserved ui.tap source (#443): the pattern's whole-string grammar on the direct API write path
+            require_once "$root/api/src/Http.php";
+            require_once "$root/api/src/Haptics.php";
+            $haptic = $wired;
+            $haptic['modules']['buzz'] = ['module' => 'haptic', 'values' => ['pattern' => '12,35,24']];
+            $haptic['modules']['buzz0'] = ['module' => 'haptic'];
+            $haptic['links'][] = ['from' => ['event' => 'ui.tap'], 'to' => ['at' => 'buzz', 'item' => 'trigger']];
+            // At the end of the scope, so the history checks above see their own latest change
+            [, $before] = call($api, 'GET', $readPath, null, $editor);
+            [$status, $buzzed] = $put($before['revision'], $haptic);
+            [, $reopened] = call($api, 'GET', $readPath, null, $editor);
+            check($status === 200 && ($reopened['sound']['modules']['buzz']['values'] ?? null) === ['pattern' => '12,35,24']
+                && !array_key_exists('values', $reopened['sound']['modules']['buzz0']), 'haptic: an explicit pattern and an omitted one reopen as saved');
+            $vectors = json_decode((string) file_get_contents("$root/../fixtures/haptics/pattern-vectors.json"));
+            $agree = true;
+            foreach ($vectors as [$values, $expected]) {
+                $agree = $agree && (Haptics::validPattern($values->pattern ?? null) || !property_exists($values, 'pattern')) === ($expected !== null);
+                if ($expected !== null || !property_exists($values, 'pattern')) continue;
+                $bad = $haptic;
+                $bad['modules']['buzz']['values'] = $values;
+                [$badStatus, $failure] = $put($buzzed['revision'], $bad);
+                $agree = $agree && $badStatus === 400 && str_contains($failure['error']['message'] ?? '', 'modules.buzz.values.pattern');
+            }
+            check($agree, 'haptic: the shared pattern vectors – each invalid one refused on write, the same verdicts as the TypeScript parser');
+            $twice = $haptic;
+            $twice['links'][] = ['from' => ['event' => 'ui.tap'], 'to' => ['at' => 'buzz0', 'item' => 'trigger']];
+            [$twiceStatus, $failure] = $put($buzzed['revision'], $twice);
+            check($twiceStatus === 400 && str_contains($failure['error']['message'] ?? '', 'ui.tap has more than one haptic wire'), 'haptic: two haptic wires for one ui cue refused');
+            $book = (object) ['experience' => json_decode((string) json_encode(['logic' => ['sound' => $twice]])), 'scenes' => []];
+            $publishError = null;
+            try { Haptics::validate($book); } catch (ApiError $error) { $publishError = $error; }
+            check($publishError?->errorCode === 'invalid-haptic', 'haptic: publish refuses two haptic wires for one cue');
+            [$status] = $put($buzzed['revision'], null);
+            check($status === 200, 'haptic: the sound goes back to absent');
+        }
+    }
+    // #401/#404: the same uploaded sample in an existing Claw and both standalone Logic scopes.
+    $wave = static fn(int $level): string => 'RIFF' . pack('V', 44) . 'WAVEfmt ' . pack('VvvVVvv', 16, 1, 1, 8000, 8000, 1, 8)
+        . 'data' . pack('V', 8) . str_repeat(chr($level), 8);
+    [, $upload] = upload($api, 'POST', "$soundPath/assets", $wave(80), 'sample.wav', $editor);
+    $audioFile = $upload['asset'];
+    $audioPath = "$soundPath/assets/{$audioFile['id']}";
+    $v1Sound = $audioFile['url'];
+    $claw = $soundBook['entities']['claw'];
+    $claw['components'][0]['src'] = $v1Sound;
+    call($api, 'PUT', "$soundPath/entities/claw", $claw, $editor);
+    $sceneSound = $graph('sceneSample');
+    $sceneSound['sound']['modules']['sample']['src'] = $v1Sound;
+    $sceneSound['sound']['modules']['legacy'] = ['module' => 'sceneSample', 'values' => ['sample' => $v1Sound]];
+    call($api, 'PUT', "$soundPath/scenes/s1", ['logic' => $sceneSound], $editor);
+    $bookSound = $graph('bookSample');
+    $bookSound['sound']['modules']['sample']['values'] = ['sample' => $v1Sound];
+    call($api, 'PUT', "$soundPath/logic", ['logic' => $bookSound], $editor);
+    [, $beforeUses] = call($api, 'GET', "$audioPath/usages", null, $editor);
+    [$status, $replacement] = upload($api, 'PUT', "$audioPath/file", $wave(160), 'replacement.wav', $editor);
+    $v2Sound = $replacement['asset']['url'];
+    check($status === 200 && $replacement['asset']['version'] === 2 && $v1Sound !== $v2Sound && $replacement['relinked'] === 3,
+        'Library Replace relinks three sampler documents, counting the scene once');
+    [, $afterUses] = call($api, 'GET', "$audioPath/usages", null, $editor);
+    check(count($beforeUses['usages']) === 3 && $beforeUses['usages'] === $afterUses['usages'] && $replacement['asset']['usages'] === 3,
+        'v2 retains the Claw, scene and experience Library uses');
+    [, $changes] = call($api, 'GET', "$soundPath/changes?limit=3", null, $editor);
+    $changed = [];
+    foreach ($changes['changes'] as $change) {
+        if (str_contains(json_encode($change['before'], $flags), $v1Sound) && str_contains(json_encode($change['after'], $flags), $v2Sound)) {
+            $changed[] = $change['kind'] . '/' . $change['ref'];
+        }
+    }
+    sort($changed);
+    check($changed === ['entity/claw', 'logic/sound-proof', 'scene/s1'], 'replacement history records v1 and v2 in each changed document');
+    $sampleUrls = static fn(array $config): array => [
+        $config['entities']['claw']['components'][0]['src'],
+        $config['scenes'][0]['logic']['sound']['modules']['sample']['src'],
+        $config['scenes'][0]['logic']['sound']['modules']['legacy']['values']['sample'],
+        $config['experience']['logic']['sound']['modules']['sample']['values']['sample'],
+    ];
+    [, $manifest] = call($api, 'GET', "$soundPath/draft/latest.json", null, $editor);
+    [, $reloaded] = call($api, 'GET', "$soundPath/draft/{$manifest['build']}/game.config.json", null, $editor);
+    check($sampleUrls($reloaded) === array_fill(0, 4, $v2Sound), 'freshly loaded draft resolves all four sample fields to v2');
+    [$status, $soundPublished] = $publishSound([$provider + ['registered' => $registeredSound]]);
+    check($status === 200, 'a matching compiled sound provider publishes');
+    if ($status === 200) {
+        $dir = "$storeDir/local/sound-proof/{$soundPublished['build']}";
+        $saved = json_decode(file_get_contents("$dir/game.config.json"));
+        [, $readerExport] = call($api, 'GET', "$soundPath/export?build={$soundPublished['build']}", null, $editor);
+        $exportedFiles = array_column($readerExport['files'], null, 'url');
+        check(!isset($exportedFiles[$v1Sound]) && ($exportedFiles[$v2Sound]['sha256'] ?? null) === hash('sha256', $wave(160))
+            && $sampleUrls($readerExport['configuration']) === array_fill(0, 4, $v2Sound), 'published reader export retains current and legacy sampler references to v2');
+        $plugin = $saved->plugins[0];
+        check(array_keys(get_object_vars($plugin->registered->soundModules)) === $soundNames
+            && file_get_contents($dir . $plugin->src) === $soundCode, 'the published version carries the sound Interfaces and matching module');
+    }
+
+    call($api, 'PUT', "$soundPath/plugins/sample", ['source' => $soundCode . ' // changed'], $editor);
+    [$status] = call($api, 'PUT', "$soundPath/plugins/sample/registration", $receipt, $editor);
+    check($status === 409, 'late registration cannot replace a newer saved revision');
+    [$status] = $publishSound([$provider + ['registered' => $registeredSound]]);
+    check($status === 409, 'saving new files invalidates the previous registration');
+
+    [, $changed] = call($api, 'GET', "$soundPath/plugins/sample", null, $editor);
+    $nextRecord = array_replace($receipt, ['sourceRevision' => $changed['plugin']['sourceRevision'], 'codeHash' => hash('sha256', $soundCode . ' // changed')]);
+    [$status] = call($api, 'PUT', "$soundPath/plugins/sample/registration", $nextRecord, $editor);
+    check($status === 200, 're-registering the new files restores the provider');
+    call($api, 'PUT', "$soundPath/logic", ['logic' => null], $editor);
+    call($api, 'PUT', "$soundPath/scenes/s1", ['logic' => null], $editor);
+    [, $used] = call($api, 'GET', "$soundPath/plugins/sample/usages", null, $editor);
+    check($used['usages'] === [['kind' => 'entity', 'ref' => 'claw']], 'Library identifies the remaining sound card');
+    // A second save, before the next Run: this is the window in which the Library used to allow deletion.
+    [, $pending] = call($api, 'PUT', "$soundPath/plugins/sample", ['source' => $soundCode . ' // another comment'], $editor);
+    [, $list] = call($api, 'GET', "$soundPath/plugins", null, $editor);
+    [, $usage] = call($api, 'GET', "$soundPath/plugins/sample/usages", null, $editor);
+    check(($list['plugins'][0]['usages'] ?? 0) === 1 && $list['plugins'][0]['soundModules'] === [] && $usage['usages'] === [['kind' => 'entity', 'ref' => 'claw']], 'pending run keeps the referencing card in the Library');
+    [$status] = $publishSound([array_replace($provider, ['registrationRevision' => $pending['plugin']['sourceRevision'], 'registered' => $registeredSound])]);
+    check($status === 409, 'the historical Interface cannot publish under the pending revision');
+    [$status, $refusal] = call($api, 'DELETE', "$soundPath/plugins/sample", null, $editor);
+    check($status === 409 && ($refusal['error']['code'] ?? null) === 'plugin-in-use', 'ordinary delete refuses a referenced sampler between Save and Run');
+    call($api, 'PUT', "$soundPath/entities/claw", ['type' => 'group', 'assets' => []], $editor);
+    [$status] = call($api, 'DELETE', "$soundPath/plugins/sample", null, $editor);
+    check($status === 204, 'removing the final use releases the plugin');
+
+    // #387: a run that registered no sound is recorded as verified empty – distinct from no run (the factory installer
+    // waits for every project plugin's record; a visual-only plugin must be able to give one)
+    $visualCode = 'export const register = api => api.registerComponent("glow", { description: "Glows.", params: {} }, () => ({}));';
+    call($api, 'PUT', "$soundPath/plugins/visual", ['source' => $visualCode], $editor);
+    [, $visual] = call($api, 'GET', "$soundPath/plugins/visual", null, $editor);
+    check(($visual['plugin']['hasSoundRecord'] ?? null) === false && ($visual['plugin']['soundRecordCurrent'] ?? null) === false, 'a visual-only plugin before its first run has no record');
+    $emptyRecord = ['sourceRevision' => $visual['plugin']['sourceRevision'], 'codeHash' => hash('sha256', $visualCode), 'soundModules' => new stdClass()];
+    [$status] = call($api, 'PUT', "$soundPath/plugins/visual/registration", $emptyRecord, $editor);
+    [, $list] = call($api, 'GET', "$soundPath/plugins", null, $editor);
+    $row = array_values(array_filter($list['plugins'], static fn(array $p): bool => $p['id'] === 'visual'))[0] ?? [];
+    check($status === 200 && ($row['hasSoundRecord'] ?? null) === false && ($row['soundRecordCurrent'] ?? null) === true && ($row['soundModules'] ?? null) === [],
+        'an empty run is stored as a verified-empty record, not as none');
+    call($api, 'PUT', "$soundPath/plugins/visual", ['source' => $visualCode . ' // edited'], $editor);
+    [, $visual] = call($api, 'GET', "$soundPath/plugins/visual", null, $editor);
+    check(($visual['plugin']['soundRecordCurrent'] ?? null) === false, 'saving new files leaves the empty record behind like any other');
+    call($api, 'DELETE', "$soundPath/plugins/visual", null, $editor);
+
+    // #432: a Library edition carries exactly the closure its saved draft reaches – verified once, revision-checked,
+    // committed in one DB activation record and frozen after later Library edits.
+    $libBook = [
+        'version' => [...$configuration['version'], 'schema' => current_schema()],
+        'experience' => ['id' => 'library-proof', 'title' => 'Library proof'],
+        'initialScene' => 's1', 'scenes' => [$configuration['scenes'][0]],
+        'entries' => [['id' => 'screen', 'category' => 'text', 'title' => 'Screen', 'scene' => 's1', 'body' => '', 'tags' => [],
+            'target' => ['id' => 'screen', 'imageSrc' => '/screen.png', 'entity' => ['ref' => 'box']]]],
+        'entities' => ['box' => ['type' => 'group', 'assets' => []]],
+    ];
+    $lib = '/editor/experiences/library-proof';
+    [$status] = importing($api, 'library-proof', $editor, json_encode(['create' => true, 'configuration' => $libBook], $flags));
+    check($status === 200 || $status === 201, '#432: import a disposable Library book');
+    [, $libInstrument] = upload($api, 'POST', "$lib/assets", json_encode($instrument), 'Nested sampler.instrument', $editor);
+    [, $otherInstrument] = upload($api, 'POST', "$lib/assets", json_encode(['name' => 'Unrelated'] + $instrument), 'Unrelated.instrument', $editor);
+    $libId = $libInstrument['asset']['id'] ?? '';
+    $libTarget = ['kind' => 'project', 'id' => $libId];
+    $libPreset = static function (string $name, array $values) use ($api, $lib, $editor, $libTarget): array {
+        [, $libSaved] = upload($api, 'POST', "$lib/assets?instrumentVersion=1", json_encode(['name' => $name, 'instrument' => $libTarget, 'values' => $values ?: new stdClass()]),
+            "$name.preset", $editor, 'application/json');
+        [, $doc] = call($api, 'GET', "$lib/assets/{$libSaved['asset']['id']}/preset?version=1", null, $editor);
+        return $doc;
+    };
+    $docA = $libPreset('Selected', ['pitch' => 12]);
+    $docB = $libPreset('Slot', ['pitch' => -8]);
+    $docR = $libPreset('Rule', ['pitch' => 24]);
+    $docU = $libPreset('Unrelated preset', ['pitch' => 5]);
+    $libPin = static fn(array $doc): array => ['ref' => $doc['ref'], 'version' => $doc['version']];
+    $libProjection = static fn(array $doc): array => ['ref' => $doc['ref'], 'version' => $doc['version'], 'definition' => $doc['definition']];
+    [, $libVersion] = call($api, 'GET', "$lib/assets/$libId/instrument?version=1", null, $editor);
+    $libLogic = static function (array $selected, array $slots, array $rule, int $own) use ($instrument, $libId, $libVersion, $libPin, $libProjection): array {
+        $logic = ['rules' => [['on' => 'switchPreset', 'do' => ['@preset' => ['at' => 'root', 'preset' => $libPin($rule)]]]], 'sound' => $instrument['graph']];
+        $logic['sound']['modules']['voice']['values'] = ['pitch' => $selected['definition']['values']['pitch'] ?? $own];
+        $logic['sound']['compounds']['root']['instrument'] = ['id' => $libId, 'revision' => 1, 'sha256' => $libVersion['sha256'] ?? '', 'name' => 'Nested sampler',
+            'output' => 'audio', 'controls' => ['pitch' => ['label' => 'Pitch', 'default' => 0]], 'values' => ['pitch' => $own],
+            'preset' => $libPin($selected), 'presetChoices' => array_map($libPin, $slots)];
+        $logic['sound']['presets'] = array_map($libProjection, array_values(array_unique([$selected, ...$slots, $rule], SORT_REGULAR)));
+        return $logic;
+    };
+    [$status, $saveError] = call($api, 'PUT', "$lib/scenes/s1", ['logic' => $libLogic($docA, [$docB], $docR, 3)], $editor);
+    check($status === 200, '#432: save a placement with a selected preset, a slot and a rule pin' . ($status === 200 ? '' : ' – ' . json_encode($saveError)));
+    $libPublished = static fn(string $build): ?array => json_decode((string) @file_get_contents("$api/content/local/library-proof/$build/game.config.json"), true);
+    $presetKeys = static fn(?array $config): array => array_map(static fn(array $doc): string => $doc['ref']['id'] . '@' . $doc['version'],
+        $config['experience']['logic']['sound']['presets'] ?? []);
+    $libSorted = static function (array $list): array { sort($list); return $list; };
+
+    // Item 2 – the closure: the selected pin, every legal alternative (slot table and rule), nothing unrelated
+    [$status, $libPrepared] = call($api, 'GET', "$lib/publish/prepare", null, $editor);
+    check($status === 200 && preg_match('/^[0-9a-f]{64}$/', (string) ($libPrepared['receipt'] ?? '')) === 1 && ($libPrepared['sources'] ?? null) === [],
+        '#432: GET publish/prepare names the frozen receipt of the saved draft (no executable sources needed here)');
+    $closureDocs = $libPrepared['closure']['documents'] ?? [];
+    $closureOf = static fn(array $doc): array => array_values(array_filter($closureDocs, static fn(array $d): bool => ($d['ref']['id'] ?? null) === $doc['ref']['id']))[0] ?? [];
+    check(count($closureDocs) === 4 && ($libPrepared['closure']['managed'] ?? null) === true
+        && count(array_filter($closureDocs, static fn(array $d): bool => $d['kind'] === 'instrument' && $d['ref']['id'] === $libId && $d['name'] === 'Nested sampler')) === 1
+        && ($closureOf($docA)['paths'] ?? null) === ['scenes.0.logic.sound.compounds.root.instrument.preset']
+        && ($closureOf($docB)['paths'] ?? null) === ['scenes.0.logic.sound.compounds.root.instrument.presetChoices.0']
+        && ($closureOf($docR)['paths'] ?? null) === ['scenes.0.logic.rules[0].do.@preset'] && $closureOf($docU) === [],
+        '#432 slice 2: prepare lists the closure the Publish dialog shows - the instrument and the three presets with their referring paths, nothing unrelated - ' . json_encode($closureDocs));
+    [$status, $noReceipt] = call($api, 'POST', "$lib/publish", ['env' => 'local', 'plugins' => [], 'receipt' => null], $editor);
+    [$status2, $badReceipt] = call($api, 'POST', "$lib/publish", ['env' => 'local', 'plugins' => [], 'receipt' => 'not-a-receipt'], $editor);
+    [, $noVersions] = call($api, 'GET', "$lib/versions", null, $editor);
+    check($status === 400 && ($noReceipt['error']['code'] ?? null) === 'missing-publish-receipt' && $status2 === 400
+        && ($badReceipt['error']['code'] ?? null) === 'missing-publish-receipt' && ($noVersions['versions'] ?? null) === [],
+        '#432 slice 2: the receipt is mandatory - a publish without one (or not shaped like one) gives 400 missing-publish-receipt, no version');
+    [$status, $libFirst] = call($api, 'POST', "$lib/publish", ['env' => 'local', 'plugins' => [], 'receipt' => $libPrepared['receipt'] ?? ''], $editor);
+    $buildOne = $libFirst['build'] ?? '';
+    $configOne = $status === 200 ? $libPublished($buildOne) : null;
+    $rawOne = (string) @file_get_contents("$api/content/local/library-proof/$buildOne/game.config.json");
+    $expectedKeys = $libSorted(["{$docA['ref']['id']}@1", "{$docB['ref']['id']}@1", "{$docR['ref']['id']}@1"]);
+    check($status === 200 && $libSorted($presetKeys($configOne)) === $expectedKeys,
+        '#432 closure: the edition holds the selected, slot and rule presets once each, in the experience catalog' . ($status === 200 ? '' : ' – ' . json_encode($libFirst)));
+    check($configOne !== null && !str_contains($rawOne, $docU['ref']['id']) && !str_contains($rawOne, $otherInstrument['asset']['id'] ?? 'none')
+        && !isset($configOne['scenes'][0]['logic']['sound']['presets']) && !isset($configOne['experience']['logic']['sound']['instruments']),
+        '#432 closure: an unrelated preset and instrument stay out; the scene keeps no local copy');
+    check(($configOne['scenes'][0]['logic']['sound']['compounds']['root']['instrument']['ref'] ?? null) === $libTarget
+        && ($configOne['scenes'][0]['logic']['sound']['compounds']['root']['instrument']['sha256'] ?? null) === ($libVersion['sha256'] ?? '-'),
+        '#432 closure: the placement names its verified instrument reference and digest');
+    [, $liveOne] = call($api, 'GET', '/content/local/library-proof/latest.json');
+    [, $indexOne] = call($api, 'GET', '/content/local/library-proof/versions.json');
+    check(($liveOne['build'] ?? null) === $buildOne && count($indexOne['versions'] ?? $indexOne ?? []) >= 1
+        && !is_dir("$storeDir/local/library-proof/$buildOne"),
+        '#432: latest.json and versions.json come from the one committed activation record; the public build folder is never written');
+    check(@file_get_contents("$api/content/local/library-proof/_library/" . ($libFirst['job']['id'] ?? 'x') . '/game.config.json') === false,
+        '#432: the private stage has no content route');
+
+    // A stale receipt and missing documents are refused with their referring path; nothing becomes visible
+    call($api, 'PUT', "$lib/scenes/s1", ['logic' => $libLogic($docA, [$docB], $docR, 4)], $editor);
+    [$status, $libStale] = call($api, 'POST', "$lib/publish", ['env' => 'local', 'plugins' => [], 'receipt' => $libPrepared['receipt'] ?? ''], $editor);
+    check($status === 409 && ($libStale['error']['code'] ?? null) === 'stale-publish-inputs', '#432: a receipt prepared before a later save → 409 stale-publish-inputs');
+    [$status] = call($api, 'DELETE', "$lib/assets/{$docR['ref']['id']}?force=1", null, $editor);
+    [$status, $libMissing] = call($api, 'POST', "$lib/publish", ['env' => 'local', 'plugins' => []], $editor);
+    check($status === 409 && ($libMissing['error']['code'] ?? null) === 'invalid-library-closure'
+        && ($libMissing['error']['path'] ?? null) === 'scenes.0.logic.rules[0].do.@preset' && str_contains($libMissing['error']['message'] ?? '', $docR['ref']['id']),
+        '#432 closure: a missing rule preset is refused, naming its referring path – ' . ($libMissing['error']['message'] ?? json_encode($libMissing)));
+    $docR = $libPreset('Rule again', ['pitch' => 24]);
+    call($api, 'PUT', "$lib/scenes/s1", ['logic' => $libLogic($docA, [$docB], $docR, 4)], $editor);
+    $libGhost = $instrument;
+    $libGhost['graph']['modules']['voice']['module'] = 'ghostTone';
+    [$ghostStatus, $ghostAsset] = upload($api, 'POST', "$lib/assets", json_encode(['name' => 'Ghost'] + $libGhost), 'Ghost.instrument', $editor);
+    if ($ghostStatus === 201) {
+        [, $ghostVersion] = call($api, 'GET', "$lib/assets/{$ghostAsset['asset']['id']}/instrument?version=1", null, $editor);
+        $ghostLogic = ['rules' => [], 'sound' => $libGhost['graph']];
+        $ghostLogic['sound']['compounds']['root']['instrument'] = ['id' => $ghostAsset['asset']['id'], 'revision' => 1, 'sha256' => $ghostVersion['sha256'] ?? '',
+            'name' => 'Ghost', 'output' => 'audio', 'controls' => ['pitch' => ['label' => 'Pitch', 'default' => 0]]];
+        [$libSaved] = call($api, 'PUT', "$lib/logic", ['logic' => $ghostLogic], $editor);
+        [$status, $noProvider] = call($api, 'POST', "$lib/publish", ['env' => 'local', 'plugins' => []], $editor);
+        check($libSaved === 200 && $status === 409 && ($noProvider['error']['code'] ?? null) === 'invalid-library-closure'
+            && ($noProvider['error']['path'] ?? null) === 'experience.logic.sound.modules.voice.module',
+            '#432 closure: a placement whose module has no verified provider is refused, naming the module – ' . ($noProvider['error']['message'] ?? json_encode($noProvider)));
+        call($api, 'PUT', "$lib/logic", ['logic' => null], $editor);
+    } else {
+        check(false, '#432 closure: an instrument with a plugin module saves – ' . json_encode($ghostAsset));
+    }
+    [, $libHistory] = call($api, 'GET', "$lib/versions", null, $editor);
+    [, $libLive] = call($api, 'GET', '/content/local/library-proof/latest.json');
+    check(count($libHistory['versions'] ?? []) === 1 && ($libLive['build'] ?? null) === $buildOne, '#432: refused publishes add no version and leave the live edition');
+
+    // Item 3 – the CAS: a save between planning and activation fails the publish cleanly, a retry publishes that save
+    $libStepped = startApi(['PUBLISH_STEP_SECONDS' => '0'] + $settings);
+    call($api, 'PUT', "$lib/scenes/s1", ['logic' => $libLogic($docA, [$docB], $docR, 5)], $editor);
+    [$status, $libStarted] = call($libStepped, 'POST', "$lib/publish", ['env' => 'local', 'plugins' => []], $editor);
+    $raceJob = $libStarted['job'] ?? [];
+    check($status === 202 && ($raceJob['status'] ?? null) === 'running', '#432 race: the stepped publish is planned and still running');
+    call($api, 'PUT', "$lib/scenes/s1", ['logic' => $libLogic($docA, [$docB], $docR, 6)], $editor);
+    $libPolls = 0;
+    do {
+        [$status, $libData] = call($libStepped, 'GET', "$lib/publish/" . ($raceJob['id'] ?? 'none'), null, $editor);
+        $libPolls++;
+    } while ($status === 200 && ($libData['job']['status'] ?? null) === 'running' && $libPolls < 50);
+    [, $libHistory] = call($api, 'GET', "$lib/versions", null, $editor);
+    [, $libLive] = call($api, 'GET', '/content/local/library-proof/latest.json');
+    $libStage = "$storeDir/local/library-proof/_library/" . ($raceJob['id'] ?? 'none');
+    check(($libData['job']['status'] ?? null) === 'failed' && ($libData['job']['error']['code'] ?? null) === 'stale-publish-inputs'
+        && count($libHistory['versions'] ?? []) === 1 && ($libLive['build'] ?? null) === $buildOne
+        && $libPublished($raceJob['build'] ?? 'none') === null && glob("$libStage/*") === [],
+        '#432 race: a save during the publish fails it at the CAS – no version, unchanged live edition, no served build, the stage removed');
+    [$status, $libRetry] = call($api, 'POST', "$lib/publish", ['env' => 'local', 'plugins' => []], $editor);
+    $retried = $libPublished($libRetry['build'] ?? 'none');
+    check($status === 200 && ($retried['scenes'][0]['logic']['sound']['compounds']['root']['instrument']['values']['pitch'] ?? null) === 6,
+        '#432 race: the retry publishes exactly the later saved revision');
+    $buildTwo = $libRetry['build'] ?? '';
+
+    // Item 4 – frozen: editing the Library document and republishing leaves the earlier edition byte-identical
+    [$status, $libEdited] = upload($api, 'PUT', "$lib/assets/{$docA['ref']['id']}/file?version=1&instrumentVersion=1",
+        json_encode(['name' => 'Selected', 'instrument' => $libTarget, 'values' => ['pitch' => 20]]), 'Selected.preset', $editor, 'application/json');
+    [, $docA2] = call($api, 'GET', "$lib/assets/{$docA['ref']['id']}/preset?version=2", null, $editor);
+    [$libSaved] = call($api, 'PUT', "$lib/scenes/s1", ['logic' => $libLogic($docA2, [$docB], $docR, 6)], $editor);
+    [$status, $libThird] = call($api, 'POST', "$lib/publish", ['env' => 'local', 'plugins' => []], $editor);
+    $configThree = $libPublished($libThird['build'] ?? 'none');
+    $valuesOf = static fn(?array $config, string $key): mixed => array_values(array_filter($config['experience']['logic']['sound']['presets'] ?? [],
+        static fn(array $doc): bool => $doc['ref']['id'] . '@' . $doc['version'] === $key))[0]['definition']['values']['pitch'] ?? null;
+    $keyA = "{$docA['ref']['id']}@1";
+    check($libSaved === 200 && $status === 200 && $valuesOf($configThree, "{$docA['ref']['id']}@2") === 20 && $valuesOf($configThree, $keyA) === null,
+        '#432 frozen: the republished edition pins the edited preset revision');
+    check((string) @file_get_contents("$api/content/local/library-proof/$buildOne/game.config.json") === $rawOne && $valuesOf($libPublished($buildOne), $keyA) === 12,
+        '#432 frozen: the first edition still serves its own preset values, byte for byte');
+    [$status] = call($api, 'POST', "$lib/versions/$buildOne/activate", null, $editor);
+    [, $libLive] = call($api, 'GET', '/content/local/library-proof/latest.json');
+    check($status === 200 && ($libLive['build'] ?? null) === $buildOne && (string) @file_get_contents("$api/content/local/library-proof/$buildOne/game.config.json") === $rawOne,
+        '#432 frozen: making the first edition live again serves its frozen bytes');
+
+    // #432 slice 2 - the editable transfer: the draft's export file carries the frozen closure of the same locked read;
+    // an import into a new experience recreates those documents, remaps every pin consistently and closes there
+    $libContext = stream_context_create(['http' => ['header' => "Authorization: Bearer $editor", 'ignore_errors' => true]]);
+    [, $preparedNow] = call($api, 'GET', "$lib/publish/prepare", null, $editor);
+    $libFile = json_decode((string) file_get_contents("$api$lib/export/file", false, $libContext), true);
+    $fileDocs = $libFile['library']['documents'] ?? [];
+    $fileKeys = $libSorted(array_map(static fn(array $d): string => "{$d['kind']}:{$d['ref']['id']}@{$d['version']}", $fileDocs));
+    check(($libFile['library']['receipt'] ?? null) === ($preparedNow['receipt'] ?? '-')
+        && $fileKeys === $libSorted(["instrument:$libId@1", "preset:{$docA['ref']['id']}@2", "preset:{$docB['ref']['id']}@1", "preset:{$docR['ref']['id']}@1"])
+        && count(array_filter($fileDocs, static fn(array $d): bool => hash('sha256', $d['text']) === $d['sha256'])) === 4
+        && !str_contains(json_encode($libFile['library']), $docU['ref']['id']) && !str_contains(json_encode($libFile['library']), $otherInstrument['asset']['id'] ?? 'none'),
+        '#432 transfer: the export file carries the frozen closure of its receipt - each referenced revision once with its bytes and digest, nothing unrelated - ' . json_encode($fileKeys));
+    $libBack = $libFile;
+    unset($libBack['format'], $libBack['formatVersion']);
+    $libBack['files'] = (object) ($libBack['files'] ?? []);
+    // A late invalid edge: the rule's preset left out of the file - nothing of the import becomes visible
+    $broken = $libBack;
+    $broken['library']['documents'] = array_values(array_filter($fileDocs, static fn(array $d): bool => $d['ref']['id'] !== $docR['ref']['id']));
+    [$status, $brokenImport] = call($api, 'POST', '/editor/experiences/library-broken/import', $broken + ['rename' => true, 'create' => true], $editor);
+    [$brokenExists] = call($api, 'GET', '/editor/experiences/library-broken/assets', null, $editor);
+    check($status === 409 && ($brokenImport['error']['code'] ?? null) === 'invalid-library-closure' && ($brokenImport['error']['path'] ?? null) === 'scenes.0.logic.rules[0].do.@preset'
+        && $brokenExists === 404 && (glob("$storeDir/assets/library-broken/*/*") ?: []) === [],
+        '#432 transfer: a missing preset refuses the import with its referring path - no experience, no assets, no files - ' . json_encode($brokenImport) . " $brokenExists");
+    $tampered = $libBack;
+    $tampered['library']['documents'][0]['text'] .= ' ';
+    [$status, $tamperedImport] = call($api, 'POST', '/editor/experiences/library-broken/import', $tampered + ['rename' => true, 'create' => true], $editor);
+    check($status === 400 && ($tamperedImport['error']['code'] ?? null) === 'invalid-library', '#432 transfer: bytes that differ from their digest are refused');
+    [$status, $libImported] = call($api, 'POST', '/editor/experiences/library-copy/import', $libBack + ['rename' => true, 'create' => true], $editor);
+    $copyIds = $libImported['library']['ids'] ?? [];
+    $copy = '/editor/experiences/library-copy';
+    [, $copyManifest] = call($api, 'GET', "$copy/draft/latest.json", null, $editor);
+    [, $copyDraft] = call($api, 'GET', "$copy/draft/" . ($copyManifest['build'] ?? 'none') . '/game.config.json', null, $editor);
+    $copyLogic = $copyDraft['scenes'][0]['logic'] ?? [];
+    $copyBinding = $copyLogic['sound']['compounds']['root']['instrument'] ?? [];
+    $newA = $copyIds[$docA['ref']['id']] ?? '-';
+    check($status === 200 && ($libImported['library']['assets'] ?? null) === 4 && ($libImported['library']['problems'] ?? null) === []
+        && ($copyBinding['id'] ?? null) === ($copyIds[$libId] ?? '-') && $copyBinding['id'] !== $libId && ($copyBinding['revision'] ?? null) === 1
+        && ($copyBinding['sha256'] ?? null) === ($libVersion['sha256'] ?? '-')
+        && ($copyBinding['preset'] ?? null) === ['ref' => ['kind' => 'project', 'id' => $newA], 'version' => 1]
+        && ($copyBinding['presetChoices'][0]['ref']['id'] ?? null) === ($copyIds[$docB['ref']['id']] ?? '-')
+        && ($copyLogic['rules'][0]['do']['@preset']['preset'] ?? null) === ['ref' => ['kind' => 'project', 'id' => $copyIds[$docR['ref']['id']] ?? '-'], 'version' => 1]
+        && !str_contains(json_encode($copyDraft), $libId) && !str_contains(json_encode($copyDraft), $docA['ref']['id']),
+        '#432 transfer: imported into a new experience - the instrument keeps its bytes and digest, every pin (placement, slot, rule, projection) names the new documents, A@2 became A@1 - ' . json_encode($status === 200 ? $copyLogic : $libImported));
+    [, $copyPresets] = call($api, 'GET', "$copy/assets/presets", null, $editor);
+    $copyNamed = array_column(array_map(static fn(array $p): array => [$p['definition']['name'], $p['definition']['values']['pitch'] ?? null], $copyPresets['documents'] ?? []), 1, 0);
+    [$status, $copyPrepared] = call($api, 'GET', "$copy/publish/prepare", null, $editor);
+    check(($copyNamed['Selected'] ?? null) === 20 && ($copyNamed['Slot'] ?? null) === -8 && ($copyNamed['Rule again'] ?? null) === 24 && count($copyNamed) === 3
+        && $status === 200 && count($copyPrepared['closure']['documents'] ?? []) === 4,
+        '#432 transfer: the copy\'s Library holds exactly the named presets with their values, and its closure prepares - ' . json_encode($copyNamed));
+    [$status, $copyFirst] = call($api, 'POST', "$copy/publish", ['env' => 'local', 'plugins' => []], $editor);
+    $copyPublished = static fn(string $build): ?array => json_decode((string) @file_get_contents("$api/content/local/library-copy/$build/game.config.json"), true);
+    $copyOne = $copyPublished($copyFirst['build'] ?? 'none');
+    $copyRaw = (string) @file_get_contents("$api/content/local/library-copy/" . ($copyFirst['build'] ?? 'none') . '/game.config.json');
+    check($status === 200 && $valuesOf($copyOne, "$newA@1") === 20 && count($copyOne['experience']['logic']['sound']['presets'] ?? []) === 3,
+        '#432 transfer: the imported experience publishes its own closure - ' . json_encode($copyFirst));
+    [$status] = upload($api, 'PUT', "$copy/assets/$newA/file?version=1&instrumentVersion=1",
+        json_encode(['name' => 'Selected', 'instrument' => ['kind' => 'project', 'id' => $copyIds[$libId] ?? '-'], 'values' => ['pitch' => 7]]), 'Selected.preset', $editor, 'application/json');
+    [, $copyA2] = call($api, 'GET', "$copy/assets/$newA/preset?version=2", null, $editor);
+    $copyLogic['sound']['compounds']['root']['instrument']['preset']['version'] = 2;
+    $copyLogic['sound']['presets'] = array_map(static fn(array $p): array => $p['ref']['id'] === $newA ? $libProjection($copyA2) : $p, $copyLogic['sound']['presets'] ?? []);
+    [$saved, $savedError] = call($api, 'PUT', "$copy/scenes/s1", ['logic' => $copyLogic], $editor);
+    [$status, $copySecond] = call($api, 'POST', "$copy/publish", ['env' => 'local', 'plugins' => []], $editor);
+    check($saved === 200 && $status === 200 && $valuesOf($copyPublished($copySecond['build'] ?? 'none'), "$newA@2") === 7
+        && (string) @file_get_contents("$api/content/local/library-copy/" . ($copyFirst['build'] ?? 'none') . '/game.config.json') === $copyRaw
+        && $valuesOf($libPublished($buildOne), $keyA) === 12,
+        '#432 transfer: an edit in the copy republishes there; the copy\'s first edition and the source\'s editions keep their values - ' . json_encode($saved === 200 ? $copySecond : $savedError));
+
     $tintSource = 'export default function register(api) { api.registerLayer("tint", { params: {} }); }';
     call($api, 'PUT', '/editor/experiences/osct-copy/plugins/tint', ['source' => $tintSource], $editor);
     $context = stream_context_create(['http' => ['header' => "Authorization: Bearer $editor", 'ignore_errors' => true]]);
@@ -1909,6 +2618,45 @@ try {
     check(Landing::file($readers, '', null) === null && Landing::file($readers, '', (object) ['scene' => 's1', 'target' => 't']) === null,
         'no landing.json without texts, a shop or a pick with its hero');
 
+    echo "editor: a target's own find cue in a publish (#439)\n";
+    require_once "$root/api/src/Http.php";
+    require_once "$root/api/src/Experiences.php";
+    $marked = static fn(string $replaces = 'found') => (object) ['type' => 'group', 'components' => [(object) ['type' => 'sound', 'module' => 'sampler', 'replaces' => $replaces]]];
+    $findBook = static fn(array $children) => (object) ['entities' => (object) ['poster' => (object) ['type' => 'group', 'children' => $children]],
+        'entries' => [(object) ['id' => 'a', 'target' => (object) ['id' => 'A', 'entity' => (object) ['ref' => 'poster']]],
+            (object) ['id' => 'c', 'target' => (object) ['id' => 'C', 'entity' => (object) ['ref' => 'poster']]]]];
+    $findError = static function (stdClass $book): ?ApiError {
+        try { Experiences::validateFindCues($book); return null; } catch (ApiError $error) { return $error; }
+    };
+    check($findError($findBook([$marked()])) === null, 'one marker in a shared entity placed twice is accepted');
+    $twice = $findError($findBook([$marked(), $marked()]));
+    check($twice?->errorCode === 'duplicate-find-cue' && str_contains($twice->getMessage(), 'entities.poster.children[0].components[0] and entities.poster.children[1].components[0]'),
+        'two markers in one target → 422 duplicate-find-cue naming both component paths');
+    check($findError($findBook([$marked('lost')]))?->errorCode === 'invalid-find-cue', 'replaces other than "found" → 422 invalid-find-cue');
+    // Counted as shared/types/find-cue.ts findCueMarkers does (#439): only a node's first sound component is its find cue
+    $second = static fn() => (object) ['type' => 'group', 'components' => [(object) ['type' => 'sound', 'module' => 'sampler'], (object) ['type' => 'sound', 'module' => 'sampler', 'replaces' => 'found']]];
+    check($findError($findBook([$second(), $second()])) === null, "a marked second sound component of a node is no find cue: two such nodes are accepted");
+    check(Experiences::findCueMarks((object) ['children' => [$second(), $marked()]], 'e') === ['e.children[1].components[0]'], '… the one marker counted is the node whose first sound component carries it');
+
+    echo "editor: a FLAC original's frame header is read only inside the file (#437)\n";
+    require_once "$root/api/src/FlacStrict.php";
+    // STREAMINFO: 4096-sample blocks, 44.1 kHz mono 16-bit, unknown total, no MD5; then one frame header whose 16-bit block
+    // size (code 7) and 16-bit rate in tens of Hz (code 14) need four bytes after the frame number – only three are there
+    $streamInfo = pack('nn', 4096, 4096) . str_repeat("\0", 6) . pack('N', (44100 << 12) | (15 << 4)) . pack('N', 0) . str_repeat("\0", 16);
+    $truncatedHeader = 'fLaC' . "\x80\x00\x00\x22" . $streamInfo . "\xFF\xF8\x7E\x08\x00\xAA\xBB\xCC";
+    set_error_handler(static function (int $level, string $message): never { throw new ErrorException($message, 0, $level); });
+    try {
+        FlacStrict::validate($truncatedHeader);
+        $flacOutcome = 'accepted';
+    } catch (ApiError $error) {
+        $flacOutcome = $error->getMessage();
+    } catch (ErrorException $error) {
+        $flacOutcome = 'PHP warning: ' . $error->getMessage();
+    } finally {
+        restore_error_handler();
+    }
+    check(str_contains($flacOutcome, 'truncated frame header'), "a frame header cut inside its block size and rate bytes → refused before reading past the end ($flacOutcome)");
+
     echo "editor: a video's width, height and duration (#91)\n";
     require_once "$root/api/src/VideoInfo.php";
     $mp4 = mp4File(1000, 2500, [[0, 0, 'soun'], [640, 360, 'vide']]);
@@ -2130,6 +2878,24 @@ try {
     unset($noBook['experience']['book']);
     [$status] = call($api, 'POST', '/editor/import/preview', ['configuration' => $noBook], $editor);
     check($status === 200, 'a configuration without a printed book passes the import check');
+
+    $withSound = $configuration;
+    $withSound['version']['schema'] = current_schema();
+    $withSound['experience']['logic'] = [
+        'rules' => [],
+        'sound' => [
+            'modules' => ['sample' => ['module' => 'sampler']],
+            'links' => [
+                ['from' => ['event' => 'targetFound'], 'to' => ['at' => 'sample', 'item' => 'trigger']],
+                ['from' => ['at' => 'sample', 'item' => 'out'], 'to' => ['at' => 'master', 'item' => 'in']],
+            ],
+        ],
+    ];
+    [$status] = call($api, 'POST', '/editor/import/preview', ['configuration' => $withSound], $editor);
+    check($status === 200, 'an import can carry a sound network');
+    $withSound['experience']['logic']['sound']['links'][0]['depth'] = 2;
+    [$status, $data] = call($api, 'POST', '/editor/import/preview', ['configuration' => $withSound], $editor);
+    check($status === 400 && $data['error']['code'] === 'invalid-configuration', 'an out-of-range sound link depth is refused');
     foreach ([['author', 'Someone'], ['publisher', 'Building Fictions'], ['sourceOfTruth', 'digital']] as [$key, $value]) {
         $badConfig = $configuration;
         $badConfig['experience'][$key] = $value;
@@ -2498,12 +3264,20 @@ try {
             'positions' => ['rule:0' => ['x' => 16, 'y' => -32]], 'groups' => [['id' => 'group-1', 'label' => 'group 1', 'members' => ['rule:0'], 'colour' => '#5fb3ff', 'folded' => true]]]];
     [$status, $data] = call($api, 'PUT', "/editor/experiences/osct/scenes/$logicScene", ['logic' => $sceneLogic], $editor);
     check($status === 200 && ($data['scene']['logic'] ?? null) === $sceneLogic, 'PUT …/scenes/{sid} { logic }: the scene\'s rules stored with their canvas');
+    // Schema 7.0 (#438): a rule plays and stops a sound by address
+    $soundRules = ['rules' => [['on' => 'ping', 'do' => [['sound' => ['play' => 'scene:posterA/0.2']], ['sound' => ['stop' => 'experience:bed']]]]]];
+    [$status, $data] = call($api, 'PUT', "/editor/experiences/osct/scenes/$logicScene", ['logic' => $soundRules], $editor);
+    check($status === 200 && ($data['scene']['logic'] ?? null) === $soundRules, 'PUT …/scenes/{sid} { logic }: a rule plays and stops a sound by address (#438)');
+    call($api, 'PUT', "/editor/experiences/osct/scenes/$logicScene", ['logic' => $sceneLogic], $editor);
     foreach ([
         [['rules' => [['on' => 'tap', 'do' => ['show' => 'target:racoon']]]], "node's own event", 'a node event in a scene\'s rule'],
         [['rules' => [['on' => 'ping', 'do' => 'hide']]], 'acts on the rule\'s own node', 'a shorthand (no own node)'],
         [['rules' => [['on' => 'ping', 'do' => ['hide' => 'caption']]]], 'by address', 'a node named without an address'],
         [['rules' => [['on' => 'ping', 'when' => ['hasKey' => true], 'do' => ['goto' => 'scene:s1']]]], 'expression', 'the object form of a condition'],
         [['rules' => [['on' => 'ping', 'do' => ['goto' => 'cover']]]], 'scene:<id>', 'a goto that is no scene address'],
+        [['rules' => [['on' => 'ping', 'do' => ['sound' => ['play' => 'bed']]]]], '{ play: scene:<key> }', 'a sound action without its scope (schema 7.0, #438)'],
+        [['rules' => [['on' => 'ping', 'do' => ['sound' => ['pause' => 'scene:bed']]]]], '{ play: scene:<key> }', 'a sound action with no play or stop (#438)'],
+        [['rules' => [['on' => 'ping', 'do' => ['sound' => ['play' => 'scene:bed', 'stop' => 'scene:bed']]]]], '{ play: scene:<key> }', 'a sound action with two operations (#438)'],
         [['rules' => [], 'canvas' => ['notes' => [['id' => 'n']]]], '{ id, text, x, y, author?, box?, view? }', 'a note without its text and place'],
         [['rules' => [], 'canvas' => ['notes' => [['id' => 'n', 'text' => '', 'x' => 0, 'y' => 0, 'box' => '']]]], 'author?, box?, view?', 'a note beside no box (schema 5.3)'],
         [['rules' => [], 'canvas' => ['notes' => [['id' => 'n', 'text' => '', 'x' => 0, 'y' => 0, 'colour' => '#fff']]]], 'author?, box?, view?', 'a note with an unknown field (schema 5.3)'],
@@ -2555,6 +3329,46 @@ try {
     [$status2, $data] = call($api, 'PUT', '/editor/experiences/osct/entities/castle', $entity, $editor);
     check($status === 200 && $status2 === 400 && str_contains($data['error']['message'], 'expression'), 'a set value is an expression, a number or true / false – an object is refused');
     call($api, 'PUT', '/editor/experiences/osct/variables', ['variables' => null], $editor);
+    // Unwrap through the editor's existing Undo: the member and its mapped wire return together.
+    $wire = ['from' => ['at' => 'dial', 'item' => 'out'], 'to' => ['at' => 'amp', 'item' => 'gain'],
+        'depth' => -0.4, 'range' => [0.1, 0.9], 'curve' => 'ease-out'];
+    $unwrapped = ['rules' => [], 'sound' => ['modules' => ['dial' => ['module' => 'macro'], 'amp' => ['module' => 'vca']], 'links' => [$wire]]];
+    $wrapped = $unwrapped;
+    $wrapped['sound']['compounds'] = ['module' => ['members' => ['amp'], 'interface' => ['gain' => $wire['to']]]];
+    $wrapped['sound']['links'][0]['to']['at'] = 'module';
+    [$before] = call($api, 'PUT', '/editor/experiences/osct/logic', ['logic' => $unwrapped], $editor);
+    [$after] = call($api, 'PUT', '/editor/experiences/osct/logic', ['logic' => $wrapped], $editor);
+    [, $log] = call($api, 'GET', '/editor/experiences/osct/changes?limit=1', null, $editor);
+    [$undo] = call($api, 'POST', '/editor/experiences/osct/changes/revert', ['ids' => [$log['changes'][0]['id']], 'apply' => true], $editor);
+    [, $manifest] = call($api, 'GET', '/editor/experiences/osct/draft/latest.json', null, $editor);
+    [, $draft] = call($api, 'GET', "/editor/experiences/osct/draft/{$manifest['build']}/game.config.json", null, $editor);
+    check($before === 200 && $after === 200 && $undo === 200 && $draft['experience']['logic'] == $unwrapped,
+        'Undo unwraps a sound compound and restores its original mapped wire');
+    // An Assign route (#444/#445, schema 7.0): its route ID, signed depth, phase and offset are stored and read back; the
+    // API refuses the values shared/types/sound.ts soundProblems refuses
+    $route = static fn(array $extra = []): array => $extra + ['from' => ['at' => 'wob', 'item' => 'out'], 'to' => ['at' => 'amp', 'item' => 'gain'], 'assign' => 'r1'];
+    $assignLogic = static fn(array ...$links): array => ['rules' => [], 'sound' => ['modules' => ['wob' => ['module' => 'lfo'], 'rnd' => ['module' => 'lfo', 'values' => ['wave' => 'random']],
+        'amp' => ['module' => 'vca'], 'clip' => ['module' => 'vca']], 'links' => $links]];
+    $good = $assignLogic($route(['depth' => -0.25, 'phase' => 0.25, 'offset' => 0.1]), ['from' => ['at' => 'wob', 'item' => 'out'], 'to' => ['at' => 'amp', 'item' => 'gain'], 'depth' => 0.5, 'curve' => 'linear']);
+    [$status] = call($api, 'PUT', '/editor/experiences/osct/logic', ['logic' => $good], $editor);
+    [, $draftNow] = $draftOf();
+    check($status === 200 && ($draftNow['experience']['logic']['sound']['links'][0] ?? null) == $good['sound']['links'][0], 'an Assign route keeps its ID, depth, phase and offset in the draft');
+    foreach ([
+        [[$route(['assign' => 'a b'])], 'route ID'],
+        [[$route(), $route(['to' => ['at' => 'clip', 'item' => 'gain']])], 'has the ID'],
+        [[$route(), $route(['assign' => 'r2'])], 'same outlet and inlet'],
+        [[$route(['curve' => 'linear'])], 'no range or curve'],
+        [[$route(['range' => [0, 1]])], 'no range or curve'],
+        [[$route(['phase' => 1.5])], 'phase from 0 to 1'],
+        [[$route(['offset' => -2])], 'offset from -1 to 1'],
+        [[['from' => ['at' => 'wob', 'item' => 'out'], 'to' => ['at' => 'amp', 'item' => 'gain'], 'phase' => 0.2]], 'phase from 0 to 1'],
+        [[['from' => ['at' => 'wob', 'item' => 'out'], 'to' => ['at' => 'amp', 'item' => 'gain'], 'offset' => 0.2]], 'offset from -1 to 1'],
+        [[$route(['from' => ['at' => 'rnd', 'item' => 'out'], 'phase' => 0.25])], 'phase to shift'],
+        [[$route(['from' => ['event' => 'tap']])], 'control outlet'],
+    ] as [$links, $words]) {
+        [$status, $data] = call($api, 'PUT', '/editor/experiences/osct/logic', ['logic' => $assignLogic(...$links)], $editor);
+        check($status === 400 && str_contains($data['error']['message'] ?? '', $words), "an Assign route: $words → 400");
+    }
     call($api, 'PUT', '/editor/experiences/osct/logic', ['logic' => null], $editor);
     call($api, 'PUT', "/editor/experiences/osct/scenes/$logicScene", ['logic' => null], $editor);
     [, $draftNow] = $draftOf();
@@ -3411,7 +4225,11 @@ try {
         $tables = array_map('strval', $db->query($mysql ? 'SHOW TABLES' : "SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")->fetchAll(PDO::FETCH_COLUMN));
         sort($tables);
         $rows = [];
-        foreach ($tables as $table) $rows[$table] = $db->query("SELECT * FROM $table ORDER BY 1, 2")->fetchAll(PDO::FETCH_ASSOC);
+        foreach ($tables as $table) {
+            // A one-column table (published_sample_paths, #437) orders by its column
+            $order = $db->query("SELECT * FROM $table LIMIT 0")->columnCount() > 1 ? '1, 2' : '1';
+            $rows[$table] = $db->query("SELECT * FROM $table ORDER BY $order")->fetchAll(PDO::FETCH_ASSOC);
+        }
         return $rows;
     };
     $first = $snapshot($v3Db);
@@ -3513,6 +4331,9 @@ try {
     $v5Db->exec("INSERT INTO experiences (id, title, experience_json, initial_scene, files_json, content_schema, plugins_json, created_at, updated_at)
         VALUES ('five', 'Five', " . $j(['id' => 'five', 'title' => 'Five']) . ", 's1', '{}', '5.2', " . $j([['id' => 'audio', 'src' => '/a.js', 'api' => '3.1', 'registered' => ['components' => ['hum' => $hum]]]]) . ", '2026-01-01 00:00:00', '2026-01-01 00:00:00')");
     $v5Db->exec("INSERT INTO plugins (experience_id, id, source, created_at, updated_at) VALUES ('five', 'audio', " . $v5Db->quote('export const register = api => api.registerComponent("hum", { uses: { hears: ["doorOpened"] } }, () => {});') . ", 1, 1)");
+    // Content schema 7.0 (#435): a 6.x experience is marked 7.0, nothing rewritten
+    $v5Db->exec("INSERT INTO experiences (id, title, experience_json, initial_scene, files_json, content_schema, created_at, updated_at)
+        VALUES ('six', 'Six', " . $j(['id' => 'six', 'title' => 'Six']) . ", 's1', '{}', '6.18', '2026-01-01 00:00:00', '2026-01-01 00:00:00')");
     $v5Db = null;
     $snapshot5 = static function () use ($mysql): array {
         $db = connect('v5');
@@ -3552,6 +4373,10 @@ try {
     $five = $byId5['five'];
     check($five['content_schema'] === current_schema() && json_decode((string) $five['plugins_json'], true)[0]['registered']['components']['hum']['uses'] === ['listens' => ['doorOpened'], 'sets' => ['hummed']],
         'a 5.x experience is of the current schema, the recorded uses.hears of its declared plugin is uses.listens (#341)');
+    $six = $byId5['six'];
+    $sixBefore = array_column($before5['experiences'], null, 'id')['six'];
+    check($six['content_schema'] === current_schema() && $six['experience_json'] === $sixBefore['experience_json'] && $six['updated_at'] === $sixBefore['updated_at'],
+        'a 6.x experience is of the current schema, nothing else of it changed (Migration7, #435)');
     check(json_decode((string) $byId5['four']['experience_json'], true)['variables'] === ['mood' => ['type' => 'string', 'scope' => 'stage'], 'tries' => ['type' => 'number']],
         'its variables declared from their sets: a type, the scope when every set names the same one; a conflict not declared');
     $changes5 = array_column($first5['changes'], null, 'id');

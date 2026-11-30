@@ -198,6 +198,11 @@ export class PostChain {
     this.budget = budget;
   }
 
+  drive(data: PassData, values: Record<string, number>): void {
+    const instance = this.instances.find(entry => entry.data === data);
+    if (instance?.pass.update) this.tune(instance, { ...instance.applied, ...values });
+  }
+
   /** New values into a pass in place; false (logged) when its `update` throws – it is built anew then */
   private tune(instance: Instance, params: Record<string, unknown>): boolean {
     try {

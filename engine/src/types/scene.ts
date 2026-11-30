@@ -1,3 +1,4 @@
+import type { PeakMeter } from "../audio/peak-meter";
 import type { Camera, Object3D, Scene } from "three";
 import type { EntityData, PassData } from "./content";
 import type { ArError } from "./errors";
@@ -61,6 +62,8 @@ export interface NodeTimeline {
   play(clip?: string): void;
   pause(): void;
   seek(time: number): void;
+  drive?(name: string, fraction: number): void;
+  triggerDrive?(name: string): void;
 }
 
 /** The running scene opened for editor tools: three.js objects, the canvas, a frame hook, a hit test */
@@ -76,6 +79,30 @@ export interface SceneInspection {
   hitTest(clientX: number, clientY: number): string | null;
   /** Tap a found target's entity without aiming at it – the same path as the reader's tap (`onTap`, `targetTapped`); false when nothing was tapped (not found, no entity, the scene not running) */
   tap(targetId: string): boolean;
+  unlockSound?(): Promise<void>;
+  fireSound?(at: string, item: string, experience?: boolean): Promise<void>;
+  soundValue?(at: string, item: string, experience?: boolean, samples?: Float32Array<ArrayBuffer>): number | undefined;
+  /**
+   * A peak meter (#435, the Mix): on the bus at `at` of the scene's (or the experience's) graph, after its fader, or with
+   * `at` null on the output after the limiter. Undefined while that graph is not built (sound locked, no such bus); a graph
+   * rebuilt closes it (its `read` then gives undefined).
+   */
+  soundMeter?(at: string | null, experience: boolean, windowFrames: number): Promise<PeakMeter | undefined>;
+  /**
+   * Whether the bus at `at` of the scene's (or the experience's) graph is heard now (#435, the Mix's dimming): the engine's
+   * solo and mute rule (`busEligible`). Undefined while that graph is not built or has no such bus.
+   */
+  soundBusHeard?(at: string, experience: boolean): boolean | undefined;
+  /** The placed sources of the open scene the host renders spatially */
+  soundSpatialSources?(): string[];
+  /** The output setting the preview renders with: the experience's one mode (#458 reconcile) */
+  soundOutputMode?(): "speakers" | "headphones";
+  /** Set the experience's one output mode on the open stage (#446's Output face writes it) */
+  setSoundOutputMode?(mode: "speakers" | "headphones"): void;
+  /** Each spatial source's pose relative to the listener, read on demand (#474) */
+  soundSpatialPoses?(): import("../scene/scene-sound").SpatialSourcePose[];
+  /** The spatial renderer's distance model (#474) */
+  soundSpatialDistanceModel?(): typeof import("../audio/claw-spatial-audio").CLAW_DISTANCE_MODEL;
   /** The timeline of a model node (its clips), null for other nodes or before it is built */
   nodeTimeline(targetId: string, path: number[]): NodeTimeline | null;
 }
@@ -84,7 +111,7 @@ export interface IArScene {
   readonly status: ArStatus;
   readonly sceneId: string | null;
   /** Build the scene for a scene (camera stays as wanted by `setState`) */
-  load(sceneId: string): Promise<void>;
+  load(sceneId: string, visitGeneration?: number): Promise<void>;
   /** RUNNING = camera + tracking, PAUSED = frozen frame, stream kept, STOPPED = camera released */
   setState(state: ArState): Promise<void>;
   /** Play the discovery animation on a found target's entity (first find = unlock) */

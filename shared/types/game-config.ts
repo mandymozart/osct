@@ -154,8 +154,31 @@ export type AssetType = (typeof ASSET_TYPES)[number];
  * Every change in shared/ needs a bump: shared/content-schema.json locks the checksum of shared/ to this
  * version (scripts: `npm run schema:lock`, checked by a test).
  */
-export const CONTENT_SCHEMA_VERSION = "6.6";
-/** The oldest content schema MAJOR this contract reads – 6: no 5.x content is read (6.0 renamed a spec's `uses.hears` to `uses.listens`) */
+/**
+ * **7.0** (#435 – Tilman, 2026-11-29: "major bump please. of course."): a `bus` module's `mute` and `solo` values
+ * (toggles), the Mix's M and S buttons; and its `pan` (a control inlet, −1 … 1, default 0 – the Mix's balance bar), folded
+ * into 7.0 before it was released (slice 3; slice 3's `strip` colour was dropped again in slice 4 – a strip takes its card's
+ * colour). Planned as 6.19, but a 6.18 reader's guard refuses them as unknown settings (it has no
+ * skip for a sound module's values), so a MAJOR (RULES #10): a 6.x app refuses 7.0 at startup. Nothing was renamed or
+ * removed – the change only adds optional values; #458's Spatial Source (a group's `spatialAudio`, reserved as 6.11) was
+ * folded in and then replaced before release by #478's Spatial insert – a sound module spec's optional `spatial` (the
+ * factory bundle's Spatial, placed on a scene node; drafts are rewritten by `Migration7.php`) – and so was #446's Output: the `master` module's `ceiling`
+ * control inlet (−24 … 0 dB, default −1 – the shared output limiter's ceiling) – #442's follower binding: a sound module may carry `videoPlacement` (`{ scene, target, nodeId }`, the video node a follower follows); and #441's effect providers: a sound module spec's field may be a `number` (`min`, `max`, `default` – an IR length, a room size) and a version's `files.json` entry may carry its `sha256` (a published impulse response); and #437's sample levels: a sound module with an audio source may carry `levels` (MP3 quality levels, `./media-levels.ts`, beside its fallback `src`); and #444/#445's Assign routes: a sound link may carry `assign` (its immutable route ID), `phase` (turns) and `offset` beside its signed `depth` (`./sound.ts` SoundLink); and #440's sources and controls: the built-in `osc` and `env` modules, a `vca`'s `cv` audio inlet and `amount`, an `lfo`'s `fade` and `retrigger` – so a 7.0 app reads 6.x content as it is (`OLDEST_READABLE_SCHEMA_MAJOR`
+ * stays 6) and no content needs rewriting: the server's `Migration7.php` only marks its 6.x experiences 7.0, an import
+ * of a 6.x configuration is stored as 7.0, and a published 6.x version stays readable by a 7.0 app.
+ *
+ * History of 7.0: the sound work behind it was developed as 6.5 … 6.18 (6.5 #379 optional `logic.sound` and node sound
+ * components; 6.6 #386 compound interfaces, control mappings, body gestures and editable faces; 6.7–6.10 #402/#404/#405/#410
+ * sound plugins, audio sources, knob defaults, waveform displays; 6.12–6.17 #430/#431/#459/#472 Library instruments,
+ * presets, provider refs, trigger targets, octave modulation; 6.18 #435 a bus's stable `id`) while develop released its own
+ * 6.5 and 6.6 (plugin API 4.2 / 4.3, above). Those sound labels were never released; all of it ships as 7.0
+ * (docs/content.md "History of 7.0"). */
+export const CONTENT_SCHEMA_VERSION = "7.0";
+/**
+ * The oldest content schema MAJOR this contract reads – 6: no 5.x content is read (6.0 renamed a spec's `uses.hears` to
+ * `uses.listens`). 7.0 only added a bus's optional `mute`, `solo` and `pan`, a module spec's optional `spatial` and Master's `ceiling`,
+ * so 6.x content is read unchanged.
+ */
 export const OLDEST_READABLE_SCHEMA_MAJOR = 6;
 
 export interface ContentSchema {

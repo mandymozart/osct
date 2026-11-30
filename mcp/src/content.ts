@@ -5,6 +5,7 @@
 // editor's link, where the person checks the draft on the stage. Production stays with the person – the tool refuses it.
 // Re-importing an experience and removing a scene or an entry take the API's two steps: the comparison or the impact, which the
 // person sees, then the import or the removal with its confirmation; plans (a move, a group, the migration) the same way.
+import { registerSoundTools } from "./sound.ts";
 import { readFile } from "node:fs/promises";
 import { basename } from "node:path";
 import type { McpServer } from "@modelcontextprotocol/server";
@@ -222,6 +223,7 @@ async function checkWrite(entity: unknown, path: string, experience: () => Promi
 }
 
 export function registerContentTools(server: McpServer, api: OsctApi, links: AppLinks): void {
+  registerSoundTools(server, api);
   const tree = (experience: string) => api.call<ExperienceTree>("GET", `/editor/experiences/${encodeURIComponent(experience)}`);
   const entities = (experience: string) => api.call<SharedEntities>("GET", `/editor/experiences/${encodeURIComponent(experience)}/entities`);
   const draft = async (experience: string) => {
@@ -1145,7 +1147,9 @@ export function registerContentTools(server: McpServer, api: OsctApi, links: App
           open: editorHref(links, experience),
         });
       }
-      const started = await api.call<PublishStarted>("POST", `/editor/experiences/${encodeURIComponent(experience)}/publish`, { env: target, ...(note ? { note } : {}) });
+      // #432: every publish names the receipt of one locked read of the saved draft and its Library closure
+      const { receipt } = await api.call<{ receipt: string }>("GET", `/editor/experiences/${encodeURIComponent(experience)}/publish/prepare`);
+      const started = await api.call<PublishStarted>("POST", `/editor/experiences/${encodeURIComponent(experience)}/publish`, { env: target, receipt, ...(note ? { note } : {}) });
       const warning = environments.find(e => e.env === target)?.warning;
       if ("build" in started) return text({ ...started, ...(warning ? { warning } : {}), open: editorHref(links, experience) });
       // Still running (202): follow the job for a while – each poll may write its next part on the server

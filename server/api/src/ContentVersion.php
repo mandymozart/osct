@@ -114,6 +114,20 @@ final class ContentVersion
         $credits = self::credits(Assets::creditsOf($experienceId), $configuration);
         if ($credits) $configuration->credits = (object) $credits;
 
+        // Only published sample renditions belong to the reader inventory. Unused Library revisions stay out.
+        $renditions = Db::run('SELECT r.url,r.size,r.sha256 FROM sample_renditions r JOIN asset_versions v ON v.id=r.revision_id
+            JOIN assets a ON a.id=v.asset_id WHERE a.experience_id=?', [$experienceId])->fetchAll(PDO::FETCH_UNIQUE);
+        if ($renditions) {
+            $walk = static function (mixed $value) use (&$walk, $files, $renditions): void {
+                if (is_string($value) && isset($renditions[$value])) {
+                    $row = $renditions[$value];
+                    $files->{$value} = (object)['size' => (int)$row['size'], 'v' => substr($row['sha256'], 0, 12)];
+                } elseif ($value instanceof stdClass || is_array($value)) {
+                    foreach ($value as $child) $walk($child);
+                }
+            };
+            $walk($configuration);
+        }
         $hash = hash('sha256', Editor::encode($configuration));
         $configuration->version = (object) ['version' => Version::APP, 'timestamp' => Editor::iso(), 'hash' => $hash, 'schema' => $schema];
         return ['configuration' => $configuration, 'files' => $files, 'hash' => $hash, 'build' => substr($hash, 0, 12), 'schema' => $schema];
@@ -185,10 +199,57 @@ final class ContentVersion
             }
         }
         $configuration->plugins = [...$declared, ...array_values($byId)];
+        return self::rehash($version);
+    }
+
+    /** Update the edition identity once after assembling its frozen reader data. */
+    public static function rehash(array $version): array
+    {
+        $configuration = $version['configuration'];
         $configuration->version = (object) ['version' => Version::APP, 'schema' => $version['schema']];
         $hash = hash('sha256', Editor::encode($configuration));
         $configuration->version = (object) ['version' => Version::APP, 'timestamp' => Editor::iso(), 'hash' => $hash, 'schema' => $version['schema']];
         return [...$version, 'configuration' => $configuration, 'hash' => $hash, 'build' => substr($hash, 0, 12)];
+    }
+
+    /** Freeze Library impulse renditions into the edition before assigning the final build ID. */
+    public static function withImpulseDeliveries(string $experienceId, array $version): array
+    {
+        $folder = [];
+        $configuration = $version['configuration'];
+        $pin = static function ($module) use ($experienceId, &$folder, $version): void {
+            if (($module->module ?? null) !== 'convolver' || empty($module->src)) return;
+            $asset = Db::one("SELECT path, mime, sha256 FROM assets WHERE experience_id = :id AND url = :url AND kind = 'audio' AND status = 'active'",
+                ['id' => $experienceId, 'url' => $module->src]);
+            if (!$asset) throw new ApiError(422, 'missing-impulse', 'Select a Library audio file for the convolver.');
+            $digest = $asset['sha256'];
+            $path = '/assets/content/impulses/' . $digest . '.' . pathinfo($asset['path'], PATHINFO_EXTENSION);
+            if (!isset($folder[$path])) {
+                $bytes = ContentStore::assets()->get($asset['path']);
+                if ($bytes === null || hash('sha256', $bytes) !== $digest) {
+                    throw new ApiError(409, 'impulse-digest-mismatch', 'Library impulse bytes do not match their saved SHA-256.');
+                }
+                $version['files']->{$path} = (object) ['size' => strlen($bytes), 'v' => substr($digest, 0, 12), 'sha256' => $digest];
+                $folder[$path] = [ltrim($path, '/'), base64_encode($bytes), $asset['mime'], 'base64'];
+            }
+            $module->src = $path;
+        };
+        foreach ([$configuration->experience, ...$configuration->scenes] as $scope) {
+            foreach ($scope->logic->sound->modules ?? [] as $module) $pin($module);
+        }
+        $visit = static function ($node) use (&$visit, $pin): void {
+            foreach ($node->components ?? [] as $component) {
+                if (($component->type ?? null) === 'sound') $pin($component);
+            }
+            foreach ($node->children ?? [] as $child) $visit($child);
+        };
+        foreach ($configuration->entries as $entry) $visit($entry->target->entity ?? null);
+        foreach ($configuration->entities ?? [] as $entity) $visit($entity);
+        if (!$folder) return $version;
+        $configuration->version = (object) ['version' => Version::APP, 'schema' => $version['schema']];
+        $hash = hash('sha256', Editor::encode($configuration));
+        $configuration->version = (object) ['version' => Version::APP, 'timestamp' => Editor::iso(), 'hash' => $hash, 'schema' => $version['schema']];
+        return [...$version, 'hash' => $hash, 'build' => substr($hash, 0, 12), 'impulses' => array_values($folder)];
     }
 
     /** GET /editor/experiences/{id}/draft/latest.json → the draft's ContentManifest (no-store: it changes with every edit) */

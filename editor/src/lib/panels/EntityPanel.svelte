@@ -1,8 +1,17 @@
 <script lang="ts">
+  import { resolveSoundPort, soundModuleSpec, type SoundModuleData, type SoundComponentData, type SoundLink } from "@shared/types/sound";
+  import { findCuePlayInlet } from "@shared/types/find-cue";
+  import BodyFace from "./BodyFace.svelte";
+  import { withSoundSetting } from "#lib/logic/sound-face.js";
+  import SoundModuleFields from "./SoundModuleFields.svelte";
+  import { setInstrumentValue } from "#lib/logic/instruments.js";
+  import InstrumentPresets from "./InstrumentPresets.svelte";
+  import { soundNodes } from "@engine/scene/sound-nodes";
   import { untrack } from "svelte";
   import { autosave } from "#lib/autosave.svelte.js";
   import { baselineOf, differsFromBaseline } from "#lib/baselines.js";
   import { treeContent, treeKey } from "#lib/tree-autosave.js";
+  import { videoChoices } from "#lib/logic/video-placements.js";
   import { getAssets, getEntityRef, getTargetsUsingEntity } from "@engine/content/game-config";
   import {
     BEHAVIOUR_TYPE, ENTITY_TYPES, FILTER_TYPES, isTargetEnabled, materialSpec, materialTypesFor, nodeTypeSpec, pluginNodeTypes, type AssetData, type EntityData, type FilterType,
@@ -57,7 +66,9 @@
   import SurfaceView from "./SurfaceView.svelte";
   import { experienceEvents, experienceVariables, pathOfName, rulesOf, subtreeNames, treeBehaviourIssues, withRules } from "#lib/behaviour-edit.js";
   import { logicEdit } from "#lib/logic-edit.svelte.js";
-  import { logicTypes, typeProblemsByRule } from "#lib/logic/project.js";
+  import { logicContent } from "#lib/logic-content.svelte.js";
+  import { kindColour } from "#lib/logic/flow.js";
+  import { project, logicTypes, typeProblemsByRule } from "#lib/logic/project.js";
 
   /**
    * The selected **node** of a target's entity (the entity is a tree; the tree panel or a tap
@@ -168,10 +179,14 @@
 
   // The rows and the addable components follow the registry: a plugin's Run registers new types
   const rows = $derived.by(() => { void plugins.version; return current ? valueRows(current, uniformScale) : []; });
-  const addable = $derived.by(() => { void plugins.version; return current ? componentTypesFor(current.type) : []; });
+  const addable = $derived.by(() => { void plugins.version; return current ? componentTypesFor(current.type).filter(type => type !== "sound") : []; });
   /** The selected node's file kinds (a plugin's node type declares them – #77), undefined when it takes no file */
   const fileKinds = $derived.by(() => { void plugins.version; return current ? nodeAssetKinds(current.type) : undefined; });
   /** The selected node's plugin node type: its description heads its rows; null for a built-in type */
+  function hasSoundModule(type: string) {
+    void plugins.version;
+    return !!soundModuleSpec(type);
+  }
   const nodeSpec = $derived.by(() => { void plugins.version; return current ? nodeTypeSpec(current.type) ?? null : null; });
   /** The selected node's plugin material (#188): its spec heads its rows; the materials it may take instead */
   const materialOf = $derived.by(() => { void plugins.version; return current?.material ? materialSpec(current.material.type) ?? null : null; });
@@ -282,6 +297,80 @@
   };
   /** Replace the selected node in the tree */
   const applyNode = (next: EntityData) => entity && apply(withNode(entity, node, next));
+  const selectedSound = $derived(selection.sound);
+  const graph = $derived(selectedSound ? logicEdit.sound(selectedSound.scene) : undefined);
+  const module = $derived(selectedSound ? graph?.modules[selectedSound.at] : undefined);
+  const graphSoundHere = $derived(!!selectedSound && (selectedSound.scene === undefined || selectedSound.scene === sceneId));
+  const nodeSoundAddress = $derived(target ? (node.length ? `${target.id}/${node.join(".")}` : target.id) : "");
+  const sceneSound = $derived(logicEdit.sound(sceneId));
+  const cardContent = logicContent(() => ({ experienceId, sceneId, stage }));
+  const cardColours = $derived.by(() => {
+    void plugins.version;
+    const scene = selectedSound ? selectedSound.scene : sceneId;
+    const view = project(cardContent.logic, scene ? { level: "scene", scene } : { level: "experience" });
+    return Object.fromEntries(view.nodes.flatMap(card =>
+      card.soundAddress ? [[card.soundAddress, kindColour(card)] as const] : []));
+  });
+  const videos = $derived.by(() => content.scenes.filter(s => (selectedSound && !selectedSound.scene) || s.id === (selectedSound?.scene ?? sceneId))
+    .flatMap(s => s.targets.filter(t => t.enabled !== false).flatMap(t => videoChoices(s.id, t.id, (s.id === sceneId ? stage?.treeOf(t.id) : undefined) ?? t.entity))));
+  const nodeSources = $derived.by(() => Object.fromEntries(targets.flatMap(target => {
+    const tree = stage?.treeOf(target.id) ?? target.entity;
+    return tree ? soundNodes(target.id, tree).map(node => [node.address, { ...node.module, entityName: node.data.name }] as const) : [];
+  })));
+  const compound = $derived(selectedSound && graph?.compounds?.[selectedSound.at]);
+  const bindings = $derived.by(() => Object.entries(compound?.interface ?? {}).flatMap(([alias, port]) => {
+    const end = resolveSoundPort(port, graph?.compounds);
+    const member = end && (graph?.modules[end.at] ?? nodeSources[end.at]);
+    const spec = end && member && soundModuleSpec(member.module)?.interface[end.item];
+    return end && member && spec ? [{ alias, end, member, spec }] : [];
+  }));
+  const setCompoundValues = (values: NonNullable<SoundModuleData["values"]>) => {
+    if (!graph || !selectedSound) return;
+    if (compound?.instrument) {
+      let updated = graph;
+      for (const { alias, end, member } of bindings) {
+        const value = values[alias];
+        if (!compound.instrument.controls[alias] || value === member.values?.[end.item]) continue;
+        updated = setInstrumentValue(updated, selectedSound.at, alias, typeof value === "number" ? value : null) ?? updated;
+      }
+      if (updated !== graph) logicEdit.setSound(selectedSound.scene, updated);
+      return;
+    }
+    for (const { alias, end, member } of bindings) {
+      const value = values[alias] ?? null;
+      if (value === (member.values?.[end.item] ?? null)) continue;
+      const settings = withSoundSetting(member.values, end.item, value);
+      if (graph.modules[end.at]) {
+        logicEdit.setSound(selectedSound.scene, { ...graph, modules: { ...graph.modules, [end.at]: { ...member, values: settings } } });
+      } else {
+        const [target, path] = end.at.split("/");
+        const tree = stage?.treeOf(target);
+        const indices = path ? path.split(".").map(Number) : [];
+        const node = tree && nodeAt(tree, indices);
+        if (tree && node) void stage?.override(target, withNode(tree, indices, { ...node,
+          components: node.components?.map(part => part.type === "sound" ? { ...part, values: settings } : part)
+        }));
+      }
+    }
+  };
+  const setLinks = (links: SoundLink[], doc?: string) => {
+    const sound = logicEdit.sound(doc);
+    if (sound) logicEdit.setSound(doc, { ...sound, links });
+  };
+  const changedSampleLevels = (prior: SoundComponentData["values"], next: SoundComponentData["values"]) =>
+    prior?.sample !== next?.sample ? { levels: typeof next?.sample === "string" ? library.byUrl(next.sample)?.levels : undefined } : {};
+
+  const setGraphValues = (values: SoundComponentData["values"]) => {
+    if (!selectedSound || !graph || !module) return;
+    logicEdit.setSound(selectedSound.scene, { ...graph, modules: { ...graph.modules, [selectedSound.at]: { ...module, values, ...changedSampleLevels(module.values, values) } } });
+  };
+
+  const patchSound = (index: number, patch: Partial<SoundComponentData>) => {
+    if (!current) return;
+    const components = (current.components ?? []).map((component, i) => i === index ? { ...component, ...patch } : component);
+    applyNode({ ...current, components });
+  };
+
   const set = (row: ValueRow, value: number | string) => current && applyNode(setValue(current, row, value));
 
   /** Undo edits: the tree as the draft had it before its first edit in this page – live at once, saved like any edit */
@@ -301,7 +390,7 @@
     picking = { ...pick, onpick: asset => { picking = null; return pick.onpick(asset); }, oncancel: () => (picking = null) };
   };
   // Another target or node selected (the tree, the stage) while picking: the field it was opened for is gone
-  const pickContext = $derived(`${target?.id}|${node.join(".")}|${selection.entry}`);
+  const pickContext = $derived(`${target?.id}|${node.join(".")}|${selection.entry}|${selection.sound?.scene}|${selection.sound?.at}`);
   $effect(() => {
     void pickContext;
     untrack(() => { picking = null; textureError = null; levelError = null; });
@@ -775,14 +864,43 @@
       {:else if row.kind === "color"}
         <ColourField value={String(getValue(current, row))} label={row.label} onchange={hex => set(row, hex)} onpick={pickColour} />
       {:else}
-        <span class="w"><ScrubNumber value={Number(getValue(current, row))} min={row.min} max={row.max} step={row.step} fallback={Number(row.default)}
+        <span class="w"><ScrubNumber ui={row.ui} value={Number(getValue(current, row))} min={row.min} max={row.max} step={row.step} fallback={Number(row.default)}
           unit={row.unit ?? ""} label={row.label} strict={row.strict} integer={row.integer} oninput={v => set(row, v)} /></span>
       {/if}
     </div>
   {/if}
 {/snippet}
 
-{#if selection.experience}
+{#if selectedSound && picking}
+  <LibraryPanel {experienceId} pick={picking} />
+{:else if selectedSound && module}
+  <div class="section"><span class="section-label">{selectedSound.at} · {module.module}</span></div>
+  {#key JSON.stringify([selectedSound.scene, selectedSound.at])}
+    <SoundModuleFields {videos} onvideo={videoPlacement => {
+      if (selectedSound && graph && module) logicEdit.setSound(selectedSound.scene, { ...graph, modules: { ...graph.modules, [selectedSound.at]: { ...module, videoPlacement } } });
+    }} onpickfile={pickFor} onsrc={src => {
+      if (selectedSound && graph && module) logicEdit.setSound(selectedSound.scene, { ...graph, modules: { ...graph.modules, [selectedSound.at]: { ...module, src, levels: library.byUrl(src)?.levels } } });
+    }} {module} read={(item,samples)=>graphSoundHere ? stage?.soundValue(selectedSound!.at,item,!selectedSound!.scene,samples) : undefined}
+      stickDisabled={!stage || !graphSoundHere}
+      face={(selectedSound.scene ? logicEdit.sceneCanvas(selectedSound.scene) : logicEdit.experienceCanvasNow())?.faces?.["sound:"+selectedSound.at]?.inspector} at={selectedSound.at} sound={graph} nodeSources={selectedSound.scene ? nodeSources : {}} {cardColours} onlinks={links => setLinks(links, selectedSound?.scene)} onchange={setGraphValues} ontrigger={item => void stage?.fireSound(selectedSound!.at, item, !selectedSound!.scene)} />
+  {/key}
+{:else if selectedSound && compound}
+  <div class="section"><span class="section-label">{compound.instrument ? `${compound.instrument.name} · instrument` : `${selectedSound.at} · module`}</span></div>
+  {#if compound.instrument && graph}
+    {#key JSON.stringify([experienceId, selectedSound.scene, selectedSound.at])}
+      <InstrumentPresets experience={experienceId} at={selectedSound.at} sound={graph} onchange={next => logicEdit.setSound(selectedSound!.scene, next)} />
+    {/key}
+  {/if}
+  <SoundModuleFields module={{module:"compound", values:Object.fromEntries(bindings.flatMap(({alias, member, end}) => {
+    const authored = member.values?.[end.item];
+    return authored === undefined ? [] : [[alias, authored]];
+  }))}}
+    exposed={Object.fromEntries(bindings.map(b => [b.alias,b.spec]))} controls={compound.instrument?.controls}
+    face={(selectedSound.scene ? logicEdit.sceneCanvas(selectedSound.scene) : logicEdit.experienceCanvasNow())?.faces?.["compound:"+selectedSound.at]?.inspector}
+    at={selectedSound.at} sound={graph} {nodeSources} {cardColours} onchange={setCompoundValues} onlinks={links => setLinks(links, selectedSound?.scene)}
+    read={(alias,samples) => { const b = bindings.find(b => b.alias === alias); return b && stage?.soundValue(b.end.at,b.end.item,!selectedSound!.scene,samples); }}
+    ontrigger={alias => { if (bindings.some(b => b.alias === alias)) void stage?.fireSound(selectedSound!.at,alias,!selectedSound!.scene); }}/>
+{:else if selection.experience}
   <ExperiencePanel {experienceId} {stage} {sceneId} />
 {:else if selection.group}
   <!-- A band of the Scenes panel (#307): the group -->
@@ -928,7 +1046,7 @@
             <span class="fields">
               {#each axes as row (row.id)}
                 {@const axis = row.id.split(".")[1]}
-                <ScrubNumber value={Number(getValue(current, row))} min={row.min} max={row.max} step={row.step} fallback={Number(row.default)}
+                <ScrubNumber ui={row.ui} value={Number(getValue(current, row))} min={row.min} max={row.max} step={row.step} fallback={Number(row.default)}
                   prefix={axis ? axis.toUpperCase() : ""} unit={row.unit === "°" ? "°" : ""} label={row.id} positive={row.id.startsWith("scale")}
                   oninput={v => set(row, v)} />
               {/each}
@@ -1027,15 +1145,34 @@
           {:else if row.kind === "choice"}
             <span class="controls"><Segmented options={row.options ?? []} value={String(getValue(current, row))} onchange={v => set(row, v)} /></span>
           {:else}
-            <span class="w"><ScrubNumber value={Number(getValue(current, row))} min={row.min} max={row.max} step={row.step} fallback={Number(row.default)}
+            <span class="w"><ScrubNumber ui={row.ui} value={Number(getValue(current, row))} min={row.min} max={row.max} step={row.step} fallback={Number(row.default)}
               unit={row.unit ?? ""} label={row.label} strict={row.strict} integer={row.integer} oninput={v => set(row, v)} /></span>
           {/if}
         </div>
       {/each}
     {/each}
     {#each current.components ?? [] as component, i (i)}
-      <div class="section"><span class="section-label">component · {component.type}</span>
+      <div class="section"><span class="section-label">component · {component.type}{component.type === "sound" ? ` · ${component.module}` : ""}</span>
         <button type="button" class="text-link" onclick={() => current && applyNode(removeComponent(current, i))}>remove</button></div>
+      {#if component.type === "sound" && typeof component.module === "string" && hasSoundModule(component.module)}
+        {#key JSON.stringify([sceneId, nodeSoundAddress])}
+          <SoundModuleFields {videos} onvideo={videoPlacement => patchSound(i, {videoPlacement})} onpickfile={pickFor} read={(item,samples)=>stage?.soundValue(nodeSoundAddress,item,false,samples)} face={logicEdit.sceneCanvas(sceneId)?.faces?.["node:"+target?.id+"/"+node.join(".")]?.inspector} module={component as unknown as SoundComponentData} onchange={values => patchSound(i, { values, ...changedSampleLevels((component as unknown as SoundComponentData).values, values) })} onsrc={src => patchSound(i, { src, levels: library.byUrl(src)?.levels })}
+            stickDisabled={!stage} at={nodeSoundAddress} sound={sceneSound} {nodeSources} {cardColours} onlinks={links => setLinks(links, sceneId)}
+            ontrigger={item => void stage?.fireSound(nodeSoundAddress, item)} />
+        {/key}
+        {#if findCuePlayInlet(component.module)}
+          <!-- #439: this placement's play inlet replaces the experience's find cue for its target (one per target; publish checks) -->
+          <label class="row" title="When the reader finds this target again, this sound plays instead of the experience's find cue">
+            <span class="label">find cue</span>
+            <span class="controls"><input type="checkbox" checked={(component as unknown as SoundComponentData).replaces === "found"}
+              onchange={event => patchSound(i, { replaces: event.currentTarget.checked ? "found" : undefined })} /> replaces the find cue</span>
+          </label>
+        {/if}
+        {#if stage && target && current.type === "model"}
+          <BodyFace {stage} target={target.id} path={node} module={component as unknown as SoundComponentData}
+            onchange={pores => current && applyNode({ ...current, components: current.components?.map((part, j) => j === i ? { ...part, body: { pores } } : part) })} />
+        {/if}
+      {/if}
       {#if component.type === "animation" && timeline}
         <!-- The timeline: the model's clips, play / pause, the time – it drives the same clip the component plays -->
         <div class="row" title="The model's animation clips (glTF)">

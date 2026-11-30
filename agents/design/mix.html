@@ -1,0 +1,411 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mix – design options (#435)</title>
+<style>
+  /*
+   * Design options for #435 (rethink: agents/design/mix-rethink.md). A drawing, not running code.
+   * The editor's night look from editor/src/app.css (RULES #32, #38): 12px system type, 28px controls, square corners,
+   * monochrome. The Logic cards, pins and wires follow DESIGN.md §10 (the deck's signal colours). The meters' three
+   * zones and the strip head's tint are D4 (concept 2026-11-25 §9) – ?mono shows the same picture without D4.
+   * Views: #compare #a #b #c #empty #phone. ?shot hides the draft bar.
+   */
+  :root {
+    --font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --text: #ffffff; --muted: #a3a3a3; --line: #444444; --surface: #2c2c2c; --surface-head: #1e1e1e;
+    --control-background: #383838; --pressed-background: #4f4f4f; --hover-background: #3f3f3f;
+    --selected-background: #5e5e5e; --within-background: #363636; --danger: #ff6b5b; --stage: #0c0c0c;
+    --signal-event: #f3f3f0; --signal-control: #46d36a; --signal-audio: #19b8d8; --signal-scene: #ff6b8a;
+    --signal-far: #a7af9b; --signal-accent: #00d1ff;
+    /* D4: the mixer's meter zones as SCUTOONS' (deck/core/src/meters.rs: ok below -12, hot to -3, clip above) */
+    --mix-ok: #4cc35a; --mix-hot: #f0a030; --mix-clip: #e5483b; --mix-head: var(--signal-audio); --mix-select: var(--signal-accent); --mix-live: var(--signal-control);
+    color-scheme: dark;
+  }
+  body.mono { --mix-ok: #d0d0d0; --mix-hot: #d0d0d0; --mix-clip: var(--danger); --mix-head: var(--muted); --mix-select: var(--text); --mix-live: var(--muted); }
+  * { box-sizing: border-box; }
+  html { font-size: 16px; }
+  body { margin: 0; font: .75rem/1.3 var(--font); color: var(--text); background: var(--stage); }
+  .draftbar { position: sticky; top: 0; z-index: 50; display: flex; gap: 4px; align-items: center; padding: 6px 12px; flex-wrap: wrap;
+              background: #ffe9a8; color: #1e1e1e; font-size: 11px; border-bottom: 1px solid #e6cf85; }
+  .draftbar a { color: inherit; padding: 2px 8px; text-decoration: none; }
+  .draftbar a.on { background: #1e1e1e; color: #ffe9a8; }
+  body.shot .draftbar { display: none; }
+  .page { padding: 8px; display: flex; flex-direction: column; gap: 8px; }
+  .title { display: flex; align-items: baseline; gap: 12px; padding: 4px 4px 0; }
+  .title h1 { margin: 0; font-size: 14px; font-weight: 600; }
+  .title span { color: var(--muted); }
+  .notes { background: #fff7da; color: #1e1e1e; border: 1px solid #e6cf85; padding: 8px 12px; font-size: 11px; line-height: 1.45;
+           display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px 24px; }
+  .notes p { margin: 0; }
+  .notes b { font-weight: 600; }
+  .d4 { font: 600 9px/1 var(--font); font-style: normal; background: #ffe9a8; color: #1e1e1e; padding: 2px 3px; border-radius: 2px; letter-spacing: .02em; }
+  body.mono .d4 { display: none; }
+  .notes .d4 { display: inline-block; }
+
+  /* --- the editor shell --- */
+  .editor { border: 1px solid var(--line); background: var(--surface); display: flex; flex-direction: column; }
+  .top { height: 2.5rem; display: flex; align-items: center; gap: 8px; padding: 0 12px; background: var(--surface-head); border-bottom: 1px solid var(--line); }
+  .top .crumb { color: var(--muted); } .top .crumb b { color: var(--text); font-weight: 600; }
+  .sp { flex: 1; }
+  .btn { height: 1.75rem; padding: 0 10px; display: inline-flex; align-items: center; gap: 6px; background: var(--control-background); color: var(--text); white-space: nowrap; }
+  .btn.quiet { background: transparent; color: var(--muted); }
+  .head { height: 1.75rem; display: flex; align-items: center; gap: 8px; padding: 0 8px; background: var(--surface-head); border-bottom: 1px solid var(--line); white-space: nowrap; }
+  .head .t { font-weight: 600; }
+  .head .m { color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
+  .tog { position: relative; flex: none; width: 1.875rem; height: 1.125rem; border-radius: 999px; border: 1px solid var(--line); background: var(--control-background); }
+  .tog::after { content: ""; position: absolute; top: calc(.125rem - 1px + .0625rem); left: .125rem; width: .75rem; height: .75rem; border-radius: 50%; background: var(--muted); }
+  .tog.on { background: var(--text); border-color: var(--text); } .tog.on::after { background: var(--surface); left: calc(.125rem + .75rem); }
+  .lab { display: inline-flex; align-items: center; gap: 6px; }
+
+  /* --- Logic canvas (DESIGN.md §10) --- */
+  .canvas { position: relative; overflow: hidden; background: radial-gradient(circle, rgba(255,255,255,.07) 1px, transparent 1.25px) 0 0/16px 16px, var(--surface); border-bottom: 1px solid var(--line); }
+  .inner { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+  .inner svg { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
+  .card { position: absolute; width: 14rem; border-radius: .54rem; background: var(--control-background);
+          border: 1px solid color-mix(in srgb, var(--kind) 55%, transparent); }
+  .card.far { border-color: color-mix(in srgb, var(--kind) 35%, transparent); }
+  .card.sel { outline: 2px solid var(--signal-accent); outline-offset: 1px; }
+  .card .ch { height: 2rem; display: flex; align-items: center; gap: 6px; padding: 0 .5rem; border-radius: calc(.54rem - 1px) calc(.54rem - 1px) 0 0;
+              background: color-mix(in srgb, var(--kind) 9%, var(--control-background)); border-bottom: 1px solid color-mix(in srgb, var(--kind) 22%, transparent); }
+  .card .ch i { font-style: normal; color: var(--kind); width: 12px; text-align: center; }
+  .card .ch b { font-weight: 600; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .card .ch small { font-size: .625rem; color: var(--muted); white-space: nowrap; }
+  .card .pr { position: relative; height: 1.5rem; display: flex; align-items: center; justify-content: space-between; padding: 0 .75rem;
+              font-size: .625rem; color: color-mix(in srgb, var(--text) 80%, transparent); }
+  .pin { position: absolute; top: 50%; width: 10px; height: 10px; margin-top: -5px; background: var(--c); border: 1px solid var(--control-background); }
+  .pin.pi { left: -6px; } .pin.po { right: -6px; }
+  .pin.control { border-radius: 50%; }
+  .pin.event { clip-path: polygon(0 0, 100% 50%, 0 100%); border: 0; }
+  .pin.far { border-radius: 50%; background: var(--control-background); border: 2px solid var(--c); }
+  .stub { position: absolute; height: 1.5rem; display: flex; align-items: center; padding: 0 .625rem 0 .875rem; border-radius: 999px; font-size: .625rem;
+          color: var(--signal-far); border: 1px solid color-mix(in srgb, var(--signal-far) 35%, transparent); background: var(--control-background); white-space: nowrap; }
+  .word { font: 500 .625rem/1 var(--font); paint-order: stroke; stroke: var(--surface); stroke-width: 3px; }
+
+  /* --- Mix --- */
+  .mix { display: flex; flex-direction: column; background: var(--surface); }
+  .strips { display: flex; align-items: stretch; overflow: hidden; }
+  .strip { position: relative; flex: none; width: var(--w, 5.5rem); display: flex; flex-direction: column; border-right: 1px solid var(--line); background: var(--surface); }
+  .strip.master { border-right: 0; border-left: 2px solid var(--selected-background); margin-left: auto; position: sticky; right: 0; }
+  .strip.sel { background: var(--within-background); outline: 2px solid var(--mix-select); outline-offset: -2px; z-index: 1; }
+  .strip .sh { height: 1.75rem; display: flex; align-items: center; gap: 4px; padding: 0 8px; border-bottom: 1px solid color-mix(in srgb, var(--mix-head) 22%, var(--line));
+               background: color-mix(in srgb, var(--mix-head) 9%, var(--surface-head)); }
+  .strip .sh b { font-weight: 600; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .strip .sh small { color: var(--muted); font-size: .625rem; }
+  .strip.dim .sh b, .strip.dim .sc, .strip.dim .ro { color: var(--muted); } .strip.dim .fill, .strip.dim .hold { opacity: .25; }
+  .sec { padding: 4px 8px; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; overflow: hidden; }
+  .sec > small { font-size: .625rem; color: var(--muted); height: 14px; flex: none; }
+  .sec .r { height: 16px; display: flex; align-items: center; gap: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: .6875rem; }
+  .sec .r.t { height: 24px; justify-content: space-between; }
+  .sec .r.t span { overflow: hidden; text-overflow: ellipsis; }
+  .sec .r.off span { color: var(--muted); }
+  .sec .r.add { color: var(--muted); }
+  .sec .r em { font-style: normal; color: var(--muted); margin-left: auto; }
+  .sec .num { height: 20px; display: flex; align-items: center; justify-content: space-between; padding: 0 6px; background: var(--control-background); font-size: .6875rem; }
+  .sec .num span { color: var(--muted); }
+  .knob { width: 18px; height: 18px; flex: none; } .knob circle { fill: none; stroke-width: 2.5; }
+  .knob .rail { stroke: color-mix(in srgb, var(--muted) 55%, var(--surface)); } .knob .arc { stroke: var(--text); }
+  .fm { position: relative; height: 160px; margin: 6px 8px 2px; display: flex; gap: 4px; justify-content: center; }
+  .fm::before { content: ""; position: absolute; left: -4px; right: -4px; top: var(--unity, 6px); border-top: 1px solid color-mix(in srgb, var(--text) 70%, transparent); z-index: 2; }
+  .sc { position: relative; width: 22px; font-size: .625rem; color: var(--muted); }
+  .sc span { position: absolute; right: 2px; line-height: 10px; }
+  .sc span.u { color: var(--text); font-weight: 600; }
+  .mt { position: relative; height: 160px; flex: none; }
+  .mt .lamp { position: absolute; left: 0; right: 0; top: 0; height: 4px; background: var(--within-background); }
+  .strip.sel .mt .lamp, .strip.sel .mt .bar { background: var(--control-background); }
+  .mt .lamp.on { background: var(--mix-clip); }
+  .mt .bar { position: absolute; left: 0; right: 0; top: 6px; height: 140px; background: var(--within-background); }
+  .mt .fill { position: absolute; inset: 0; background: linear-gradient(0deg, var(--mix-ok) 0 70.59%, var(--mix-hot) 70.59% 88.24%, var(--mix-clip) 88.24% 100%); }
+  .mt .hold { position: absolute; left: 0; right: 0; height: 2px; margin-top: -1px; background: var(--mix-ok); }
+  .mt .hold.hot { background: var(--mix-hot); } .mt .hold.clip { background: var(--mix-clip); }
+  .mt .ceil { position: absolute; left: -3px; right: -3px; border-top: 1px dashed var(--text); z-index: 2; }
+  .mt .lr { position: absolute; bottom: -1px; left: 0; right: 0; text-align: center; font-size: .5625rem; line-height: 10px; color: var(--muted); }
+  .duck { position: relative; width: 4px; height: 160px; }
+  .duck i { position: absolute; left: 0; right: 0; background: repeating-linear-gradient(0deg, var(--muted) 0 2px, transparent 2px 4px); }
+  .fd { position: relative; width: 24px; height: 160px; }
+  .fd .rail { position: absolute; left: 11px; width: 2px; top: 6px; bottom: 6px; background: var(--line); }
+  .fd .cap { position: absolute; left: 2px; right: 2px; height: 10px; margin-top: -5px; background: var(--text); }
+  .fd .cap::after { content: ""; position: absolute; left: 3px; right: 3px; top: 4px; height: 2px; background: var(--surface); }
+  .fd .cap.live { background: transparent; border: 2px solid var(--mix-live); } .fd .cap.live::after { display: none; }
+  .fd .range { position: absolute; left: 10px; width: 4px; background: var(--mix-live); opacity: .55; }
+  .ro.live, .ro.live span { color: var(--mix-live); }
+  .head .lv { height: 1.25rem; padding: 0 6px; display: inline-flex; align-items: center; color: var(--muted); }
+  .head .lv.on { color: var(--text); background: var(--pressed-background); }
+  .ro { height: 20px; margin: 0 8px; display: flex; align-items: center; justify-content: space-between; font-size: .6875rem; white-space: nowrap; }
+  .ro span { color: var(--muted); font-size: .625rem; }
+  .ro.gain { background: var(--control-background); padding: 0 6px; margin-top: 2px; }
+  .ro .hot { color: var(--mix-hot); } .ro .clip { color: var(--mix-clip); font-weight: 600; }
+  .tg { height: 1.75rem; margin: 0 8px; display: flex; align-items: center; justify-content: space-between; }
+  .tg.none { visibility: hidden; }
+  .out { height: 1.75rem; margin: 4px 8px 8px; padding: 0 6px; display: flex; align-items: center; gap: 4px; background: var(--control-background); white-space: nowrap; overflow: hidden; }
+  .out span { flex: 1; overflow: hidden; text-overflow: ellipsis; } .out i { font-style: normal; color: var(--muted); }
+  .out.fixed { background: transparent; color: var(--muted); padding: 0; }
+  .strip .d4 { position: absolute; z-index: 3; }
+  .s3d { flex: none; font: 600 .5625rem/1 var(--font); font-style: normal; padding: 2px 3px; border: 1px solid var(--muted); color: var(--text) !important; letter-spacing: .02em; }
+  .tip { position: absolute; z-index: 5; left: 6px; width: 9.5rem; padding: 5px 7px; background: var(--surface-head); border: 1px solid var(--muted); font-size: .6875rem; line-height: 1.3; white-space: normal; box-shadow: 0 2px 6px rgba(0,0,0,.5); }
+  .sec .num.lock { color: var(--muted); background: transparent; border: 1px dashed var(--line); }
+  .gap { flex: 1; min-width: 12px; display: flex; align-items: flex-start; padding: 8px; }
+  .empty { margin: auto; display: flex; flex-direction: column; align-items: center; gap: 10px; color: var(--muted); }
+  .empty b { color: var(--text); font-weight: 400; }
+
+  /* --- compare --- */
+  .cmp { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; align-items: start; }
+  .opt { border: 1px solid var(--line); background: var(--surface); display: flex; flex-direction: column; }
+  .opt .oh { padding: 8px 10px; background: var(--surface-head); border-bottom: 1px solid var(--line); }
+  .opt .oh b { font-size: 13px; font-weight: 600; display: block; } .opt .oh span { color: var(--muted); }
+  .opt .parts { padding: 8px 10px; display: flex; flex-wrap: wrap; gap: 4px; border-top: 1px solid var(--line); }
+  .chip { height: 20px; padding: 0 6px; display: inline-flex; align-items: center; background: var(--control-background); font-size: .6875rem; }
+  .chip.new { background: var(--text); color: var(--surface); } .chip.no { color: var(--muted); background: transparent; border: 1px dashed var(--line); }
+  .model { border: 1px solid var(--line); background: var(--surface); padding: 8px 10px; display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px 16px; }
+  .model div b { font-weight: 600; display: block; } .model div span { color: var(--muted); }
+
+  /* --- phone --- */
+  .phone { width: 360px; border: 0; }
+  .phone .top, .phone .head { height: 3rem; }
+  .phone .tabs { height: 3rem; display: flex; background: var(--surface-head); border-bottom: 1px solid var(--line); border-top: 1px solid var(--line); }
+  .phone .tabs span { flex: 1; display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: 16px; }
+  .phone .tabs span.on { color: var(--text); background: var(--surface); }
+  .phone .stagebit { height: 96px; background: linear-gradient(rgba(255,255,255,.04) 1px, transparent 1px) 0 0/40px 40px, var(--stage); display: flex; align-items: center; justify-content: center; color: var(--muted); }
+  .phone .tg, .phone .out { height: 2.75rem; }
+  .phone .btn { height: 2.75rem; }
+  @media (max-width: 420px) { .page { padding: 0; gap: 0; } .title { padding: 8px; } .notes { grid-template-columns: 1fr; border-width: 1px 0 0; } }
+</style>
+</head>
+<body>
+<div class="draftbar"><b>#435 Mix – design options</b>
+  <a href="#compare">Compare A · B · C</a><a href="#a">A · Strips</a><a href="#b">B · Strips + routing</a><a href="#c">C · Channel strips</a>
+  <a href="#inside">Inside a group</a><a href="#empty">Empty state</a><a href="#phone">Phone 360</a><span style="flex:1"></span><a id="monolink" href="?mono">without D4 colour</a></div>
+<main class="page" id="app"></main>
+<script>
+"use strict";
+const query = new URLSearchParams(location.search);
+if (query.has("shot")) document.body.classList.add("shot");
+if (query.has("mono")) { document.body.classList.add("mono"); const l = document.getElementById("monolink"); l.textContent = "with D4 colour"; l.href = location.pathname + location.hash; }
+
+/* One model for every option: buses are modules of the open level's sound graph, the rest is read from its links. */
+const SCENE = "5–6 The switch";
+const buses = [
+  { id: "sama", name: "Sama", gain: -6, driven: -12, level: -21, hold: -17, max: -9.1, ins: ["Chime", "Thud"], fx: [["Sama Filter", 1], ["Sama Drive", 0]], sends: [["Space", .2]], pan: "L 20", duck: -6, out: "Scene" },
+  { id: "claw", name: "Claw", gain: -3, level: -18, hold: -15, max: -11.4, spatial: ["claw"], ins: ["claw"], fx: [], sends: [["Space", .35]], pan: "C", out: "Scene" },
+  { id: "screen", name: "Screen", gain: 0, level: -9, hold: -5, max: .4, ins: ["screen"], fx: [["Sama Filter", 1]], sends: [], pan: "C", out: "Scene" },
+  { id: "space", name: "Space", gain: -9, level: -27, hold: -24, max: -19.5, ins: ["Sama 20 %", "Claw 35 %"], fx: [], sends: [], pan: "C", out: "Scene", group: true },
+  { id: "page", name: "Scene", word: "bus", gain: 0, level: -6, hold: -2.5, max: 1.2, ins: ["Sama", "Claw", "Screen", "Space"], fx: [], sends: [], pan: "C", out: "Master", fixed: true },
+];
+const inner = [
+  { id: "hall", name: "Hall", gain: -4, level: -24, hold: -21, max: -16.2, ins: ["Sama Reverb"], fx: [], sends: [], pan: "C", out: "Space" },
+  { id: "echo", name: "Echo", gain: -10, level: -33, hold: -29, max: -22.8, ins: ["Sama Delay"], fx: [], sends: [], pan: "C", out: "Space" },
+  { id: "spaceEnd", name: "Space", word: "bus", gain: -9, level: -27, hold: -24, max: -19.5, ins: ["Hall", "Echo"], fx: [], sends: [], pan: "C", out: "Scene", fixed: true },
+];
+const master = { id: "master", name: "Master", master: true, mode: "Headphones", gain: 0, level: [-7, -8.5], hold: [-3.5, -4.5], max: -1, ceiling: -1, reduction: -2.3, ins: [SCENE, "Sound lab"] };
+const widths = { a: ["6rem", "6.5rem"], b: ["6.5rem", "7rem"], c: ["7rem", "8rem"] };
+
+/* The deck's meter model (scutoons deck/core/src/meters.rs): -48 … +3 dB, linear in dB; ok below -12, hot to -3, clip above. */
+const FLOOR = -48, TOP = 3, SPAN = TOP - FLOOR;
+const pct = db => db == null ? 100 : (TOP - Math.min(TOP, Math.max(db, FLOOR))) / SPAN * 100;
+const yOf = db => db == null ? 156 : 6 + pct(db) * 1.4;
+const zone = db => db >= -3 ? "clip" : db >= -12 ? "hot" : "ok";
+const dB = db => db == null ? "-inf" : (db < 0 ? "−" : db > 0 ? "+" : "") + Math.abs(db).toFixed(1);
+const tog = on => `<span class="tog${on ? " on" : ""}"></span>`;
+const knob = t => `<svg class="knob" viewBox="0 0 20 20"><circle class="rail" cx="10" cy="10" r="7.5" stroke-dasharray="35.3 47.1" transform="rotate(135 10 10)"/><circle class="arc" cx="10" cy="10" r="7.5" stroke-dasharray="${(35.3 * t).toFixed(1)} 47.1" transform="rotate(135 10 10)"/></svg>`;
+const meter = (level, hold, clipped, w, extra = "") => `<div class="mt" style="width:${w}px"><i class="lamp${clipped ? " on" : ""}"></i><div class="bar"><i class="fill" style="clip-path:inset(${pct(level)}% 0 0 0)"></i>${hold == null ? "" : `<i class="hold ${zone(hold)}" style="top:${pct(hold)}%"></i>`}${extra}</div></div>`;
+const scale = () => `<div class="sc">${[0, -6, -12, -24, -36, -48].map(v => `<span class="${v ? "" : "u"}" style="top:${yOf(v) - 5}px">${v > 0 ? "+" + v : v ? "−" + -v : "0"}</span>`).join("")}</div>`;
+
+function strip(bus, opt, state = {}) {
+  const [w, wm] = widths[opt], isMaster = !!bus.master, rich = opt !== "a", full = opt === "c";
+  const muted = bus.mute || state.mute === bus.id;
+  const dim = state.solo && !state.heard.includes(bus.id), solo = state.solo === bus.id;
+  const silent = muted || dim, level = silent ? null : bus.level, hold = silent ? null : bus.hold;
+  const clipped = bus.max > 0;
+  let html = `<div class="strip${isMaster ? " master" : ""}${state.sel === bus.id ? " sel" : ""}${silent ? " dim" : ""}" style="--w:${isMaster ? wm : w}">`;
+  html += `<div class="sh"><b>${bus.name}</b>${bus.word && !isMaster ? `<small>${bus.word}</small>` : ""}${bus.spatial ? `<i class="s3d">3D</i>` : ""}${bus.group ? "<small>›</small>" : ""}</div>`;
+  if (state.tip === bus.id && !full) html += `<div class="tip" style="top:30px">Spatial sources are placed by the scene</div>`;
+  if (state.d4 === bus.id) html += `<i class="d4" style="top:7px;right:4px">D4</i>`;
+  if (rich) html += `<div class="sec" style="height:74px"><small>in</small>${bus.ins.slice(0, bus.ins.length > 3 ? 2 : 3).map(n => `<div class="r"><span style="overflow:hidden;text-overflow:ellipsis">${n}</span>${(bus.spatial || []).includes(n) ? `<i class="s3d" style="margin-left:auto">3D</i>` : ""}</div>`).join("")}${bus.ins.length > 3 ? `<div class="r add">+ ${bus.ins.length - 2}</div>` : ""}</div>`;
+  if (full) html += `<div class="sec" style="height:98px"><small>effects</small>${isMaster ? `<div class="r t"><span>Limiter</span>${tog(1)}</div>` : bus.fixed ? "" : bus.fx.map(([n, on]) => `<div class="r t${on ? "" : " off"}"><span>${n}</span>${tog(on)}</div>`).join("") + `<div class="r t add">+ effect</div>`}</div>`;
+  if (rich) html += `<div class="sec" style="height:${full ? 94 : 70}px"><small>${isMaster ? (full ? "ceiling" : "") : "sends"}</small>${
+    isMaster ? (full ? `<div class="num"><span>ceiling</span>${dB(bus.ceiling)} dB</div>` : "")
+    : bus.sends.map(([n, t]) => `<div class="r t">${knob(t)}<span style="flex:1">${n}</span><em>${Math.round(t * 100)} %</em></div>`).join("") + (bus.fixed ? "" : `<div class="r t add">+ send</div>`)}${
+    !isMaster && full ? (bus.spatial ? `<div class="num lock" style="margin-top:auto"><span>balance</span>centre</div>` : `<div class="num" style="margin-top:auto"><span>balance</span>${bus.pan}</div>`) : ""}</div>`;
+  if (state.tip === bus.id && full) html += `<div class="tip" style="top:${28 + 74 + 98 + 96}px">Spatial sources are placed by the scene</div>`;
+  html += `<div class="fm" style="--unity:${yOf(0)}px">${scale()}`;
+  if (isMaster) {
+    const ceil = `<i class="ceil" style="top:${pct(bus.ceiling)}%"></i>`;
+    html += meter(level && level[0], hold && hold[0], clipped, 8, ceil + `<i class="lr" style="bottom:-14px">L</i>`) + meter(level && level[1], hold && hold[1], clipped, 8, ceil + `<i class="lr" style="bottom:-14px">R</i>`);
+    if (full) html += `<div class="duck"><i style="top:${yOf(0)}px;height:${-bus.reduction / 12 * (154 - yOf(0))}px"></i></div>`;
+  } else html += meter(level, hold, clipped, 4) + meter(level == null ? null : level - 1.5, hold == null ? null : hold - 1, clipped, 4);
+  const driven = bus.driven != null;
+  html += `<div class="fd"><i class="rail" style="top:${yOf(0)}px"></i>${driven ? `<i class="range" style="top:${yOf(bus.gain)}px;height:${yOf(bus.driven) - yOf(bus.gain)}px"></i><i class="cap live" style="top:${yOf(bus.driven)}px"></i>` : ""}<i class="cap" style="top:${yOf(bus.gain)}px"></i></div></div>`;
+  html += `<div class="ro"><span>max</span><b class="${!silent && clipped ? "clip" : ""}" style="font-weight:400">${dB(bus.max)}</b></div>`;
+  html += `<div class="ro gain"><span>gain</span>${dB(bus.gain)} dB</div>`;
+  if (driven && !full) html += `<div class="ro live"><span>now</span>${dB(bus.driven)}</div>`; else if (!full) html += `<div class="ro"></div>`;
+  if (full) html += `<div class="ro${driven ? " live" : ""}"><span>${isMaster ? "limiter" : "duck"}</span>${isMaster ? dB(bus.reduction) : bus.duck ? dB(bus.duck) : "–"}</div>`;
+  html += `<div class="tg"><span>Mute</span>${tog(muted)}</div>${isMaster ? `<div class="tg"><span style="color:var(--muted)">${bus.mode}</span></div>` : `<div class="tg"><span>Solo</span>${tog(solo)}</div>`}`;
+  html += isMaster ? `<div class="out fixed"><span>Output ›</span></div>` : `<div class="out"><span>→ ${bus.out}</span><i>▾</i></div>`;
+  return html + `</div>`;
+}
+
+function mix(opt, list, state, levels, empty) {
+  return `<div class="mix"><div class="head"><span class="t">Mix</span>${levels.map((l, i) => `<span class="lv${i === levels.length - 1 ? " on" : ""}">${l}</span>`).join("")}<span class="sp"></span><span class="btn quiet">+ Bus</span></div>
+    <div class="strips">${list.map(b => strip(b, opt, state)).join("")}<div class="gap">${empty || ""}</div>${strip(master, opt, state)}</div></div>`;
+}
+
+/* The Logic canvas above the Mix: the same graph the strips are read from. */
+const A = "audio", C = "control", E = "event";
+const sceneCards = [
+  { id: "chime", x: 16, y: 16, icon: "♪", name: "Chime", word: "instrument · Sama", kind: A, rows: [[["play", E], ["out", A]]] },
+  { id: "thud", x: 16, y: 88, icon: "♪", name: "Thud", word: "instrument · Sama", kind: A, rows: [[["play", E], ["out", A]]] },
+  { id: "clawm", x: 16, y: 160, icon: "◧", name: "claw", word: "model · sampler", spatial: true, kind: A, rows: [[["trigger", E], ["out", A]]] },
+  { id: "video", x: 16, y: 232, icon: "▶", name: "screen", word: "video", kind: A, rows: [[["play", E], ["sound", A]]] },
+  { id: "side", x: 272, y: 232, icon: "⌇", name: "Voice Sidechain", word: "sound · voiceSidechain", kind: C, rows: [[["in", A], ["out", C]]] },
+  { id: "sama", x: 568, y: 16, icon: "◭", name: "Sama", word: "sound · bus", kind: A, rows: [[["in", A], ["out", A]], [["gain", C], null]] },
+  { id: "claw", x: 568, y: 112, icon: "◭", name: "Claw", word: "sound · bus", kind: A, rows: [[["in", A], ["out", A]]] },
+  { id: "screen", x: 568, y: 184, icon: "◭", name: "Screen", word: "sound · bus", kind: A, rows: [[["in", A], ["out", A]]] },
+  { id: "space", x: 888, y: 16, icon: "◭", name: "Space", word: "group · bus ›", kind: A, rows: [[["in", A], ["out", A]]] },
+  { id: "page", x: 1152, y: 112, icon: "◭", name: SCENE, word: "scene · bus", kind: A, far: true, rows: [[["in", A], ["out", A]], [["hold", E], null], [["resume", E], null]] },
+];
+const sceneLinks = [["chime.out", "sama.in"], ["thud.out", "sama.in"], ["clawm.out", "claw.in"], ["video.sound", "screen.in"], ["video.sound", "side.in"], ["side.out", "sama.gain", "−6 dB"],
+  ["sama.out", "space.in", "20 %"], ["claw.out", "space.in", "35 %"], ["sama.out", "page.in"], ["claw.out", "page.in"], ["screen.out", "page.in"], ["space.out", "page.in"], ["page.out", "stub.in"]];
+const experienceCards = [
+  { id: "found", x: 16, y: 16, icon: "▶", name: "targetFound", word: "core event", kind: E, rows: [[null, ["fires", E]]] },
+  { id: "unlocked", x: 16, y: 88, icon: "▶", name: "targetUnlocked", word: "core event", kind: E, rows: [[null, ["fires", E]]] },
+  { id: "tick", x: 304, y: 16, icon: "♪", name: "Tick", word: "instrument · Sama", kind: A, rows: [[["play", E], ["out", A]]] },
+  { id: "rise", x: 304, y: 88, icon: "♪", name: "Rise", word: "instrument · Sama", kind: A, rows: [[["play", E], ["out", A]]] },
+  { id: "scene", x: 304, y: 176, icon: "▦", name: SCENE, word: "scene ›", kind: "scene", rows: [[null, ["sound", A]]] },
+  { id: "master", x: 720, y: 72, icon: "⏏", name: "Master", word: "sound · output", kind: A, sel: true, rows: [[["in", A], null]] },
+];
+const insideCards = [
+  { id: "gin", x: 16, y: 64, icon: "⇥", name: "Space · in", word: "edge", kind: "far", far: true, rows: [[null, ["in", A]]] },
+  { id: "rev", x: 288, y: 16, icon: "♪", name: "Sama Reverb", word: "sound · sama-reverb", kind: A, rows: [[["in", A], ["out", A]]] },
+  { id: "del", x: 288, y: 112, icon: "♪", name: "Sama Delay", word: "sound · sama-delay", kind: A, rows: [[["in", A], ["out", A]]] },
+  { id: "hall", x: 560, y: 16, icon: "◭", name: "Hall", word: "sound · bus", kind: A, rows: [[["in", A], ["out", A]]] },
+  { id: "echo", x: 560, y: 112, icon: "◭", name: "Echo", word: "sound · bus", kind: A, rows: [[["in", A], ["out", A]]] },
+  { id: "spaceEnd", x: 832, y: 64, icon: "◭", name: "Space", word: "group · bus", kind: A, far: true, rows: [[["in", A], ["out", A]]] },
+];
+const insideLinks = [["gin.in", "rev.in"], ["gin.in", "del.in"], ["rev.out", "hall.in"], ["del.out", "echo.in"], ["hall.out", "spaceEnd.in"], ["echo.out", "spaceEnd.in"], ["spaceEnd.out", "stub.in"]];
+const experienceLinks = [["found.fires", "tick.play"], ["unlocked.fires", "rise.play"], ["tick.out", "master.in"], ["rise.out", "master.in"], ["scene.sound", "master.in"]];
+
+function canvas(cards, links, sel, height, stub) {
+  const pin = (card, port, dir) => port ? `<span>${dir === "in" ? port[0] : ""}</span><i class="pin ${dir === "in" ? "pi" : "po"} ${port[1]}" data-pin="${card.id}.${port[0]}" style="--c:var(--signal-${port[1]})"></i><span>${dir === "out" ? port[0] : ""}</span>` : "<span></span>";
+  const body = cards.map(card => `<div class="card${card.far ? " far" : ""}${card.id === sel || card.sel ? " sel" : ""}" style="left:${card.x}px;top:${card.y}px;--kind:var(--signal-${card.kind})">
+    <div class="ch"><i>${card.icon}</i><b>${card.name}</b>${card.spatial ? `<i class="s3d" style="width:auto">3D</i>` : ""}<small>${card.word}</small></div>${card.rows.map(([i, o]) => `<div class="pr">${pin(card, i, "in")}${pin(card, o, "out")}</div>`).join("")}</div>`).join("");
+  const stubHtml = stub ? `<div class="stub" style="left:${stub.x}px;top:${stub.y}px"><i class="pin pi far" data-pin="stub.in" style="--c:var(--signal-far)"></i>⤳ ${stub.to || "Master · Sound lab"}</div>` : "";
+  return `<div class="canvas" style="height:${height}px" data-links='${JSON.stringify(links)}'><div class="inner"><svg></svg>${body}${stubHtml}</div></div>`;
+}
+function wire(root) {
+  for (const box of root.querySelectorAll(".canvas")) {
+    const inner = box.querySelector(".inner"), svg = inner.querySelector("svg");
+    const right = Math.max(...[...inner.children].filter(el => el instanceof HTMLElement).map(el => el.offsetLeft + el.offsetWidth)) + 16;
+    const zoom = Math.min(1, box.clientWidth / right);
+    inner.style.transform = `scale(${zoom})`;
+    const origin = inner.getBoundingClientRect();
+    const at = id => { const r = inner.querySelector(`[data-pin="${id}"]`).getBoundingClientRect(); return [(r.left + r.width / 2 - origin.left) / zoom, (r.top + r.height / 2 - origin.top) / zoom]; };
+    let out = "";
+    for (const [from, to, word] of JSON.parse(box.dataset.links)) {
+      const [x1, y1] = at(from), [x2, y2] = at(to), signal = getComputedStyle(inner.querySelector(`[data-pin="${from}"]`)).getPropertyValue("--c");
+      const length = Math.hypot(x2 - x1, y2 - y1), reach = Math.max(36, Math.abs(x2 - x1) * .45), sag = 5.6 + .1 * length;
+      out += `<path d="M${x1},${y1} C${x1 + reach},${y1 + sag * .6} ${x2 - reach},${y2 + sag * .6} ${x2},${y2}" fill="none" stroke="${signal}" stroke-opacity=".85" stroke-width="1.4"/>`;
+      if (word) out += `<text class="word" x="${(x1 + x2) / 2}" y="${(y1 + y2) / 2 + sag * .45 + 3}" text-anchor="middle" fill="${signal}">${word}</text>`;
+    }
+    svg.innerHTML = out;
+  }
+}
+
+const shell = (crumb, logicCrumb, inside) => `<div class="editor"><div class="top"><span class="crumb">Experiences › Sound lab › <b>${crumb}</b></span><span class="sp"></span><span style="color:var(--muted)">saved</span><span class="btn">Publish</span></div>
+  <div class="head"><span class="t">Logic</span><span class="m">${logicCrumb}</span><span class="sp"></span><span class="btn quiet">+ Group</span><span class="btn quiet">Tidy</span><span class="lab">Mix ${tog(1)}</span></div>${inside}</div>`;
+const notes = list => `<div class="notes">${list.map(n => `<p>${n}</p>`).join("")}</div>`;
+const title = (name, sub) => `<div class="title"><h1>${name}</h1><span>${sub}</span></div>`;
+const D4 = `<i class="d4">D4</i>`;
+
+const text = {
+  a: ["A · Strips", "one strip per bus of the open Logic level: name, meter, fader, max, gain, Mute, Solo, out. Everything else stays in Logic and the Inspector.", [
+    "<b>The strip is the bus card, upright.</b> Sama is selected on the canvas and in the Mix: one selection (the Logic panel's), the Inspector shows the same module. The head carries its card's tint " + D4 + ". Order as the SCUTOONS deck's strip: name, meter and fader, max, gain, Mute and Solo, out.",
+    "<b>The deck's meter.</b> −48 to +3 dB, measured after the fader. The 0 dB line runs across meter and fader; the fader ends there (a bus's gain ends at 1), the meter goes on to +3 so a clip shows. Zones " + D4 + ": below −12, to −3, above. The thin line is the peak, falling back in a quarter second.",
+    "<b>max</b> is the highest level since it was cleared; a click clears it. It turns red once the bus has clipped (Screen +0.4, Scene +1.2) and the lamp above the meter stays lit. Master's max is −1.0: the limiter held it. <b>gain</b> is typed in dB; <code>-inf</code> is silence.",
+    "<b>Solo, Reaper's rule:</b> Sama is soloed. Space stays live because Sama sends into it, Scene and Master because Sama runs through them. Claw and Screen are not heard and dim; their faders and Mute keep their values.",
+    "<b>A wire owns Sama's gain</b> (the Voice Sidechain). The fader stays: the white cap is the authored gain (−6.0), the green cap and bar follow where the wire has it now (<i>now</i> −12.0). The deck hides such a fader; here it shows who is moving it.",
+    "<b>Mute and Solo are the editor's switch</b> (DESIGN §9); the deck uses lettered M / S toggles. <b>out</b> lists where the bus may go; choosing rewires its one link. <b>Scene</b> is the level's own bus, always last. The tabs in the Mix's head are Logic's levels: a parent's strips stay one click away.",
+    "<b>3D</b>: the bus carries spatial sources (the claw, marked on its card too), placed per source from the scene before they reach the bus. <b>Headphones</b> on Master reads the experience's mode; it is set in the Output (#446).",
+    "<b>Not in A:</b> sends, effects and balance show on the canvas only (the 20 % and 35 % wires into Space). Nothing is lost, the Mix just does not draw them yet."]],
+  b: ["B · Strips + routing", "A, plus what feeds each bus and where it sends: the links of the graph, listed on the strip.", [
+    "<b>in</b> lists what is wired into the bus (read from the links; a send shows its amount). <b>sends</b> are the bus's other audio links: a knob per send (Knob.svelte), + send picks a bus and adds the link.",
+    "<b>Same model as A.</b> A send is the wire you see on the canvas (Sama → Space, 20 %). Turning the knob changes that wire's amount; removing the wire removes the row.",
+    "<b>Space</b> is a return: a bus whose in-list is sends. It is a group here (›) with buses of its own inside.",
+    "<b>Cost over A:</b> two more strip sections and the send contract in the engine's host (links with an amount → <code>busSends</code>). About one more build slice.",
+    "<b>3D</b> marks each spatial source in the in-list, not only the bus.",
+    "<b>Still not here:</b> effects in order, balance, the duck's reduction, the limiter's ceiling."]],
+  c: ["C · Channel strips", "B, plus the effects in order, balance, the duck's reduction, the limiter. A strip with effects is a group you can enter.", [
+    "<b>effects</b> are the modules in front of the bus inside its group, in signal order, each with the switch (bypass keeps its values). + effect opens the Library. › on a head (Space) enters the group: see <i>Inside a group</i>.",
+    "<b>duck</b> names what A already draws on the fader: how far a wire into <i>gain</i> lowers the bus right now (green cap and bar). Here the Voice Sidechain takes Sama down 6 dB while the screen speaks.",
+    "<b>balance, not pan.</b> A bus receives a finished stereo image, so its control only turns one side down (Sama: L 20). On a bus with spatial sources it is locked at centre. A source's own pan stays in the Inspector.",
+    "<b>Master</b> shows the limiter: its ceiling (a ScrubNumber, the dashed line) and its reduction as a hatched bar from 0 dB, full at 12 dB as the deck's. <i>Output ›</i> enters the experience's Output (#446).",
+    "<b>Same model again:</b> group = SoundCompound, effect = a member module, bypass = a value, balance = the bus's <code>pan</code> value. No mixer document.",
+    "<b>Cost:</b> the group contract for a bus with effects, effect ordering by rewiring, the duck telemetry, #442's limiter values. Three to four slices, and it wants #446 beside it."]],
+  inside: ["Inside a group · the Mix follows the level", "entered Space: its inner buses are the strips, the group's own bus is the last one, Master stays.", [
+    "<b>Tree-relative, as the deck's mixer.</b> Entering Space on the canvas (or › on its strip) shows the buses inside it: Hall and Echo. The Mix has no navigation of its own; it shows Logic's level.",
+    "<b>The tabs are the levels above.</b> Sound lab and 5–6 The switch stay one click away, so a parent's faders can be reached without leaving the group for long. Master is on every level.",
+    "<b>Every level ends in its own bus:</b> the scene in Scene, this group in Space. It is the last strip and its out leads one level up."]],
+  empty: ["Empty state · experience level", "no buses yet: every sound goes direct to Master.", [
+    "<b>Master is always there,</b> at the right, with its meters running: Tick, Rise and the scene's sound are wired straight into it.",
+    "<b>One line and one action.</b> The line is a state, not an explanation (RULES: help lives in the Info view). + Bus adds a bus module to this level, wired to Master, and selects it.",
+    "<b>Sounds move into a bus</b> by dragging their wire on the canvas (A) or, from B on, by + in on the strip."]],
+  phone: ["Phone · 360", "", [
+    "<b>The Mix takes the sheet,</b> the canvas steps back (the Mix switch in Logic's head). Strips scroll sideways, Master stays pinned at the right.",
+    "<b>Mute:</b> Claw is muted. Its meter is empty, its fader and its 3D marker stay. The level tabs sit in the Mix's head.",
+    "Controls take the touch height (44px)."]],
+};
+
+function option(opt) {
+  const [name, sub, list] = text[opt];
+  const d4 = opt === "a" ? "sama" : null;
+  return title(name, sub) + shell(SCENE, "▲ Sound lab › " + SCENE,
+    canvas(sceneCards, sceneLinks, "sama", opt === "a" ? 300 : 280, { x: 1412, y: 141 }) + mix(opt, buses, opt === "a" ? { sel: "sama", d4, tip: "claw", solo: "sama", heard: ["sama", "space", "page", "master"] } : { sel: "sama", tip: opt === "c" ? "claw" : null }, ["Sound lab", SCENE])) + notes(list);
+}
+function compare() {
+  const parts = { a: [["name", 1], ["meter · peak · max", 1], ["fader · 0 dB", 1], ["Mute · Solo", 1], ["out", 1], ["3D", 1], ["in", 0], ["sends", 0], ["effects", 0], ["balance", 0], ["driven", 1], ["limiter", 0]],
+    b: [["name", 1], ["meter · peak · max", 1], ["fader · 0 dB", 1], ["Mute · Solo", 1], ["out", 1], ["3D", 1], ["in", 2], ["sends", 2], ["effects", 0], ["balance", 0], ["driven", 1], ["limiter", 0]],
+    c: [["name", 1], ["meter · peak · max", 1], ["fader · 0 dB", 1], ["Mute · Solo", 1], ["out", 1], ["3D", 1], ["in", 1], ["sends", 1], ["effects", 2], ["balance", 2], ["driven", 1], ["limiter", 2]] };
+  const head = { a: "Tokyo. Two build slices.", b: "One slice after A.", c: "Later, beside the Output (#446)." };
+  return title("Mix – three options, one model", "A strip is a view of a bus module in the Logic graph. The options differ only in which sections a strip shows.") +
+    `<div class="cmp">${["a", "b", "c"].map(opt => `<div class="opt"><div class="oh"><b>${text[opt][0]}</b><span>${head[opt]}</span></div>
+      <div class="strips">${strip(buses[0], opt, { sel: "sama" })}${strip(buses[1], opt, {})}<div class="gap"></div>${strip(master, opt, {})}</div>
+      <div class="parts">${parts[opt].map(([n, s]) => `<span class="chip${s === 2 ? " new" : s ? "" : " no"}">${n}</span>`).join("")}</div></div>`).join("")}</div>
+    <div class="model"><div><b>bus</b><span>a <code>bus</code> module in the level's sound graph, with a stable id. gain, balance, mute, solo are its values.</span></div>
+      <div><b>strip</b><span>a view of that module. Selecting it selects the card; the Inspector shows the same module.</span></div>
+      <div><b>out · send</b><span>links from the bus's <code>out</code>: one plain link is its route, a link with an amount is a send.</span></div>
+      <div><b>effects</b><span>a bus with effects is a group (compound): effect modules in front of the bus, entered like any group.</span></div></div>` +
+    notes(["<b>Filled chip</b> = new in this option. <b>Dashed</b> = not drawn in the Mix (still in Logic and the Inspector).",
+      "<b>Recommended: A for Tokyo,</b> built as stacked strip sections so B and C add sections and no rework.",
+      "Colour " + D4 + ": the three meter zones, the strip head's tint (its Logic card's), the selection ring, the green of a driven fader. Meter, zones and solo rule are the SCUTOONS deck's. <code>?mono</code> shows it without."]);
+}
+function inside() {
+  const [name, sub, list] = text.inside;
+  return title(name, sub) + shell(SCENE, "▲ Sound lab › " + SCENE + " › Space",
+    canvas(insideCards, insideLinks, "hall", 190, { x: 1092, y: 93, to: "Scene · " + SCENE }) + mix("a", inner, { sel: "hall" }, ["Sound lab", SCENE, "Space"])) + notes(list);
+}
+function empty() {
+  const [name, sub, list] = text.empty;
+  return title(name, sub) + shell("Sound lab", "▲ Sound lab",
+    canvas(experienceCards, experienceLinks, null, 260) + mix("a", [], {}, ["Sound lab"], `<div class="empty"><b>No buses. All sound goes direct to Master.</b><span class="btn">+ Bus</span></div>`)) + notes(list);
+}
+function phone() {
+  const state = { mute: "claw" };
+  return `<div class="editor phone"><div class="top"><span class="crumb">‹ <b>${SCENE}</b></span><span class="sp"></span><span style="color:var(--muted)">saved</span></div>
+    <div class="stagebit">stage</div><div class="tabs"><span>☰</span><span>▦</span><span class="on">⌬</span><span>ⓘ</span></div>
+    <div class="head"><span class="t">Logic</span><span class="m">▲ ${SCENE}</span><span class="sp"></span><span class="lab">Mix ${tog(1)}</span></div>
+    <div class="mix"><div class="head" style="height:1.75rem"><span class="t">Mix</span><span class="lv">Sound lab</span><span class="lv on">${SCENE}</span><span class="sp"></span><span class="btn quiet" style="height:1.75rem">+</span></div>
+    <div class="strips">${[buses[1], buses[2], buses[4]].map(b => strip(b, "a", state)).join("")}${strip(master, "a", state)}</div></div></div>` + notes(text.phone[2]);
+}
+
+const views = { compare, inside, a: () => option("a"), b: () => option("b"), c: () => option("c"), empty, phone };
+function show() {
+  const name = views[location.hash.slice(1)] ? location.hash.slice(1) : "compare", app = document.getElementById("app");
+  app.innerHTML = views[name]();
+  for (const link of document.querySelectorAll(".draftbar a[href^='#']")) link.classList.toggle("on", link.hash === "#" + name);
+  wire(app);
+}
+addEventListener("hashchange", show); addEventListener("resize", () => wire(document.getElementById("app")));
+show();
+</script>
+</body>
+</html>

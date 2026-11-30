@@ -69,8 +69,9 @@ describe("registerNodeType", () => {
   it("checks the spec: its name, src, the placement's names, every parameter", () => {
     expect(nodeTypeSpecProblems("sparkle", SPARKLE)).toEqual([]);
     expect(nodeTypeSpecProblems("a".repeat(33), SPARKLE)).toEqual([`"${"a".repeat(33)}" is not a node type (camelCase letters and digits, e.g. sparkle)`]);
-    expect(nodeTypeSpecProblems("x", { description: "d", src: "audio", params: { scale: { kind: "number", default: 5, min: 0, max: 1, description: "s" } } })).toEqual([
-      "x: src must be one of none, glb, video, image",
+    expect(nodeTypeSpecProblems("instrument", { description: "Sample player", src: "audio", params: {} })).toEqual([]);
+    expect(nodeTypeSpecProblems("x", { description: "d", src: "document", params: { scale: { kind: "number", default: 5, min: 0, max: 1, description: "s" } } })).toEqual([
+      "x: src must be one of none, glb, video, image, audio",
       "x.scale: the placement's name – a node type's parameter needs another",
       "x.scale: a number needs min ≤ default ≤ max",
     ]);

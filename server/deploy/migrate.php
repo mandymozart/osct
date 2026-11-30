@@ -18,7 +18,7 @@
 declare(strict_types=1);
 
 $api = getenv('OSCT_API_DIR') ?: dirname(__DIR__) . '/api';
-foreach (['Version', 'Config', 'Paths', 'Db', 'Editor', 'Migration4', 'Migration5', 'Migration6'] as $class) {
+foreach (['Version', 'Config', 'Paths', 'Db', 'Editor', 'Migration4', 'Migration5', 'Migration6', 'Migration7'] as $class) {
     require "$api/src/$class.php";
 }
 
@@ -45,6 +45,11 @@ try {
             . ($six['sources'] ? ', ' . count($six['sources']) . ' plugin sources still say "hear" (osct plugins listen --all rewrites them)' : '') . "
 ";
     }
+    $seven = Migration7::$last;
+    if ($seven && $seven['schema']) echo "osct: content schema 7.0 – {$seven['schema']} experiences → 7.0
+";
+    if ($seven && $seven['spatial']) echo "osct: #478 – {$seven['spatial']} Spatial Sources → Spatial inserts (they need the factory bundle 1.4.0)
+";
 } catch (Throwable $error) {
     fwrite(STDERR, 'osct: migration failed – ' . $error->getMessage() . "\n");
     exit(1);

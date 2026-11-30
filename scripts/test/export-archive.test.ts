@@ -125,6 +125,18 @@ const image = (build: string) => `https://cdn.example/osct/staging/osct/${build}
 const fileOf = (url: string): ExperienceExport['files'][number] => ({ url, path: '/assets/content/entries/e1/img.webp', origin: 'import', size: 10, sha256: null, v: 'abcabcabcabc' });
 
 describe('the export archive – in the store', () => {
+  it('preserves ancestry beside the editable files in the CLI and server archives', () => {
+    const data = published('0000000000aa', []);
+    const lineage = { bundle: 'osct', version: '1.0.0', item: 'tint', originalType: 'tint', sourceSha256: 'a'.repeat(64), projectType: 'tintCopy1' };
+    data.plugins[0] = { ...data.plugins[0], id: 'tint-copy-1', lineage };
+    const file = 'plugins/tint-copy-1/factory-lineage.json';
+    expect(JSON.parse(planExport(data).texts.get(file)!)).toEqual(lineage);
+    if (hasPhp) {
+      const archive = php<Record<string, string>>('echo json_encode(ExportArchive::plan((array) $input)["texts"]);', data);
+      expect(JSON.parse(archive[file])).toEqual(lineage);
+    }
+  });
+
   it('writes the content source and export.json naming the media by URL – none copied, no person named; once per build', async () => {
     const storage = new MemoryStorage();
     const data = published('0000000000aa', [fileOf(image('000000000011'))]);

@@ -7,6 +7,7 @@
   import Icon from "#lib/components/Icon.svelte";
   import CreditsField from "#lib/components/CreditsField.svelte";
   import AssetThumb from "./AssetThumb.svelte";
+  import { previewRevision } from "./library-preview.js";
 
   /**
    * The selected Library file in detail (#330) – the panel's drawer at its bottom (`wide`: the preview beside the facts)
@@ -97,7 +98,7 @@
 </script>
 
 <section class="details" class:wide aria-label="The file {label}">
-  <div class="preview">{#key asset.url}<AssetThumb {asset} square />{/key}</div>
+  <div class="preview">{#key previewRevision(asset)}<AssetThumb {asset} square detail />{/key}</div>
   <div class="facts">
     <div class="head">
       {#if renaming}

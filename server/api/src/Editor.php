@@ -16,7 +16,9 @@ final class Editor
     /** The entity types of the content contract: shared/types/game-config.ts `ENTITY_TYPES` */
     public const ENTITY_TYPES = ['group', 'model', 'video', 'image', 'text', 'light'];
     /** The built-in component types (shared/types/components.ts `COMPONENTS`) – every other type is a plugin's */
-    public const COMPONENT_TYPES = ['animation', 'reveal', 'found', 'lost', 'behaviour'];
+    public const COMPONENT_TYPES = ['sound', 'animation', 'reveal', 'found', 'lost', 'behaviour'];
+    /** shared/types/sound.ts SOUND_MODULES; checked by the PHP contract test. */
+    public const SOUND_MODULE_TYPES = ['macro', 'stick', 'lfo', 'sampler', 'osc', 'env', 'video', 'follower', 'vca', 'bus', 'master', 'haptic'];
     /** A plugin's node type (shared/types/node-types.ts `NODE_TYPE_PATTERN`): camelCase letters and digits, at most 32 (entities.type) */
     public const PLUGIN_NODE_TYPE = '[a-z][a-zA-Z0-9]{0,31}';
     /** A plugin's material type (shared/types/materials.ts `MATERIAL_TYPE_PATTERN`): camelCase letters and digits, at most 40 */
@@ -25,16 +27,22 @@ final class Editor
     public const ENTRY_CATEGORIES = ['glossary', 'video', 'text', 'link'];
     /**
      * The content schema the editor reads and the draft writes (shared/types/game-config.ts `CONTENT_SCHEMA_VERSION`): an
-     * experience of an older MAJOR is refused (`Db::migrate` turns every stored 4.x experience into 6.0 – `Migration5`, #334 –
-     * and every 5.x one – `Migration6`, #341)
+     * experience of an older MAJOR is refused (`Db::migrate` turns every stored 4.x experience into the current schema –
+     * `Migration5`, #334 –, every 5.x one – `Migration6`, #341 – and every 6.x one – `Migration7`, #435)
      */
-    public const CONTENT_SCHEMA = '6.6';
+    public const CONTENT_SCHEMA = '7.0';
     /**
      * The levels a picture, video or sound may hold (shared/types/media-levels.ts `MEDIA_LEVELS`, schema 4.3, #331): image
      * px (longest side), video height, audio kbps
      */
     public const MEDIA_LEVELS = ['image' => [512, 1024, 2048], 'video' => [480, 720, 1080], 'audio' => [64, 128, 192]];
-    public const CONTENT_SCHEMA_MAJOR = 6;
+    public const CONTENT_SCHEMA_MAJOR = 7;
+    /**
+     * The oldest MAJOR a configuration may be imported from (shared/types/game-config.ts `OLDEST_READABLE_SCHEMA_MAJOR`):
+     * 7.0 only added a bus's optional `mute` and `solo` (#435), so a 6.x configuration is read as it is and stored as
+     * `CONTENT_SCHEMA`
+     */
+    public const OLDEST_READABLE_SCHEMA_MAJOR = 6;
 
     /**
      * A medium's `levels` (#331, shared/types/media-levels.ts `mediaLevelProblems`): a list of at least one `{ level, src }`,
@@ -63,6 +71,13 @@ final class Editor
     public static function isCurrentSchema(string $schema): bool
     {
         return (int) explode('.', $schema)[0] === self::CONTENT_SCHEMA_MAJOR;
+    }
+
+    /** Whether a configuration of content schema `MAJOR.MINOR` can be imported: a MAJOR from `OLDEST_READABLE_SCHEMA_MAJOR` to the editor's */
+    public static function isReadableSchema(string $schema): bool
+    {
+        $major = (int) explode('.', $schema)[0];
+        return $major >= self::OLDEST_READABLE_SCHEMA_MAJOR && $major <= self::CONTENT_SCHEMA_MAJOR;
     }
     /** How deep an entity's node tree may nest (shared/guards: MAX_NODE_DEPTH) */
     public const MAX_NODE_DEPTH = 8;
@@ -132,6 +147,10 @@ final class Editor
         }
         if (property_exists($value, 'id') && !is_string($value->id)) throw new ApiError(400, 'invalid-entity', "$path.id must be a string.");
         if (property_exists($value, 'name') && !is_string($value->name)) throw new ApiError(400, 'invalid-entity', "$path.name must be a string.");
+        // #458's Spatial Source is the Spatial insert since #478 (a sound module on the node; Migration7 rewrote drafts)
+        if (property_exists($value, 'spatialAudio')) {
+            throw new ApiError(400, 'invalid-entity', "$path.spatialAudio: a Spatial Source is a Spatial insert now – a sound module placed on the node (#478).");
+        }
         if (property_exists($value, 'text') && !is_string($value->text)) throw new ApiError(400, 'invalid-entity', "$path.text must be a string.");
         if (property_exists($value, 'color') && !(is_string($value->color) && preg_match('/^#[0-9a-f]{6}$/i', $value->color))) {
             throw new ApiError(400, 'invalid-entity', "$path.color must be #rrggbb.");
@@ -159,6 +178,10 @@ final class Editor
             if (!is_array($value->children)) throw new ApiError(400, 'invalid-entity', "$path.children must be an array.");
             if ($depth >= self::MAX_NODE_DEPTH) throw new ApiError(400, 'invalid-entity', "$path.children: nodes nest deeper than " . self::MAX_NODE_DEPTH . ' levels.');
             foreach ($value->children as $i => $child) self::entity($child, "$path.children[$i]", $depth + 1, $pluginTypes, $pluginMaterials);
+        }
+        // A whole tree (#439): at most one find cue – a shared entity counts for each placement, as the content guard reads it
+        if ($depth === 0 && count($marks = Experiences::findCueMarks($value, $path)) > 1) {
+            throw new ApiError(400, 'invalid-entity', "$path: " . count($marks) . ' sound components replace the find cue (' . implode(' and ', $marks) . ') – keep one.');
         }
         return $value;
     }
@@ -228,11 +251,11 @@ final class Editor
      * (shared/types/plugins.ts `recordedRegistrations`) – null when one of them recorded nothing (an older build: what it
      * registers is known only when it runs). No plugins: nothing registered.
      * @param array<mixed> $declared
-     * @return array{components: list<string>, nodeTypes: list<string>, passes: list<string>, materials: list<string>, textures: list<string>, appearances: list<string>, cardLooks: list<string>}|null
+     * @return array{components: list<string>, nodeTypes: list<string>, passes: list<string>, materials: list<string>, textures: list<string>, appearances: list<string>, cardLooks: list<string>, soundModules: list<string>}|null
      */
     public static function recorded(array $declared): ?array
     {
-        $recorded = ['components' => [], 'nodeTypes' => [], 'passes' => [], 'materials' => [], 'textures' => [], 'appearances' => [], 'cardLooks' => []];
+        $recorded = ['components' => [], 'nodeTypes' => [], 'passes' => [], 'materials' => [], 'textures' => [], 'appearances' => [], 'cardLooks' => [], 'soundModules' => []];
         foreach ($declared as $plugin) {
             $registered = $plugin instanceof stdClass ? ($plugin->registered ?? null) : null;
             if (!$registered instanceof stdClass) return null;

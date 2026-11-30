@@ -1,17 +1,25 @@
 <script lang="ts">
-  import { tick, untrack } from "svelte";
+  import { losslessSample } from "../sample-import";
+  import { getSampleOriginal } from "../api";
+  import { setContext, tick, untrack } from "svelte";
   import { goto } from "$app/navigation";
   import { resolve } from "$app/paths";
   import { page } from "$app/state";
   import { ApiError, assetUsages, errorText, planAssetNames, type Asset, type AssetRename, type Usage } from "#lib/api.js";
   import { content } from "#lib/content.svelte.js";
   import { codeKindOf, codeUploadProblem, pluginIdFrom } from "#lib/library-code.js";
-  import { ACCEPT, library } from "#lib/library.svelte.js";
+  import { ACCEPT, instrumentName, library, type FactoryInstrument } from "#lib/library.svelte.js";
+  import { presetLibrary } from "#lib/preset-library.svelte.js";
+  import { soundPresetKey } from "@shared/types/sound-presets";
+  import { logicDrag, pressNodeType } from "#lib/logic-drag.svelte.js";
+  import type { InstrumentDefinition } from "@shared/api/instruments";
+  import InstrumentForm from "./InstrumentForm.svelte";
   import { libraryDrag, pressTile } from "#lib/library-drag.svelte.js";
   import { recognitionFrames } from "#lib/recognition-frames.svelte.js";
   import { plugins } from "#lib/plugins.svelte.js";
   import { scenes } from "#lib/scenes.svelte.js";
   import { selection } from "#lib/selection.svelte.js";
+  import { session } from "#lib/session.svelte.js";
   import {
     assetLabel, assetPlace, convertedNotice, formatSize, heldNotice, matchesSearch, moreUses, namesPlanLine, readLibraryView, saveLibraryView, type LibraryView,
   } from "#lib/library-place.js";
@@ -29,10 +37,13 @@
   import ToolMenu from "#lib/components/ToolMenu.svelte";
   import ContextMenu, { type MenuItem } from "#lib/components/ContextMenu.svelte";
   import AssetTile from "./AssetTile.svelte";
+  import AssetThumb from "./AssetThumb.svelte";
+  import { createLibraryPreviews, LIBRARY_PREVIEWS, previewRevision } from "./library-preview.js";
   import AssetDetails from "./AssetDetails.svelte";
   import CodeFiles from "./CodeFiles.svelte";
   import LibraryNodes from "./LibraryNodes.svelte";
   import { palette } from "#lib/logic/palette.js";
+  import { fundamentals } from "#lib/logic/fundamentals.js";
 
   /**
    * The experience's library (#330): the files uploaded in the editor and, after them, the files of the content import
@@ -72,7 +83,7 @@
    * without one. Bytes the Library held already say so (the file takes the upload's name); a picture the image rule
    * converted says what it became.
    */
-  let { experienceId, sceneId: sceneIdProp = null, pick = null, nodeType = null, targetId = null, onuse, onusetarget, onchanged, onopencode }: {
+  let { experienceId, sceneId: sceneIdProp = null, pick = null, nodeType = null, targetId = null, onuse, onusetarget, onchanged, onopencode, placeSpatialSource, canPlaceSpatialSource }: {
     experienceId: string;
     /** The open scene (its files are the scope *This scene*) – by default the route's */
     sceneId?: string | null;
@@ -90,6 +101,8 @@
     onchanged?: () => Promise<void>;
     /** Show the Code tab (a script of the code list is in `plugins.focus`) */
     onopencode?: () => void;
+    placeSpatialSource?: () => void;
+    canPlaceSpatialSource?: boolean;
   } = $props();
 
   const sceneId = $derived(sceneIdProp ?? page.params.scene ?? null);
@@ -117,12 +130,55 @@
   let folds = $state<Record<string, boolean>>({});
 
   let fileInput = $state<HTMLInputElement>();
+  let sampleImport = $state<AbortController | null>(null);
   let replaceInput = $state<HTMLInputElement>();
   let expandButton = $state<HTMLButtonElement>();
   let browserBox = $state<HTMLElement>();
   let replacing = $state<Asset | null>(null);
   let confirming = $state<string | null>(null);
   let notice = $state<string | null>(null);
+  let editingInstrument = $state<{ id: string; version: number; definition: InstrumentDefinition } | null>(null);
+  let instrumentError = $state("");
+  const instrumentAssets = $derived(!pick && library.experienceId === experienceId ? library.instruments() : []);
+  const visibleInstruments = $derived(instrumentAssets.filter(asset => {
+    const text = "ref" in asset ? `${asset.label} ${asset.author ?? ""} factory` : instrumentName(asset);
+    return text.toLowerCase().includes(search.trim().toLowerCase()) && ("ref" in asset ? origin === "all" : matchesOrigin(asset, origin));
+  }));
+  /** The core's built-in sound modules (#477), listed above the instruments – one catalogue, placed the same way */
+  const visibleFundamentals = $derived(pick ? [] : fundamentals().filter(item =>
+    `${item.label} ${item.type} ${item.description} fundamentals`.toLowerCase().includes(search.trim().toLowerCase()) && origin === "all"));
+  const placeFundamental = (type: string) => {
+    if (logicDrag.ondrop) logicDrag.ondrop(`sound:${type}`);
+    else logicDrag.refused = "Open the Logic panel to place the module.";
+  };
+  // Factory instruments list their packaged presets too (#459): load each installed bundle's catalog once
+  const factoryBundles = $derived([...new Set(instrumentAssets.flatMap(asset => "ref" in asset ? [asset.ref.bundle] : []))].join(","));
+  $effect(() => {
+    if (filter !== "instrument" || pick) return;
+    void presetLibrary.load(experienceId);
+    for (const bundle of factoryBundles.split(",").filter(Boolean)) void presetLibrary.load(experienceId, bundle);
+  });
+  let cloningInstrument = $state(false);
+  const editInstrument = async (asset: Asset) => {
+    instrumentError = "";
+    try { editingInstrument = await library.readInstrument(experienceId, asset); }
+    catch (error) { instrumentError = errorText(error); }
+  };
+  const cloneInstrument = async (original: FactoryInstrument) => {
+    if (cloningInstrument) return;
+    cloningInstrument = true;
+    instrumentError = "";
+    try { await editInstrument(await library.cloneFactoryInstrument(experienceId, original)); }
+    catch (error) { instrumentError = errorText(error); }
+    finally { cloningInstrument = false; }
+  };
+  const saveInstrumentLabels = async (name: string, _output: string, labels: Record<string, string>) => {
+    if (!editingInstrument) return;
+    const { definition } = editingInstrument;
+    await library.saveInstrument(experienceId, { ...definition, name: name.trim(),
+      controls: Object.fromEntries(Object.entries(definition.controls).map(([id, control]) => [id, { ...control, label: labels[id].trim() }])),
+    }, editingInstrument);
+  };
   let dragging = $state(false);
   /** The files uploaded here since the panel opened: marked in the grid and the list */
   let fresh = $state<string[]>([]);
@@ -153,6 +209,29 @@
   const targetImages = $derived(targetImagesOf(content.scenes));
   /** What belongs together: the levels of a map, a model's parts, a video's subtitles (#331) */
   const sets = $derived(librarySets(library.assets, content.scenes));
+  const previewInventory = $derived.by(() => {
+    const files = library.assets.map(file => [file.url, previewRevision(file)] as const).sort(([a], [b]) => a.localeCompare(b));
+    const sidecars = [...library.modelSidecars].sort();
+    return {
+      urls: new Set([...files.map(([url]) => url), ...sidecars].map(url => new URL(url, document.baseURI).href)),
+      revision: JSON.stringify([library.inventoryRead, files, sidecars]),
+    };
+  });
+  const previews = $derived.by(() => {
+    void experienceId;
+    void session.user;
+    return createLibraryPreviews(() => previewInventory, () => void library.refresh());
+  });
+  setContext(LIBRARY_PREVIEWS, () => previews);
+
+  $effect(() => {
+    const refresh = () => {
+      if (library.experienceId === experienceId) void library.refresh();
+    };
+    window.addEventListener("focus", refresh);
+    return () => window.removeEventListener("focus", refresh);
+  });
+
   const toggleIn = (list: string[], key: string) => (list.includes(key) ? list.filter(k => k !== key) : [...list, key]);
   const levelsBadge = (stack: LibraryStack) => {
     const count = levelCount(stack);
@@ -181,7 +260,7 @@
   /** The draft's uses of the files by scene */
   const index = $derived(libraryIndex(content.scenes, scenes.references));
   /** The media (the shaders are in the code list); a picker's: the ones that fit */
-  const media = $derived(library.assets.filter(asset => asset.kind !== "shader" && (!pick || pickFits(pick.subject, asset))));
+  const media = $derived(library.assets.filter(asset => asset.kind !== "shader" && asset.kind !== "instrument" && asset.kind !== "preset" && (!pick || pickFits(pick.subject, asset))));
   const searched = $derived(media.filter(asset => matchesSearch(asset, search)));
   const base = $derived(searched.filter(asset => matchesOrigin(asset, origin) && matchesSpecial(asset, special, now, index)));
   const counts = $derived(scopeCounts(base, sceneId, index));
@@ -189,14 +268,14 @@
   const kinds = $derived(kindCounts(scoped, targetImages, surfaceImages));
   const codeCount = $derived(library.assets.filter(asset => asset.kind === "shader").length + plugins.stored.length);
   /** The logic's node types (#334): the registry's, the same list as the Logic canvas's menu */
-  const nodeCount = palette().length;
+  const nodeCount = $derived(palette().length + (placeSpatialSource ? 1 : 0));
   /** The kinds' chips: the ones that hold a file, the one chosen; Code apart from a picker */
-  const kindChips = $derived(LIBRARY_FILTERS.filter(kind => kind === "all" || kind === filter || (kind === "code" || kind === "nodes" ? !pick : kinds[kind] > 0)));
+  const kindChips = $derived(LIBRARY_FILTERS.filter(kind => kind === "all" || kind === filter || (kind === "code" || kind === "nodes" ? !pick : kind === "instrument" ? instrumentAssets.length > 0 : kinds[kind] > 0)));
   const shown = $derived(scoped.filter(asset => matchesFilter(asset, filter, targetImages, surfaceImages)));
   const groups = $derived(libraryGroups(shown, {
     scope, grouping: expanded ? grouping : "scene", sort, sceneId, sceneLabel, scenes: content.scenes, index, targetImages, surfaceImages,
   }));
-  const isFolded = (group: ShownGroup): boolean => (search.trim() ? false : folds[group.key] ?? (!expanded && startsFolded(group, scope)));
+  const isFolded = (group: ShownGroup): boolean => (search.trim() ? false : folds[group.key] ?? (!expanded && pick?.subject.for !== "src" && startsFolded(group, scope)));
   const toggleFold = (group: ShownGroup) => (folds = { ...folds, [group.key]: !isFolded(group) });
   /** The files in the order shown (the browser's Shift runs) */
   const order = $derived(groups.filter(group => !isFolded(group)).flatMap(group => group.assets.map(asset => asset.id)));
@@ -384,7 +463,9 @@
       }
       try {
         const names = new Map(library.assets.map(a => [a.id, a.name]));
-        const asset = await library.upload(experienceId, file, pick ? pickFit(pick.subject) : undefined);
+        const controller = losslessSample(file) ? new AbortController() : null;
+        sampleImport = controller;
+        const asset = await library.upload(experienceId, file, pick ? pickFit(pick.subject) : undefined, controller?.signal);
         // Picking: the first upload that fits is the pick
         if (pick) {
           if (pickFits(pick.subject, asset)) return choose(asset);
@@ -425,7 +506,9 @@
     replacing = null;
     if (!asset) return;
     try {
-      const next = await library.replace(experienceId, asset.id, file);
+      const controller = losslessSample(file) ? new AbortController() : null;
+      sampleImport = controller;
+      const next = await library.replace(experienceId, asset.id, file, undefined, controller?.signal, asset);
       const conversion = library.converted?.assetId === next.id ? library.converted : null;
       notice = `${next.name} is version ${next.version}; ${next.usages} use${next.usages === 1 ? "" : "s"} relinked${conversion ? ` · ${convertedNotice(next, conversion)}` : ""}`;
       await onchanged?.();
@@ -482,6 +565,22 @@
     }
   };
   /** The file to the person's downloads (its bytes – the Library's media allow any origin); a refused fetch opens it instead */
+  const original = async (asset: Asset, regenerate: boolean) => {
+    try {
+      const file = await getSampleOriginal(experienceId, asset);
+      if (regenerate) {
+        replacing = asset;
+        await doReplace(file);
+      } else {
+        const url = URL.createObjectURL(file);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = file.name;
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }
+    } catch (error) { library.error = errorText(error); }
+  };
   const download = async (asset: Asset) => {
     try {
       const response = await fetch(asset.url);
@@ -566,6 +665,10 @@
     ...(!pick && asset.kind === "image" && targetId && onusetarget ? [{ label: "Set as target image", select: () => void onusetarget(asset) }] : []),
     ...(!pick ? [{ label: "Details", select: () => select(asset, { shift: false, toggle: false }) }] : []),
     ...(!pick ? [{ label: "Rename…", keys: "F2", select: () => startRename(asset) }] : []),
+    ...(!pick && asset.canDownloadOriginal ? [
+      { label: "Download original…", select: () => void original(asset, false) },
+      { label: "Regenerate sample levels", select: () => void original(asset, true) },
+    ] : []),
     ...(!pick && !asset.imported ? [{ label: "Replace…", select: () => startReplace(asset) }] : []),
     { label: "Download", icon: "download" as const, select: () => void download(asset) },
     ...(!pick && !asset.imported ? [{ label: "Delete", icon: "trash" as const, danger: true, select: () => void remove(asset, false) }] : []),
@@ -594,6 +697,10 @@
     {#if asset.kind === "image" && targetId && onusetarget}
       <button type="button" class="pill" title="Becomes the printed image of the target {targetId}" onclick={() => void onusetarget(asset)}>Set as target image</button>
     {/if}
+    {#if asset.canDownloadOriginal}
+      <button type="button" class="pill" onclick={() => void original(asset, false)}>Download original</button>
+      <button type="button" class="pill" onclick={() => void original(asset, true)}>Regenerate sample levels</button>
+    {/if}
     {#if !asset.imported}<button type="button" class="pill" title="A new version – every use relinked" onclick={() => startReplace(asset)}>Replace…</button>{/if}
     <button type="button" class="pill" onclick={() => void download(asset)}>Download</button>
     {#if asset.imported}
@@ -613,7 +720,16 @@
   <AssetDetails {asset} label={assetLabel(asset)} kind={isTargetImage(asset, targetImages) ? "target image" : tileKind(asset, targetImages, surfaceImages)}
     uses={useItems} {wide} {onclose} bind:renaming onrename={pick ? undefined : name => rename(asset, name)}>
     {#snippet actions()}{@render detailActions(asset)}{/snippet}
-    {#snippet extra()}{#if stack}{@render levelsBlock(stack, asset)}{/if}{/snippet}
+    {#snippet extra()}
+      {#if asset.levels?.length}
+        <div class="levels-block small">
+          <div class="muted">Audio delivery</div>
+          {#each asset.levels as level (level.level)}
+            <div>{level.level} kbps{level.src === asset.url ? " · fallback" : ""}</div>
+          {/each}
+        </div>
+      {:else if stack}{@render levelsBlock(stack, asset)}{/if}
+    {/snippet}
   </AssetDetails>
 {/snippet}
 
@@ -699,13 +815,14 @@
 
 {#snippet list(assets: Asset[])}
   <table class="list">
-    <thead><tr><th>name</th><th>place</th><th>kind</th><th class="num">size</th><th class="num">uses</th></tr></thead>
+    <thead><tr><th class="list-preview" aria-label="Preview"></th><th>name</th><th>place</th><th>kind</th><th class="num">size</th><th class="num">uses</th></tr></thead>
     <tbody>
       {#each assets as asset (asset.id)}
         {@const place = assetPlace(asset)}
         <tr class:on={isSelected(asset) || (!!pick && pick.current === asset.url)}
           onclick={e => select(asset, { shift: e.shiftKey, toggle: e.ctrlKey || e.metaKey })} ondblclick={() => activate(asset)}
           oncontextmenu={e => { e.preventDefault(); menu = { at: { x: e.clientX, y: e.clientY }, asset }; }}>
+          <td class="list-preview">{#key previewRevision(asset)}<AssetThumb {asset} controls={false} compact />{/key}</td>
           <td class="name" title={asset.url}><button type="button" class="open" onclick={e => { e.stopPropagation(); select(asset, { shift: e.shiftKey, toggle: e.ctrlKey || e.metaKey }); }}>{assetLabel(asset)}</button>{#if moreUses(asset)} <span class="muted">{moreUses(asset)}</span>{/if}{#if asset.version > 1} <span class="muted">v{asset.version}</span>{/if}{#if fresh.includes(asset.id)} <span class="muted">· just uploaded</span>{/if}</td>
           <td class="name place" title={place.place ?? ""}>{place.place ?? "upload"}</td>
           <td class="muted kind">{tileKind(asset, targetImages, surfaceImages)}</td>
@@ -718,7 +835,56 @@
 {/snippet}
 
 {#snippet mediaGroups()}
-  {#if filter === "code" || filter === "nodes"}
+  {#if filter === "instrument" && !pick}
+    {#if instrumentError || logicDrag.refused}<p class="danger small" role="alert">{instrumentError || logicDrag.refused}</p>{/if}
+    {#if visibleFundamentals.length}
+      <div class="catalogue-head small" title="The core's built-in sound modules: no install, frame-exact – part of every experience">Fundamentals <span class="muted">{visibleFundamentals.length}</span></div>
+      <ul class="fundamentals" aria-label="Fundamentals">
+        {#each visibleFundamentals as item (item.type)}
+          <li style:--kind={item.colour}>
+            <button type="button" class="fundamental" title="{item.description} – place on Logic or drag to a position"
+              data-help-name={item.label} data-help={item.description}
+              onpointerdown={event => pressNodeType(event, `sound:${item.type}`, item.label)}
+              onclick={() => placeFundamental(item.type)}>
+              <span class="fundamental-mark" aria-hidden="true"></span>
+              <span class="fundamental-text"><span class="fundamental-name">{item.label}</span><span class="fundamental-detail">{item.description}</span></span>
+              <span class="muted small">{item.type}</span>
+            </button>
+          </li>
+        {/each}
+      </ul>
+      <div class="catalogue-head small">Instruments <span class="muted">{visibleInstruments.length}</span></div>
+    {/if}
+    <ul class="instruments" aria-label="Library instruments">
+      {#each visibleInstruments as asset (asset.id)}
+        {@const presets = presetLibrary.documents(experienceId, "ref" in asset ? { kind: "factory", bundle: asset.ref.bundle, item: asset.ref.item } : { kind: "project", id: asset.id })}
+        <li>
+          <div class="instrument-row">
+            <!-- No sample or picture to show: an instrument's preview is its kind's mark (#452 fallback) -->
+            <span class="instrument-mark" title={"ref" in asset ? "Factory instrument" : "Instrument"}><Icon name="sliders" size="1.1em" stroke={1.5} /></span>
+            <button type="button" class="instrument-name" disabled={"ref" in asset && plugins.autoLoading}
+              title={"ref" in asset && plugins.autoLoading ? "Loading the instrument's sound modules" : "Place on Logic or drag to a position"}
+              onpointerdown={event => pressNodeType(event, `instrument:${asset.id}`, instrumentName(asset))}
+              onclick={() => {
+                if (logicDrag.ondrop) logicDrag.ondrop(`instrument:${asset.id}`);
+                else logicDrag.refused = "Open the Logic panel to place the instrument.";
+              }}>{instrumentName(asset)}</button>
+            {#if "ref" in asset}
+              <span class="muted small">Factory · {asset.bundleVersion}{asset.author ? ` · ${asset.author}` : ""}</span>
+              <button type="button" class="pill" disabled={cloningInstrument || plugins.autoLoading} onclick={() => void cloneInstrument(asset)}>Clone to project</button>
+            {:else}
+              <button type="button" class="pill" onclick={() => void editInstrument(asset)}>Edit labels</button>
+            {/if}
+          </div>
+          {#if presets.length}
+            <ul class="instrument-presets" aria-label="{instrumentName(asset)} presets">
+              {#each presets as preset (soundPresetKey(preset))}<li><Icon name="settings" size=".95em" stroke={1.5} /> {preset.definition.name}</li>{/each}
+            </ul>
+          {/if}
+        </li>
+      {:else}<li class="muted">No instruments match.</li>{/each}
+    </ul>
+  {:else if filter === "code" || filter === "nodes"}
     <!-- the code list alone -->
   {:else if library.loading && !library.assets.length}
     <p class="muted small">Loading…</p>
@@ -749,7 +915,7 @@
       </div>
     {/each}
   {/if}
-  {#if !expanded && scope === "scene" && filter !== "code" && filter !== "nodes"}
+  {#if !expanded && scope === "scene" && filter !== "code" && filter !== "nodes" && filter !== "instrument"}
     <p class="more-scopes small">
       <button type="button" class="text-link" onclick={() => (scope = "unused")}>Unused · {counts.unused}</button>
       <button type="button" class="text-link" onclick={() => (scope = "all")}>All files · {counts.all}</button>
@@ -759,7 +925,7 @@
     <CodeFiles {experienceId} {search} all={filter === "all"} {onopencode} />
   {/if}
   {#if filter === "nodes" && !pick}
-    <LibraryNodes {search} />
+    <LibraryNodes {search} {placeSpatialSource} {canPlaceSpatialSource} />
   {/if}
 {/snippet}
 
@@ -817,6 +983,9 @@
 
 <svelte:window onkeydown={onKey} />
 
+{#if sampleImport && library.uploading.length}
+  <button type="button" class="pill" onclick={() => sampleImport?.abort()}>Cancel sample import</button>
+{/if}
 <input bind:this={fileInput} type="file" accept={pick ? pickAccept(pick.subject) : ACCEPT} multiple={!pick} hidden onchange={e => { const f = (e.currentTarget as HTMLInputElement).files; if (f?.length) void uploadFiles(f); (e.currentTarget as HTMLInputElement).value = ""; }} />
 <input bind:this={replaceInput} type="file" accept={ACCEPT} hidden onchange={e => { const f = (e.currentTarget as HTMLInputElement).files?.[0]; if (f) void doReplace(f); (e.currentTarget as HTMLInputElement).value = ""; }} />
 
@@ -843,7 +1012,7 @@
   <div class="chips" role="group" aria-label="Kinds">
     {#each kindChips as kind (kind)}
       <button type="button" class="pill framed chip" class:on={filter === kind} aria-pressed={filter === kind} onclick={() => (filter = kind)}>
-        {KIND_LABELS[kind]}{#if kind !== "all"} <span class="n">{kind === "code" ? codeCount : kind === "nodes" ? nodeCount : kinds[kind]}</span>{/if}
+        {KIND_LABELS[kind]}{#if kind !== "all"} <span class="n">{kind === "code" ? codeCount : kind === "nodes" ? nodeCount : kind === "instrument" ? visibleInstruments.length : kinds[kind]}</span>{/if}
       </button>
     {/each}
   </div>
@@ -897,8 +1066,8 @@
         <button type="button" class="place" class:on={plainPlace && scope === "unused"} onclick={() => goPlace({ scope: "unused", filter: "all" })}>Unused <span class="n">{places.scopes.unused}</span></button>
         <button type="button" class="place" class:on={special?.by === "credits"} title="Media without a credits line" onclick={() => goPlace({ special: { by: "credits" } })}>Missing credits <span class="n">{places.credits}</span></button>
         <div class="side-head">Kinds</div>
-        {#each LIBRARY_FILTERS.filter(kind => kind !== "all" && (kind === "code" || kind === "nodes" ? !pick : places.kinds[kind] > 0)) as kind (kind)}
-          <button type="button" class="place" class:on={plainPlace && scope === "all" && filter === kind} onclick={() => goPlace({ scope: "all", filter: kind })}>{KIND_LABELS[kind]} <span class="n">{kind === "code" ? codeCount : kind === "nodes" ? nodeCount : places.kinds[kind]}</span></button>
+        {#each LIBRARY_FILTERS.filter(kind => kind !== "all" && (kind === "code" || kind === "nodes" ? !pick : kind === "instrument" ? instrumentAssets.length > 0 : places.kinds[kind] > 0)) as kind (kind)}
+          <button type="button" class="place" class:on={plainPlace && scope === "all" && filter === kind} onclick={() => goPlace({ scope: "all", filter: kind })}>{KIND_LABELS[kind]} <span class="n">{kind === "code" ? codeCount : kind === "nodes" ? nodeCount : kind === "instrument" ? visibleInstruments.length : places.kinds[kind]}</span></button>
         {/each}
         <div class="side-head">Scenes</div>
         {#each content.scenes.filter(scene => places.scenes.has(scene.id)) as scene (scene.id)}
@@ -949,7 +1118,30 @@
   </div>
 {/if}
 
+{#if editingInstrument}
+  <InstrumentForm title="Edit instrument labels" initialName={editingInstrument.definition.name}
+    controls={Object.entries(editingInstrument.definition.controls).map(([id, control]) => ({ id, label: control.label }))}
+    onsave={saveInstrumentLabels} onclose={() => (editingInstrument = null)} />
+{/if}
+
 <style>
+  .catalogue-head { color: var(--muted); margin-top: .25rem; }
+  .fundamentals { list-style: none; display: grid; gap: .125rem; padding: 0; margin: .25rem 0; }
+  /* A Logic card in small: its kind's colour (boxColour) as the head's tint and border, the rest the editor's monochrome */
+  .fundamental { display: flex; align-items: center; gap: .5rem; width: 100%; padding: .25rem .375rem; text-align: start; cursor: grab;
+    touch-action: none; border: 1px solid color-mix(in srgb, var(--kind) 55%, transparent); background: var(--control-background); font-size: .75rem; }
+  @media (hover: hover) { .fundamental:hover { background: color-mix(in srgb, var(--kind) 9%, var(--control-background)); } }
+  .fundamental-mark { flex: none; width: .64rem; height: .64rem; border-radius: 50%; background: var(--kind); box-shadow: 0 0 0 1px var(--control-background); }
+  .fundamental-text { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.2; }
+  .fundamental-name { font-weight: 600; }
+  .fundamental-detail { font-size: .625rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .instruments { list-style: none; display: grid; gap: .25rem; padding: 0; margin: .25rem 0; }
+  .instruments > li { display: grid; gap: .25rem; padding: .35rem; border: 1px solid var(--line); }
+  .instrument-row { display: flex; align-items: center; gap: .5rem; }
+  .instrument-mark { display: grid; place-items: center; flex: none; width: 1.9rem; height: 1.9rem; border: 1px solid var(--line); color: var(--muted); }
+  .instrument-presets { list-style: none; display: grid; gap: .2rem; margin: 0; padding-left: 2.4rem; font-size: .8em; color: var(--muted); }
+  .instrument-presets li { display: flex; align-items: center; gap: .3rem; }
+  .instrument-name { cursor: grab; touch-action: none; flex: 1; text-align: start; }
   .library { position: relative; display: flex; flex-direction: column; gap: .25rem; min-height: 100%; container: library / inline-size; }
   .library.dragging { outline: 1px dashed var(--text); outline-offset: -2px; }
   /* No pointer on the drop hint: a hint under the cursor would end the drag */
@@ -1011,10 +1203,11 @@
   .list { width: 100%; margin-top: .375rem; border-collapse: collapse; table-layout: fixed; }
   .list th { text-align: left; font-weight: normal; color: var(--muted); font-size: var(--text-small); }
   .list th, .list td { padding: .2rem .25rem; border-bottom: 1px solid var(--line); vertical-align: middle; }
-  .list th:nth-child(1), .list th:nth-child(2) { width: 30%; }
-  .list th:nth-child(3) { width: 14%; }
-  .list th:nth-child(4) { width: 16%; }
-  .list th:nth-child(5) { width: 10%; }
+  .list th.list-preview { width: 3.5rem; }
+  .list th:nth-child(3) { width: 28%; }
+  .list th:nth-child(4) { width: 14%; }
+  .list th:nth-child(5) { width: 12%; }
+  .list th:nth-child(6) { width: 10%; }
   .list tbody tr { cursor: pointer; }
   @media (hover: hover) { .list tbody tr:hover { background: var(--hover-background); } }
   .list tr.on { background: var(--selected-background); }
@@ -1027,11 +1220,12 @@
   @container library (max-width: 26rem) {
     .list, .list tbody { display: block; }
     .list thead { display: none; }
-    .list tbody tr { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; grid-template-areas: "name name kind" "place size uses";
-      column-gap: .75rem; row-gap: .125rem; align-items: baseline; min-height: 2.5rem; padding: .3rem .25rem; border-bottom: 1px solid var(--line); box-sizing: border-box; }
+    .list tbody tr { display: grid; grid-template-columns: 3.5rem minmax(0, 1fr) auto auto; grid-template-areas: "preview name name kind" "preview place size uses";
+      column-gap: .4rem; row-gap: .125rem; align-items: baseline; min-height: 2.5rem; padding: .3rem .25rem; border-bottom: 1px solid var(--line); box-sizing: border-box; }
     .list th, .list td { padding: 0; border-bottom: none; }
     .list td { display: block; min-width: 0; }
-    .list td:nth-child(1) { grid-area: name; }
+    .list td.list-preview { grid-area: preview; align-self: center; }
+    .list td:nth-child(2) { grid-area: name; }
     .list td.place { grid-area: place; font-size: var(--text-small); color: var(--muted); }
     .list td.kind { grid-area: kind; text-align: right; }
     .list td.size { grid-area: size; font-size: var(--text-small); }

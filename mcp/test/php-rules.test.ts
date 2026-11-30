@@ -5,6 +5,7 @@
 import { CREDITS_BATCH_MAX, CREDITS_MAX, SCENE_PAGE_MM, SCENE_PRESETS, SCENE_SURFACES_MAX, SCENE_WALL_MM, SURFACE_REFERENCE_FITS } from "../../shared/api/editor";
 import { IMAGE_MAX_PIXELS, IMAGE_MAX_SIDE, IMAGE_WEBP_QUALITY } from "../../shared/api/images";
 import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -46,6 +47,7 @@ import {
   TEXT_MAX_LENGTH,
 } from "../../shared/api/rules";
 import { DEFAULT_TITLE } from "../../shared/api/content-store";
+import { SOUND_MODULES } from "../../shared/types/sound";
 import { EXPERIENCE_SLUG, isReservedPath, RESERVED_PATHS } from "../../shared/api/experience-paths";
 import { RESERVED_SCENE_IDS } from "../../shared/api/names";
 
@@ -96,10 +98,11 @@ function readPhp(): Record<string, unknown> {
         'isReserved' => array_map(static fn(string $id): bool => Experiences::isReserved($id), $input['slugs'])],
       'ENTITY_TYPES' => Editor::ENTITY_TYPES,
       'COMPONENT_TYPES' => Editor::COMPONENT_TYPES,
+      'SOUND_MODULE_TYPES' => Editor::SOUND_MODULE_TYPES,
       'PLUGIN_NODE_TYPE' => Editor::PLUGIN_NODE_TYPE,
       'MATERIAL_TYPE' => Editor::MATERIAL_TYPE,
       'ENTRY_CATEGORIES' => Editor::ENTRY_CATEGORIES,
-      'CONTENT_SCHEMA' => [Editor::CONTENT_SCHEMA, Editor::CONTENT_SCHEMA_MAJOR],
+      'CONTENT_SCHEMA' => [Editor::CONTENT_SCHEMA, Editor::CONTENT_SCHEMA_MAJOR, Editor::OLDEST_READABLE_SCHEMA_MAJOR],
       'TEXTS' => ['text' => ExperienceTexts::TEXT_MAX_LENGTH, 'body' => ExperienceTexts::BODY_MAX_LENGTH, 'tags' => ExperienceTexts::TAGS_MAX, 'tag' => ExperienceTexts::TAG_MAX_LENGTH],
       'links' => array_map(static fn(string $url): bool => ExperienceTexts::isLinkUrl($url), $input['links']),
       'MAX_NODE_DEPTH' => Editor::MAX_NODE_DEPTH,
@@ -146,6 +149,8 @@ describe.skipIf(!hasPhp)("the PHP API's copies of shared/ rules", () => {
   it("node types, components, entry categories, the node depth (Editor)", () => {
     expect(php.ENTITY_TYPES).toEqual([...ENTITY_TYPES]);
     expect(php.COMPONENT_TYPES).toEqual([...COMPONENT_TYPES]);
+    expect(JSON.parse(readFileSync(new URL("../../server/api/src/sound-interfaces.json", import.meta.url), "utf8"))).toEqual(SOUND_MODULES);
+    expect(php.SOUND_MODULE_TYPES).toEqual(Object.keys(SOUND_MODULES));
     expect(php.ENTRY_CATEGORIES).toEqual([...ENTRY_CATEGORIES]);
     expect(php.MAX_NODE_DEPTH).toBe(MAX_NODE_DEPTH);
   });
@@ -168,9 +173,8 @@ describe.skipIf(!hasPhp)("the PHP API's copies of shared/ rules", () => {
     expect(php.conditions).toEqual(CONDITIONS.map(([, expected]) => expected));
   });
 
-  it("the content schema the editor reads and the draft writes (Editor::CONTENT_SCHEMA, #319)", () => {
-    expect(php.CONTENT_SCHEMA).toEqual([CONTENT_SCHEMA_VERSION, OLDEST_READABLE_SCHEMA_MAJOR]);
-    expect(Number(CONTENT_SCHEMA_VERSION.split(".")[0])).toBe(OLDEST_READABLE_SCHEMA_MAJOR);
+  it("the content schema the editor reads and the draft writes, and the oldest MAJOR it imports (Editor::CONTENT_SCHEMA, #319, #435)", () => {
+    expect(php.CONTENT_SCHEMA).toEqual([CONTENT_SCHEMA_VERSION, Number(CONTENT_SCHEMA_VERSION.split(".")[0]), OLDEST_READABLE_SCHEMA_MAJOR]);
   });
 
   it("the patterns: ids, a plugin's node type and material, a plugin id, a build, an environment's name", () => {
@@ -250,6 +254,6 @@ describe.skipIf(!hasPhp)("the PHP API's copies of shared/ rules", () => {
   it("the plugin-type scanner: the same functions, the same types read from the same sources (Plugins::registers)", () => {
     expect(php.REGISTERS).toEqual(PLUGIN_REGISTER_FUNCTIONS);
     expect(php.registers).toEqual(SOURCES.map(pluginTypes));
-    expect(pluginTypes(SOURCES[2])).toEqual({ components: [], layers: [], nodeTypes: [], passes: [], materials: [], textures: [], appearances: [], cardLooks: [] });
+    expect(pluginTypes(SOURCES[2])).toEqual({ components: [], layers: [], nodeTypes: [], passes: [], materials: [], textures: [], appearances: [], cardLooks: [], soundModules: [] });
   });
 });

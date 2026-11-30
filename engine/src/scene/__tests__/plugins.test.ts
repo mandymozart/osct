@@ -34,7 +34,7 @@ describe("installPlugin", () => {
   it("registers a component whose spec the panel, the build and the guard read", () => {
     installPlugin("fx", { register: api => api.registerComponent("spin", SPIN, () => ({})) });
     expect(componentSpec("spin")).toBe(SPIN);
-    expect(componentTypes()).toEqual(["animation", "reveal", "found", "lost", "behaviour", "spin"]);
+    expect(componentTypes()).toEqual(["sound", "animation", "reveal", "found", "lost", "behaviour", "spin"]);
     expect(pluginTypes("fx")).toEqual(["spin"]);
     expect(componentProblems([{ type: "spin", degreesPerSecond: 30 }], "components", "group")).toEqual([]);
     expect(componentProblems([{ type: "spin", degreesPerSecond: 999 }], "components")).toEqual(["components[0].degreesPerSecond: expected a number from 0 to 360, got 999"]);
@@ -53,7 +53,7 @@ describe("installPlugin", () => {
     expect(componentSpec("spin")).toBeUndefined();
     expect(componentSpec("float")).toBe(SPIN);
     uninstallPlugin("fx");
-    expect(componentTypes()).toEqual(["animation", "reveal", "found", "lost", "behaviour"]);
+    expect(componentTypes()).toEqual(["sound", "animation", "reveal", "found", "lost", "behaviour"]);
     expect(installedPlugins()).toEqual([]);
   });
 
@@ -114,7 +114,9 @@ describe("a plugin's component on a node", () => {
     expect(instance.tune!({ ...entity, components: [{ type: "spin", degreesPerSecond: 0 }] })).toBe(false);
     expect(instance.tune!({ ...entity, components: [] })).toBe(false);
     expect(instance.tune!({ ...entity, components: [{ type: "spin" }, { type: "spin" }] })).toBe(false);
-    expect(tuned).toEqual([60, 0]);
+    instance.parameters![""]({ "spin.degreesPerSecond": 45 });
+    expect(tuned).toEqual([60, 0, 45]);
+    expect(entity.components![0].degreesPerSecond).toBe(30);
   });
 
   it("without a tune, equal parameters tune and changed ones rebuild; an unknown type is ignored with a warning", () => {
@@ -145,6 +147,8 @@ describe("a plugin's material layer on a node", () => {
     const mesh = instance.nodes![""].children[0] as Mesh;
     const material = mesh.material as ShaderMaterial;
     expect(material.uniforms.osctL0_opacity.value).toBe(0.5);
+    instance.parameters![""]({ "tint.opacity": 0.25 });
+    expect(material.uniforms.osctL0_opacity.value).toBe(0.25);
     expect(material.uniforms.osctL0_color.value.getHexString()).toBe("f3cc94");
     expect(material.fragmentShader).toContain("vec4 osctLayer0(vec4 rgba, vec2 uv, float time, vec3 color, float opacity) {\nreturn mix(rgba, vec4(color, rgba.a), opacity);\n}");
     expect(material.fragmentShader).toContain("gl_FragColor = osctLayer0(gl_FragColor, osctUv, osctTime, osctL0_color, osctL0_opacity);\n  #include <colorspace_fragment>");

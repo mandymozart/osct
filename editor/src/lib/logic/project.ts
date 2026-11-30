@@ -1,3 +1,5 @@
+import type { SoundData } from "@shared/types/sound";
+import { projectSound } from "./sound";
 import {
   BEHAVIOUR_CORE_EVENTS, BEHAVIOUR_TYPE, behaviourRules, declaredUses, isBehaviourNodeEvent,
   type BehaviourAction, type BehaviourRule, type BehaviourScope, type EntityData, type GroupData, type LogicCanvas, type PluginData,
@@ -64,6 +66,7 @@ export interface LogicEntry {
 
 /** A scene as the editor's draft holds it (`content.scenes`, the engine's `Scene`) */
 export interface LogicScene {
+  passes?: readonly import("@shared/types/passes").PassData[];
   id: string;
   label: string;
   group?: string;
@@ -73,9 +76,11 @@ export interface LogicScene {
   rules?: readonly BehaviourRule[];
   /** The scene's canvas (`SceneData.logic.canvas`): the ports exposed on its boxes (schema 5.1) */
   canvas?: LogicCanvas;
+  sound?: SoundData;
 }
 
 export interface LogicContent {
+  passes?: readonly import("@shared/types/passes").PassData[];
   /** The scenes in order */
   scenes: readonly LogicScene[];
   groups?: readonly GroupData[];
@@ -89,6 +94,7 @@ export interface LogicContent {
   variables?: Readonly<Record<string, VariableDeclaration>>;
   /** The experience's canvas (`ExperienceData.logic.canvas`) */
   canvas?: LogicCanvas;
+  sound?: SoundData;
 }
 
 export interface ProjectOptions {
@@ -97,7 +103,7 @@ export interface ProjectOptions {
 }
 
 const CORE = BEHAVIOUR_CORE_EVENTS as readonly string[];
-const BUILT_IN_COMPONENTS = [BEHAVIOUR_TYPE, "animation"];
+const BUILT_IN_COMPONENTS = [BEHAVIOUR_TYPE, "animation", "sound"];
 const EMPTY_CANVAS = () => ({ nodes: [], wires: [] });
 
 const pathKey = (target: string, path: readonly number[]) => `${target}/${path.join(".")}`;
@@ -452,6 +458,9 @@ class Graph {
           else if (scene !== null) this.gotos.push({ from: out, scene, home: home("do", a) });
           break;
         }
+        case "@preset": case "sound":
+          // The scene or experience Inspector edits preset and sound actions against its scoped sound graph.
+          break;
         default: {
           const to = opts.nodeOf(action, a);
           if (to) this.link(out, to, "node", action.action === "play" ? `play ${action.clip || "its clip"}` : action.action, home("do", a));
@@ -954,8 +963,8 @@ export const experienceProblems = (content: LogicContent, options: ProjectOption
 export const project = (content: LogicContent, context: Context, { registry = coreRegistry }: ProjectOptions = {}): View => {
   const uses = usesOf(content);
   switch (context.level) {
-    case "experience": return experienceView(content, context, uses, registry);
+    case "experience": return projectSound(experienceView(content, context, uses, registry), content);
     case "group": return groupView(content, context, uses, registry);
-    default: return sceneView(content, context, uses, registry);
+    default: return projectSound(sceneView(content, context, uses, registry), content);
   }
 };

@@ -1,0 +1,467 @@
+{
+  "macro": {
+    "description": "One control for several destinations",
+    "interface": {
+      "value": {
+        "signal": "control",
+        "min": 0,
+        "max": 1,
+        "default": 0
+      },
+      "out": {
+        "signal": "control",
+        "direction": "out"
+      }
+    }
+  },
+  "stick": {
+    "description": "Two-axis control",
+    "interface": {
+      "x": {
+        "signal": "control",
+        "min": -1,
+        "max": 1,
+        "default": 0
+      },
+      "y": {
+        "signal": "control",
+        "min": -1,
+        "max": 1,
+        "default": 0
+      },
+      "outX": {
+        "signal": "control",
+        "direction": "out"
+      },
+      "outY": {
+        "signal": "control",
+        "direction": "out"
+      }
+    }
+  },
+  "lfo": {
+    "fields": {
+      "wave": {
+        "kind": "choice",
+        "label": "Wave",
+        "options": [
+          "sine",
+          "square",
+          "saw",
+          "random"
+        ]
+      },
+      "invert": {
+        "kind": "toggle",
+        "label": "Invert"
+      }
+    },
+    "description": "Low-frequency oscillator",
+    "interface": {
+      "fade": {
+        "signal": "control",
+        "min": 0,
+        "max": 60,
+        "default": 0,
+        "unit": "s"
+      },
+      "retrigger": {
+        "signal": "event"
+      },
+      "freq": {
+        "signal": "control",
+        "min": 0.05,
+        "max": 4,
+        "default": 0.6,
+        "unit": "Hz"
+      },
+      "amp": {
+        "signal": "control",
+        "min": 0,
+        "max": 1,
+        "default": 0.6
+      },
+      "phase": {
+        "signal": "control",
+        "min": 0,
+        "max": 1,
+        "default": 0
+      },
+      "offset": {
+        "signal": "control",
+        "min": -1,
+        "max": 1,
+        "default": 0
+      },
+      "rate": {
+        "signal": "control",
+        "min": 0.05,
+        "max": 4,
+        "default": 0.6,
+        "unit": "Hz",
+        "defaultFrom": "freq"
+      },
+      "out": {
+        "signal": "control",
+        "direction": "out",
+        "min": -1,
+        "max": 1
+      }
+    }
+  },
+  "sampler": {
+    "fields": {
+      "sample": {
+        "kind": "audio",
+        "label": "Sample"
+      },
+      "loop": {
+        "kind": "toggle",
+        "label": "Loop"
+      }
+    },
+    "description": "Plays a sample on each trigger",
+    "interface": {
+      "pitch": {
+        "signal": "control",
+        "min": -24,
+        "max": 24,
+        "default": 0,
+        "unit": "st"
+      },
+      "start": {
+        "signal": "control",
+        "min": 0,
+        "max": 1,
+        "default": 0
+      },
+      "length": {
+        "signal": "control",
+        "min": 0.05,
+        "max": 4,
+        "default": 1.8,
+        "unit": "s"
+      },
+      "pan": {
+        "signal": "control",
+        "min": -1,
+        "max": 1,
+        "default": 0
+      },
+      "volume": {
+        "signal": "control",
+        "min": 0,
+        "max": 1,
+        "default": 0.7
+      },
+      "attack": {
+        "signal": "control",
+        "min": 0.002,
+        "max": 1,
+        "default": 0.01,
+        "unit": "s"
+      },
+      "release": {
+        "signal": "control",
+        "min": 0.01,
+        "max": 2,
+        "default": 0.15,
+        "unit": "s"
+      },
+      "trigger": {
+        "signal": "event"
+      },
+      "reverse": {
+        "signal": "event"
+      },
+      "stop": {
+        "signal": "event"
+      },
+      "out": {
+        "signal": "audio",
+        "direction": "out"
+      }
+    },
+    "transport": {
+      "play": "trigger",
+      "stop": "stop"
+    }
+  },
+  "osc": {
+    "fields": {
+      "wave": {
+        "kind": "choice",
+        "label": "Wave",
+        "options": [
+          "sine",
+          "triangle",
+          "saw",
+          "pulse",
+          "noise"
+        ]
+      }
+    },
+    "description": "Monophonic oscillator with a timed gate",
+    "interface": {
+      "trigger": {
+        "signal": "event"
+      },
+      "stop": {
+        "signal": "event"
+      },
+      "pitch": {
+        "signal": "control",
+        "min": 1,
+        "max": 20000,
+        "default": 440,
+        "unit": "Hz",
+        "modulation": "octaves"
+      },
+      "semi": {
+        "signal": "control",
+        "min": -48,
+        "max": 48,
+        "default": 0,
+        "unit": "st"
+      },
+      "fine": {
+        "signal": "control",
+        "min": -100,
+        "max": 100,
+        "default": 0,
+        "unit": "cents"
+      },
+      "length": {
+        "signal": "control",
+        "min": 0.002,
+        "max": 60,
+        "default": 0.5,
+        "unit": "s"
+      },
+      "attack": {
+        "signal": "control",
+        "min": 0,
+        "max": 10,
+        "default": 0.01,
+        "unit": "s"
+      },
+      "release": {
+        "signal": "control",
+        "min": 0,
+        "max": 10,
+        "default": 0.1,
+        "unit": "s"
+      },
+      "out": {
+        "signal": "audio",
+        "direction": "out"
+      }
+    }
+  },
+  "env": {
+    "fields": {
+      "curve": {
+        "kind": "choice",
+        "label": "Curve",
+        "options": [
+          "linear",
+          "curved"
+        ]
+      }
+    },
+    "description": "Gate-driven attack, decay, sustain and release",
+    "interface": {
+      "gateOn": {
+        "signal": "event"
+      },
+      "gateOff": {
+        "signal": "event"
+      },
+      "attack": {
+        "signal": "control",
+        "min": 0,
+        "max": 60,
+        "default": 0.01,
+        "unit": "s"
+      },
+      "decay": {
+        "signal": "control",
+        "min": 0,
+        "max": 60,
+        "default": 0.1,
+        "unit": "s"
+      },
+      "sustain": {
+        "signal": "control",
+        "min": 0,
+        "max": 1,
+        "default": 0.7
+      },
+      "release": {
+        "signal": "control",
+        "min": 0,
+        "max": 60,
+        "default": 0.15,
+        "unit": "s"
+      },
+      "value": {
+        "signal": "control",
+        "direction": "out",
+        "min": 0,
+        "max": 1
+      },
+      "signal": {
+        "signal": "audio",
+        "direction": "out"
+      }
+    }
+  },
+  "video": {
+    "description": "Audio from a video node",
+    "interface": {
+      "out": {
+        "signal": "audio",
+        "direction": "out"
+      }
+    }
+  },
+  "follower": {
+    "description": "Follows incoming audio or a selected video placement",
+    "fields": {
+      "mode": {
+        "kind": "choice",
+        "label": "Mode",
+        "options": [
+          "level",
+          "play-state"
+        ]
+      }
+    },
+    "interface": {
+      "in": {
+        "signal": "audio"
+      },
+      "attack": {
+        "signal": "control",
+        "min": 0.002,
+        "max": 1,
+        "default": 0.02,
+        "unit": "s"
+      },
+      "release": {
+        "signal": "control",
+        "min": 0.01,
+        "max": 2,
+        "default": 0.15,
+        "unit": "s"
+      },
+      "out": {
+        "signal": "control",
+        "direction": "out"
+      }
+    }
+  },
+  "vca": {
+    "description": "Controls the gain of incoming audio",
+    "interface": {
+      "in": {
+        "signal": "audio"
+      },
+      "gain": {
+        "signal": "control",
+        "min": 0,
+        "max": 1,
+        "default": 1
+      },
+      "cv": {
+        "signal": "audio",
+        "accepts": "one"
+      },
+      "amount": {
+        "signal": "control",
+        "min": 0,
+        "max": 1,
+        "default": 1
+      },
+      "out": {
+        "signal": "audio",
+        "direction": "out"
+      }
+    }
+  },
+  "bus": {
+    "fields": {
+      "mute": {
+        "kind": "toggle",
+        "label": "Mute"
+      },
+      "solo": {
+        "kind": "toggle",
+        "label": "Solo"
+      }
+    },
+    "description": "Mixes incoming audio and holds playback",
+    "interface": {
+      "in": {
+        "signal": "audio"
+      },
+      "gain": {
+        "signal": "control",
+        "min": 0,
+        "max": 1,
+        "default": 1
+      },
+      "pan": {
+        "signal": "control",
+        "min": -1,
+        "max": 1,
+        "default": 0
+      },
+      "hold": {
+        "signal": "event"
+      },
+      "resume": {
+        "signal": "event"
+      },
+      "out": {
+        "signal": "audio",
+        "direction": "out"
+      }
+    }
+  },
+  "master": {
+    "description": "Experience output with limiting",
+    "interface": {
+      "in": {
+        "signal": "audio"
+      },
+      "gain": {
+        "signal": "control",
+        "min": 0,
+        "max": 1,
+        "default": 1
+      },
+      "ceiling": {
+        "signal": "control",
+        "min": -24,
+        "max": 0,
+        "default": -1,
+        "unit": "dB"
+      }
+    }
+  },
+  "haptic": {
+    "fields": {
+      "pattern": {
+        "kind": "vibrationPattern",
+        "label": "Pattern"
+      }
+    },
+    "description": "Vibrates the device on each trigger",
+    "interface": {
+      "trigger": {
+        "signal": "event"
+      }
+    }
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "name": "Hiss",
+  "instrument": {
+    "kind": "factory",
+    "bundle": "osct",
+    "item": "sama-instrument"
+  },
+  "values": {}
+}

@@ -141,6 +141,7 @@ function editorApi(seen: Seen, { sources = true } = {}) {
   if (method === "PUT" && path === "/editor/experiences/osct/appearance") return { json: { appearance: (seen.body as any).appearance } };
   if (method === "PUT" && path === "/editor/experiences/osct/environment") return { json: { environment: (seen.body as any).environment } };
   if (method === "GET" && path === "/editor/environments") return { json: { env: "local", environments: [{ env: "local", store: "server", publish: true, url: "http://127.0.0.1:8080/api/content/local", warning: "No CDN connected – the published content is stored and served by this server only." }, { env: "staging", store: "cdn", publish: false, url: null, warning: null }] } };
+  if (method === "GET" && path === "/editor/experiences/osct/publish/prepare") return { json: { receipt: "r".repeat(64), sources: [], closure: { managed: false, documents: [], providers: {} } } };
   if (method === "POST" && path === "/editor/experiences/osct/publish" && (seen.body as any).note === "long")
     return { status: 202, json: { job: publishJob("running", 2) } };
   if (method === "GET" && path === "/editor/experiences/osct/publish/0b5c2a1e-0000-4000-8000-000000000345")
@@ -196,7 +197,7 @@ describe("the content tools", () => {
       [
         "add_entry", "create_experience", "delete_asset", "delete_entry", "describe_content_model", "get_experience", "get_draft", "get_entity", "get_scene", "import_experience", "list_assets", "preview_import",
         "list_experiences", "list_changes", "list_versions", "publish", "put_experience_appearance", "put_experience_landing", "put_experience_landing_texts", "put_experience_passes", "put_entity", "put_environment", "put_target", "upload_asset",
-        "get_entries", "update_entry", "update_experience", "set_asset_credits", "plan_asset_names", "apply_asset_names", "rename_asset",
+        "get_sound", "put_sound", "get_entries", "update_entry", "update_experience", "set_asset_credits", "plan_asset_names", "apply_asset_names", "rename_asset",
         "list_scenes", "add_scene", "move_scenes", "put_scene", "put_surface", "delete_scene", "group_scenes", "rename_group", "ungroup",
         "set_surface_reference",
         "revert_change", "revert_to", "publish_status", "activate_version",
@@ -516,7 +517,7 @@ describe("the content tools", () => {
 
   it("describe_content_model explains an entry's Markdown and variables, the experience with its printed book and that the onboarding is the app's (#223, #236, #320)", async () => {
     const model = (await rec.call("describe_content_model", {})).data;
-    expect(model.contentSchema).toBe("6.6");
+    expect(model.contentSchema).toBe("7.0");
     expect(model.spread).toBeUndefined();
     expect(model.book).toBeUndefined();
     expect(model.experience.description).toContain("book = BookData { author, publisher? }");
@@ -643,7 +644,7 @@ describe("the content tools", () => {
     expect(experience.data.components.plugins.tint).toMatchObject({ plugin: "tint", params: { opacity: { min: 0, max: 1 } } });
     expect(experience.data.entity.pluginNodeTypes.recorded.sparkle).toMatchObject({ plugin: "tint", params: { count: { max: 500 } } });
     expect(experience.data.entity.pluginNodeTypes.known).toEqual(["sparkle", "beam"]);
-    expect(experience.data.components.codeTabSources).toEqual([{ id: "glow", components: [], layers: ["glow"], nodeTypes: ["beam"], passes: [], materials: [], textures: [], appearances: ["popIn"], cardLooks: [] }]);
+    expect(experience.data.components.codeTabSources).toEqual([{ id: "glow", components: [], layers: ["glow"], nodeTypes: ["beam"], passes: [], materials: [], textures: [], appearances: ["popIn"], cardLooks: [], soundModules: [] }]);
   });
 
   it("put_scene: the scene's own passes, checked before they are sent", async () => {
@@ -825,8 +826,8 @@ describe("the content tools", () => {
   it("publish: to the instance's own environment (the default), its store and warning in the answer; another env is the API's 403; production is refused without a publish (#183)", async () => {
     const own = await rec.call("publish", { experience: "osct", note: "check" });
     expect(own.ok).toBe(true);
-    expect(seen.map(s => `${s.method} ${s.path}`)).toEqual(["GET /editor/environments", "POST /editor/experiences/osct/publish"]);
-    expect(seen[1].body).toEqual({ env: "local", note: "check" });
+    expect(seen.map(s => `${s.method} ${s.path}`)).toEqual(["GET /editor/environments", "GET /editor/experiences/osct/publish/prepare", "POST /editor/experiences/osct/publish"]);
+    expect(seen[2].body).toEqual({ env: "local", receipt: "r".repeat(64), note: "check" });
     expect(own.data).toMatchObject({ env: "local", store: "server", warning: expect.stringContaining("No CDN connected") });
     const staging = await rec.call("publish", { experience: "osct", env: "staging" });
     expect(staging.ok).toBe(false);

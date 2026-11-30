@@ -1,0 +1,16 @@
+{
+  "name": "Thud",
+  "instrument": {
+    "kind": "factory",
+    "bundle": "osct",
+    "item": "sama-instrument"
+  },
+  "values": {
+    "synth": 1,
+    "pitch": 870,
+    "len": 0.12,
+    "vol": 0.038,
+    "tone": 0.3,
+    "shape": 0.45
+  }
+}

@@ -14,6 +14,7 @@
  * rest of the app never knows where the content comes from.
  */
 import { assertGameConfiguration, GameConfigurationError, type GuardOptions, isEntityRef } from '@shared/guards/game-config';
+import { contentHasSound } from './has-sound';
 import { CONTENT_SCHEMA_VERSION, OLDEST_READABLE_SCHEMA_MAJOR, parseContentSchema } from '@shared/types/game-config';
 import { pickSubtitleTrack } from '@shared/types/subtitles';
 import { contentRuleLists, type VariableInfo, variableTypes } from '@shared/types/variables';
@@ -165,6 +166,7 @@ export interface LoadOptions {
   assetsBase?: string;
   texts?: LoadTexts;
   /** The editor's stage: nodes may use component types its Code tab's plugins register at Run (`GuardOptions`) */
+  pendingSoundTypes?: readonly string[];
   unknownComponentTypes?: GuardOptions["unknownComponentTypes"];
   /** What this app knows of the contract (default `currentFeatures()`; a test reads content as an older app would) */
   knownFeatures?: KnownFeatures;
@@ -214,7 +216,7 @@ export const loadGameConfiguration = async (options: LoadOptions = {}): Promise<
       return configurationError;
     }
     const { config: readable, skipped } = skipUnknownFeatures(raw, known, { unknownComponentTypes: options.unknownComponentTypes });
-    assertGameConfiguration(readable, { unknownComponentTypes: options.unknownComponentTypes });
+    assertGameConfiguration(readable, { pendingSoundTypes: options.pendingSoundTypes, unknownComponentTypes: options.unknownComponentTypes, findCues: "runtime" });
     const { version } = readable;
     console.info(`[game-config] Content ${(version.hash ?? '').slice(0, 12)} (schema ${version.schema}, built with app ${version.version}) from ${versionUrl || 'the app'}.`);
     skippedFeatures = skipped;
@@ -259,6 +261,8 @@ let entryById = new Map<string, Entry>();
 let targetById = new Map<string, Target>();
 /** The rules' variables: declared or inferred from their first set (schema 5.0, B7) */
 let variables: ReadonlyMap<string, VariableInfo> = new Map();
+/** The content has sound for the scene's sound engine (#477: the reader loads the engine's chunk only then) */
+let hasSound = false;
 
 /** URL of a content file given its path in the configuration (`/assets/content/…`) */
 export const contentUrl = (path: string): string => (path.startsWith(CONTENT_PATH) && contentBase ? `${contentBase}${path}` : path);
@@ -276,6 +280,20 @@ export const contentPathOf = (src: string): string | null => {
 
 /** Where the content files come from: the loaded version's folder on the CDN, '' when served with the app */
 export const getContentBaseUrl = (): string => contentBase;
+
+/** Edition-local impulse paths embed the digest and require a matching inventory receipt. */
+export function getImpulsePins() {
+  const pins = new Map<string, { url: string; sha256: string }>();
+  for (const [path, receipt] of Object.entries(contentFiles)) {
+    const digest = /^\/assets\/content\/impulses\/([a-f0-9]{64})\.[a-z0-9]+$/.exec(path)?.[1];
+    if (!digest || receipt.sha256 !== digest) continue;
+    const url = contentUrl(path);
+    const pin = { url, sha256: digest };
+    pins.set(path, pin);
+    pins.set(url, pin);
+  }
+  return pins;
+}
 
 /** Sizes in bytes by content URL from files.json (CDN content), null for content served with the app */
 export const getContentSizes = (): Record<string, number> | null =>
@@ -321,6 +339,7 @@ const apply = (raw: GameConfiguration, base: string, files: ContentFiles, keepSw
   contentFiles = files;
   config = withContentUrls(raw, base);
   variables = variableTypes(config.experience?.variables, contentRuleLists(config));
+  hasSound = contentHasSound(config);
 
   const resolveEntity = (entity?: EntityData | EntityRefData): EntityData | undefined =>
     entity && isEntityRef(entity) ? config.entities[entity.ref] : entity;
@@ -359,6 +378,8 @@ export const getConfigVersion = (): ConfigurationVersion => config.version;
 
 export const getExperience = (): ExperienceData => config.experience;
 
+/** Whether the loaded content has any sound for the scene's sound engine (`contentHasSound`, #477) */
+export const getHasSound = (): boolean => hasSound;
 /** The rules' typed variables (schema 5.0, B7): the experience's declarations, else each one's first set */
 export const getVariableTypes = (): ReadonlyMap<string, VariableInfo> => variables;
 

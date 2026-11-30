@@ -1,3 +1,4 @@
+import { NODE_SRC_ASSET_TYPES, type NodeSrcKind } from "@shared/types/node-types";
 import { nodeAssetTypes } from "@engine/types";
 import { ASSET_KIND_EXTENSIONS, type AssetKind } from "@shared/api/rules";
 import type { ImageFit } from "@shared/api/images";
@@ -10,7 +11,7 @@ const KIND_MIMES: Partial<Record<AssetKind, readonly string[]>> = { glb: ["model
 
 /** A file input's `accept` for these kinds */
 export const acceptOf = (kinds: readonly AssetKind[]): string =>
-  kinds.flatMap(kind => [...ASSET_KIND_EXTENSIONS[kind], ...(KIND_MIMES[kind] ?? [])]).join(",");
+  kinds.flatMap(kind => [...ASSET_KIND_EXTENSIONS[kind], ...(kind === "audio" ? [".aif", ".aiff", ".aifc", ".flac"] : []), ...(KIND_MIMES[kind] ?? [])]).join(",");
 
 /**
  * The file kinds a node type takes – a built-in one's, or what a plugin's node type declares as its `src` (#77), from
@@ -26,10 +27,10 @@ export const nodeAssetKinds = (type: string): readonly AssetKind[] | undefined =
  * images apart from the other images, so a choice is among one kind; `code` – the scripts (plugin sources) and shaders
  * (#186), listed apart from the media; `nodes` – the logic's node types (#334), no files: dragged onto the Logic canvas. A video's subtitle files (`speak.en.vtt`, #257) are listed with the videos.
  */
-export const LIBRARY_FILTERS = ["all", "target", "surface", "image", "video", "model", "audio", "code", "nodes"] as const;
+export const LIBRARY_FILTERS = ["all", "target", "surface", "image", "video", "model", "audio", "instrument", "code", "nodes"] as const;
 export type LibraryFilter = (typeof LIBRARY_FILTERS)[number];
 const FILTER_KINDS: Record<Exclude<LibraryFilter, "all" | "target" | "surface">, readonly AssetKind[]> = {
-  image: ["image"], video: ["video", "subtitles"], model: ["glb", "gltf"], audio: ["audio"], code: ["shader"], nodes: [],
+  image: ["image"], video: ["video", "subtitles"], model: ["glb", "gltf"], audio: ["audio"], instrument: ["instrument"], code: ["shader"], nodes: [],
 };
 
 /**
@@ -61,6 +62,7 @@ export const matchesFilter = (asset: AssetRef, filter: LibraryFilter, targetImag
 
 /** What the Library picks a file for: a target's printed image, an entry's picture, a node's file, the environment's sky, a shop item's picture */
 export type PickSubject =
+  | { for: "src"; kind: NodeSrcKind }
   | { for: "target-image" }
   | { for: "entry-image" }
   /** A map of a model's texture set (#260): a square picture of 512 to 4096 px */
@@ -87,12 +89,14 @@ export interface LibraryPick {
 
 /** The kinds that fit the subject */
 export const pickKinds = (subject: PickSubject): readonly AssetKind[] =>
+  subject.for === "src" ? NODE_SRC_ASSET_TYPES[subject.kind] :
   subject.for === "target-image" || subject.for === "entry-image" || subject.for === "model-texture" || subject.for === "surface-reference" || subject.for === "shop-image" ? ["image"]
     : subject.for === "node" ? nodeAssetKinds(subject.nodeType) ?? []
       : ["image"];
 
 /** The filter the picker starts with (a surface's reference image: every picture – the picker shows only what fits) */
 export const pickFilter = (subject: PickSubject): LibraryFilter => {
+  if (subject.for === "src") return subject.kind === "glb" ? "model" : subject.kind === "none" ? "all" : subject.kind;
   if (subject.for === "target-image") return "target";
   if (subject.for === "surface-reference") return "all";
   if (subject.for === "entry-image" || subject.for === "model-texture" || subject.for === "shop-image") return "image";

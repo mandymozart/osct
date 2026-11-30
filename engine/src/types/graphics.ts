@@ -24,6 +24,12 @@ export interface GraphicsSettings {
   textureQuality?: TextureQuality;
   /** Optional: which level of pictures, videos and sounds with levels is loaded (none = `auto`) */
   mediaQuality?: MediaQuality;
+  /**
+   * Optional: the listener's output (#446) – true renders spatial sources for headphones, absent or false for speakers.
+   * One setting for the whole experience (one listener, one device); the reader's settings and the editor's preview own
+   * it, the content never does.
+   */
+  headphones?: boolean;
 }
 
 export interface GraphicsSource {

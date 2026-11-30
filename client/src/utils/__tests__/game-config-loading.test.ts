@@ -13,6 +13,7 @@ import {
   getContentBaseUrl,
   getContentSizes,
   getEntries,
+  getImpulsePins,
   getScenes,
   getTargets,
   isContentUrl,
@@ -85,6 +86,20 @@ describe("loading the game configuration from a content base URL", () => {
     expect((init as RequestInit).cache).toBe("no-cache");
     // The version folder is immutable: plain requests
     expect(requests.slice(1).map(([u]) => String(u)).sort()).toEqual([`${VERSION}/files.json`, `${VERSION}/game.config.json`]);
+  });
+
+  it("requires the full published digest for an impulse in the current edition", async () => {
+    const digest = "a".repeat(64);
+    const path = `/assets/content/impulses/${digest}.wav`;
+    for (const sha256 of [undefined, "b".repeat(64), digest]) {
+      const fetch = cdn({
+        [`${BASE}/latest.json`]: manifest,
+        [`${VERSION}/game.config.json`]: bundled,
+        [`${VERSION}/files.json`]: { [path]: { size: 16, v: digest.slice(0, 12), sha256 } },
+      });
+      expect(await loadGameConfiguration({ baseUrl: BASE, fetch })).toBeNull();
+      expect(getImpulsePins().get(path)).toEqual(sha256 === digest ? { url: VERSION + path, sha256 } : undefined);
+    }
   });
 
   it("loads the .gz copy of a CDN model from the same version folder", async () => {

@@ -1,5 +1,6 @@
 <script lang="ts" module>
   import type { FlowBox } from "#lib/logic/flow.js";
+  import type { StickPosition } from "#lib/components/faces/StickPad.svelte";
 
   /** What the canvas hands each box (`LogicCanvas.svelte`) */
   export interface LogicBoxData extends Record<string, unknown> {
@@ -24,16 +25,33 @@
     /** The head's chevron: fold the box to its head, or open it; on a folded group's pill, open the group */
     onfold: (box: FlowBox, folded: boolean) => void;
     /** An event box the stage can fire now (#334): a ▶ on its head, on devices that hover */
+    litPorts?: string[];
+    /** The selected Assign route's arc on one of this box's knobs (#445) */
+    routeArc?: { at: readonly [string,string]; depth: number; offset: number; scale: number; edit: (depth: number) => void };
+    assign?: (box: FlowBox, item: string) => boolean;
+    rangeFor?: (at: string, item: string, base: number) => [number, number] | undefined;
+    onsound?: (box: FlowBox, item: string | StickPosition, value?: number | null) => void;
+    readLevel?: (id: string) => string | undefined;
+    readsound?: (box: FlowBox, item: string, samples?: Float32Array<ArrayBuffer>) => number | undefined;
     fire?: boolean;
     onfire?: (box: FlowBox) => void;
+    /** The Output (#446): the output's L/R reading after the limiter (linear), and the device out's Headphones switch */
+    outputReading?: () => { current: [number, number]; peak: [number, number] } | undefined;
+    onheadphones?: (on: boolean) => void;
   }
 </script>
 
 <script lang="ts">
-  import { Handle, Position, useViewport } from "@xyflow/svelte";
+  import { defaultFace, soundModuleSpec } from "@shared/types/sound";
+  import { soundKnobSetting, waveformSource, displayBase } from "#lib/logic/sound-face.js";
+  import SampleWaveform from "#lib/components/faces/SampleWaveform.svelte";
+  import FaceControl from "#lib/components/faces/FaceControl.svelte";
+  import StickPad from "#lib/components/faces/StickPad.svelte";
+  import { untrack } from "svelte";
+  import { Handle, Position, useUpdateNodeInternals, useViewport } from "@xyflow/svelte";
   import { contentUrl } from "@engine/content/game-config";
   import Icon from "#lib/components/Icon.svelte";
-  import { BOX_HEAD, DISPLAY_ROW, DIVIDER, PORT_ROW, handleId, rowsOf, type FlowPort } from "#lib/logic/flow.js";
+  import { BOX_HEAD, DISPLAY_ROW, DIVIDER, PORT_ROW, WAVEFORM_ROW, boxColour, handleId, rowsOf, waveformRows, type FlowPort } from "#lib/logic/flow.js";
   import { LABEL_ZOOM, SIGNAL_STYLES, signalToken } from "#lib/logic/signals.js";
 
   /**
@@ -65,13 +83,33 @@
   const box = $derived(data.box);
   const node = $derived(box.node);
   const pill = $derived(box.pill ?? null);
-  const enterable = $derived(!!node?.enter || !!box.stub);
+  const enterable = $derived(!!node?.enter || !!box.stub || node?.output === "card" || box.id.startsWith("compound:") && node?.detail !== "instrument");
+  /** An Output meter bar's length (%): −60 dBFS empty, 0 dBFS full */
+  const meterWidth = (level: number | undefined) => level && level > 0 ? Math.max(0, Math.min(100, (20 * Math.log10(level) + 60) / 60 * 100)) : 0;
+  const peakDb = (level: number | undefined) => level && level > 0 ? (20 * Math.log10(level)).toFixed(1) : "-inf";
   const rows = $derived(box.folded ? { ins: [], outs: [], count: 0 } : rowsOf(box.ports));
   /** The ports on the head: unnamed ones and a rule's +; folded, every port */
   const headIns = $derived(box.ports.filter(p => p.dir === "in" && !rows.ins.includes(p)));
   const headOuts = $derived(box.ports.filter(p => p.dir === "out" && !rows.outs.includes(p)));
   const headTop = (i: number, n: number) => (box.folded ? BOX_HEAD / 2 : ((i + 1) / (n + 1)) * BOX_HEAD);
-  const rowTop = (i: number) => BOX_HEAD + i * PORT_ROW + PORT_ROW / 2;
+  const waveforms = $derived(box.folded ? [] : waveformRows(node, rows));
+  const refreshPins = useUpdateNodeInternals();
+  // Reordering a full-width item can move pins without changing the box height.
+  const wavePositions = $derived(waveforms.map(w => w.before).join(","));
+  let lastPositions = "";
+  $effect(() => {
+    if (wavePositions !== lastPositions) {
+      lastPositions = wavePositions;
+      untrack(() => refreshPins(box.id));
+    }
+  });
+  const rowTop = (i: number) => BOX_HEAD + i * PORT_ROW + PORT_ROW / 2 + waveforms.filter(w => w.before <= i).length * WAVEFORM_ROW;
+  const stickTop = $derived.by(() => {
+    if (node?.soundModule?.module !== "stick") return;
+    const x = rows.ins.findIndex(port => port.id === "sound:x");
+    const y = rows.ins.findIndex(port => port.id === "sound:y");
+    if (x >= 0 && y >= 0) return (rowTop(x) + rowTop(y)) / 2;
+  });
   const KIND_WORD: Record<string, string> = {
     event: "event", rule: "rule", variable: "variable", node: "node", plugin: "plugin", scene: "scene", group: "group", entity: "entity", far: "elsewhere",
   };
@@ -79,11 +117,13 @@
     event: "play", rule: "list", variable: "sliders", node: "node", plugin: "code", scene: "film", group: "folder", far: "link",
   };
   const label = $derived(pill ? pill.label : box.stub ? box.stub.label : node!.label);
-  const detail = $derived(pill ? `${pill.members.length} ${pill.members.length === 1 ? "box" : "boxes"} folded` : box.stub ? (data.never ? "never fires: another scene" : "elsewhere") : node!.detail);
+  const levelReading = $derived(data.readLevel?.(box.id));
+  const detail = $derived(pill ? `${pill.members.length} ${pill.members.length === 1 ? "box" : "boxes"} folded` : box.stub ? (data.never ? "never fires: another scene" : "elsewhere") : levelReading ? `${node!.detail} · ${levelReading}` : node!.detail);
   const word = $derived(pill ? "group" : box.stub ? "stub" : KIND_WORD[node!.kind] ?? node!.kind);
   const icon = $derived(pill ? "folder" : box.stub ? "link" : KIND_ICON[node!.kind] ?? "node");
   /** The kind's colour: a signal's token, a folded group's own colour, or muted */
-  const kind = $derived(pill ? pill.colour : box.colour ? `var(${signalToken(box.colour)})` : "var(--muted)");
+  // The one colour function the Mix strip uses too (#435 slice 4: a strip has its card's colour)
+  const kind = $derived(boxColour(box));
   /** A handle while a wire is dragged: it takes the wire, or it fades */
   const lit = (id: string) => (data.takes ? (data.takes.has(id) ? " takes" : " refuses") : "");
   const pinClass = (p: FlowPort, extra = "") => `pin shape-${SIGNAL_STYLES[p.deck].shape} sig-${p.deck}${p.kind ? ` kind-${p.kind}` : ""}${extra}${lit(handleId(p))}`;
@@ -97,10 +137,18 @@
   };
   const pinOf = (p: FlowPort, extra = "") => pinClass(p, extra);
   const displayRows = $derived(box.folded ? [] : box.rows);
-  const dividerTop = $derived(BOX_HEAD + rows.count * PORT_ROW + DIVIDER / 2);
-  const displayTop = (i: number) => BOX_HEAD + rows.count * PORT_ROW + DIVIDER + i * DISPLAY_ROW;
+  const dividerTop = $derived(BOX_HEAD + rows.count * PORT_ROW + waveforms.length * WAVEFORM_ROW + DIVIDER / 2);
+  const displayTop = (i: number) => BOX_HEAD + rows.count * PORT_ROW + waveforms.length * WAVEFORM_ROW + DIVIDER + i * DISPLAY_ROW;
 
+  const face = (p: FlowPort) => {
+    if (!p.id.startsWith("sound:")) return;
+    const key = p.id.slice("sound:".length);
+    const exposed = node?.exposedItems?.[key];
+    const item = exposed?.spec ?? (node?.soundModule && soundModuleSpec(node.soundModule.module)?.interface[key]);
+    return item ? { key, item, ...defaultFace(item,0), ...node?.face?.[key] } : undefined;
+  };
   const keydown = (e: KeyboardEvent) => {
+    if (e.target !== e.currentTarget) return;
     if (e.key === "Enter" && enterable) {
       e.preventDefault();
       data.onenter(box);
@@ -137,6 +185,9 @@
       <span class="kind-icon"><Icon name={icon as never} /></span>
     {/if}
     <span class="label">{label}</span>
+    {#if node?.spatial}
+      <span class="s3d" title="Spatial sources are placed by the scene" data-help-name="3D" data-help="Spatial sources are placed by the scene: this source has a spatial route, so the preview places it from the target's and the listener's poses. The Mix marks the bus it runs into.">3D</span>
+    {/if}
     {#if data.live?.value !== undefined}
       <span class="live-value" title="its new value">= {data.live.value}</span>
     {:else}
@@ -167,18 +218,70 @@
       title={p.id === "do" ? "Drag to a node, a variable or an event: a new action" : portTitle(p)} />
   {/each}
   {#each rows.ins as p, i (`in:${p.id}`)}
-    <span class="pin-label in" style:top="{rowTop(i) - PORT_ROW / 2}px" style:height="{PORT_ROW}px" title={portTitle(p)}>{p.label}</span>
-    <Handle type="target" position={Position.Left} id={handleId(p)} class={pinOf(p)} style={pinStyle(p, rowTop(i))} isConnectable={data.editable} title={portTitle(p)} />
+    {@const f = face(p)}
+    <span class="pin-label in" class:assign-target={data.litPorts?.includes(p.id)} style:top="{rowTop(i) - PORT_ROW / 2}px" style:height="{PORT_ROW}px" title={portTitle(p)}>{#if f?.control !== "knob" || data.assign}{p.label}{/if}
+      {#if data.assign && p.dir === "in" && p.signal === "control"}
+        <button type="button" class="nodrag sound-control" aria-label={"Assign to "+p.label} onclick={e=>{e.stopPropagation();data.assign?.(box,p.id);}}>◎</button>
+      {:else if f && f.control !== "none" && (node?.soundModule || node?.exposedItems)}
+        {@const setting = node.exposedItems?.[f.key] ?? soundKnobSetting(node.soundModule, f.key, f.item)}
+        {@const base = setting.value ?? f.item.default ?? 0}
+        <span class="nodrag nowheel sound-control"><FaceControl compact range={node.soundAddress && f.control === "knob" ? data.rangeFor?.(node.soundAddress, f.key, base) : undefined} kind={f.control} label={p.label} spec={f.item} db={(node.soundModule?.module === "bus" || node.soundModule?.module === "vca") && f.key === "gain"}
+          value={base} reset={setting.reset} asset={setting.asset} route={data.routeArc?.at[1] === p.id ? data.routeArc : undefined}
+          read={samples => data.readsound?.(box,f.key,samples)} inherit={() => data.onsound?.(box,f.key,null)} change={v => data.onsound?.(box,f.key,v)} fire={() => data.onsound?.(box,f.key)}/></span>
+      {/if}
+    </span>
+    {#if f?.port !== false}<Handle type="target" position={Position.Left} id={handleId(p)} class={pinOf(p)} style={pinStyle(p, rowTop(i))} isConnectable={data.editable} title={portTitle(p)} />{/if}
   {/each}
   {#each rows.outs as p, i (`out:${p.id}`)}
-    <span class="pin-label out" style:top="{rowTop(i) - PORT_ROW / 2}px" style:height="{PORT_ROW}px" title={portTitle(p)}>{p.label}</span>
-    <Handle type="source" position={Position.Right} id={handleId(p)} class={pinOf(p)} style={pinStyle(p, rowTop(i))} isConnectable={data.editable} title={portTitle(p)} />
+    {@const f = face(p)}
+    <span class="pin-label out" style:top="{rowTop(i) - PORT_ROW / 2}px" style:height="{PORT_ROW}px" title={portTitle(p)}>{#if f?.control !== "knob"}{p.label}{/if}
+      {#if f && f.control !== "none" && (node?.soundModule || node?.exposedItems)}
+        {@const setting = node.exposedItems?.[f.key] ?? soundKnobSetting(node.soundModule, f.key, f.item)}
+        {@const base = setting.value ?? f.item.default ?? 0}
+        <span class="nodrag nowheel sound-control"><FaceControl compact range={node.soundAddress && f.control === "knob" ? data.rangeFor?.(node.soundAddress, f.key, base) : undefined} kind={f.control} label={p.label} spec={f.item} db={(node.soundModule?.module === "bus" || node.soundModule?.module === "vca") && f.key === "gain"}
+          value={base} reset={setting.reset} asset={setting.asset}
+          read={samples => data.readsound?.(box,f.key,samples)} inherit={() => data.onsound?.(box,f.key,null)} change={v => data.onsound?.(box,f.key,v)} fire={() => data.onsound?.(box,f.key)}/></span>
+      {/if}
+    </span>
+    {#if f?.port !== false}<Handle type="source" position={Position.Right} id={handleId(p)} class={pinOf(p)} style={pinStyle(p, rowTop(i))} isConnectable={data.editable} title={portTitle(p)} />{/if}
+  {/each}
+  {#if labels && stickTop !== undefined && node?.soundModule}
+    <div class="stick-pad" style:top="{stickTop}px">
+      <StickPad x={displayBase(node.soundModule, "x") ?? 0} y={displayBase(node.soundModule, "y") ?? 0}
+        read={axis => data.readsound?.(box, axis)}
+        disabled={!data.editable || !!data.assign} change={point => data.onsound?.(box, point)} />
+    </div>
+  {/if}
+  {#each waveforms as wave, i (wave.name)}
+    {#if node?.soundModule}
+      {@const module = node.soundModule}
+      <div class="face-wave" style:top="{BOX_HEAD + wave.before * PORT_ROW + i * WAVEFORM_ROW}px" style:height="{WAVEFORM_ROW}px">
+        <SampleWaveform compact src={waveformSource(module)} display={wave.display}
+          base={key => displayBase(module, key)} read={key => data.readsound?.(box, key)} />
+      </div>
+    {/if}
   {/each}
   {#if displayRows.length}
     <span class="divider" style:top="{dividerTop}px" aria-hidden="true"></span>
   {/if}
   {#each displayRows as row, i (row.id)}
+    {#if node?.output && row.id === "meter"}
+      {@const reading = data.outputReading?.()}
+      <span class="display-row output-meter" style:top="{displayTop(i)}px" style:height="{DISPLAY_ROW}px" title="The output after the limiter, L and R (peak {peakDb(reading?.peak[0])} / {peakDb(reading?.peak[1])} dBFS)"
+        data-help-name="Output meter" data-help="The experience's output after the shared limiter, left and right: what the device plays. The Mix's Master strip shows the same meter.">
+        <i aria-hidden="true"><b style:width="{meterWidth(reading?.current[0])}%"></b></i><i aria-hidden="true"><b style:width="{meterWidth(reading?.current[1])}%"></b></i>
+      </span>
+    {:else if node?.output === "device" && row.id === "mode"}
+      <span class="display-row output-mode" style:top="{displayTop(i)}px" style:height="{DISPLAY_ROW}px">
+        <button type="button" class="nodrag headphones" aria-pressed={row.text === "Headphones"} onclick={e => { e.stopPropagation(); data.onheadphones?.(row.text !== "Headphones"); }}
+          ondblclick={e => e.stopPropagation()} title="Headphones: your preview renders spatial sources for headphones (off: speakers). Your own setting, as the reader's – not saved in the experience."
+          data-help-name="Headphones" data-help="How your preview renders spatial sources: for headphones (binaural) or for speakers. It is your own preview setting, like the reader's Headphones setting – the experience does not store it.">Headphones {row.text === "Headphones" ? "on" : "off"}</button>
+      </span>
+    {:else if node?.output}
+      <span class="display-row" style:top="{displayTop(i)}px" style:height="{DISPLAY_ROW}px" title={row.id === "mode" ? "The listener's output – set on the Output face's device out" : row.text}>{row.text}</span>
+    {:else}
     <span class="display-row" style:top="{displayTop(i)}px" style:height="{DISPLAY_ROW}px" title="{row.text} – from {label}'s code; click to open it in the Code tab">{row.text}</span>
+    {/if}
     <Handle type="source" position={Position.Left} id="ref:l:{row.id}" class="ref-anchor" style="top: {displayTop(i) + DISPLAY_ROW / 2}px" isConnectable={false} />
     <Handle type="source" position={Position.Right} id="ref:r:{row.id}" class="ref-anchor" style="top: {displayTop(i) + DISPLAY_ROW / 2}px" isConnectable={false} />
   {/each}
@@ -190,6 +293,15 @@
 </div>
 
 <style>
+  .output-meter { display: flex; flex-direction: column; justify-content: center; gap: 2px; }
+  .output-meter i { display: block; height: 3px; background: color-mix(in srgb, var(--muted) 30%, transparent); }
+  .output-meter b { display: block; height: 100%; background: var(--text); }
+  .output-mode .headphones { pointer-events: auto; font: inherit; font-size: .625rem; padding: 0 .375rem; border: 1px solid var(--muted); background: transparent; color: var(--text); border-radius: .25rem; cursor: pointer; }
+  .output-mode .headphones[aria-pressed="true"] { background: var(--selected-background); }
+  .pin-label.assign-target { outline: 1px solid var(--signal-control); }
+  .face-wave { position: absolute; left: .375rem; right: .375rem; padding: 2px 0; box-sizing: border-box; }
+  .sound-control { pointer-events: auto; position: relative; z-index: 1; }
+  .stick-pad { position: absolute; left: 50%; transform: translate(-50%, -50%); }
   /* The deck's node card (node_card.rs): radius 0.54rem, the control fill, one 1px border in the kind's colour at 55 %, no shadow */
   .box {
     position: relative; box-sizing: border-box; display: flex; flex-direction: column; border-radius: .54rem;
@@ -207,6 +319,7 @@
   .kind-icon { flex: none; display: grid; place-items: center; color: var(--kind); font-size: .8125rem; }
   .preview { flex: none; width: 1.25rem; height: 1.25rem; object-fit: cover; border-radius: .2rem; background: var(--surface); }
   .label { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .s3d { flex: none; font: 600 .5625rem/1 var(--font); padding: 2px 3px; border: 1px solid var(--muted); color: var(--text); letter-spacing: .02em; cursor: help; }
   .word { flex: none; max-width: 40%; font-size: .625rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   /* A pin's label: small, the text at 80 %; hidden when zoomed out (the deck's 0.55) */
   .pin-label {

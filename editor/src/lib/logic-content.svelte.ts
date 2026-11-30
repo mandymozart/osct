@@ -1,4 +1,4 @@
-import { getPlugins } from "@engine/content/game-config";
+import { getExperience, getPasses, getPlugins } from "@engine/content/game-config";
 import { declaredUses, type PluginData } from "@engine/types";
 import { getPlugin } from "./api";
 import { pluginText } from "@shared/types/plugins";
@@ -80,7 +80,7 @@ export const logicContent = (props: () => { experienceId: string; sceneId: strin
       ...scene, targets: scene.targets.map(target => ({ ...target, entity: stage.overrides.has(target.id) ? stage.treeOf(target.id) : target.entity })),
     }));
   });
-  const logic = $derived<LogicContent>(logicEdit.withLogic({ scenes: scenesShown, groups: content.groups, plugins: declared, code }));
+  const logic = $derived<LogicContent>(logicEdit.withLogic({ scenes: scenesShown.map(scene => ({ ...scene, passes: getPasses(scene.id) })), passes: getExperience().passes, groups: content.groups, plugins: declared, code }));
 
   return {
     /** The plugins the content declares */

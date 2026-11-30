@@ -1,6 +1,6 @@
 import {
-  BEHAVIOUR_CORE_EVENTS, BEHAVIOUR_NODE_ACTIONS, BEHAVIOUR_TYPE, behaviourData, behaviourRules, isBehaviourNodeEvent,
-  type BehaviourAction, type BehaviourRule, type ComponentData, type EntityData, type LogicCanvas, type LogicCanvasGroup, type LogicCanvasNote,
+  BEHAVIOUR_CORE_EVENTS, SOUND_ADDRESS_PATTERN, BEHAVIOUR_NODE_ACTIONS, BEHAVIOUR_TYPE, behaviourData, behaviourRules, isBehaviourNodeEvent,
+  type BehaviourAction, type BehaviourRule, type ComponentData, type EntityData, type LogicCanvas, type LogicCanvasGroup, type LogicCanvasNote, type LogicCanvasPoint,
 } from "@engine/types";
 import { CAMEL_CASE_NAME } from "@shared/guards/primitives";
 import { expressionVariables } from "@shared/text/expressions";
@@ -229,6 +229,8 @@ export const actionWords = (action: BehaviourAction): string => {
     case "set": return `set ${action.name || "?"} = ${action.value ?? "unset"}${action.scope ? ` (${action.scope})` : ""}`;
     case "emit": return `emit ${action.event || "?"}`;
     case "goto": return `goto ${action.address || "?"}`;
+    case "@preset": return `@preset ${action.at || "?"}`;
+    case "sound": return `sound ${action.op} ${action.address || "?"}`;
     case "play": return `play ${action.clip || "its clip"}${action.node ? ` on ${action.node}` : ""}`;
     default: return `${action.action} ${action.node || "its own node"}`;
   }
@@ -253,6 +255,14 @@ const actionProblem = (draft: Draft, ref: RuleRef, at: RuleAt, action: Behaviour
       const id = parseAddress(action.address)!.id;
       return draft.content.scenes.some(s => s.id === id) ? null : `The experience has no scene ${id}.`;
     }
+    case "@preset": {
+      const graph = ref.doc === "experience" ? draft.content.sound : ref.doc === "scene" ?
+        draft.content.scenes.find(scene => scene.id === ref.scene)?.sound : undefined;
+      return graph?.compounds?.[action.at]?.instrument ? null : "Choose a placed Library instrument in this rule's scope.";
+    }
+    case "sound":
+      if (ref.doc === "entity") return "A node's rule cannot address a sound – a scene's or the experience's rule can.";
+      return SOUND_ADDRESS_PATTERN.test(action.address) ? null : "Name the sound by address – scene:<key> or experience:<key>.";
     default: {
       if (ref.doc === "entity") {
         return pathOfName(at.node!, action.node) ? null : `No node named ${action.node} under ${nodeLabel(at.node!)} – ${action.action} reaches only its own subtree.`;
@@ -666,6 +676,7 @@ const canvasHome = (context: Exclude<Context, { level: "group" }>): { doc: "scen
 /** A canvas without its empty fields; undefined when nothing is left */
 const leanCanvas = (canvas: LogicCanvas): LogicCanvas | undefined => {
   const next: LogicCanvas = {};
+  if (canvas.faces && Object.keys(canvas.faces).length) next.faces = canvas.faces;
   if (canvas.groups?.length) next.groups = canvas.groups;
   if (canvas.notes?.length) next.notes = canvas.notes;
   if (canvas.folds?.length) next.folds = canvas.folds;
@@ -673,6 +684,28 @@ const leanCanvas = (canvas: LogicCanvas): LogicCanvas | undefined => {
   if (canvas.positions && Object.keys(canvas.positions).length) next.positions = canvas.positions;
   return Object.keys(next).length ? next : undefined;
 };
+
+/** Drop the removed cards' authoring data and leave their annotations free on the canvas. */
+export function withoutCanvasBoxes(canvas: LogicCanvas | undefined, ids: ReadonlySet<string>,
+  notePosition: (note: LogicCanvasNote) => LogicCanvasPoint | undefined): LogicCanvas | undefined {
+  if (!canvas || !ids.size) return canvas;
+  const without = <T>(record?: Record<string, T>) => record && Object.fromEntries(Object.entries(record).filter(([id]) => !ids.has(id)));
+  const notes = canvas.notes?.map(note => {
+    if (!note.box || !ids.has(note.box)) return note;
+    const { box: _gone, ...free } = note;
+    const point = notePosition(note);
+    return point ? { ...free, x: snap(point.x), y: snap(point.y) } : free;
+  });
+  return leanCanvas({
+    faces: without(canvas.faces), exposed: without(canvas.exposed), positions: without(canvas.positions),
+    folds: canvas.folds?.filter(id => !ids.has(id)), notes,
+    groups: canvas.groups?.flatMap(group => {
+      const members = group.members.filter(id => !ids.has(id));
+      if (members.length === group.members.length) return [group];
+      return members.length ? [{ ...group, members }] : [];
+    }),
+  });
+}
 
 /** A note's key in a `place` edit's positions */
 const NOTE_KEY = "note:";

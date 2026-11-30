@@ -252,6 +252,7 @@ ALTER TABLE experiences ADD COLUMN plugins_json TEXT NOT NULL DEFAULT '[]';
 -- the folder `osct plugin push` linked it from ({ folder, by, at }; null: not linked)
 ALTER TABLE plugins ADD COLUMN files_json TEXT NULL DEFAULT NULL;
 ALTER TABLE plugins ADD COLUMN origin_json TEXT NULL DEFAULT NULL;
+ALTER TABLE plugins ADD COLUMN sound_record_json TEXT NULL DEFAULT NULL;
 
 -- A video's duration (schema.mysql.sql has the notes)
 ALTER TABLE assets ADD COLUMN duration_ms INTEGER NULL DEFAULT NULL;
@@ -299,6 +300,24 @@ CREATE TABLE IF NOT EXISTS asset_names (
 
 -- Scenes (#307 phase 2): the experience's groups (schema.mysql.sql has the notes)
 ALTER TABLE experiences ADD COLUMN groups_json TEXT NOT NULL DEFAULT '[]';
+ALTER TABLE experiences ADD COLUMN closure_revision INTEGER NOT NULL DEFAULT 0;
+
+CREATE TABLE IF NOT EXISTS experience_releases (
+  experience_id TEXT NOT NULL REFERENCES experiences (id) ON DELETE CASCADE,
+  env TEXT NOT NULL,
+  generation TEXT NOT NULL,
+  index_json TEXT NOT NULL,
+  manifest_json TEXT NOT NULL,
+  PRIMARY KEY (experience_id, env)
+);
+
+CREATE TABLE IF NOT EXISTS library_editions (
+  experience_id TEXT NOT NULL REFERENCES experiences (id) ON DELETE CASCADE,
+  env TEXT NOT NULL,
+  build TEXT NOT NULL,
+  receipt_json TEXT NOT NULL,
+  PRIMARY KEY (experience_id, env, build)
+);
 
 -- Reverts (#312, schema.mysql.sql has the notes)
 ALTER TABLE changes ADD COLUMN change_set TEXT NULL DEFAULT NULL;
@@ -389,3 +408,91 @@ CREATE TABLE IF NOT EXISTS publish_jobs (
   lease_until INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS publish_jobs_experience ON publish_jobs (experience_id, env, created_at);
+
+-- Versions accepted by the installer and the originals each experience owns (#420).
+CREATE TABLE IF NOT EXISTS factory_versions (
+  bundle_id TEXT NOT NULL,
+  version TEXT NOT NULL,
+  digest TEXT NOT NULL,
+  PRIMARY KEY (bundle_id, version)
+);
+CREATE TABLE IF NOT EXISTS factory_installs (
+  experience_id TEXT NOT NULL,
+  bundle_id TEXT NOT NULL,
+  version TEXT NOT NULL,
+  author TEXT NULL,
+  PRIMARY KEY (experience_id, bundle_id),
+  FOREIGN KEY (experience_id) REFERENCES experiences (id) ON DELETE CASCADE,
+  FOREIGN KEY (bundle_id, version) REFERENCES factory_versions (bundle_id, version)
+);
+CREATE TABLE IF NOT EXISTS factory_originals (
+  experience_id TEXT NOT NULL,
+  bundle_id TEXT NOT NULL,
+  item_id TEXT NOT NULL,
+  plugin_id TEXT NOT NULL,
+  PRIMARY KEY (experience_id, bundle_id, item_id),
+  UNIQUE (experience_id, plugin_id),
+  FOREIGN KEY (experience_id, bundle_id) REFERENCES factory_installs (experience_id, bundle_id) ON DELETE CASCADE,
+  FOREIGN KEY (experience_id, plugin_id) REFERENCES plugins (experience_id, id) ON DELETE CASCADE
+);
+
+-- Retain the pinned ancestor across updates; CLI folder links and clone lineage are separate.
+ALTER TABLE factory_versions ADD COLUMN manifest_json TEXT NULL DEFAULT NULL;
+ALTER TABLE plugins ADD COLUMN factory_lineage_json TEXT NULL DEFAULT NULL;
+ALTER TABLE changes ADD COLUMN plugin_lineage_json TEXT NULL DEFAULT NULL;
+CREATE TABLE IF NOT EXISTS sample_originals (
+  revision_id TEXT PRIMARY KEY NOT NULL REFERENCES asset_versions(id) ON DELETE CASCADE,
+  depositor_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  filename TEXT NOT NULL,
+  extension TEXT NOT NULL,
+  size INTEGER NOT NULL,
+  sha256 TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS sample_original_chunks (
+  revision_id TEXT NOT NULL REFERENCES sample_originals(revision_id) ON DELETE CASCADE,
+  sequence_no INTEGER NOT NULL,
+  payload BLOB NOT NULL,
+  PRIMARY KEY (revision_id, sequence_no)
+);
+CREATE TABLE IF NOT EXISTS sample_imports (
+  id CHAR(36) NOT NULL PRIMARY KEY,
+  experience_id VARCHAR(64) NOT NULL,
+  depositor_id CHAR(36) NOT NULL,
+  asset_id CHAR(36) NOT NULL,
+  expected_version INTEGER NOT NULL,
+  filename VARCHAR(255) NOT NULL,
+  result_json TEXT NULL,
+  source_frames INTEGER NOT NULL,
+  source_rate INTEGER NOT NULL,
+  channels INTEGER NOT NULL,
+  expires_at BIGINT NOT NULL,
+  FOREIGN KEY (experience_id) REFERENCES experiences(id) ON DELETE CASCADE,
+  FOREIGN KEY (depositor_id) REFERENCES users(id) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS sample_import_chunks (
+  attempt_id CHAR(36) NOT NULL,
+  slot VARCHAR(8) NOT NULL,
+  sequence_no INTEGER NOT NULL,
+  payload BLOB NOT NULL,
+  PRIMARY KEY (attempt_id, slot, sequence_no),
+  FOREIGN KEY (attempt_id) REFERENCES sample_imports(id) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS sample_renditions (
+  revision_id CHAR(36) NOT NULL,
+  level INTEGER NOT NULL,
+  path VARCHAR(512) NOT NULL,
+  url TEXT NOT NULL,
+  size INTEGER NOT NULL,
+  sha256 CHAR(64) NOT NULL,
+  PRIMARY KEY (revision_id, level),
+  FOREIGN KEY (revision_id) REFERENCES asset_versions(id) ON DELETE CASCADE
+);
+
+ALTER TABLE sample_imports ADD COLUMN parts_json TEXT NULL;
+-- The strict FLAC receipt (#437, FlacStrict): made when the original part arrives, kept with the original it proved
+ALTER TABLE sample_imports ADD COLUMN original_receipt_json TEXT NULL;
+ALTER TABLE sample_originals ADD COLUMN receipt_json TEXT NULL;
+
+CREATE TABLE IF NOT EXISTS published_sample_paths (
+  path VARCHAR(255) NOT NULL PRIMARY KEY
+);

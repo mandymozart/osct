@@ -1,3 +1,7 @@
+import { withSoundSpecs, pluginSoundSpecs, soundSpecProblems } from "../types/sound";
+import { numericPassInputs, numericPluginInputs } from "../types/plugin-inputs";
+import type { SoundNodes, InterfaceItem, SoundData } from "../types/sound";
+import { findCueProblems, foundWireProblems } from "../types/find-cue";
 /**
  * Runtime type guards for the game configuration contract (`shared/types/game-config.ts`).
  *
@@ -9,6 +13,7 @@ import {
   type AssetType,
   CONTENT_SCHEMA_VERSION,
   ENTITY_TYPES,
+  type EntityData,
   type EntityRefData,
   type EntityType,
   type GameConfiguration,
@@ -62,6 +67,7 @@ export class GameConfigurationError extends Error {
 }
 
 export interface GuardOptions {
+  pendingSoundTypes?: readonly string[];
   /**
    * Component types the registry does not know (the default, `"declared"`): refused without plugins; with plugins that
    * all recorded what they register (schema 2.14) checked against those specs and refused when none registers them;
@@ -71,6 +77,12 @@ export interface GuardOptions {
    * for a plugin's pass in `passes` (schema 2.21).
    */
   unknownComponentTypes?: "declared" | "allow";
+  /**
+   * A target's find cue (#439): two markers in one target, a marker without a play inlet, or a found wire into the marked
+   * inlet – refused (the default: content build, MCP) or left to the runtime (`"runtime"`: the reader and the editor's
+   * stage load saved content as it is; the stage reports it and plays the experience's or the default cue).
+   */
+  findCues?: "refuse" | "runtime";
 }
 
 /**
@@ -78,6 +90,19 @@ export interface GuardOptions {
  * the `GameConfiguration` contract. Also checks references: entity refs exist, ids are unique.
  */
 export function assertGameConfiguration(raw: unknown, options: GuardOptions = {}): asserts raw is GameConfiguration {
+  const declared = isObject(raw) ? raw.plugins : undefined;
+  const specs = recordedRegistrations(declared).soundModules;
+  for (const [type, spec] of specs) {
+    // The ordinary plugin declaration guard reports malformed specs; never use them to validate a node.
+    if (soundSpecProblems(type, spec).length) specs.delete(type);
+  }
+  if (options.unknownComponentTypes === "allow") {
+    for (const [type, spec] of pluginSoundSpecs) if (!specs.has(type)) specs.set(type, spec);
+  }
+  withSoundSpecs(specs, options.pendingSoundTypes ?? [], () => validateConfiguration(raw, options));
+}
+
+function validateConfiguration(raw: unknown, options: GuardOptions): void {
   const problems: string[] = [];
   const fail = (path: string, message: string) => problems.push(`${path}: ${message}`);
 
@@ -139,7 +164,7 @@ export function assertGameConfiguration(raw: unknown, options: GuardOptions = {}
     ruleLists.push({ rules, path }) && rules.forEach((rule, i) => rule.do.forEach((action, j) => {
       const at = `${path}[${i}].do[${j}]`;
       if (action.action === "goto") gotos.push({ address: action.address, path: `${at}.goto` });
-      else if (named && action.action !== "set" && action.action !== "emit" && action.node) nodeAddresses.push({ address: action.node, path: at, scene });
+      else if (named && "node" in action && action.node) nodeAddresses.push({ address: action.node, path: at, scene });
     }));
 
   const entity = (value: unknown, path: string, depth = 0) => {
@@ -196,6 +221,8 @@ export function assertGameConfiguration(raw: unknown, options: GuardOptions = {}
     });
     if (e.params !== undefined && !isObject(e.params)) fail(`${path}.params`, "expected an object");
     placementProblems(e.params, `${path}.params`).forEach(problem => problems.push(problem));
+    // #458's Spatial Source (a group's `spatialAudio`) is the Spatial insert since #478: a sound module on the node
+    if (e.spatialAudio !== undefined) fail(`${path}.spatialAudio`, "a Spatial Source is a Spatial insert now – a sound module placed on the node (#478)");
     if (e.filters !== undefined) {
       if (e.type !== "video") fail(`${path}.filters`, "filters only work on video entities");
       filterProblems(e.filters, `${path}.filters`).forEach(problem => problems.push(problem));
@@ -249,7 +276,6 @@ export function assertGameConfiguration(raw: unknown, options: GuardOptions = {}
     // Schema 6.4 (#365): its texts and shop, with or without a pick
     if (experience.landing !== undefined) experienceLandingProblems(experience.landing).forEach(problem => problems.push(problem));
     if (experience.logic !== undefined) {
-      logicProblems(experience.logic, "experience.logic", "experience").forEach(problem => problems.push(problem));
       collect(logicRules(experience.logic), "experience.logic.rules", null, true);
     }
   }
@@ -288,7 +314,6 @@ export function assertGameConfiguration(raw: unknown, options: GuardOptions = {}
     ["id", "label"].forEach(key => str(scene, key, path));
     if (scene.passes !== undefined) passProblems(scene.passes, `${path}.passes`, passOptions).forEach(problem => problems.push(problem));
     if (scene.logic !== undefined) {
-      logicProblems(scene.logic, `${path}.logic`, "scene").forEach(problem => problems.push(problem));
       collect(logicRules(scene.logic), `${path}.logic.rules`, typeof scene.id === "string" ? scene.id : null, true);
     }
     const surfaceIds = new Set<string>();
@@ -343,6 +368,36 @@ export function assertGameConfiguration(raw: unknown, options: GuardOptions = {}
   const targetIds = new Set<string>();
   /** Each target's scene (its entry's) – a scene's rules name their own scene's targets */
   const targetScenes = new Map<string, string>();
+  const findCueTargets = new Map<string, { target: string; entity: EntityData }[]>();
+  const sceneSoundNodes = new Map<string, { modules: Map<string, string>; addresses: Set<string>; parameters: Map<string,Record<string,InterfaceItem>> }>();
+  const experienceSoundNodes = { parameters:new Map<string,Record<string,InterfaceItem>>(), modules: new Map<string, string>(), addresses: new Set<string>() };
+  const withPasses = (nodes: SoundNodes, passes: unknown): SoundNodes => {
+    const parameters = new Map(nodes.parameters);
+    for (const [address, pass] of numericPassInputs(passes, root.plugins)) parameters.set(address, pass.items);
+    return { ...nodes, parameters };
+  };
+  const emptySoundNodes: SoundNodes = { modules: new Map(), addresses: new Set() };
+  const collectSoundNodes = (
+    node: unknown, target: string, scene: string, indices: number[] = [], depth = 0,
+  ) => {
+    if (depth > MAX_NODE_DEPTH) return;
+    const address = indices.length ? `${target}/${indices.join(".")}` : target;
+    const scope = sceneSoundNodes.get(scene) ?? { parameters:new Map<string,Record<string,InterfaceItem>>(), modules: new Map<string, string>(), addresses: new Set<string>() };
+    sceneSoundNodes.set(scene, scope);
+    scope.addresses.add(address);
+    experienceSoundNodes.addresses.add(address);
+    if (!isObject(node)) return;
+    const params = numericPluginInputs(node,root.plugins);
+    if (Object.keys(params).length) scope.parameters.set(address + "@params",params);
+    const component = Array.isArray(node.components)
+      ? node.components.find(item => isObject(item) && item.type === "sound") : undefined;
+    if (component && typeof component.module === "string") {
+      scope.modules.set(address, component.module);
+      experienceSoundNodes.modules.set(address, component.module);
+    }
+    if (Array.isArray(node.children)) node.children.forEach((child, i) =>
+      collectSoundNodes(child, target, scene, [...indices, i], depth + 1));
+  };
   arr(root, "entries", "config").forEach((e, i) => {
     const path = `entries[${i}]`;
     const entry = obj(e, path);
@@ -403,11 +458,36 @@ export function assertGameConfiguration(raw: unknown, options: GuardOptions = {}
       targetIds.add(target.id);
       if (typeof entry.scene === "string") targetScenes.set(target.id, entry.scene);
     }
+    if (typeof target.id === "string" && typeof entry.scene === "string") {
+      const effective = isEntityRef(target.entity) ? entities[target.entity.ref] : target.entity;
+      collectSoundNodes(effective, target.id, entry.scene);
+      // #439: zero or one playable find cue per placed target (a shared entity counts for each placement)
+      if (isObject(effective) && options.findCues !== "runtime") {
+        findCueProblems(target.id, effective as unknown as EntityData).forEach(problem => fail(`${tPath}.entity`, problem));
+        const placed = findCueTargets.get(entry.scene) ?? [];
+        placed.push({ target: target.id, entity: effective as unknown as EntityData });
+        findCueTargets.set(entry.scene, placed);
+      }
+    }
     if (target.entity === undefined) return;
     if (isEntityRef(target.entity)) {
       if (!(target.entity.ref in entities)) fail(`${tPath}.entity.ref`, `unknown entity "${target.entity.ref}"`);
     } else {
       entity(target.entity, `${tPath}.entity`);
+    }
+  });
+
+  if (experience?.logic !== undefined) {
+    problems.push(...logicProblems(experience.logic, "experience.logic", "experience", withPasses(experienceSoundNodes, experience.passes)));
+  }
+  if (Array.isArray(root.scenes)) root.scenes.forEach((scene, i) => {
+    if (isObject(scene) && scene.logic !== undefined) {
+      const nodes = typeof scene.id === "string" ? sceneSoundNodes.get(scene.id) : undefined;
+      problems.push(...logicProblems(scene.logic, `scenes[${i}].logic`, "scene", withPasses(nodes ?? emptySoundNodes, scene.passes ?? experience?.passes)));
+      const sound = isObject(scene.logic) && isObject(scene.logic.sound) ? scene.logic.sound as unknown as SoundData : undefined;
+      if (sound && typeof scene.id === "string" && options.findCues !== "runtime") for (const { target, entity } of findCueTargets.get(scene.id) ?? []) {
+        problems.push(...foundWireProblems(sound, target, entity, `scenes[${i}].logic.sound`));
+      }
     }
   });
 

@@ -1,3 +1,5 @@
+import type { InterfaceItem, SoundPort as ResolvedPort, FacePatch, SoundModuleData, SoundEvent, SoundLink, SoundPort } from "@shared/types/sound";
+import type { AssetKnobBinding } from "./sound-face";
 import type { BehaviourAction } from "@engine/types";
 
 /**
@@ -13,7 +15,7 @@ import type { BehaviourAction } from "@engine/types";
  * What flows along an edge and through a port (a subset of SCUTOONS' deck-kit `Signal`, same names); `media` (#334 L-T6) is a
  * file – a picture, a sound, a video, a model (SCUTOONS' `Picture` / `Audio`)
  */
-export type Signal = "event" | "value" | "node" | "scene" | "address" | "far" | "media";
+export type Signal = "event" | "value" | "node" | "scene" | "address" | "far" | "media" | "audio" | "control";
 
 /**
  * The type of a port that comes from a spec (B8, research §5.9.3): a parameter's kind with its hard limits or options, a
@@ -49,6 +51,9 @@ export interface PortSpec {
   owner?: string;
   /** Hidden on the box until it is wired or exposed (the Blender way – unused ports hide) */
   hidden?: boolean;
+  sound?: SoundPort | SoundEvent;
+  /** A word on what the port is, for its tooltip (the Output's named inlets, #446) */
+  detail?: string;
 }
 
 /** The families of node types; `free` is room for canvas nodes that no document projects (§5.7, none yet) */
@@ -108,6 +113,10 @@ export interface GraphNode {
   /** The smaller second line: whose event, whose rule, the scopes a variable is set in, what a plugin is */
   detail: string;
   ports: PortSpec[];
+  soundAddress?: string;
+  soundModule?: SoundModuleData;
+  face?: FacePatch;
+  exposedItems?: Record<string, { spec: InterfaceItem; port: ResolvedPort; asset?: AssetKnobBinding; value?: number; reset?: number; pick: LogicPick | null }>;
   pick: LogicPick | null;
   /** The level a double-click opens (a group, a scene, an entity) */
   enter?: Context;
@@ -115,6 +124,8 @@ export interface GraphNode {
   problem?: string;
   /** How bad its problem is: an error (a broken name, a refused type) or a warning (nothing listens to, sets or emits it) */
   problemSeverity?: Severity;
+  /** A placed sound source the scene renders in 3D (#435: the *3D* marker) */
+  spatial?: boolean;
   /** It stands for something outside this level */
   far?: boolean;
   /** The id of the group node it sits in (a frame) */
@@ -130,11 +141,18 @@ export interface GraphNode {
   rows?: DisplayRow[];
   /** A plugin box: the events its `emits` outlet gives and its `listens` inlet takes (its declared uses) – a wire picks one */
   bus?: { emits: string[]; listens: string[] };
+  /**
+   * A box of the experience's Output (#446, `logic/output.ts`): the Output card on the top level (pinned to its right
+   * edge), and on the Output face Master, the limiter and the device out – its display rows are the L/R meter, the
+   * ceiling and the Headphones state
+   */
+  output?: "card" | "master" | "limiter" | "device";
 }
 
 /** A display row of a box: the verb (`reads`, `sets`, `drives`) and the names – the text `reads hasKey, scene` */
 export interface DisplayRow {
-  id: "reads" | "sets" | "drives" | "goto";
+  /** `meter`, `mode`, `ceiling`: the Output's rows (#446) – an L/R meter, the Headphones state, the limiter's ceiling */
+  id: "reads" | "sets" | "drives" | "goto" | "meter" | "mode" | "ceiling";
   names: string[];
 }
 
@@ -164,6 +182,7 @@ export interface GraphEdge {
    * a stub at the border) – the live feedback lights it when one of them fires or changes (`live.ts`, #334)
    */
   names?: readonly string[];
+  sound?: SoundLink;
 }
 
 /** An edge leaving the level: drawn at its border, named by its far end; following it opens `far` */

@@ -211,7 +211,8 @@ export function planExport(data: ExperienceExport): ExportPlan {
   // experience.yaml – every field of the experience as it is (the build keeps the ones it does not know), the
   // environment's world and sky as files of the folder
   const experience: Record<string, unknown> = { id: config.experience.id, title: config.experience.title };
-  for (const [key, value] of Object.entries(config.experience)) {
+  for (const [key, original] of Object.entries(config.experience)) {
+    const value = key === "logic" && config.experience.logic?.sound ? { ...config.experience.logic, sound: addresses(config.experience.logic.sound, "sound") } : original;
     if (key === 'id' || key === 'title') continue;
     if (key === 'environment' && isObject(value)) {
       experience.environment = Object.fromEntries(Object.entries(value).map(([field, src]) =>
@@ -247,7 +248,7 @@ export function planExport(data: ExperienceExport): ExportPlan {
       ...(scene.group !== undefined ? { group: scene.group } : {}),
       surfaces,
       ...(scene.passes !== undefined ? { passes: scene.passes } : {}),
-      ...(scene.logic !== undefined ? { logic: scene.logic } : {}),
+      ...(scene.logic !== undefined ? { logic: scene.logic.sound ? { ...scene.logic, sound: addresses(scene.logic.sound, "sound") } : scene.logic } : {}),
     }));
   });
   if (config.groups?.length) texts.set(GROUPS_FILE, toYaml(config.groups.map(group => ({ id: group.id, label: group.label }))));
@@ -312,6 +313,7 @@ export function planExport(data: ExperienceExport): ExportPlan {
 
   // plugins/<id>/<file> – the Code tab's plugins, every file (#352); the compiled plugin.js is the build's product
   for (const plugin of [...data.plugins].sort((a, b) => a.id.localeCompare(b.id))) {
+    if (plugin.lineage) texts.set(`plugins/${plugin.id}/factory-lineage.json`, JSON.stringify(plugin.lineage, null, 2) + '\n');
     for (const file of plugin.files) texts.set(`plugins/${plugin.id}/${file.name}`, file.text.replace(/\r\n/g, '\n'));
   }
   for (const plugin of config.plugins ?? []) {
@@ -529,7 +531,9 @@ export function exportOfBuild(configuration: GameConfiguration, contentDir: stri
     .map(file => {
       const id = file.split('/')[0];
       const files = pluginFilesOf(path.join(contentDir, 'plugins', id));
-      return { id, files, size: files.reduce((sum, f) => sum + Buffer.byteLength(f.text), 0), updatedAt: '', updatedBy: null, origin: null };
+      const ancestor = path.join(contentDir, 'plugins', id, 'factory-lineage.json');
+      const lineage = fs.existsSync(ancestor) ? JSON.parse(fs.readFileSync(ancestor, 'utf8')) : undefined;
+      return { id, files, ...(lineage === undefined ? {} : { lineage }), size: files.reduce((sum, f) => sum + Buffer.byteLength(f.text), 0), updatedAt: '', updatedBy: null, origin: null };
     });
   const hash = configuration.version?.hash ?? '';
   return {

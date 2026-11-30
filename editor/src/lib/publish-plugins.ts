@@ -3,6 +3,7 @@ import type { PluginRegistrySnapshot } from "@engine/scene/plugins";
 import { PLUGIN_BUNDLE_WARN_BYTES, PLUGIN_ENTRY, type PluginFile } from "@shared/types/plugins";
 import type { PluginSources, PluginTypeProblem } from "@shared/plugins/type-check";
 import type { CompileResult } from "#lib/plugins/compile.js";
+import { SOUND_MODULES } from "@shared/types/sound";
 
 /**
  * What a publish carries of the Code tab (#78): every saved plugin of the experience, its files bundled as **Run** bundles
@@ -24,11 +25,21 @@ export interface PublishedPlugin {
   api: string;
   /** The specs a stage run registered, as the content declares them; absent when the source has not run here */
   registered?: PluginRegistrations;
+  /** Saved source digest, only when the stage recorded the sound Interface from these files. */
+  registrationRevision?: string;
 }
 
 export type CarriedPlugins = { plugins: PublishedPlugin[]; warnings: string[] } | { error: string; problems?: PluginTypeProblem[] };
 
 type SnapshotEntry = PluginRegistrySnapshot["plugins"][string];
+
+/**
+ * A factory original whose type is a built-in sound module (the 1.0.0 `lfo` and `sampler`): it only names the built-in
+ * (#459 – "the factory bundle ships a single sampler, the existing OSCT `sampler`"). The stage never runs it and a
+ * publish never carries it; the server leaves it out of the prepared sources too.
+ */
+export const shadowsBuiltInSound = (factory: { type: string } | undefined): boolean =>
+  !!factory && Object.prototype.hasOwnProperty.call(SOUND_MODULES, factory.type);
 
 /**
  * A stage run's registrations as the content declares them: its material layers among its components, its looks only
@@ -39,6 +50,7 @@ export const declaredRegistrations = (entry: SnapshotEntry): PluginRegistrations
   nodeTypes: { ...entry.nodeTypes },
   passes: { ...entry.passes },
   materials: { ...entry.materials },
+  ...(entry.soundModules && { soundModules: { ...entry.soundModules } }),
   textures: { ...entry.textures },
   ...(Object.keys(entry.appearances ?? {}).length ? { appearances: { ...entry.appearances } } : {}),
   ...(Object.keys(entry.cardLooks ?? {}).length ? { cardLooks: { ...entry.cardLooks } } : {}),
@@ -57,18 +69,21 @@ export const typeProblemText = (problems: readonly PluginTypeProblem[]): string 
  * what to fix in the Code tab.
  */
 export const carriedPlugins = async (
-  sources: readonly PluginSources[],
+  given: readonly (PluginSources & { registrationRevision?: string; factory?: { type: string } })[],
   build: (files: readonly PluginFile[], name: string) => Promise<CompileResult>,
   registry: PluginRegistrySnapshot | null,
   typeCheck?: (sources: readonly PluginSources[]) => Promise<PluginTypeProblem[]>,
+  /** The stage's failed runs by plugin id (#476): a plugin whose run failed says why instead of only asking for a run */
+  failed: Readonly<Record<string, string>> = {},
 ): Promise<CarriedPlugins> => {
+  const sources = given.filter(source => !shadowsBuiltInSound(source.factory));
   if (typeCheck && sources.length) {
     const problems = await typeCheck(sources);
     if (problems.length) return { error: typeProblemText(problems), problems };
   }
   const plugins: PublishedPlugin[] = [];
   const warnings: string[] = [];
-  for (const { id, files } of sources) {
+  for (const { id, files, registrationRevision } of sources) {
     const result = await build(files, id);
     if ("error" in result) {
       const { file, line, message } = result.error;
@@ -78,7 +93,12 @@ export const carriedPlugins = async (
     const bytes = new TextEncoder().encode(result.code).length;
     if (bytes > PLUGIN_BUNDLE_WARN_BYTES) warnings.push(`${id} is ${Math.round(bytes / 1024)} KB bundled – readers download it with the AR scene`);
     const ran = registry?.plugins[id];
-    plugins.push({ id, code: result.code, api: PLUGIN_API_VERSION, ...(ran ? { registered: declaredRegistrations(ran) } : {}) });
+    const hasSound = !!ran?.soundModules && Object.keys(ran.soundModules).length > 0;
+    if (hasSound && !registrationRevision) {
+      const why = failed[id];
+      return { error: `Run the saved version of ${id} before publishing its sound Interface${why ? ` – it failed on the stage: ${why}` : ""}.` };
+    }
+    plugins.push({ id, ...(hasSound && { registrationRevision }), code: result.code, api: PLUGIN_API_VERSION, ...(ran ? { registered: declaredRegistrations(ran) } : {}) });
   }
   return { plugins, warnings };
 };

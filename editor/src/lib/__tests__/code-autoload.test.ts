@@ -16,11 +16,18 @@ const SOURCES: Record<string, string> = {
   broken: "export const register = api => { api.log( };",
 };
 
+const recordSound = vi.hoisted(() => vi.fn(async () => ({ usages: 0 })));
+/** What the fake API saved, by experience and id (a Save is read back by the next read) */
+const saved = new Map<string, Array<{ name: string; text: string }>>();
 vi.mock("../api", async original => ({
   ...(await original<typeof import("../api")>()),
+  recordPluginSound: recordSound,
   listPlugins: async () => ({ plugins: Object.keys(SOURCES).sort().map(id => ({ id, size: 1, fileCount: 1, origin: null, usages: 0, updatedAt: "", updatedBy: null })) }),
-  getPlugin: async (_experience: string, id: string) => ({ plugin: { id, files: [{ name: "index.ts", text: SOURCES[id] }], size: 1, updatedAt: "", updatedBy: null, origin: null } }),
-  putPlugin: async (_experience: string, id: string, files: Array<{ name: string; text: string }>) => ({ plugin: { id, files, size: 1, updatedAt: "", updatedBy: null, origin: null } }),
+  getPlugin: async (experience: string, id: string) => ({ plugin: { id, files: saved.get(`${experience}/${id}`) ?? [{ name: "index.ts", text: SOURCES[id] }], sourceRevision: "saved", size: 1, updatedAt: "", updatedBy: null, origin: null } }),
+  putPlugin: async (experience: string, id: string, files: Array<{ name: string; text: string }>) => {
+    saved.set(`${experience}/${id}`, files);
+    return { plugin: { id, files, size: 1, updatedAt: "", updatedBy: null, origin: null } };
+  },
 }));
 
 const { plugins, AUTO_LOAD_TIMEOUT_MS } = await import("../plugins.svelte");
@@ -67,6 +74,56 @@ describe("the saved sources load by themselves when the stage starts", () => {
     expect(plugins.missingNote()).toBe("not loaded – broken failed");
   });
 
+  it("records a saved project Interface on Run and replays it on the next stage", async () => {
+    const experience = nextExperience();
+    const project = "reveal";
+    const modules = { voiceSidechainCopy1: { description: "Edited project Interface", interface: {} } };
+    const stage = new FakeStage(id => ({ ok: true, types: [], soundModules: id === project ? modules : undefined }));
+    await plugins.load(experience);
+    const files = await plugins.files(experience, project);
+    await plugins.run(project, files, stage);
+    const expected = [experience, project, "saved", expect.stringMatching(/^[0-9a-f]{64}$/), modules];
+    expect(recordSound).toHaveBeenCalledWith(...expected);
+    recordSound.mockClear();
+    await plugins.autoLoad(experience, stage);
+    expect(recordSound).toHaveBeenCalledWith(...expected);
+  });
+
+  it("retires the Library record when the next saved run registers no sound types", async () => {
+    const id = nextExperience();
+    await plugins.load(id);
+    plugins.stored = plugins.stored.map(row => ({ ...row, hasSoundRecord: row.id === "reveal" }));
+    await plugins.autoLoad(id, new FakeStage());
+    expect(recordSound).toHaveBeenCalledWith(id, "reveal", "saved", expect.stringMatching(/^[a-f0-9]{64}$/), {});
+    expect(plugins.stored.find(row => row.id === "reveal")?.hasSoundRecord).toBe(false);
+  });
+
+  it("records a visual-only saved run as verified empty once, so the factory installer need not wait for it (#387)", async () => {
+    const id = nextExperience();
+    await plugins.load(id);
+    await plugins.autoLoad(id, new FakeStage());
+    expect((recordSound.mock.calls as unknown[][]).filter(([experience]) => experience === id).map(([, plugin, , , modules]) => [plugin, modules]))
+      .toEqual([["lifts", {}], ["reveal", {}]]);
+    expect(plugins.stored.find(row => row.id === "lifts")).toMatchObject({ hasSoundRecord: false, soundRecordCurrent: true });
+    recordSound.mockClear();
+    await plugins.autoLoad(id, new FakeStage());
+    expect(recordSound).not.toHaveBeenCalled();
+  });
+
+  it("never runs a factory original of a built-in type on the stage – it only names the built-in (#459)", async () => {
+    const id = nextExperience();
+    await plugins.load(id);
+    plugins.stored = plugins.stored.map(p => p.id === "reveal" ? { ...p, factory: { bundle: "osct", version: "1.0.0", author: null, item: "sampler", label: "Sampler", type: "sampler" } } : p);
+    const stage = new FakeStage();
+    await plugins.autoLoad(id, stage);
+    expect(stage.runs).toEqual(["lifts"]);
+    expect(plugins.status.has("reveal")).toBe(false);
+    expect(plugins.failed().map(f => f.id)).toEqual(["broken"]);
+    expect(await plugins.run("reveal", await plugins.files(id, "reveal"), stage)).toBe(false);
+    expect(plugins.runError?.message).toContain("sampler is built in");
+    expect(stage.runs).toEqual(["lifts"]);
+  });
+
   it("a source the guard kept off (#340: Don't run) is not run and says why", async () => {
     const id = nextExperience();
     await plugins.load(id);
@@ -79,6 +136,31 @@ describe("the saved sources load by themselves when the stage starts", () => {
     // Another experience starts without that answer
     await plugins.load(nextExperience());
     expect(plugins.declined.size).toBe(0);
+  });
+
+  it("checks a factory executable before running even a cached source", async () => {
+    const experience = nextExperience();
+    await plugins.autoLoad(experience, new FakeStage());
+    plugins.stored = plugins.stored.map(p => p.id === "reveal" ? { ...p, factoryCodeHash: "a".repeat(64) } : p);
+    const stage = new FakeStage();
+    await plugins.autoLoad(experience, stage);
+    expect(stage.runs).toEqual(["lifts"]);
+    expect(plugins.status.get("reveal")).toMatchObject({ state: "failed", error: expect.stringContaining("factory executable") });
+  });
+
+  it("applies the restored revision's trust decision before running and recording it", async () => {
+    const experience = nextExperience();
+    await plugins.load(experience);
+    const stage = new FakeStage(() => ({ ok: true, types: [], soundModules: { restored: { description: "Restored", interface: {} } } }));
+    const restored = () => { plugins.stored = plugins.stored.map(p => p.id === "reveal" ? { ...p, updatedAt: "previous" } : p); };
+    restored();
+    await plugins.afterRevert(experience, stage, async () => new Map([["reveal", "declined"]]));
+    expect(stage.runs).toEqual([]);
+    expect(plugins.status.get("reveal")).toEqual({ state: "skipped", error: "declined" });
+    restored();
+    await plugins.afterRevert(experience, stage, async () => new Map());
+    expect(stage.runs).toEqual(["reveal"]);
+    expect(recordSound).toHaveBeenCalledWith(experience, "reveal", "saved", expect.stringMatching(/^[0-9a-f]{64}$/), { restored: { description: "Restored", interface: {} } });
   });
 
   it("a run the stage refuses is the source's failure", async () => {
@@ -161,5 +243,133 @@ describe("why a type is missing", () => {
     await loading;
     plugins.status.clear();
     expect(plugins.missingNote()).toBe("unknown – no plugin registers it");
+  });
+});
+
+describe("the Publish dialog waits for the stage's first code run (#476)", () => {
+  it("on the Landing workspace (no stage) nothing waits: Publish is on at once", async () => {
+    const id = nextExperience();
+    await plugins.load(id);
+    expect(plugins.stored.length).toBeGreaterThan(0);
+    expect(plugins.loadingCode).toBe(false);
+    await plugins.codeLoaded();
+  });
+
+  it("the scene page: is loading from the stage's mount until the auto-load ends, then enables", async () => {
+    const id = nextExperience();
+    await plugins.load(id);
+    // The scene page mounts its stage: the auto-load has not started yet, the saved code has not run
+    plugins.expectStage(id);
+    expect(plugins.loadingCode).toBe(true);
+    let settled = false;
+    const waiting = plugins.codeLoaded().then(() => { settled = true; });
+    await Promise.resolve();
+    expect(settled).toBe(false);
+    const load = plugins.autoLoad(id, new FakeStage());
+    expect(plugins.loadingCode).toBe(true);
+    await load;
+    await waiting;
+    expect(settled).toBe(true);
+    expect(plugins.loadingCode).toBe(false);
+    await plugins.codeLoaded();
+  });
+
+  it("Landing: the Publish runs the saved code in this page after the guard, then carries it (no stage needed)", async () => {
+    const id = nextExperience();
+    await plugins.load(id);
+    expect(plugins.needsRunHere(id)).toBe(true);
+    const stage = new FakeStage();
+    const guard = vi.fn(async () => new Map([["broken", "you chose not to run it"]]));
+    await plugins.runHere(id, (plugin, code, timeout) => stage.runPlugin(plugin, code, timeout), guard);
+    expect(guard).toHaveBeenCalledOnce();
+    expect(stage.runs).toEqual(["lifts", "reveal"]);
+    expect(plugins.status.get("broken")).toEqual({ state: "skipped", error: "you chose not to run it" });
+    expect(plugins.needsRunHere(id)).toBe(false);
+    expect(plugins.loadingCode).toBe(false);
+  });
+
+  it("Landing: the code it ran in this page leaves the registry with the page, and the next Publish runs it again", async () => {
+    const { installPlugin, installedPlugins, keepPlugin } = await import("@engine/scene/plugins");
+    const id = nextExperience();
+    await plugins.load(id);
+    const run = async (plugin: string): Promise<RunResult> => {
+      installPlugin(plugin, { register: () => {} });
+      keepPlugin(plugin);
+      return { ok: true, types: [] };
+    };
+    await plugins.runHere(id, run, async () => new Map());
+    expect(installedPlugins()).toEqual(expect.arrayContaining(["lifts", "reveal"]));
+    const version = plugins.version;
+    plugins.leaveRunHere();
+    expect(installedPlugins()).toEqual([]);
+    expect(plugins.version).toBe(version + 1);
+    expect(plugins.needsRunHere(id)).toBe(true);
+    // A second leave (nothing ran since) leaves the registry alone
+    installPlugin("other", { register: () => {} });
+    plugins.leaveRunHere();
+    expect(installedPlugins()).toEqual(["other"]);
+    plugins.resetRegistry();
+  });
+
+  it("a stage that closes empties the registry and the next Publish without a stage runs the code again", async () => {
+    const id = nextExperience();
+    await plugins.load(id);
+    plugins.expectStage(id);
+    await plugins.autoLoad(id, new FakeStage());
+    expect(plugins.needsRunHere(id)).toBe(false);
+    plugins.stageGone(id);
+    plugins.resetRegistry();
+    expect(plugins.needsRunHere(id)).toBe(true);
+  });
+
+  it("the scene page's mounting stage runs it: a Publish there waits instead of running it a second time", async () => {
+    const id = nextExperience();
+    await plugins.load(id);
+    plugins.expectStage(id);
+    expect(plugins.needsRunHere(id)).toBe(false);
+    const guard = vi.fn(async () => new Map<string, string>());
+    const elsewhere = new FakeStage();
+    let settled = false;
+    const publishing = plugins.runHere(id, (plugin, code) => elsewhere.runPlugin(plugin, code), guard).then(() => { settled = true; });
+    await Promise.resolve();
+    expect(settled).toBe(false);
+    await plugins.autoLoad(id, new FakeStage());
+    await publishing;
+    expect(guard).not.toHaveBeenCalled();
+    expect(elsewhere.runs).toEqual([]);
+  });
+
+  it("a scene page that leaves before its auto-load ends the wait (back on Landing, Publish is on)", async () => {
+    const id = nextExperience();
+    await plugins.load(id);
+    plugins.expectStage(id);
+    let settled = false;
+    const waiting = plugins.codeLoaded().then(() => { settled = true; });
+    await Promise.resolve();
+    expect(settled).toBe(false);
+    plugins.stageGone(id);
+    await waiting;
+    expect(settled).toBe(true);
+    expect(plugins.loadingCode).toBe(false);
+  });
+
+  it("a stage that ran its auto-load is not waited for again when it mounts once more", async () => {
+    const id = nextExperience();
+    await plugins.load(id);
+    plugins.expectStage(id);
+    await plugins.autoLoad(id, new FakeStage());
+    plugins.expectStage(id);
+    expect(plugins.loadingCode).toBe(false);
+  });
+
+  it("a failed run ends the wait too – and stays on record for the dialog to say", async () => {
+    const id = nextExperience();
+    await plugins.load(id);
+    plugins.expectStage(id);
+    const waiting = plugins.codeLoaded();
+    await plugins.autoLoad(id, new FakeStage(run => (run === "reveal" ? { ok: false, error: "boom" } : { ok: true, types: [] })));
+    await waiting;
+    expect(plugins.loadingCode).toBe(false);
+    expect(plugins.failed()).toContainEqual({ id: "reveal", error: "boom" });
   });
 });

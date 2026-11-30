@@ -5,6 +5,7 @@ import {
 } from "../types/index";
 import { evaluateExpression, type Expr, exprMessage, isTruthy, parseExpression } from "@shared/text/expressions";
 import { navigateTo, noteBehaviour, runtimeApi, type PluginVars, variableInfo } from "./plugin-runtime";
+import type { SoundPresetRef } from "@shared/types/sound-presets";
 
 /**
  * Rules without code at runtime (grammar: `shared/types/behaviour.ts`): a node's `behaviour` component, a scene's and the
@@ -71,10 +72,21 @@ export const namedPaths = (node: EntityData): Map<string, string> => {
 };
 
 /** A node an action names: its placement group and its timeline – or why it is not there */
-export type NodeLookup = { object?: Object3D; timeline?: NodeTimeline; act?: (verb: string) => boolean } | { missing: string };
+export type NodeLookup = {
+  whenAttached?: (apply: () => void) => void;
+  object?: Object3D;
+  setVisible?: (visible: boolean) => void;
+  timeline?: NodeTimeline;
+  act?: (verb: string) => boolean;
+} | { missing: string };
 
 /** What a list of rules needs from where it lives */
+type RunnerAction = BehaviourAction;
+type RunnerRule = BehaviourRule;
+
 interface RuleHost {
+  /** The rule's bound sound caller (#438): its scope's owner, re-checked by a play that waits for its decode */
+  sound?: { play(address: string): void; stop(address: string): void };
   /** Who the warnings and the API's listeners are told under: `key`, `scene cover`, `experience` */
   label: string;
   api: ReturnType<typeof runtimeApi>;
@@ -86,10 +98,11 @@ interface RuleHost {
   note(rule: number, on: string, actions: string): void;
   /** The events the host delivers itself (`run`) – never subscribed on the bus */
   own(event: string): boolean;
+  recallPreset?: (at: string, pin: SoundPresetRef | null) => void;
 }
 
 interface CompiledRule {
-  rule: BehaviourRule;
+  rule: RunnerRule;
   index: number;
   /** The parsed condition; null = always; "bad" = it does not parse (never passes) */
   when: Expr | null | "bad";
@@ -147,11 +160,12 @@ const ruleRunner = (host: RuleHost) => {
     return found;
   };
 
-  const act = (action: BehaviourAction) => {
+  const act = (action: RunnerAction): void => {
     switch (action.action) {
       case "play": case "pause": case "stop": {
         const found = lookup(action.node, action.action);
         if (!found) return;
+        if (found.whenAttached) return found.whenAttached(() => act(action));
         // A plugin part of the node that declares the verb listens to it (schema 5.1); the node's own clip plays as well
         const answered = found.act?.(action.action) ?? false;
         const timeline = found.timeline;
@@ -172,8 +186,12 @@ const ruleRunner = (host: RuleHost) => {
       }
       case "show": case "hide": {
         const found = lookup(action.node, action.action);
-        if (found?.object) found.object.visible = action.action === "show";
-        found?.act?.(action.action);
+        if (!found) return;
+        if (found.whenAttached) return found.whenAttached(() => act(action));
+        const visible = action.action === "show";
+        if (found.setVisible) found.setVisible(visible);
+        else if (found.object) found.object.visible = visible;
+        found.act?.(action.action);
         return;
       }
       case "set": {
@@ -188,12 +206,20 @@ const ruleRunner = (host: RuleHost) => {
         host.api.vars.set(action.name, result.value, scope);
         return;
       }
+      case "sound":
+        if (!host.sound) return warn(`no bound sound owner for ${action.address}`);
+        host.sound[action.op](action.address);
+        return;
       case "emit":
         host.api.events.emit(action.event, host.payload());
         return;
       case "goto":
         if (!parseAddress(action.address)) return warn(`"${action.address}" is no address to go to (scene:<id>)`);
         navigateTo(action.address, host.label);
+        return;
+      case "@preset":
+        if (!host.recallPreset) throw new Error("This rule does not own a sound graph.");
+        host.recallPreset(action.at, action.preset);
         return;
     }
   };
@@ -225,13 +251,14 @@ const ruleRunner = (host: RuleHost) => {
     try {
       matched.forEach(({ rule, index }) => {
         host.note(index + 1, event, describeActions(rule.do));
-        rule.do.forEach(action => {
+        for (const action of rule.do) {
           try {
             act(action);
           } catch (error) {
             console.error(`[behaviour] ${host.label}: rule ${index + 1} (${event}) could not ${action.action}:`, error);
+            if (action.action === "@preset") break;
           }
-        });
+        }
       });
     } finally {
       depth--;
@@ -243,7 +270,7 @@ const ruleRunner = (host: RuleHost) => {
     unsubscribe = [];
   };
 
-  const setRules = (next: readonly BehaviourRule[]) => {
+  const setRules = (next: readonly RunnerRule[]) => {
     dispose();
     warned.clear();
     rules = next.map((rule, index) => {
@@ -315,6 +342,7 @@ export const applyBehaviour = (context: BehaviourContext): BehaviourInstance | n
 // ── A scene's and the experience's logic (schema 5.0) ─────────────────────────────────────────────
 
 export interface LogicContext {
+  sound?: RuleHost["sound"];
   /** `scene`: live while its scene is open; `experience`: live for the whole session, across scene switches */
   home: "scene" | "experience";
   /** The scene of a scene's rules (the log and the warnings name it) */
@@ -324,6 +352,7 @@ export interface LogicContext {
    * the entities it built; `missing` says why there is none (the target is not in the open scene, no node of that name)
    */
   node(targetId: string, name: string): NodeLookup;
+  recallPreset?: (at: string, pin: SoundPresetRef | null) => void;
 }
 
 export interface LogicInstance {
@@ -333,16 +362,18 @@ export interface LogicInstance {
    */
   opened(): void;
   /** Other rules in place (the content changed) */
-  tune(rules: readonly BehaviourRule[]): void;
+  tune(rules: readonly RunnerRule[]): void;
   dispose(): void;
 }
 
 /** A scene's or the experience's rules: they listen to the bus and name nodes by address (`target:<targetId>/<node name>`) */
-export const applyLogic = (rules: readonly BehaviourRule[], context: LogicContext): LogicInstance => {
+export const applyLogic = (rules: readonly RunnerRule[], context: LogicContext): LogicInstance => {
   const label = context.home === "scene" ? `scene ${context.sceneId ?? ""}`.trim() : "experience";
   const runner = ruleRunner({
     label,
+    recallPreset: context.recallPreset,
     api: runtimeApi(`logic:${label}`),
+    sound: context.sound,
     node: address => {
       const at = parseAddress(address);
       if (at?.scheme !== "target") return { missing: `"${address}" is no node's address (target:<targetId>/<node name>)` };

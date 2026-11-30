@@ -1,3 +1,8 @@
+import type { PeakMeter } from "@engine/audio/peak-meter";
+import type { SpatialSourcePose } from "@engine/scene/scene-sound";
+import type { CLAW_DISTANCE_MODEL } from "@engine/audio/claw-spatial-audio";
+type SpatialDistanceModel = typeof CLAW_DISTANCE_MODEL;
+import type { SoundData } from "@shared/types/sound";
 import { asset } from "$app/paths";
 import type { AssetPath } from "$app/types";
 import { Box3, type BufferAttribute, type BufferGeometry, type Camera, Group, type Intersection, type Object3D, Quaternion, Raycaster, Vector2, Vector3 } from "three";
@@ -7,6 +12,8 @@ import { entityNodes } from "@engine/content/game-config";
 import { onAppUi } from "@engine/scene/ui";
 import { allVars, ArScene, type HandRun, observeEvents, resetVars, type RuleHome, runRuleByHand, runtimeApi, type VarScope, type VarValue } from "@engine/scene";
 import { BACKDROP_LAYER } from "@engine/scene/view";
+// The editor edits sound: its stage always carries the sound engine (eager; the reader loads it only for content with sound, #477)
+import * as sceneSoundEngine from "@engine/scene/scene-sound";
 import { setDeviceStorage } from "@engine/utils/device-storage";
 import { getExperience, getTarget, getTargets } from "@engine/content/game-config";
 import { type ExperienceAppearance, type Moment, momentDuration } from "@shared/types/appearance";
@@ -16,7 +23,7 @@ import { Gizmo, isGizmoTool, type GizmoPlacement, type GizmoSelection, type Stag
 import { SurfaceGizmo, type SurfaceGizmoMode } from "./surface-gizmo";
 import { LightHelpers } from "./light-helper";
 import { applyShading, HOVER_COLOR, OTHER_SELECTION_COLOR, outline, SELECTION_COLOR, type Outline } from "./shading";
-import { type AxisView, getPreview, parseNodeKey, setPreviewActive, setTargetHidden, subscribePreview, surfaceGridOf, type ShadingMode } from "./preview";
+import { type AxisView, getPreview, isSoundVideoTarget, simulateTrackingEvent, parseNodeKey, setPreviewActive, setTargetHidden, subscribePreview, surfaceGridOf, type ShadingMode } from "./preview";
 import { NodeHiding } from "./node-hiding";
 import { MockStage } from "./mock-stage";
 import { type CameraSpot, MockTracker } from "./mock-tracker";
@@ -169,8 +176,9 @@ export class StageCore {
     const arScene = new ArScene(container, {
       // No surroundings on the stage; models with a texture set show the map size the view menu asks for (#260)
       graphics: {
-        getSettings: () => ({ onionSky: false, surroundings: false, textureQuality: getPreview().textureQuality }),
-        subscribe: listener => subscribePreview(state => listener({ onionSky: false, surroundings: false, textureQuality: state.textureQuality })),
+        // The Output face's Headphones switch (#446): this person's preview setting, the reader's own setting previewed
+        getSettings: () => ({ onionSky: false, surroundings: false, textureQuality: getPreview().textureQuality, headphones: getPreview().headphones }),
+        subscribe: listener => subscribePreview(state => listener({ onionSky: false, surroundings: false, textureQuality: state.textureQuality, headphones: state.headphones })),
       },
       createTracker: ({ container, options, scene }) => {
         const tracker = new MockTracker(container, options);
@@ -189,6 +197,9 @@ export class StageCore {
         this.events = logEvent(this.events, { event: "goto", detail: address, at: now - this.sceneOpenedAt, t: now });
       },
       debug: import.meta.env.DEV,
+      soundEngine: sceneSoundEngine,
+      // The stage draws on demand: a layout change over it must not show a blank buffer (the black flash, #477)
+      preserveDrawingBuffer: true,
     });
     this.arScene = arScene;
     this.cleanups.push(
@@ -401,6 +412,32 @@ export class StageCore {
   }
 
   /** The object a pick stands for: the printed image, or the node's placement group */
+  soundMeshes(target: string, path: number[]) {
+    const result: { mesh: string; name: string; gesture?: string; spring?: boolean; range?: [number,number]; yItem?: string }[] = [];
+    this.arScene.inspect()?.nodeObject(target, path)?.traverse(o => {
+      if (o.type !== "Mesh" && o.type !== "SkinnedMesh") return;
+      result.push({ mesh: o.userData.name ?? o.name, name: o.userData.name ?? o.name, gesture: o.userData.gesture, spring: o.userData.spring, range:o.userData.range, yItem: o.userData.yItem });
+    });
+    return result;
+  }
+
+  pickSoundMesh(target: string, path: number[], pick: (name: string, point: [number, number, number]) => void) {
+    const clicked = (event: MouseEvent) => {
+      if (onAppUi(event)) return;
+      const view = this.arScene.inspect();
+      const object = view?.nodeObject(target, path);
+      if (!object || !view) return;
+      const rect = this.container.getBoundingClientRect();
+      this.raycaster.setFromCamera(new Vector2(2 * (event.clientX - rect.left) / rect.width - 1, 1 - 2 * (event.clientY - rect.top) / rect.height), view.camera);
+      const hit = this.raycaster.intersectObject(object, true).find(hit => hit.object.type === "Mesh" || hit.object.type === "SkinnedMesh");
+      if (!hit) return;
+      event.stopImmediatePropagation();
+      pick(hit.object.userData.name ?? hit.object.name, object.worldToLocal(hit.point.clone()).toArray());
+    };
+    this.container.addEventListener("click", clicked, true);
+    return () => this.container.removeEventListener("click", clicked, true);
+  }
+
   private pickedObject(pick: StagePick): Object3D | null {
     if (pick.printed) return this.tracker?.targetPlanes().find(plane => plane.userData.targetId === pick.targetId) ?? null;
     return this.arScene.inspect()?.nodeObject(pick.targetId, pick.path) ?? null;
@@ -415,6 +452,12 @@ export class StageCore {
 
   /** Show a scene on the stage (the scene runs as soon as it is asked to) */
   async open(sceneId: string): Promise<void> {
+    if (this.sceneId !== sceneId) {
+      // Sound-video targets wait for a simulated find before starting playback.
+      for (const target of getTargets(sceneId)) {
+        if (isSoundVideoTarget(target)) setTargetHidden(target.id, true);
+      }
+    }
     this.sceneId = sceneId;
     this.found = [];
     await this.arScene.load(sceneId);
@@ -435,6 +478,12 @@ export class StageCore {
     this.shade();
     this.gizmo?.select(this.visibleSelection());
     if (this.lightHelpers) this.lightHelpers.selection = this.visibleSelection();
+  }
+
+  adoptEntity(targetId: string, alreadyShown: boolean): void {
+    this.overrides.delete(targetId);
+    this.arScene.adoptEntity(targetId, alreadyShown);
+    if (!alreadyShown) this.shade();
   }
 
   /** Show the scene with these post-processing passes instead of the draft's (live edit), `null` = the draft's again */
@@ -1038,6 +1087,9 @@ export class StageCore {
    */
   fire(event: string, payload?: Record<string, unknown>): string | null {
     if (this.status !== "running") return "The stage is not running.";
+    if (event === "targetFound" || event === "targetLost") {
+      return simulateTrackingEvent(event, this.sceneId ? getTargets(this.sceneId) : [], payload?.targetId);
+    }
     this.byHand = event;
     try {
       this.panelEvents.emit(event, payload);
@@ -1067,6 +1119,48 @@ export class StageCore {
   /** Tap a found target's entity without aiming at it – the reader's tap (`onTap`, `targetTapped`); false when nothing was tapped */
   tap(targetId: string): boolean {
     return this.arScene.inspect()?.tap(targetId) ?? false;
+  }
+
+  syncSound(sceneId: string, scene: SoundData | undefined, experience: SoundData | undefined): void {
+    this.arScene.syncSound(sceneId, scene, experience);
+  }
+
+  fireSound(at: string, item: string, experience?: boolean): Promise<void> | undefined {
+    return this.arScene.inspect()?.fireSound?.(at, item, experience);
+  }
+
+  soundValue(at: string, item: string, experience?: boolean, samples?: Float32Array<ArrayBuffer>): number | undefined {
+    return this.arScene.inspect()?.soundValue?.(at, item, experience, samples);
+  }
+
+  /** A peak meter on a bus of the open graph or (`at` null) on the output after the limiter – the Mix's (#435) */
+  soundMeter(at: string | null, experience: boolean, windowFrames: number): Promise<PeakMeter | undefined> {
+    return this.arScene.inspect()?.soundMeter?.(at, experience, windowFrames) ?? Promise.resolve(undefined);
+  }
+
+  /** Whether a bus of the open graph is heard now (solo and mute, the engine's rule) – the Mix's dimming */
+  soundBusHeard(at: string, experience: boolean): boolean | undefined {
+    return this.arScene.inspect()?.soundBusHeard?.(at, experience);
+  }
+
+  /** The placed sources of the open scene the preview renders spatially */
+  soundSpatialSources(): string[] {
+    return this.arScene.inspect()?.soundSpatialSources?.() ?? [];
+  }
+
+  /** The output setting the preview renders with (Headphones / Speaker): the experience's one mode */
+  soundOutputMode(): "speakers" | "headphones" {
+    return this.arScene.inspect()?.soundOutputMode?.() ?? "speakers";
+  }
+
+  /** Each spatial source's pose relative to the stage's orbit camera, read on demand (#474) */
+  soundSpatialPoses(): SpatialSourcePose[] {
+    return this.arScene.inspect()?.soundSpatialPoses?.() ?? [];
+  }
+
+  /** The spatial renderer's distance model (#474: the map's rings), null while no scene is open */
+  soundSpatialDistanceModel(): SpatialDistanceModel | null {
+    return this.arScene.inspect()?.soundSpatialDistanceModel?.() ?? null;
   }
 
   /** Milliseconds since the scene on the stage opened (or the game was reset) – the timeline's clock */

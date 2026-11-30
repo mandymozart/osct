@@ -17,6 +17,8 @@
  * `KnownFeatures` is what this app knows (`currentFeatures()`); a test hands an older list to read content as an older
  * app would.
  */
+import { SOUND_MODULES } from "@shared/types/sound";
+import { skipUnknownSound } from "./forward-sound";
 import { isObject } from "@shared/guards/game-config";
 import {
   APPEARANCE_TYPES,
@@ -60,6 +62,7 @@ export interface KnownFeatures {
   schema: string;
   /** Component types, built in and registered */
   components: readonly string[];
+  soundModules: readonly string[];
   /** Built-in node types */
   nodeTypes: readonly string[];
   /** Built-in pass types */
@@ -83,12 +86,13 @@ export interface KnownFeatures {
 }
 
 /** The kinds of a plugin's recorded registrations the content can use */
-export type PluginKind = "components" | "nodeTypes" | "passes" | "materials" | "appearances" | "cardLooks";
+export type PluginKind = "components" | "nodeTypes" | "passes" | "materials" | "appearances" | "cardLooks" | "soundModules";
 
 /** What this app knows right now (the registered components included) */
 export const currentFeatures = (): KnownFeatures => ({
   schema: CONTENT_SCHEMA_VERSION,
   components: componentTypes(),
+  soundModules: Object.keys(SOUND_MODULES),
   nodeTypes: ENTITY_TYPES,
   passes: PASS_TYPES,
   passFields: PASS_FIELDS,
@@ -98,12 +102,12 @@ export const currentFeatures = (): KnownFeatures => ({
   behaviourActions: BEHAVIOUR_ACTIONS,
   paramKinds: PARAM_KINDS,
   pluginApi: PLUGIN_API_VERSION,
-  pluginKinds: ["components", "nodeTypes", "passes", "materials", "appearances", "cardLooks"],
+  pluginKinds: ["components", "nodeTypes", "passes", "materials", "appearances", "cardLooks", "soundModules"],
 });
 
 /** What a skipped feature is */
 export type SkippedKind =
-  | "component" | "filter" | "pass" | "look" | "material" | "node type" | "behaviour action" | "parameter" | "parameter kind" | "field" | "plugin API";
+  | "sound module" | "gesture" | "curve" | "sound link" | "component" | "filter" | "pass" | "look" | "material" | "node type" | "behaviour action" | "parameter" | "parameter kind" | "field" | "plugin API";
 
 /** A feature of newer content this app skipped */
 export interface SkippedFeature {
@@ -145,6 +149,8 @@ export const skipUnknownFeatures = (
   const skipped: SkippedFeature[] = [];
   const skip = (path: string, kind: SkippedKind, name: string) => skipped.push({ path, kind, name });
 
+
+
   // The declared plugins: a newer plugin API, a recorded parameter of a kind this app does not know
   const plugins = Array.isArray(config.plugins) ? config.plugins : [];
   plugins.forEach((plugin, i) => {
@@ -166,6 +172,10 @@ export const skipUnknownFeatures = (
     }
   });
   const all = recordedRegistrations(plugins);
+  if (known.components.includes("sound")) {
+    const types = known.pluginKinds.includes("soundModules") ? [...known.soundModules, ...all.soundModules.keys()] : known.soundModules;
+    skipUnknownSound(config, { ...known, soundModules: types }, skip);
+  }
   const none = new Map<string, never>();
   const recorded = {
     components: known.pluginKinds.includes("components") ? all.components : none,
@@ -221,7 +231,7 @@ export const skipUnknownFeatures = (
       }
       if (item.type === BEHAVIOUR_TYPE && kind === "component") behaviour(item, `${path}[${i}]`);
       else if (kind === "component" && isMoment(item.type)) momentComponent(item, `${path}[${i}]`);
-      else dropUnknownParams(item, spec, `${path}[${i}]`, fields);
+      else if (kind !== "component" || item.type !== "sound") dropUnknownParams(item, spec, `${path}[${i}]`, fields);
       return true;
     });
     list.splice(0, list.length, ...kept);
@@ -354,7 +364,7 @@ export const skipUnknownFeatures = (
   /** A scene's or the experience's logic (schema 5.0): its rules as a behaviour's; a field beside rules and canvas dropped */
   const logic = (value: unknown, path: string) => {
     if (!isObject(value)) return;
-    Object.keys(value).filter(key => key !== "rules" && key !== "canvas").forEach(key => {
+    Object.keys(value).filter(key => key !== "rules" && key !== "canvas" && !(key === "sound" && known.components.includes("sound"))).forEach(key => {
       delete value[key];
       skip(`${path}.${key}`, "field", key);
     });

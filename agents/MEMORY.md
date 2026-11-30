@@ -4,6 +4,175 @@ Decisions and context that are not obvious from the code. Newest first.
 Add new entries at the top with a date. Tick `[x]` open items when resolved and note the
 outcome in the line (or move it into a dated decision block).
 
+## 2026-11-30 · #475 one trigger to several placements: the scheduled start is the batch decision
+
+- **Decision by evidence, not an AudioWorklet gate:** a batch is accepted or rolled back in one synchronous prepare pass
+  at least `guard` (2 render quanta + `baseLatency`) before its onset, timed by the wall clock too; outside that window no
+  node can be inside its onset quantum, so per-node `start(t)` / `stop(≤ t)` already make it all-or-none
+  (docs/sound.md "Why the scheduled start is the acceptance decision"). A worklet gate would need every preparing module to
+  route its voices through a per-batch gate (plugin API change) – not built.
+- **Scope:** two or more preparable recipients only. A single wire keeps the immediate fire and the sampler's queued play
+  (#438); rule `sound`, component `sound.play` and the Inspector's Fire address one endpoint and stay direct.
+- Open: owner retirement inside the guard (dispose/hold within ≈ 5–20 ms of a batched onset) is best effort – a sibling
+  can be heard for at most one render-ahead. Per-preset lanes and tween tails stay out (owner decisions, after Tokyo).
+
+## 2026-11-30 · #478 Spatial is a factory insert attached to a node
+
+- **Authoring:** Spatial is placed with a scene node selected (Library → Nodes → Spatial Audio → Place, or the Logic
+  menu). A node without a sound module gets it as its sound component (Tilman's case: a Logic sampler and a plain model
+  node – no sound component needed beforehand); a node that runs a module gets a child group "Spatial" with the
+  module's out wired through. The node's world pose is the source, the camera the listener (`spatial-insert.ts`).
+- **Plugin API 4.7:** a spec's `spatial: true` (schema 7.0, folded in), the factory's `spatial` host (the engine's Claw
+  renderer, Width, `readPoses()`), the runtime's `connectSpatialTap`. No second renderer in the bundle.
+- **Input:** a sampler wired straight in gives its #424 tap (one request per sampler, shared); anything else is one point
+  source (a bus too). #458's Spatial Source is gone from 7.0; `Migration7::spatialInserts` rewrote drafts. The insert
+  needs factory 1.4.0 installed: `POST /editor/experiences/{id}/factory/osct/install` (`{ "update": true }` from an older
+  version) does it, `GET` the same path shows the installed version.
+- Open: `scripts/tools-spatial-demo.mjs` still writes the old marker; the Claw proof keeps its host opt-in route (a host
+  test path, not content).
+
+## 2026-11-29 · #477 the reader's sound engine loads only for content with sound
+
+- Tilman, 2026-11-29: *"my hope is to keep shipped builds small"* – the reader's `scene-sound` chunk (SceneSound,
+  `engine/src/audio`, the worklets) is fetched only when `contentHasSound` finds a graph module, a sound component or a
+  Spatial Source; a plugin that only declares `soundModules` does not count (its modules sound only once a graph places
+  them). Prefetched in the first idle moment after the configuration loaded; the cold unlock stays FeedbackService's tap
+  (the shared context resumes in the gesture, without the engine). Editor and Claw proof pass the engine eagerly
+  (`ArSceneOptions.soundEngine`); without it `ArScene` runs `SilentSceneSound`.
+- Per-module chunks: not split (threshold 10 kB gzip per module; the largest built-in, the sampler, is 4.2 kB minified –
+  the whole engine 23.9 kB gzip). Recorded in docs/sound.md "What loads when".
+- Side effect: three.js left the reader's static first code (the preloader imported `wantedTextureSize` from
+  `model-textures`). Open: at runtime it still arrives at ~110 ms, through the reader's early plugin load
+  (`reader-visits` → `loadPlugins`, which imports three) – make that lazy if the first paint matters.
+- The black flash over the stage (Tilman: fader hover, panel resize, the Mix's Map on): measured on 90ce8a03 in headless
+  Edge on the real GPU (ANGLE D3D11) – the stage canvas is neither resized nor written to, no WebGL context is made or
+  lost, and the stage draws **no** frame at all in those phases (on-demand: it draws only while something changes). So
+  the browser shows a buffer the page drew long before; the canvas had `preserveDrawingBuffer: false`, and a layout
+  change over it that makes the compositor take that buffer again can find it blank – black until the next draw. Fix:
+  the editor's stage keeps its drawing buffer (`ArSceneOptions.preserveDrawingBuffer`, the reader keeps the default – it
+  draws every frame). Headless never showed a dark frame (before or after), so Tilman's recheck is the proof. Also kept:
+  the fader's triangle grows without a transform; `ArView` skips observer/window resizes at the same size and ratio.
+
+## 2026-11-29 · #444/#445 Assign routes persisted inside 7.0
+- An Assign route is a sound link with `assign` (its immutable route ID) – the discriminator and the identity in one field;
+  `phase` (turns) and `offset` (normalised) are Assign-only, range and curve are refused on a route. The editor's session
+  receipt from 6d978350 (IDs stripped on save, restored only for the exact bytes) is gone: it lost the bundle on reload.
+- Phase is honoured only for the built-in LFO's sine, square and saw (`assignPhaseSupported`); random, follower, envelope and
+  plugin outlets keep phase 0 (guard refuses non-zero; engine uses the current value). The worklet LFO renders one extra
+  output per distinct route phase; the main-thread LFO answers `runtime.shifted(turns)`.
+- On an octave control (#472) a route's depth and offset are in octaves (every route is an `octaveLink`: no range).
+- Open: the cold Tokyo reader proof (publish → mirror → clean reader, 48 kHz stems vs. an independent reference, 150 ms
+  stall, phase-ignored negative control) is not done yet; the Inspector (SoundModuleFields) knobs do not show route arcs.
+
+## 2026-11-29 · #373 round 7: develop merged into the release candidate – numbering and the upload host's FLAC check
+
+- **Numbering** (orchestrator's call per the #387 inventory; Tilman may still override): develop's released content
+  schema 6.5 / 6.6 (plugin API 4.2 / 4.3, #376 / #378, live on staging) keep their numbers. The candidate's unreleased
+  sound rows 6.5 … 6.18 are "History of 7.0" (docs/content.md, game-config.ts). Plugin API: #386 `ui` 4.4, #402
+  `registerSoundModule` 4.5, #458 `onSpatialTap` + #437 `sampleSource` 4.6. #437 `levels`, #441 `number` fields /
+  files.json `sha256` and #442 `videoPlacement` folded into 7.0.
+- **FLAC on the upload host** (Tilman: "test on staging"): `FlacStrict.php`, pure PHP – no decoder on the host. Receipt
+  `osct-flac-strict/1` stored with the original. Open: a transfer is not yet checked against the source's prior receipt.
+- Open: #438's deferred sampler convergence (pending queue, per-request rendition, direct stop, authority tokens) – the
+  candidate keeps #450's sampler; the level is chosen when the sampler is built.
+
+## 2026-11-29 · #446 the experience's Output: named bus inlets are a projection, Headphones is the listener's
+
+- **Named inlets without new data:** the Output's one inlet per bus is keyed by the bus's `id` (`output:<id>`, the key for
+  an id-less bus) and drawn from the graph – a bus still routes to `master.in`, so no schema field, no migration, and
+  rename/add/remove cannot reroute. A wire into a bus's inlet writes `<bus>.in` (looked up by id at write time); the
+  bus's own out writes its route to Master (`withMixRoute`). `master.in` stays *direct*.
+- **Master's values are authorable now:** the reserved `master` address may hold the `master` module (gain, `ceiling`
+  −24 … 0 dB) – the engine read `values.ceiling` since #442 but the contract refused both; `ceiling` folded into 7.0.
+- **Headphones is never content:** the editor's per-person `PreviewSettings.headphones` (stage → `GraphicsSource` →
+  `ArScene.applyOutputMode` → `SceneSound.setOutputMode`), the reader's `GraphicsSettings.headphones` (Settings →
+  Graphics). The Output face's device out switches it; Mix Master and the Inspector read it.
+- Open: the Output card's meter is a second output tap beside the Mix's Master meter while both are visible (no
+  destination; #409's one-poller rule was for the Mix). Fold them into one shared reader if it matters.
+
+## 2026-11-29 · #458 reconciled into the combined #373 candidate: one output mode for the experience
+
+- **One output mode** (orchestrator's call, 2026-11-29 – physically one listener and one output device): Headphones /
+  Speakers is the experience's one setting, not a Spatial Source's. #458's per-source `mode` is gone from the data
+  (folded-out of the unreleased 7.0; the API refuses it, a reader and the content build skip it). `SceneSound` holds the
+  mode (`outputMode()` / `setOutputMode()`, a host's own setting – the Claw proof – wins); every content renderer reads
+  it. #446 makes it editable and persistent on the Output face; until then it is Speakers per session.
+- The accepted #425–#427 renderer and sampler/graph adapter stay. #458 carried its own copy of the same adapter (sampler
+  tap, graph routes, renderer) minus #426's `setDistance` – no other DSP difference; its copy was dropped.
+- Open: the #427 PCM capture harness (`fixtures/sound-lab/measurement/capture.mjs`) no longer fits the combined graph
+  (its route check expects the native compressor as the last limiter; the combined Master runs #442's worklet limiter,
+  8d2d5f70, and #434's buses) – it stops at "Unexpected placed Claw / sampler route". Re-fit it before the
+  next PCM measurement.
+
+## 2026-11-29 · The Mix is its own panel; a strip has its card's colour (#435 slice 4)
+
+- M2 changed (Tilman: *"i always considered the mixer its own panel."* / *"not a part of logic panel"*): the Mix is a
+  workspace panel (`mix` tab and panel spec, faders icon `mix` – `sliders` stays the Variables tab's). Its level lives
+  in `logic/mix-level.svelte.ts`: its own with Logic closed; while both are open each follows the other. The meter reader's
+  lifetime is the panel's (mounted only while visible); Master's meter is per scope, so another scene closes every meter.
+- Colours (Tilman: *"i think this was a misunderstanding. the bus tracks should be the color of their instrument … wont use
+  it at this point"*, *"no specific bus colors unless they are different types of nodes. I want that to be in sync."*):
+  slice 3's six strip colours and the bus's `strip` value are gone, folded out of the unreleased 7.0 (lock rewritten as
+  slice 3 did). A strip takes `boxColour` (flow.ts) of its card through `stripColour` (mix.ts); a test keeps them equal.
+- Open: the locked balance (a bus carrying spatial sources) was not seen in a browser – the harness places no spatial
+  source; the meters stayed at −inf in the headless harness (as in slice 3's run), so the proof counts taps and reads.
+
+## 2026-11-28 · Spatial Audio Library (#458)
+
+- An authored Spatial Source is an optional child group on the sampler. Its world pose and the active camera drive
+  spatial rendering. The sampler retains transport, modulation and the graph's wires. A copy of the demo's project
+  sampler provides the pre-pan tap, with its own provider ID and sound type. [Verification and preview](../docs/spatial-audio.md)
+
+## 2026-11-26 · Sound module interiors (#386)
+
+- Compound membership leaves model addresses intact. External wires bind to named Interface ports. Body animation controls apply additive deltas from each clip’s first frame.
+- Built-in video found/lost behaviour remains a separate product decision.
+
+## 2026-11-26 · Local sound lap (#373)
+
+- Schema 6.5 adds the sound contract. The reader and editor stage use the Web Audio graph in
+  `engine/src/audio/sound.ts` and the scene's existing found and lost events.
+- The sound-lab fixture reuses the demo screen and its subtitles, with local models and a generated sample.
+  Physical tracking and an ear check remain open. The local Demo Book draft also has the weave on 5–6 The switch. Two green body cables join the crosses to the claw (#385).
+
+## 2026-11-26 – Sound design: Interface, three faces, pores (#373, wording and model – concept not yet rewritten)
+- Tilman's wording, settled in the session: a module has one **Interface** (the contract: items with a signal, a range, and
+  how many connections they accept). Three **faces** each show their own selection of it: the **node face** (the Logic
+  card: ports and controls), the **Inspector face**, the **body face** (on the 3D model on the stage). A port on the body
+  is a **pore** (SCUTOONS' word). "Scene face" meant the body face, not a face of the scene level.
+- A port and a control are two switches per item and face (a pin a wire plugs into · a knob or button you set by hand).
+- **Everything the reader shows is playable** (Tilman: *"in osct everything is playable we define in the reader there is no
+  show"*) → the body face is the reader's control surface; what is not on it is reached only in the editor.
+- **A pore wins over the node's tap** (Tilman: *"pore wins today. so we can add multi hit zone onto a model"*): each pore is
+  its own hit zone with its own event; a touch elsewhere on the model is still the node's `tap`.
+  A pore's zone is the mesh or meshes selected for it on the stage (Tilman: *"meshes selected :)"*); a radius only
+  where a model is one mesh.
+- Macros: one control source wired to many values; a wire carries depth, optionally a from–to range and a curve (proposal).
+- Pores are placed freely by clicking on a model (Tilman: *"beautiful … create without blender"*) or read from a Blender
+  model by name; a mapping tool suggests, accepts and corrects, and mappings stay editable after the Interface exists.
+  Motion from Blender: a clip per control, scrubbed by the value (proposal, untested).
+- A module with a model lives on that node as a component (the model is the node, the logic a component); modules
+  without a model live on the scene; the Master on the experience. Found / lost hold and resume a page's sound.
+- Drafts: `agents/design/sound-words.html`, `sound-port-knob.html`, `sound-create-face.html`, `sound-levels.html`,
+  `sound-lap1-editor.html`. **Open**: the concept (§14) and the tickets #379–#385 still describe flat modules on the scene
+  – to be rewritten before Codex starts; nothing is built.
+
+## 2026-11-26 – Sound design: three laps, lap 1 local only, built by Codex (#373)
+- Tilman accepted the sandbox demo (*"the sandbox work was perfect"*, *"keep the demo as source of reference"*) and handed the
+  build to Codex: `agents/design/claw-faces/HANDOFF.md`. The demo's models, three copy and server are beside the page,
+  kept out of git by `.git/info/exclude` (local to this PC).
+- *"draw up the engine based on the osct logic. we worry about scutoons later"* → the sound network is a part of `logic`
+  (`logic.sound`: modules + links), run by `engine/src/audio/` next to `applyLogic`, drawn as boxes on the Logic canvas.
+  SCUTOONS' dogma (signal table, words) stays the guide, its runtime and relay are not part of this.
+- **Lap 1** must be testable *"in the morning on a local instance"*; *"i dont want to fuck up the staging server"* → branch
+  `feature/373-sound-lap1`, nothing merged into `develop`, no deploy, no staging MCP writes. Proof: the demo book's page 5–6
+  (the video with subtitles) as the local experience `sound-lab` with two LFOs, one claw, a master outside the scene and the
+  video's voice ducking the claw through wiring.
+- **Lap 2**: review and refactor – tight coupling of the audio engine, the faces nailed in. **Lap 3**: roll out on staging,
+  replace today's sounds, experience-wide sfx, the landing page's scene with sound. Concept §14, screens
+  `agents/design/sound-lap1.html`.
+- No rule verb for sound in lap 1: a new enum value is a schema MAJOR (RULES #10); events reach the network as
+  `event:<name>` links.
 ## 2026-11-29 – Plugin API 4.3: since and deprecated per member, one history, three's types (#378)
 - The plugin API's version history has one owner: `PLUGIN_API_HISTORY` in `shared/types/plugins.ts` (the long comment
   above `PLUGIN_API_VERSION` is gone). The changes page (`/docs/api/plugins/changes/`) is generated from it, the members'
@@ -57,7 +226,31 @@ outcome in the line (or move it into a dated decision block).
   effects like in radio when someone speaks we can lower the volume of the effects … or of a second video"* → §2d:
   named buses with inserts (built-in + `registerSoundEffect` plugins), master + limiter, patches `duck` (playing / level
   follower) and `send`; a Mix view with strips, patches also as Logic wires.
-- [ ] Open: decisions D1–D15 (concept §8) and the priority against #322 / the logic follow-ups.
+- Round 2, same day: *"in scutoons i use the same wiring spores for audio as for other logic and events … i would like to stick to one
+  dogma … across a network of things"* → the concept rewritten on SCUTOONS' spore network: spores, threads, the deck's signal table, the
+  ⚡ inlet; buses, effects, ducking (`follower` → `vca`) and space (`pan`) are spores; the Mix view is a view over `bus` spores; the
+  deck's spore names and knobs; one plugin kind `registerAudioSpore`. Round 1's slots / patches / own bus model are gone.
+- *"presets become instruments?" … "no that is a misconception. an instrument can have presets"* → an **instrument** is the woven
+  group with exposed knobs, a **preset** a set of values for one instrument's knobs (as SCUTOONS' rig presets); both Library documents;
+  samarecordings = one instrument with its sounds as presets.
+- Round 3, same day: *"for sound design knobs are better than these sliders"* · *"one lfo can feed into n many parameters … there
+  needs to be a assign for that"* → knobs (the deck kit's / sama's) for sound spores; routes on the modulator (depth, phase, offset),
+  ◎ Assign mode (click a knob, drag its ring), route arcs + live dots, one thread per target spore with a count. *"across the network. we
+  dont do that yet. do not use the scutoons relay for osct. this is future music."* → no relay, no shows: the dogma is shared, not the
+  runtime.
+- Round 4, same day, with a sketch (porcelain claw = sampler module: inlets a pitch / b start / c length, triggers 1 reverse /
+  2 trigger; cross = LFO module: knobs amplitude, phase, offset, frequency; many crosses into the claw): *"an abstraction layer
+  concept … like in scutoons i have a module internal layer … we got the wiring in the logic view and the ui in the inspector"* →
+  a **module = a face** (inlets, triggers, knobs, outlets – made inside by exposing) **+ an inside** (a Logic level); the inspector is
+  the face's control surface; inlets sum many threads with depth; the master output is the **Output** module. *"assign is right, it is
+  basically pulling an expose outlet to an inlet."* Drafts #module / #inside in the editor's day scheme.
+- Round 5, same day (after comparing Max / TouchDesigner): *"a module can have more than one face and more than one place … one in the
+  spore view logic view itself and one in 3d, and one in the inspector"* → one face model, rendered as the card, the inspector and in
+  place in 3D; demo `agents/design/claw-faces/index.html` with his Croiser Claw Node and Twin Key Gyro LFO models (not in git).
+- The claw demo (`agents/design/claw-faces/index.html`, concept §9d rounds 5–7) is the proof of concept – Tilman: *"ja das ist gut als proof
+  of concept! davon können wir jetzt alle weiteren sachen auch scutoons und osct entwickeln."* Modules with a face and an inside, one list of
+  links, faces as card / inspector / 3D, glass hoses with bubbles, LFO→LFO, sampler→Output, rigged arm and jaw, local storage.
+- [ ] Open: decisions D1–D16 (concept §12) and the priority against #322 / the logic follow-ups.
 
 ## 2026-11-25 – The stage's environment world and look up refactored out, the experience's own HDRI (6.22.0, #371)
 - Tilman, during #369: *"looking in the sky is not needed anymore and can go and the environments world can also go. its

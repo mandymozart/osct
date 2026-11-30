@@ -1,3 +1,4 @@
+import { pluginSoundSpecs, type SoundModuleSpec } from "@shared/types/sound";
 import {
   componentSpec,
   materialSpec,
@@ -31,10 +32,11 @@ interface Adopted {
   components: Map<string, ComponentSpec>;
   nodeTypes: Map<string, NodeTypeSpec>;
   materials: Map<string, MaterialSpec>;
+  soundModules: Map<string, SoundModuleSpec>;
   textures: Map<string, TextureSpec>;
 }
 
-const empty = (): Adopted => ({ components: new Map(), nodeTypes: new Map(), materials: new Map(), textures: new Map() });
+const empty = (): Adopted => ({ soundModules: new Map(), components: new Map(), nodeTypes: new Map(), materials: new Map(), textures: new Map() });
 
 /** What the last adoption added, to take it back when the next experience (or the next draft) loads */
 let adopted: Adopted = empty();
@@ -44,6 +46,7 @@ const REGISTRIES = {
   components: { get: componentSpec, add: registerComponentSpec, drop: unregisterComponentSpec },
   nodeTypes: { get: nodeTypeSpec, add: registerNodeTypeSpec, drop: unregisterNodeTypeSpec },
   materials: { get: materialSpec, add: registerMaterialSpec, drop: unregisterMaterialSpec },
+  soundModules: { get: (type: string) => pluginSoundSpecs.get(type), add: (type: string, spec: SoundModuleSpec) => pluginSoundSpecs.set(type, spec), drop: (type: string) => pluginSoundSpecs.delete(type) },
   textures: { get: textureSpec, add: registerTextureSpec, drop: unregisterTextureSpec },
 } as const;
 

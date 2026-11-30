@@ -184,6 +184,7 @@ final class Removal
         $store = ContentStore::assets();
         foreach ($paths as $path) {
             try {
+                if (Db::value('SELECT 1 FROM published_sample_paths WHERE path=?', [$path])) continue;
                 $store->delete($path);
             } catch (Throwable $error) {
                 error_log("Removal: the stored file $path stays – {$error->getMessage()}");

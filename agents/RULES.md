@@ -488,6 +488,14 @@ issues cite them (`RULES #10`), so a new rule gets the next free number and a re
     conventions.
     **Exception** (Tilman, 2026-11-21, #334): the Logic canvas's nodes, ports and wires take the SCUTOONS deck's node
     styles **with their signal colours** (one table, research L-T8); the rest of the editor stays monochrome.
+    **Exception D4, the Mix** (#435, Tilman 2026-11-29): the mixer's meters take the SCUTOONS deck's three zones (green
+    below −12 dB, amber to −3, red above – the signal colours stand in), a strip has its node's colour – its head
+    exactly its card's head, its body the same hue faintly, from the one function the canvas uses (`boxColour`,
+    `lib/logic/flow.ts`; Tilman 2026-11-29: *"no specific bus colors unless they are different types of nodes. I want that
+    to be in sync."*, *"the entire strip should have the color with the header bar"*), and a driven gain uses the control
+    green as the knob does. No colour of a bus's own (slice 3's six strip colours were dropped the same day). The colour is
+    never the only cue (the name is always there); wires keep their signal colours; the meter's track stays neutral; the
+    M and S buttons stay monochrome (DESIGN §9).
 
 39. **The printed book's code opens the book – forever** (Tilman, 2026-11-22, #343): every experience is at its own path
     (`/<experience>/`), and the book's QR code (`https://osct.buildingfictions.com/?s=bk1`, printed) has no experience in

@@ -8,9 +8,15 @@
    * addable type is dragged onto the Logic canvas: there it is the same op as choosing it from the canvas's menu at that
    * point. The others say where they come from (a node from the tree, a plugin from the Code tab).
    */
-  let { search = "" }: { search?: string } = $props();
+  let { search = "", placeSpatialSource, canPlaceSpatialSource = false }: {
+    search?: string;
+    placeSpatialSource?: () => void;
+    canPlaceSpatialSource?: boolean;
+  } = $props();
 
-  const entries = $derived(palette().filter(e => !search.trim() || `${e.label} ${e.kind} ${e.detail} ${e.owner}`.toLowerCase().includes(search.trim().toLowerCase())));
+  const matches = (text: string) => text.toLowerCase().includes(search.trim().toLowerCase());
+  const showSpatial = $derived(!!placeSpatialSource && matches("Spatial Audio Spatial insert factory node room"));
+  const entries = $derived(palette().filter(e => matches(`${e.label} ${e.kind} ${e.detail} ${e.owner}`)));
   const groups = $derived([
     { label: "Add on the Logic canvas", items: entries.filter(e => e.addable) },
     { label: "Drawn from the content", items: entries.filter(e => !e.addable) },
@@ -20,6 +26,19 @@
 
 <div class="nodes">
   {#if logicDrag.refused}<p class="danger small">{logicDrag.refused}</p>{/if}
+  {#if showSpatial}
+    <div class="group-head small">Spatial Audio</div>
+    <ul aria-label="Spatial Audio">
+      <li>
+        <span class="text">
+          <span class="label">Spatial</span>
+          <span class="detail">Factory insert (#478): any audio in – placed in the room at the selected node. Wire a source into its in in Logic.</span>
+        </span>
+        <button type="button" class="pill framed" disabled={!canPlaceSpatialSource} onclick={placeSpatialSource}>Place</button>
+      </li>
+    </ul>
+    {#if !canPlaceSpatialSource}<p class="muted small">Select the scene node it follows (a model, a group – any node).</p>{/if}
+  {/if}
   {#each groups as group (group.label)}
     <div class="group-head small">{group.label} <span class="muted">{group.items.length}</span></div>
     <ul aria-label={group.label}>
@@ -33,9 +52,8 @@
         </li>
       {/each}
     </ul>
-  {:else}
-    <p class="muted small">Nothing matches.</p>
   {/each}
+  {#if !groups.length && !showSpatial}<p class="muted small">Nothing matches.</p>{/if}
 </div>
 
 <style>

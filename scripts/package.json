@@ -1,7 +1,7 @@
 {
   "name": "osct-scripts",
   "private": true,
-  "version": "6.27.1",
+  "version": "6.29.0",
   "engines": {
     "node": ">=22"
   },
@@ -22,7 +22,9 @@
     "convert:5": "npm run build && node dist/convert-content-5.js",
     "layout": "python layout/extract-layout.py",
     "prepare-delivery": "python layout/prepare-delivery.py",
-    "test": "vitest run"
+    "test": "vitest run",
+    "sound-lab": "node tools-sound-lab.mjs",
+    "sound-lab:assets": "node tools-sound-lab.mjs --assets"
   },
   "dependencies": {
     "@gltf-transform/core": "^4.5.0",

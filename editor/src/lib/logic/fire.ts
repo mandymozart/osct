@@ -119,7 +119,7 @@ export const stageItems = (node: GraphNode, content: Pick<LogicContent, "scenes"
       }];
     }
     const event = node.label;
-    const core = CORE.includes(event) ? `${event} is a core event – the engine emits it (find or tap a target, set a variable on the stage); a rule on it runs with Run this rule.` : null;
+    const core = CORE.includes(event) && event !== "targetFound" && event !== "targetLost" ? `${event} is a core event – the engine emits it (find or tap a target, set a variable on the stage); a rule on it runs with Run this rule.` : null;
     // The bus is one for the stage: what listens to it is what the stage has built – the open scene's rules, the experience's, the plugins
     const elsewhere = at && at !== where.scene;
     const detail = elsewhere

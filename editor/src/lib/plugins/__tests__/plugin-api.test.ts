@@ -7,6 +7,8 @@ import { NEW_PLUGIN_SOURCE } from "../compile";
 
 const editorRoot = path.resolve(__dirname, "../../../..");
 const fixturePlugin = path.resolve(editorRoot, "../fixtures/content/plugins/tint/index.ts");
+// Each integration case loads the TypeScript and Three.js declarations in several fresh programs.
+const compilerTimeout = 30_000;
 
 /** Type-check one plugin source against the generated declarations, with three's types – as the content build does */
 const diagnosticsOf = (source: string, declarations: string): string[] => {
@@ -53,12 +55,12 @@ describe("plugin-api.d.ts", () => {
     expect(imports.every(from => from === "three" || from.startsWith("three/"))).toBe(true);
   });
 
-  it("type-checks the fixture's plugin and the new-plugin template", () => {
+  it("type-checks the fixture's plugin and the new-plugin template", { timeout: compilerTimeout }, () => {
     expect(diagnosticsOf(fs.readFileSync(fixturePlugin, "utf8"), generated)).toEqual([]);
     expect(diagnosticsOf(NEW_PLUGIN_SOURCE, generated)).toEqual([]);
   });
 
-  it("gives three's types under its own name (API 4.3)", () => {
+  it("gives three's types under its own name (API 4.3)", { timeout: compilerTimeout }, () => {
     const source = `import type { Mesh, PluginApi, ShaderMaterial } from "osct-plugin-api";
 export const register = (api: PluginApi): void => {
   const material: ShaderMaterial = new api.three.ShaderMaterial({ fragmentShader: "" });
@@ -70,7 +72,7 @@ export const register = (api: PluginApi): void => {
     expect(diagnosticsOf(source.replace("const mesh: Mesh", "const mesh: ShaderMaterial"), generated).length).toBeGreaterThan(0);
   });
 
-  it("reports a wrong use of the API", () => {
+  it("reports a wrong use of the API", { timeout: compilerTimeout }, () => {
     const plugin = (body: string) => `import type { PluginApi } from "osct-plugin-api";\nexport const register = (api: PluginApi): void => { ${body} };\n`;
     expect(diagnosticsOf(plugin('api.registerLayer("x", { params: {} }, { glsl: "" });'), generated).some(p => p.includes("description"))).toBe(true);
     expect(diagnosticsOf(plugin('api.registerLayer("x", { description: "", params: {} }, { glsl: 1 });'), generated).some(p => p.includes("number") && p.includes("string"))).toBe(true);

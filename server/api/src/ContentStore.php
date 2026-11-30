@@ -40,7 +40,8 @@ final class ContentStore
     private const SERVED_ASSET = '#^' . Editor::ID . '/[0-9a-f-]{36}/v\d+\.([a-z0-9]{2,5})$#';
 
     /** `$root`: the store's folder below the zone or the directory – every path of put/get/delete/exists is below it */
-    private function __construct(private readonly string $kind, private readonly string $root)
+    private function __construct(private readonly string $kind, private readonly string $root,
+        private readonly ?string $experience = null, private readonly ?string $env = null)
     {
     }
 
@@ -50,7 +51,7 @@ final class ContentStore
         if (!preg_match(self::ENV_NAME, $env)) throw new ApiError(400, 'invalid-env', "\"$env\" is no environment name.");
         if (!preg_match('/^' . Editor::ID . '$/', $experienceId)) throw new ApiError(400, 'invalid-id', "\"$experienceId\" is no experience id.");
         $bunny = $env !== 'local' && Config::get('CONTENT_STORE') === 'bunny';
-        return new self($bunny ? 'bunny' : 'local', $bunny ? Config::title() . "/$env/$experienceId" : "$env/$experienceId");
+        return new self($bunny ? 'bunny' : 'local', $bunny ? Config::title() . "/$env/$experienceId" : "$env/$experienceId", $experienceId, $env);
     }
 
     /** The Library's uploads (Assets::STORE_ENV): `assets/<experience>/<asset>/v<n>.<ext>` at the zone root (no title) or in the directory */
@@ -216,6 +217,10 @@ final class ContentStore
     /** A file below the store, null when there is none */
     public function get(string $path): ?string
     {
+        if ($this->experience !== null) {
+            $delivery = LibraryRelease::delivery($this->experience, $this->env, $path);
+            if ($delivery !== null) return $delivery['bytes'];
+        }
         if ($this->kind === 'bunny') {
             [$status, $body] = $this->request('GET', $path, null, [200, 404]);
             return $status === 404 ? null : $body;
@@ -276,10 +281,16 @@ final class ContentStore
     {
         $isAssets = $env === Assets::STORE_ENV;
         $asset = $isAssets && preg_match(self::SERVED_ASSET, $path, $match) ? strtolower($match[1]) : null;
+        if ($asset === null && $isAssets && preg_match('#^' . Editor::ID . '/[0-9a-f-]{36}/[0-9a-f-]{36}/(?:64|128|192)\.mp3$#D', $path)) $asset = 'mp3';
         if ($asset === null && !$isAssets && preg_match(self::SERVED_PLUGIN, $path)) $asset = 'js';
         if ($asset === null && ($isAssets || !preg_match(self::SERVED, $path))) throw new ApiError(404, 'not-found', 'Unknown endpoint.');
         $file = self::dir() . "/$env/$path";
-        if (!is_file($file)) throw new ApiError(404, 'not-found', 'No such content file.');
+        $delivery = null;
+        if (!$isAssets) {
+            [$experience, $publicPath] = explode('/', $path, 2);
+            $delivery = LibraryRelease::delivery($experience, $env, $publicPath);
+        }
+        if ($delivery === null ? !is_file($file) : $delivery['bytes'] === null) throw new ApiError(404, 'not-found', 'No such content file.');
         http_response_code(200);
         header('Content-Type: ' . match (true) {
             $asset === 'js' => 'text/javascript; charset=utf-8',
@@ -287,10 +298,11 @@ final class ContentStore
             default => 'application/json; charset=utf-8',
         });
         header('Cache-Control: ' . (preg_match('#/(latest|versions)\.json$#', $path) ? 'no-cache' : 'public, max-age=31536000, immutable'));
-        header('Content-Length: ' . (string) filesize($file));
+        header('Content-Length: ' . (string) ($delivery === null ? filesize($file) : strlen($delivery['bytes'])));
         // Media are loaded cross-origin by the reader's engine (video textures, models): any origin may read them
         if ($asset !== null) header('Access-Control-Allow-Origin: *');
-        readfile($file);
+        if ($delivery === null) readfile($file);
+        else echo $delivery['bytes'];
         exit;
     }
 

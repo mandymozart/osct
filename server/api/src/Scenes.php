@@ -263,9 +263,19 @@ final class Scenes
         $body = Editor::body();
         $apply = ($body->apply ?? false) === true;
         [$scene, $cleared] = Db::transaction(static function () use ($experienceId, $experience, $sceneId, $body, $user, $apply) {
+            if (isset($body->logic) || property_exists($body, 'sound') || property_exists($body, 'expectedSoundRevision')) Experiences::experienceRow($experienceId, true);
             $row = Db::one('SELECT * FROM scenes WHERE experience_id = :experience AND id = :id' . Db::forUpdate(), ['experience' => $experienceId, 'id' => $sceneId]);
             if (!$row) throw new ApiError(404, 'not-found', 'No such scene.');
             $scene = Editor::decode($row['data_json']);
+            if (property_exists($body, 'sound') || property_exists($body, 'expectedSoundRevision')) {
+                if (Logic::replaceSound($scene, $body, $experienceId, $sceneId)) {
+                    $json = Editor::encode($scene);
+                    Db::run('UPDATE scenes SET data_json = :data WHERE experience_id = :experience AND id = :id', ['data' => $json, 'experience' => $experienceId, 'id' => $sceneId]);
+                    Experiences::touchExperience($experienceId);
+                    Experiences::recordChange($experienceId, $user, 'scene', $sceneId, $row['data_json'], $json);
+                }
+                return [$scene, null];
+            }
             $before = self::surfaceIds($scene);
             $touched = self::edit($experience, $scene, $body);
             if (property_exists($body, 'passes')) {
@@ -276,7 +286,10 @@ final class Scenes
             // The scene's rules (content schema 5.0, #334): null removes them; the canvas is stored with them (a publish leaves it out)
             if (property_exists($body, 'logic')) {
                 if ($body->logic === null) unset($scene->logic);
-                else $scene->logic = Logic::check($body->logic, 'scene', 'logic', 'invalid-scene');
+                else {
+                    $scene->logic = Logic::check($body->logic, 'scene', 'logic', 'invalid-scene', static fn() => Logic::placedSoundModulesOf($experienceId, $sceneId));
+                    Logic::checkDraftPresets($experienceId, $scene->logic);
+                }
                 $touched = true;
             }
             if (!$touched) throw new ApiError(400, 'invalid-scene', 'Send { label }, { group }, { surfaces }, { passes } and / or { logic }.');
@@ -332,6 +345,7 @@ final class Scenes
             Experiences::recordChange($experienceId, $user, self::KIND, $sceneId, $row['data_json'], $json);
             return [$scene, $cleared];
         });
+        if ($cleared === null) Http::json(200, Logic::soundState($scene));
         Http::json(200, ['scene' => $scene, 'cleared' => $cleared]);
     }
 

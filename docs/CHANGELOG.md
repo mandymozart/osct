@@ -7,6 +7,133 @@ are the same for the app, the content build, the server and the MCP server. What
 Sections per version: *Added*, *Changed*, *Fixed*, *Removed* (only those that apply). Versions before
 1.1.2 are in the git history.
 
+## 6.29.0 – 2026-11-30
+
+### Added
+
+- One trigger to several placements plays on all of them or on none (#475): a predictable event and an immediate bus emission (a tap, a find, an emit, the Logic panel's *Fire*) that reach two or more wires able to prepare become one occurrence – one ordinal, one frame – across the scene's and the experience's graph. Every recipient prepares in one pass at least a guard (two render quanta + the output latency) before the onset; a declining, throwing, leaving or stale recipient takes the whole batch back, and a batch that misses its deadline or overruns the guard is silent on every placement instead of sounding on some. Cancel works per occurrence and keeps other occurrences and rendered audio; a cancel too late to take the onset back stops every recipient together. A placed Library instrument can be played by address (`play scene:<placement>` fires its public trigger with its trigger targets). Proof: `fixtures/sound-lab/batch/capture-batch.mjs` (docs/sound.md "One trigger to several placements").
+- The editor API installs or updates the factory bundle for an experience (#478): `GET` / `POST /editor/experiences/{experience}/factory/osct/install` (`{ "update": true }` for an older installed version) – Spatial and migrated Spatial Sources need 1.4.0.
+- **Spatial** in the factory bundle (#478, factory 1.4.0): an insert in the signal chain – any audio in, placed in the room at the scene node it is attached to (its pose; the camera is the listener), Width, the experience's output mode. Place it from Library → Nodes → Spatial Audio (or the Logic menu) with a node selected: a plain node (model, group) gets it as its sound component, a node that runs a module gets a child group with the module's out wired through it. A sampler wired straight into it gives its channel-preserving tap (mono one source, stereo L/R); anything else, a bus too, is one point source. The Mix's 3D marker, locked balance and map follow any signal through it. It drives the engine's measured Claw renderer through plugin API 4.7 (a spec's `spatial`, the factory's `spatial` host, the runtime's `connectSpatialTap`).
+- Play and stop a sound by address (#438): a scene or experience rule's `sound` action (`{ "sound": { "play": "experience:bed" } }`, `{ "sound": { "stop": "scene:posterA/0.2" } }`, content schema 7.0, checked alike in TypeScript and PHP, a field in the rule editor) fires the module's declared transport inlet. The sampler gains `stop` and a `loop` toggle (a loop repeats until a stop ends it with its release). Both samplers keep every admitted play as its own request across the decode – its rendition (chosen per play), start, length, direction – start each once, retry after a failed decode, and drop a request whose caller, visit, target graph, hold or mute changed meanwhile. Frame-scheduled triggers stay frame-exact (plugin API 4.6: a spec's `transport`, `fire(item, live)`).
+- The reader loads its sound engine only for an experience with sound (#477): the scene's sound, `engine/src/audio` and the worklets are a chunk of their own, fetched in the first idle moment after the content loaded when it has a sound graph module, a placed sound or a Spatial Source – an experience without sound never fetches it. three.js is no longer part of the reader's first code (the preloader's texture-size helper moved out of the model maps). The editor keeps the engine eager.
+- Library **Fundamentals** (#477): the Instruments list starts with the core's built-in sound modules (oscillator, sampler, envelope, LFO, VCA, bus, follower, video sound, haptic, macro, XY stick), each with its description in its Logic card's colour; a click or a drag places one into the open Logic level.
+- A **haptic** module (#443): built in (content schema 7.0) with one `trigger` inlet and a *Pattern* field – milliseconds on, off, on … (`"12,35,24"`; 1–15 numbers, odd count, each 1–500, together ≤ 2000; omitted = 10 ms). Wired from `ui.tick`, `ui.tap`, `ui.found` or `ui.unlock` it replaces that cue's stock vibration through the reader's feedback service – with the Sounds switch off and before any AudioContext, once per admitted occurrence, inline on the tap, never before the first trusted gesture; the cue's sound stays its own. One parser in TypeScript and PHP with shared vectors: the editor field, the content guard, the API's sound writes and publish refuse an invalid pattern and two haptic wires for one cue, and a reader plays neither (never the stock pulse instead). A tap with the Sounds switch off no longer creates an AudioContext. Plugins may declare the same `vibrationPattern` field (plugin API 4.6).
+- Oscillator and envelope (#440): built-in `osc` (sine, triangle, saw, pulse, noise; pitch, semi, fine; timed gate with attack and release; trigger and stop) and `env` (gate on/off, ADSR, linear or curved; a control `value` and an audio-rate `signal`) in Logic's menu, content schema 7.0. The VCA gains a `cv` input and `amount` (gain × ((1 − amount) + amount × cv); without a cv cable it plays as before) and shows its gain in dB; the LFO gains `fade` and `retrigger` and runs on the audio clock. An LFO now drives an oscillator's pitch and fine and a VCA's amount at audio rate, and scheduled gate and retrigger edges land on their frame (plugin API 4.6: `prepareEvent`, `controlValue`).
+- Assign routes (#444/#445): a link made in Assign mode saves its own route ID with its signed depth, phase and offset (content schema 7.0), so Logic's counted bundles ("A → Claw · 3 knobs") survive a reload. Select a route by its numbered row to light its knob and edit depth, phase and offset, or remove it; on its knob, dragging the outer ring edits the route's depth. The engine adds depth × sample + offset per route (in octaves on an octave control), sampling a sine, square or saw LFO a route's phase ahead at control and audio rate; the API, publish and the content build refuse a bad route.
+- A target's own find cue (#439): a node's sound component can replace the experience's find cue for the target it is placed on (`replaces: "found"`, content schema 7.0; Inspector *find cue*). On a known target's find the reader plays that placement once – else the experience's authored `ui.found` wire, else the default WAV – with the same cooldown and haptics; publish refuses two cues in one target, a cue without a play inlet and a found wire into the marked inlet. The four `ui.*` cue sources subscribe through the stage's own registry, not the plugin event bus.
+- **Library previews** (#452): a waveform for audio (tile, list row and drawer share one authorized delivery decode), a thumbnail for images and video, a slow-orbit 3D preview on a preview-only neutral stage with a static thumbnail (Pause/Resume, Reset view, manual takeover, reduced motion starts paused, no frames while hidden, closed or as a tile), HDRI posters, subtitle and shader excerpts and a labelled fallback for everything else. A model's external textures and buffers are revalidated on every drawer reopen, also while the previous read is still in flight – a held stale response is cancelled and both tile and drawer show the new bytes. Instrument rows, factory instruments and their presets carry their kind's mark as their fallback preview.
+- A follower follows a chosen video (#442, the rest after the shared limiter): the Inspector picks the witnessed video placement (`videoPlacement`, content schema 7.0), a follower placed from the Library starts in its play-state mode, and publish validates follower bindings.
+- Sound effects (#441, the rest after the delay): a project stereo filter with independent insert and bypass paths, a generated stereo reverb cached per effective room, and a convolver that plays a verified Library impulse response; publish carries the IR deliveries with their SHA-256 in `files.json`. They sit beside the factory's Sama filter, delay and reverb (different modules, different names).
+- Library samples from one lossless upload (#437): a WAV, AIFF or FLAC original is kept privately and the Library delivers three MP3 levels (64, 128, 192 kbit/s); a sound module with an audio source carries `levels` (content schema 7.0) and the reader picks the level its media quality chooses. The levels are encoded on the server where `OSCT_SAMPLE_FFMPEG` is configured, otherwise in the browser. A FLAC original is proven on the upload host itself (`FlacStrict`, pure PHP): every frame and CRC to the last byte, the sample count, a declared total and a present MD5 – a cut or padded file is refused before anything is promoted, and the receipt is stored with the original.
+- Authors can read and conditionally replace experience or scene sound through MCP (`get_sound` / `put_sound`). Sound-only saves preserve concurrent canvas and rule edits and check current provider Interfaces before commit (#436).
+- The **Mix**'s spatial **Map** (#474, M15): a *Map* switch in the Mix head shows the open scene's spatial sources from above, between the strips and Master (the second tab in a narrow panel) – the listener (the stage's orbit camera) in the middle, rings with the distance law's loss, each Spatial Source as a numbered dot at its bearing and distance with its Width as emitters and arc and its bus named, *direct* and *no place right now* lists, the draft's places when no target is found, and Speakers greying the back half. A dot selects its Spatial Source (Inspector, Tree, its sampler's Logic card) and a source selected elsewhere rings its dot. It reads the poses once per frame only while shown. The engine's `soundSpatialPoses()` adds each source's target, node path, Width axis and its authored place on the target.
+- The experience's **Output** (#446): one Output at the right edge of the experience's top Logic level with *direct* (the legacy `master.in`), one named inlet per bus keyed by its `id` (a rename keeps it, a removal takes only its own; nothing new is stored – a bus still routes to `master.in`), the master *gain*, the limiter's *ceiling*, an L/R meter after the limiter and the Headphones state. Entering it (or the Mix's Master *Output ›*) shows the buses, follower → VCA, the direct sources and Master → Limiter → Device out, with the Mix as its strip view. Master's gain and ceiling are the graph's own `master` module – its `ceiling` control is folded into the unreleased content schema 7.0. **Headphones** is the listener's setting – the editor's per-person preview setting and a new reader setting (Settings → Graphics) – never written into the experience.
+- Library → Nodes → Spatial Audio can place a Spatial Source inside a scene sampler. The editor and reader use its placement and the active camera, with stereo Width; the speaker or headphone output is the experience's one setting, and a placed source makes its bus's Mix strip 3D with a locked balance (#458, folded into content schema 7.0) – replaced before release by the factory bundle's Spatial insert (#478).
+- The **Mix** is its own panel (#435, slice 4; Tilman: *"i always considered the mixer its own panel"*): opened from the Panels menu with its own icon, place, size, fold and close (kept per person); its own level tabs, which move Logic too while Logic is open (and follow it); its strip selects the bus in the Inspector with Logic closed; its meters live with the panel. Logic's Mix switch and the narrow-Logic takeover are gone. M/S and *out* line up across strips (the *now* line is reserved), the locked balance shows *3D* beside its bar, a balance drag is one step per pixel (Shift a tenth). A strip has exactly its card's colour, head and faintly its body; slice 3's six strip colours and the bus's `strip` value are dropped from the unreleased schema 7.0. The factory tests seed the current content schema.
+
+- The **Mix**'s face (#435, slice 3): the fader is Ableton's triangle on the meter (no track; it stops at a 0 dB mark, a driven gain shows the knob's green range line and live marker in the gutter); a TotalMix **balance** bar above the meter writes the bus's `pan` (L20 / `<C>` / R35, typed or dragged; locked at centre with *3D* on a bus that carries spatial sources); Mute and Solo are small lettered **M** and **S** buttons. A bus's `pan` control is folded into the unreleased content schema 7.0.
+
+- The **Mix** strips edit the graph (#435, slice 2): a fader on the meter's scale up to 0 dB and a *gain* field typed in dB (`-inf` is silence) write the bus's `gain` through the same path as its knob (heard at once, one save per drag; the card and Inspector knob of a bus gain now read in dB); a bus whose gain a wire drives shows the live value as a second cap and *now*; *Mute* and *Solo* switches write the bus's new `mute` and `solo` values (content schema 7.0, a MAJOR: a 6.x reader refuses it, 6.x content is read as it is and the server marks its 6.x experiences 7.0 without rewriting them) and strips the solo rule does not hear dim; *out* rewires the bus's route to Master, the scene's bus or another bus that would not close a loop; *+ Bus* adds a bus wired to the level's end; the empty state has *+ Bus*; in a narrow Logic panel (a phone) the Mix takes the panel with touch-height controls.
+
+- The **Mix** in Logic (#435, slice 1): a switch in Logic's bar opens a tray under the canvas with one strip per bus of the open level in canvas order, the scene's bus last as *Scene*, Master pinned at the right, the levels as tabs. Each strip has the SCUTOONS deck's meter (−48 to +3 dB after the fader, a falling peak line, a *max* that turns red above 0 dBFS and clears on click); Master shows L/R after the limiter with the ceiling and the preview's output setting. A bus that carries a spatial source shows *3D*, as the source's card does. Strip and card selection are one. A `bus` module gets a stable `id` when made, kept on rename; the scene and experience graphs address buses by it (content schema 6.18).
+- A sound control can declare `modulation: "octaves"`: wires without a range then move it in octaves around its value, value · 2^(depth · signal · log2(max / min) / 2). The Sama filter's cutoff declares it, so an LFO at depth .6 sweeps a 1500 Hz cutoff between 439 and 5123 Hz like the donor instead of clipping at 200 Hz. Other controls and ranged wires are unchanged (content schema 6.17, OSCT factory 1.3.0, #472).
+- An instrument's public trigger fires its `triggerTargets` with it: the Sama trigger now resets the LFO (with retrigger on) and fires the filter envelope on the same audio frame as the voice, wired, by rule, from the Inspector and through the #450 prepared path, in the donor's onset order. A cancelled or declined occurrence fires none of them, and a sibling placement is untouched. The field reaches placements, published editions and exports (content schema 6.16). The Sama filter envelope runs on the filter's detune, and the OSCT factory bundle is 1.2.0 (#472).
+- Sound graph buses support stereo pan and pre/post-fader sends. Playback and strip consumers can use the same routing-aware mute and solo result (#434).
+- Package the sama voice providers, effects, reusable instrument and eight presets in the OSCT 1.1.0 factory bundle. Installed code originals display their factory credit in the Library and can be placed in Logic or cloned into editable project code (#459).
+- A wet verification harness renders placed factory Sama instruments through the sound graph, the #450 transport and the Master limiter beside the pinned donor (`fixtures/sound-lab/sama/capture-wet.mjs`). An engine test covers two placements prepared on one occurrence frame and their cancellation (#433).
+
+- A published edition carries a placed OSCT factory instrument and its presets frozen like Library ones; a missing factory item refuses the publish with its referring path, and a factory update that would retire an item still in use is refused. Sound modules may name their provider as `providerRef` (content schema 6.15, #459).
+
+- Publishing an experience with Library instruments carries exactly the instruments and presets its placements, preset slots and rules reach, refuses a missing one with its path, and commits the edition only if nothing was saved meanwhile. Earlier editions keep their own preset values (#432).
+
+- The Publish dialog prepares each publish first and lists the Library instruments and presets it will carry with the paths that reach them; a missing one is shown with its referring path and Publish stays off. Every publish names its prepared receipt (`POST …/publish` refuses one without, 400 `missing-publish-receipt`). An experience's export file carries the frozen Library closure of its draft, and importing it as a new experience recreates those instruments and presets and remaps every reference to them (#432).
+
+- Save named presets for Library instruments and recall them per placement from the Inspector, a control thread or a Logic rule (#431). A rule writes the recall as `{ "@preset": { at, preset } }` (content schema 6.14).
+
+- Save a woven sound group as a named Library instrument, choose its audio output and controls, and place independent copies on Logic (#430).
+- Stick cards in Logic have an XY pad beside the knobs. Drag or tap to set both axes, and follow their effective positions as the patch modulates them (#456).
+- The Inspector shows the same live XY pad for scene, experience, and placed Sticks (#457).
+- Local spatial audio renderer hook for the Claw, with a channel-preserving sampler tap and metre-based source and camera poses (#424).
+- Local Claw speaker and headphone rendering with adjustable stereo Width and a live output-mode crossfade (#425).
+
+### Fixed
+
+- The editor's scene sound graph no longer goes silent when an LFO drives a control natively (#373): the inlet worklet was built from the draft's live objects, which cannot be cloned (`DataCloneError`), so the whole graph was taken down. Every worklet and port message in the engine now gets plain copies (`plain`).
+- The plugins a Publish from the Landing workspace ran in the page leave the registry when the workspace closes (#476), as a closing stage's do, so the next experience no longer inherits their types. A stage that closes also counts the code as not run here any more: a Publish from Landing afterwards runs it again instead of carrying an empty registry.
+- An experience without scenes shows the plugin guard's prompt (#476): its Publish runs the saved code in the page after the guard, and a plugin someone else saved no longer leaves the dialog waiting for an answer nobody could give. What it ran leaves the registry with the page.
+- Two prepared oscillator onsets queued and the first of them taken back (#440): the playing note comes back only up to the second onset instead of in full, so it no longer overlaps that voice; taking the second back too restores the note to its own end.
+- The reader's "no recipient plays it" diagnostic (#475) names the placement whose decline ended the batch (`tone2.trigger`).
+- A FLAC original whose frame header ends inside its block size or sample rate bytes is refused before anything past the end is read (#437).
+- The API checks a target's own find cue on every entity and target write, not only at publish, and counts it as the editor and the reader do (#439): `replaces` is "found" on a sound component only, a tree carries at most one, and only a node's first sound component is its find cue.
+- A prepared oscillator onset that is taken back (a #475 batch rejection, an early cancel) no longer cuts the note that plays (#440): the previous voice's taper is undone and it stays the sounding voice until the new onset, so a later `stop` releases it instead of the voice that never sounded.
+- The API refuses an Assign route's non-zero phase exactly as the editor and the reader do (#444/#445): from the graph's own sine, square or saw LFO or a placed node whose first sound component is an LFO; a placed sampler or an unknown source is refused on a scene, experience or sound write and on import, instead of being saved and then refused by the guard.
+- Publish is available on the Landing workspace again (#476): the dialog waits for the experience's code only while a scene page's stage is mounting or running its auto-load (`plugins.expectStage`); without a stage (Landing) the dialog runs the saved code in the page itself, after the plugin guard, as a stage's auto-load would, then checks and carries the plugins with their registrations.
+- The Publish dialog waits for the stage's first code run (#476): opened while the experience's saved code is still loading, it says "Loading the experience's code…" with Publish off, then checks the carried plugins when the run ends (`plugins.codeLoaded`, the auto-load's end) instead of refusing "Run the saved version of …". A plugin whose run failed names the stage's error in that refusal.
+- A frame-scheduled sampler onset whose time rounds to the next frame no longer sounds one frame at full gain (#438).
+- Mix: in a narrow panel the Strips / Map tabs no longer wrap over the level tabs; the level tabs give way. The editor's stage keeps its drawing buffer between its on-demand draws, so a layout change over it (a fader hovered, a panel resized, the Map turned on) no longer shows a blank, black buffer; the fader's triangle grows without a transform, and the stage canvas is left alone when a resize does not change its size (#477).
+- In the reader, a scene or experience rule's `@preset` reaches the open scene's sound graph. A scene rule that fires before the camera attaches waits for its visit (#373).
+- Firing a stage event shows its status over the Logic canvas, keeping the graph in place (#454).
+- Delete removes a selected standalone sound card and its incident wires, including a Stick just added to the graph (#455).
+- An experience with the OSCT factory installed publishes again (#459, #432): the factory's `lfo` and `sampler` originals only name the built-in modules, so the stage never runs them, the publish's prepare and the Publish dialog leave them out, the API skips them in an older editor's body and the Library closure never makes them providers â€“ also with a built-in sampler in the graph. A plugin whose saved run registered no sound is recorded as verified empty (not as no run), so the factory bundle installs onto a book of visual-only plugins (#387).
+- A Mix solo no longer silences a placed instrument that has a bus of its own (Sama's `<placement>~sum`, #435 with #430): a placement's inner buses follow its path â€“ heard when the strip it feeds is heard (or, fed straight into the scene's bus, like any direct source) and dimmed with that strip otherwise.
+- Publish's type check in a fresh editor session no longer fails with "TypeScript not registered!" until the Code panel has been opened: it waits for Monaco's lazy TypeScript setup (#352, #366).
+- A scheduled instrument trigger whose target fails to prepare takes back the onsets its earlier targets had already prepared, instead of leaving them to sound (#472).
+- The API checks a bus's values as the editor's and the reader's guard do (content schema 7.0, #435): `mute` and `solo` true or false, `gain` 0 â€¦ 1, `pan` âˆ’1 â€¦ 1, nothing else (the dropped `strip` too) â€“ before, such a draft was saved and then refused by both guards.
+
+## 6.28.5 – 2026-11-27
+
+### Fixed
+
+- Replacing a Library sample updates standalone samplers in scene and experience Logic, including older samplers that store the file in `values.sample` (#401, #404).
+
+## 6.28.4 – 2026-11-27
+
+### Fixed
+
+- Clearing the Logic canvas keeps its current level, so adding an item from the blank-pane menu uses that level and its coordinates (#403).
+
+## 6.28.3 – 2026-11-27
+
+### Fixed
+
+- The Library protects referenced sound plugins between saving changed source files and running them again (#402).
+
+## 6.28.2 – 2026-11-27
+
+### Fixed
+
+- Drafts, Library usage and publish use the Interface recorded by the saved sound plugin, including computed type names (#402).
+
+## 6.28.1 – 2026-11-26
+
+### Fixed
+
+- Publishing checks sound modules on nodes, scenes and the experience against the compiled plugins and their recorded Interfaces. Run the saved provider after editing it to refresh its Interface (#402).
+
+## 6.28.0 – 2026-11-26
+
+### Added
+
+- Portable sound plugins with editable LFO and Sampler source in the Sound lab Library (#402). Select Claw to choose its audio file in the Inspector.
+
+## 6.27.0 – 2026-11-26 (sound line, never released – develop's own 6.27.0 of 2026-11-29 is further down; merged in #373 round 7)
+
+### Added
+
+- Sound module interiors, editable card and Inspector faces, mesh-based body controls and animation drives. Macros and XY controls can feed multiple inputs through individual ranges and curves, including numeric plugin settings (#386).
+
+### Changed
+
+- Reader feedback and scene sound share a browser audio context.
+
+## 6.26.0 – 2026-11-26 (sound line, never released – develop's own 6.26.0 of 2026-11-29 is further down; merged in #373 round 7)
+
+### Added
+
+- Optional sound networks in scene and experience Logic (then content schema 6.5, now part of 7.0). The Web Audio engine plays samplers,
+  mixes video audio, and holds scene sound when tracking is lost. Model pores can trigger sound. The editor shows
+  modules and wires in Logic. On the stage, hoses connect the physical sockets on the two crosses to the claw.
+  The local sound lab demonstrates modulation and voice ducking (#373, #385).
 
 ## 6.27.1 – 2026-11-29
 

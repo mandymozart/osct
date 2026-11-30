@@ -12,6 +12,8 @@
   "onionSkyLabel": "Onion-Himmel",
   "surroundingsLabel": "Szene um das Buch",
   "graphicsDescription": "Der Onion-Himmel ersetzt den echten Himmel, wenn du nach oben schaust. Die Szene um das Buch umgibt dich, während du scannst. Schalte sie aus, wenn dein Handy langsam oder warm wird.",
+  "headphonesLabel": "Kopfhörer",
+  "headphonesDescription": "Mit Kopfhörern kommen Klänge, die im Buch platziert sind, von dort, wo sie sind. Ohne werden sie für den Lautsprecher des Handys gemischt.",
   "textureQualityLabel": "Modelldetails:",
   "textureQualityChange": "Ändern",
   "textureQualityDescription": "Modelle können ihre Oberflächen mit mehr oder weniger Details laden. Automatisch richtet sich nach deinem Telefon und deiner Verbindung. Mehr Details laden länger; wähle weniger, wenn dein Telefon langsam oder warm wird.",

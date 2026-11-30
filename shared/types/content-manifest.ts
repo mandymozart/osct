@@ -47,7 +47,7 @@ export interface ContentVersion {
 }
 
 /** files.json of a version: by app path (`/assets/content/…`) */
-export type ContentFiles = Record<string, { size: number; v: string }>;
+export type ContentFiles = Record<string, { size: number; v: string; sha256?: string }>;
 
 /** A version folder name: 12 lower-case hex digits */
 export const CONTENT_BUILD = /^[0-9a-f]{12}$/;

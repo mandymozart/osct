@@ -40,7 +40,7 @@ final class PublishJob
      * @param array<string, array{declaration: stdClass, code: string, registers: array<string, mixed>}> $injected
      * @return array<string, mixed>
      */
-    public static function start(string $experienceId, string $env, string $userId, ?string $note, array $version, array $injected): array
+    public static function start(string $experienceId, string $env, string $userId, ?string $note, array $version, array $injected, ?array $receipt = null): string
     {
         $nowMs = Editor::nowMs();
         Db::run("DELETE FROM publish_jobs WHERE status <> 'running' AND updated_at < :before", ['before' => $nowMs - self::KEEP_MS]);
@@ -55,7 +55,7 @@ final class PublishJob
         }
 
         $publishedAt = Editor::iso($nowMs);
-        $folder = [];
+        $folder = $version['impulses'] ?? [];
         // The plugins' modules first, game.config.json last: a version whose configuration is there is complete
         foreach ($injected as $plugin) $folder[] = [ltrim((string) $plugin['declaration']->src, '/'), $plugin['code'], 'text/javascript'];
         // The desktop landing's data (#355): from the experience's landing as stored – its pick's hero, its texts and shop (#365);
@@ -64,6 +64,14 @@ final class PublishJob
         $stored = $row ? Editor::decode((string) $row['experience_json']) : null;
         $landing = Landing::file($version['configuration'], (string) ($row['assets_base'] ?? ''), $stored instanceof stdClass ? ($stored->landing ?? null) : null);
         if ($landing !== null) $folder[] = [Landing::FILE, $landing, 'application/json'];
+        $rows = Db::run('SELECT r.path,r.url FROM sample_renditions r JOIN asset_versions v ON r.revision_id=v.id
+            JOIN assets a ON a.id=v.asset_id WHERE a.experience_id=?', [$experienceId])->fetchAll();
+        foreach ($rows as $r) {
+            if (isset($version['files']->{$r['url']})) {
+                try { Db::run('INSERT INTO published_sample_paths (path) VALUES (?)', [$r['path']]); }
+                catch (PDOException $error) { if (!Db::isDuplicate($error)) throw $error; }
+            }
+        }
         $folder[] = ['files.json', Editor::encode($version['files']), 'application/json'];
         $folder[] = ['game.config.json', Editor::encode($version['configuration']), 'application/json'];
         // The export archive of the build (#322): planned now, written after the switch – a failure is reported, not a failed publish
@@ -73,18 +81,23 @@ final class PublishJob
             error_log("[osct] export archive of $env/$experienceId/{$version['build']} failed: " . $error->getMessage());
             $archive = ['folder' => ExportArchive::FOLDER . '/' . $version['build'], 'files' => [], 'error' => $error->getMessage()];
         }
-        $plan = ['folder' => $folder, 'archive' => $archive, 'schema' => $version['schema']];
+        $id = Db::uuid();
+        $plan = ['folder' => $folder, 'archive' => $archive, 'schema' => $version['schema'], 'receipt' => $receipt];
         $state = ['pending' => null, 'uploadedNow' => null, 'export' => null, 'publishedAt' => $publishedAt,
             'parts' => ['build' => count($folder), 'archive' => count($archive['files'])]];
-        $id = Db::uuid();
         Db::run('INSERT INTO publish_jobs (id, experience_id, env, user_id, note, status, phase, build, hash, done, total, skipped, plan_json, state_json, created_at, updated_at, lease_until)
             VALUES (:id, :experience, :env, :user, :note, :status, :phase, :build, :hash, 0, :total, 0, :plan, :state, :created, :updated, 0)', [
             'id' => $id, 'experience' => $experienceId, 'env' => $env, 'user' => $userId, 'note' => $note, 'status' => 'running', 'phase' => 'version',
             'build' => $version['build'], 'hash' => $version['hash'], 'total' => count($folder) + 2 + count($archive['files']),
             'plan' => self::pack($plan), 'state' => Editor::encode($state), 'created' => $nowMs, 'updated' => $nowMs,
         ]);
-        self::advance($id);
-        return self::state(self::row($id));
+        return $id;
+    }
+
+    public static function run(string $job): array
+    {
+        self::advance($job);
+        return self::state(self::row($job));
     }
 
     /** The state of the experience's publish that runs in `$env` and is not abandoned, null when none (make live, #348) */
@@ -230,6 +243,17 @@ final class PublishJob
             self::save($id, ['status' => 'failed', 'plan_json' => '{}', 'state_json' => Editor::encode($state),
                 'error_code' => $error instanceof ApiError ? $error->errorCode : 'publish-failed',
                 'error_message' => $error instanceof ApiError ? $message : "The publish failed: $message"]);
+            // A managed edition that never committed leaves nothing behind: its private stage goes (no route serves it)
+            if (isset($plan['receipt'])) {
+                $stage = LibraryRelease::stagePath($id);
+                foreach ($plan['folder'] as [$path]) {
+                    try {
+                        $store->delete("$stage/$path");
+                    } catch (Throwable $cleanup) {
+                        error_log("[osct] staged $stage/$path stays after the failed publish: " . $cleanup->getMessage());
+                    }
+                }
+            }
             return false;
         }
     }
@@ -244,9 +268,10 @@ final class PublishJob
     private static function version(array $row, array $plan, array $state, ContentStore $store): bool
     {
         $files = $plan['folder'];
-        $build = (string) $row['build'];
+        $managed = isset($plan['receipt']);
+        $build = $managed ? LibraryRelease::stagePath($row['id']) : (string) $row['build'];
         if ($state['pending'] === null) {
-            if ($store->exists("$build/game.config.json")) {
+            if (!$managed && $store->exists("$build/game.config.json")) {
                 $state['uploadedNow'] = false;
                 self::save($row['id'], ['phase' => 'switch', 'done' => (int) $row['done'] + count($files), 'skipped' => (int) $row['skipped'] + count($files), 'state_json' => Editor::encode($state)]);
                 return true;
@@ -275,16 +300,38 @@ final class PublishJob
         $experienceId = (string) $row['experience_id'];
         $version = ['build' => (string) $row['build'], 'hash' => (string) $row['hash'], 'schema' => (string) $plan['schema']];
         $now = (string) $state['publishedAt'];
+        if (isset($plan['receipt'])) {
+            $files = [];
+            $stage = LibraryRelease::stagePath($row['id']);
+            foreach ($plan['folder'] as [$path, $bytes]) {
+                $actual = $store->get("$stage/$path");
+                $hash = hash('sha256', $bytes);
+                if ($actual === null || !hash_equals($hash, hash('sha256', $actual))) {
+                    throw new ApiError(409, 'edition-integrity', "Staged $path differs from the prepared edition.");
+                }
+                $files[$path] = $hash;
+            }
+            return Db::transaction(function () use ($row, $state, $experienceId, $env, $version, $now, $plan, $files): bool {
+                LibraryRelease::activate($experienceId, $env, $version, $now, ['receipt' => $plan['receipt'], 'stage' => $row['id'], 'files' => $files]);
+                self::recordActivation($row, $state, $env, $experienceId, $version);
+                return true;
+            });
+        }
         $current = $store->get('versions.json');
         $versions = $current === null ? [] : json_decode($current, true);
         if (!is_array($versions)) throw new ApiError(502, 'content-store-failed', "$env/$experienceId/versions.json is not readable – fix it before publishing.");
         $store->put('versions.json', Editor::encode(ContentStore::activate($versions, $version, $now, (bool) $state['uploadedNow'], $experienceId), true));
         $store->put('latest.json', Editor::encode(ContentVersion::manifest($version, $now, $experienceId), true));
+        self::recordActivation($row, $state, $env, $experienceId, $version);
+        return true;
+    }
+
+    private static function recordActivation(array $row, array $state, string $env, string $experienceId, array $version): void
+    {
         Db::run('INSERT INTO experience_versions (id, experience_id, env, build, hash, published_by, published_at, note) VALUES (:id, :experience, :env, :build, :hash, :by, :at, :note)',
             ['id' => Db::uuid(), 'experience' => $experienceId, 'env' => $env, 'build' => $version['build'], 'hash' => $version['hash'], 'by' => $row['user_id'], 'at' => Editor::nowMs(), 'note' => $row['note']]);
         $state['pending'] = null;
         self::save($row['id'], ['phase' => 'archive', 'done' => (int) $row['done'] + 2, 'state_json' => Editor::encode($state)]);
-        return true;
     }
 
     /**
@@ -349,7 +396,7 @@ final class PublishJob
             [$path, $data, $mime] = $files[$last];
             $store->put("$prefix/$path", $data, $mime);
         } else {
-            $store->putMany(array_map(static fn(int $i): array => ["$prefix/{$files[$i][0]}", $files[$i][1], $files[$i][2]], $take), self::CONCURRENCY);
+            $store->putMany(array_map(static fn(int $i): array => ["$prefix/{$files[$i][0]}", ($files[$i][3] ?? null) === 'base64' ? base64_decode($files[$i][1], true) : $files[$i][1], $files[$i][2]], $take), self::CONCURRENCY);
         }
         $state['pending'] = array_values(array_diff($pending, $take));
         self::save($row['id'], ['done' => (int) $row['done'] + count($take), 'state_json' => Editor::encode($state)]);

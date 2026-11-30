@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   clampGrid, getPreview, isNodeHidden, isNodeKey, MAX_HIDDEN_NODES, nodeKey, parseHiddenNodes, parseNodeKey, parseSettings, setNodeHidden, setPreviewActive,
-  parseSurfaceGrids, setTargetHidden, subscribePreview, surfaceGridOf, updatePreview, viewSummary,
+  parseSurfaceGrids, setTargetHidden, simulateTrackingEvent, subscribePreview, surfaceGridOf, updatePreview, viewSummary,
 } from "../preview";
 
 describe("editor preview settings", () => {
@@ -24,13 +24,28 @@ describe("editor preview settings", () => {
     unsubscribe();
   });
 
+  it("drives the sound-video target through found and lost among other images", () => {
+    const targets = [
+      { id: "print", imageSrc: "p.jpg" },
+      { id: "screen", imageSrc: "s.jpg", entity: { type: "video", assets: [], components: [{ type: "sound", module: "video" }] } },
+    ];
+    setTargetHidden("screen", true);
+    expect(simulateTrackingEvent("targetFound", targets, undefined)).toBeNull();
+    expect(getPreview().hidden).toEqual([]);
+    expect(simulateTrackingEvent("targetLost", targets, undefined)).toBeNull();
+    expect(getPreview().hidden).toEqual(["screen"]);
+    expect(simulateTrackingEvent("targetLost", targets, "print")).toBeNull();
+    expect(getPreview().hidden).toEqual(["screen", "print"]);
+    expect(simulateTrackingEvent("targetFound", targets, "missing")).toContain("Unknown targetId");
+  });
+
   it("stores the settings on the device, not the hidden targets or the active flag", () => {
     updatePreview({ view: "top", wobble: 0.4, hdri: "wooden_studio_07" });
     setTargetHidden("a", true);
     setPreviewActive(true);
     const stored = JSON.parse(localStorage.getItem("osct-preview")!);
     expect(stored).toEqual({
-      view: "top", shading: "rendered", orbit: null, hdri: "wooden_studio_07", hdriOn: true, desk: true, meshLines: false, top: "plywood", textureQuality: "auto", wobble: 0.4, grid: false, gridMm: 10, origin: "top-left",
+      view: "top", shading: "rendered", orbit: null, hdri: "wooden_studio_07", hdriOn: true, desk: true, meshLines: false, top: "plywood", textureQuality: "auto", headphones: false, wobble: 0.4, grid: false, gridMm: 10, origin: "top-left",
       axis: true, floorGrid: true, floorMm: 50, wallGrid: false, wallZ: -500, targetMarks: false, snap: false, snapTo: ["grid", "axes", "objects", "outlines"], snapMove: 1, snapRotate: 15, snapScale: 0.1,
     });
     expect(getPreview().hidden).toEqual(["a"]);

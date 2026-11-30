@@ -15,6 +15,26 @@ export const pluginModelPath = (id: string, name = "index.ts"): string => `file:
 
 export type CodeAction = "run" | "save";
 
+/**
+ * Monaco sets up its TypeScript mode lazily: the first TypeScript model fires `onLanguage("typescript")`, which loads the
+ * mode asynchronously, and until it has, `getTypeScriptWorker()` refuses with "TypeScript not registered!" (#352/#366: a
+ * fresh session's Publish failed until the Code panel had opened Monaco). This waits for that setup – asking again every
+ * `stepMs` – and gives up with the refusal after `timeoutMs`. Any other refusal is passed on at once.
+ */
+export const whenModeReady = async <T>(
+  get: () => Promise<T>,
+  { stepMs = 25, timeoutMs = 15000, wait = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms)) } = {},
+): Promise<T> => {
+  for (let waited = 0; ; waited += stepMs) {
+    try {
+      return await get();
+    } catch (e) {
+      if (!/not registered/i.test(String(e)) || waited >= timeoutMs) throw e instanceof Error ? e : new Error(String(e));
+    }
+    await wait(stepMs);
+  }
+};
+
 /** The subset of Monaco's `KeyMod` / `KeyCode` the keys need */
 export interface KeyCodes {
   KeyMod: { CtrlCmd: number };

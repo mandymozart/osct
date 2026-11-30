@@ -22,6 +22,7 @@
 
 import type { NodeType } from "./game-config";
 import { type AppearanceCheckOptions, isMoment, momentComponentProblems } from "./appearance";
+import { soundModuleProblems } from "./sound";
 import { BEHAVIOUR_TYPE, behaviourProblems } from "./behaviour";
 import { CAMEL_CASE_NAME, isObject } from "../guards/primitives";
 
@@ -44,7 +45,7 @@ import { CAMEL_CASE_NAME, isObject } from "../guards/primitives";
  */
 export type ComponentParamSpec = ParamText & (
   | { kind: "color"; default: string }
-  | { kind: "number"; default: number; min: number; max: number; step?: number; unit?: string; slider?: readonly [number, number]; integer?: boolean }
+  | { kind: "number"; /** The Inspector control it asks for (plugin API 4.4, #386) */ ui?: "scrub" | "knob" | "slider"; default: number; min: number; max: number; step?: number; unit?: string; slider?: readonly [number, number]; integer?: boolean }
   | { kind: "choice"; options: readonly string[]; default: string }
   | { kind: "boolean"; default: boolean }
   | { kind: "string"; default: string }
@@ -220,6 +221,7 @@ const MOMENT_LOOK = {
 } as const;
 
 export const COMPONENTS = {
+  sound: { description: "Runs a sound module on the node.", params: {} },
   /** A model's glTF animation: which clip plays, when it starts and stops, how it loops – the editor's timeline */
   animation: {
     description: "Plays one of the model's animation clips (glTF). Without this component every clip plays in a loop.",
@@ -370,6 +372,7 @@ export const paramSpecProblems = (type: string, params: Record<string, unknown>)
           problems.push(`${at}: a number needs min ≤ default ≤ max`);
           break;
         }
+        if (p.ui !== undefined && !["scrub","knob","slider"].includes(String(p.ui))) problems.push(`${at}: unknown numeric control`);
         const [min, max, slider] = [p.min, p.max, p.slider];
         if (slider !== undefined && !(Array.isArray(slider) && slider.length === 2 && slider.every(n => typeof n === "number") && min <= slider[0] && slider[0] < slider[1] && slider[1] <= max)) {
           problems.push(`${at}: slider is the soft range [lo, hi] with min ≤ lo < hi ≤ max`);
@@ -419,6 +422,10 @@ export const componentProblems = (raw: unknown, path: string, nodeType?: string,
       return;
     }
     const { type, ...params } = component;
+    if (type === "sound") {
+      problems.push(...soundModuleProblems(component, at));
+      return;
+    }
     const spec = typeof type === "string" ? componentSpec(type) ?? options.specs?.get(type) : undefined;
     if (!spec) {
       if (options.unknownTypes === "allow" && typeof type === "string" && COMPONENT_TYPE_PATTERN.test(type)) return;

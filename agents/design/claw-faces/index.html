@@ -1,0 +1,1219 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Claw – modules, faces, wiring</title>
+<style>
+  :root {
+    --bg: #0f141a; --grid: rgba(120,160,200,.07); --panel: #161c23; --head: #1d252e; --line: #2c3742; --text: #e8edf2; --muted: #8b98a5;
+    --event: #f3f3f0; --control: #46d36a; --audio: #19b8d8;
+    --font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; --mono: ui-monospace, Consolas, monospace;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 12px/1.3 var(--font); height: 100vh; overflow: hidden; }
+  .app { display: grid; grid-template-columns: 1fr 1.25fr 300px; grid-template-rows: 30px .85fr 1.2fr; gap: 1px; height: 100vh; background: var(--line); }
+  .top { grid-column: 1 / -1; display: flex; align-items: center; gap: 14px; padding: 0 12px; background: var(--head); }
+  .top b { font-size: 13px; white-space: nowrap; } .top span { color: var(--muted); }
+  .top .lg { margin-left: auto; display: flex; gap: 12px; align-items: center; }
+  .top .lg i { display: inline-block; width: 9px; height: 9px; margin-right: 4px; vertical-align: -1px; }
+  .pane { position: relative; background: var(--bg); overflow: hidden; }
+  .pane > h2 { position: absolute; left: 10px; top: 8px; margin: 0; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); z-index: 5; pointer-events: none; }
+  .pane > h2 b { color: var(--text); }
+  .gridbg { background: linear-gradient(var(--grid) 1px, transparent 1px) 0 0/20px 20px, linear-gradient(90deg, var(--grid) 1px, transparent 1px) 0 0/20px 20px, var(--bg); }
+  #inside { grid-column: 1; grid-row: 2; } #logic { grid-column: 1; grid-row: 3; } #view3d { grid-column: 2; grid-row: 2 / 4; }
+  #insp { grid-column: 3; grid-row: 2 / 4; background: var(--panel); overflow: auto; }
+  svg.wires { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 0; }
+  .world { position: absolute; left: 0; top: 0; transform-origin: 0 0; z-index: 1; } #inside, #logic { cursor: grab; touch-action: none; }
+  .card .ch, .sp .sh { cursor: move; } .pin s { cursor: crosshair; } .pin[data-pin], .pin[data-lpin] { cursor: crosshair; }
+  .pin { display: flex; align-items: center; gap: 5px; padding: 0 6px; height: 15px; white-space: nowrap; }
+  .col.r .pin { flex-direction: row-reverse; }
+  .pin s { width: 9px; height: 9px; display: inline-block; text-decoration: none; flex: none; }
+  .pin s.ctl { border-radius: 50%; background: var(--control); } .pin s.aud { background: var(--audio); }
+  .pin s.evt { width: 0; height: 0; border-left: 8px solid var(--event); border-top: 5px solid transparent; border-bottom: 5px solid transparent; }
+  .pin em { font-style: normal; font-family: var(--mono); color: var(--muted); font-size: 10px; }
+  .sp, .card { position: absolute; background: #1b1f24; border: 1px solid #4a525b; font-size: 11px; }
+  .sp { min-width: 116px; } .sp.flash, .card.flash { box-shadow: 0 0 0 2px #fff; }
+  .sp .sh, .card .ch { padding: 3px 6px; border-bottom: 1px solid #333b44; display: flex; justify-content: space-between; align-items: center; }
+  .sp .sh small, .card .ch small { color: var(--muted); font-size: 10px; display: block; }
+  .sp.edge { border-color: #e8edf2; } .sp.edge .sh { background: #e8edf2; color: #111; } .sp.edge .sh small { color: #444; }
+  .rows { display: flex; justify-content: space-between; padding: 3px 0; gap: 8px; }
+  .col { display: flex; flex-direction: column; gap: 2px; }
+  .col:first-child .pin { margin-left: -5px; } .col.r .pin { margin-right: -5px; }
+  .val { padding: 0 6px 4px; font-family: var(--mono); color: var(--muted); font-size: 10px; }
+  .xp { font-size: 9px; color: var(--muted); border: 1px solid #444; padding: 0 3px; margin-left: 3px; }
+  .card.sel { border-color: #e8edf2; }
+  .waves { display: flex; gap: 2px; padding: 0 6px 4px; } .waves button { flex: 1; font-size: 12px; } #insp .waves button { padding: 6px 0; font-size: 13px; }
+  .seqrow { display: flex; align-items: center; gap: 4px; padding: 0 0 0 4px; } .seqrow .sp { flex: 1; } .seqrow .pin { margin-right: -5px; } .seqrow .knob { width: 42px; } .seqrow .kn { display: flex; } .seqrow .push { padding: 0 4px; }
+  .steps { display: flex; gap: 2px; padding: 3px 6px; } .pin s.clk { border-radius: 50%; background: #e5484d; } i.beat { width: 8px; height: 8px; border-radius: 50%; background: #3a1a1c; display: inline-block; } .step { flex: 1; min-width: 0; max-width: 14px; aspect-ratio: 1; border-radius: 50%; height: auto; display: block; font: 9px var(--mono); color: var(--muted); background: #262d35; border: 1px solid #4a525b; cursor: pointer; padding: 0; }
+  .step.on { background: #2f7dff; border-color: #6aa5ff; box-shadow: 0 0 7px rgba(47,125,255,.8); } .step.hand { outline: 1px dashed #f5a524; outline-offset: 1px; }
+  .step.now { background: #7a1d1d; border-color: #ff3b3b; box-shadow: 0 0 3px rgba(255,59,59,.5); } .step.on.now { background: #ff3b3b; box-shadow: 0 0 5px rgba(255,59,59,.6); } .step:hover { border-color: #e8edf2; } 
+  #insp .steps { padding: 10px; } #insp .step { max-width: 22px; font-size: 11px; }
+  .card .knob { width: 40px; } .card .kr { padding: 1px 2px; }
+  .kr { display: flex; gap: 0; padding: 2px 4px; flex-wrap: wrap; }
+  .knob { display: flex; flex-direction: column; align-items: center; width: 46px; user-select: none; }
+  .knob svg { cursor: ns-resize; display: block; }
+  .knob b { font: 500 9.5px var(--mono); margin-top: -3px; white-space: nowrap; } .knob small { color: var(--muted); font-size: 8.5px; text-transform: uppercase; letter-spacing: .03em; }
+  .knob.big { width: 60px; } .knob.big b { font-size: 10px; }
+  button.push { font: inherit; font-size: 10px; color: var(--text); background: #262d35; border: 1px solid #4a525b; padding: 0 5px; cursor: pointer; }
+  button.push.hit, button.push.on { background: #e8edf2; color: #111; }
+  .tabs { display: flex; flex-wrap: wrap; border-bottom: 1px solid var(--line); }
+  .tabs button { flex: 1 0 20%; font: inherit; padding: 6px 2px; background: var(--panel); color: var(--muted); border: 0; cursor: pointer; }
+  .tabs button.on { color: var(--text); box-shadow: inset 0 -2px var(--text); }
+  .ih { padding: 10px; border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; align-items: center; }
+  .ih small { color: var(--muted); display: block; } .ih b { font-size: 14px; }
+  .isec { border-bottom: 1px solid var(--line); }
+  .ish { padding: 6px 10px; background: var(--head); font-weight: 600; display: flex; justify-content: space-between; } .ish span { color: var(--muted); font-weight: 400; }
+  .trig { display: flex; gap: 8px; padding: 10px; }
+  .trig button { flex: 1; font: 600 12px var(--font); padding: 9px 0; background: #262d35; color: var(--text); border: 1px solid #4a525b; cursor: pointer; }
+  .trig button.hit, .trig button.on { background: #e8edf2; color: #111; }
+  .kgrid { display: flex; flex-wrap: wrap; gap: 6px 2px; padding: 8px 6px; }
+  .wavebox { position: relative; margin: 8px 10px 0; background: #0f141a; border: 1px solid var(--line); } .wavebox canvas { display: block; width: 100%; height: 52px; }
+  #wsel { position: absolute; top: 0; bottom: 0; background: rgba(70,211,106,.18); border-left: 1px solid #46d36a; border-right: 1px solid #46d36a; pointer-events: none; }
+  .feed { display: flex; align-items: center; gap: 6px; padding: 1px 10px 1px 16px; }
+  .feed .d { margin-left: auto; font-family: var(--mono); color: var(--control); font-size: 10.5px; }
+  .feed .knob { width: 38px; } .feed .knob small { display: none; }
+  .inl { padding: 6px 10px 2px; font-weight: 600; } .inl span { color: var(--muted); font-weight: 400; }
+  .note { padding: 8px 10px; color: var(--muted); font-size: 11px; line-height: 1.4; }
+  .lbl { position: absolute; transform: translate(-50%, -100%); padding: 1px 5px; background: rgba(15,20,26,.85); border: 1px solid #3a4652; font-size: 10px; white-space: nowrap; pointer-events: none; z-index: 4; }
+  .lbl.ctl { border-color: var(--control); color: var(--control); }
+  .lbl.trg { border-color: #ff4d5e; color: #ff8a95; } .lbl.evt { border-color: #ddd; } .lbl.aud { border-color: var(--audio); color: var(--audio); }
+  .lbl.knob { border: 0; background: rgba(15,20,26,.55); color: #c9f5d5; padding: 0 4px; transform: translate(-50%, -130%); }
+  .lbl.mod { border: 0; background: none; color: var(--text); font-weight: 600; font-size: 11px; }
+  #view3d canvas { display: block; }
+  .hint { position: absolute; left: 10px; right: 10px; bottom: 6px; color: var(--muted); font-size: 10.5px; z-index: 5; pointer-events: none; }
+  .tools { position: absolute; right: 10px; top: 6px; z-index: 6; display: flex; gap: 6px; }
+  .tools button { font: inherit; background: #262d35; color: var(--text); border: 1px solid #4a525b; padding: 3px 8px; cursor: pointer; }
+  .tools button.on { background: #e8edf2; color: #111; }
+  .views { display: flex; gap: 4px; align-items: center; margin-left: 10px; } .views button { white-space: nowrap; font: 11px var(--font); background: #11161c; color: var(--muted); border: 1px solid var(--line); padding: 2px 8px; cursor: pointer; }
+  .views button.on { background: #e8edf2; color: #111; border-color: #e8edf2; } .views em { font: 11px var(--mono); color: var(--muted); margin-left: 6px; font-style: normal; min-width: 52px; }
+</style>
+<script type="importmap">{ "imports": { "three": "./three/build/three.module.js", "three/addons/": "./three/jsm/" } }</script>
+</head>
+<body>
+<div class="app">
+  <div class="top"><b>Modules · faces · wiring</b>
+    <div class="views" id="views"><button data-v="inside">Inside</button><button data-v="logic">Face 1 · Logic</button><button data-v="insp">Face 2 · Inspector</button><button data-v="v3d">Face 3 · 3D</button><em id="fps"></em></div>
+    <div class="lg"><span><i style="background:var(--control);border-radius:50%"></i>control</span><span><i style="background:var(--audio)"></i>audio</span><span><i style="background:#fff;clip-path:polygon(0 0,100% 50%,0 100%)"></i>event</span></div></div>
+  <div class="pane gridbg" id="inside"><h2><b>The inside</b> · <span id="insideTitle"></span></h2><svg class="wires" id="w-inside"></svg></div>
+  <div class="pane gridbg" id="logic"><h2><b>Face 1</b> · Logic · osct › P. 12</h2><svg class="wires" id="w-logic"></svg></div>
+  <div class="pane" id="view3d"><h2><b>Face 3</b> · in place: the models, wired</h2>
+    <div class="tools"><button id="tSel" title="pick and play: click selects, nothing moves (Q)">➤ Select</button><button id="tMove" title="click a model, then drag the arrows (W)">✥ Move</button><button id="tRot" title="click a model, then drag the rings (E)">⟲ Rotate</button><button id="autoL" title="claws and crosses arrange themselves by their cables">⌖ Auto layout</button><button id="snd">🔈 Click to start the sound</button><button id="reset" title="forget the saved layout, values and cables">Reset</button></div>
+    <div class="hint">pull a cable from an outlet onto a socket (an LFO onto a claw's pitch · start · length · pan, a claw's audio out onto the Output) · grab a plug to move it, drop it in the air to cut it · drag a key to turn it · tap a lens (rate in · invert) or a cross's face (its waveform), an emblem (reverse) or a jaw (trigger) · a sequencer's white cable onto a claw's jaw (trigger) or emblem (reverse); the Clock's red cable onto a sequencer's red clk; its dials: steps · pulses · rotate (euclidean), the green buttons run them · Auto layout arranges the claws and crosses by their cables (a model pulled away bounces back; off: move them freely) · click a model to get its gizmo (Move / Rotate or W / E), or drag its body; Alt+drag turns it · Esc or a click into the room deselects · saved in this browser</div></div>
+  <div class="pane" id="insp"></div>
+</div>
+
+<script type="module">
+const VIEWS_KEY = 'osct-claw-views';
+const SHOW = (() => { let v = null; try { v = JSON.parse(localStorage.getItem(VIEWS_KEY) || 'null'); } catch (e) {} return Object.assign({ inside: true, logic: true, insp: true, v3d: true }, v || {}); })();
+function applyViews() {   // the grid gets a column only for what is shown; the left column holds the inside and Face 1
+  const app = document.querySelector('.app'), left = SHOW.inside || SHOW.logic, cols = [];
+  if (left) cols.push(SHOW.v3d || SHOW.insp ? '1fr' : '1fr'); const cL = cols.length;
+  if (SHOW.v3d) cols.push('1.25fr'); const c3 = cols.length; if (SHOW.insp) cols.push(SHOW.v3d || left ? '300px' : '1fr'); const cI = cols.length;
+  app.style.gridTemplateColumns = cols.join(' ');
+  const place = (id, on, col, row) => { const el = document.getElementById(id); el.style.display = on ? '' : 'none'; if (on) { el.style.gridColumn = String(col); el.style.gridRow = row; } };
+  place('inside', SHOW.inside, cL, SHOW.logic ? '2' : '2 / 4'); place('logic', SHOW.logic, cL, SHOW.inside ? '3' : '2 / 4');
+  place('view3d', SHOW.v3d, c3, '2 / 4'); place('insp', SHOW.insp, cI, '2 / 4');
+  document.querySelectorAll('#views button').forEach(b => b.classList.toggle('on', !!SHOW[b.dataset.v]));
+  try { localStorage.setItem(VIEWS_KEY, JSON.stringify(SHOW)); } catch (e) {}
+}
+document.querySelectorAll('#views button').forEach(b => b.onclick = () => { SHOW[b.dataset.v] = !SHOW[b.dataset.v];
+  if (!Object.values(SHOW).some(Boolean)) SHOW[b.dataset.v] = true;   // one view stays
+  applyViews(); window.dispatchEvent(new Event('resize')); });
+applyViews();
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { TransformControls } from 'three/addons/controls/TransformControls.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+
+/* ================= the model: modules, their ports, one list of links ================= */
+const M = {
+  cross1: { type: 'lfo', name: 'Cross 1', st: { amp: .6, phase: 0, offset: 0, freq: .6, invert: false, wave: 'sine' } },
+  cross2: { type: 'lfo', name: 'Cross 2', st: { amp: .4, phase: .25, offset: .1, freq: 2.1, invert: false, wave: 'sine' } },
+  cross3: { type: 'lfo', name: 'Cross 3', st: { amp: .8, phase: 0, offset: 0, freq: .25, invert: false, wave: 'sine' } },
+  claw1: { type: 'sampler', name: 'Claw 1', st: { pitch: -5, start: .12, length: 1.8, volume: .7, attack: .01, release: .15, pan: -.35, reverse: false } },
+  claw2: { type: 'sampler', name: 'Claw 2', st: { pitch: 7, start: .45, length: .9, volume: .6, attack: .01, release: .15, pan: .35, reverse: false } },
+  claw3: { type: 'sampler', name: 'Claw 3', st: { pitch: 12, start: .2, length: .45, volume: .55, attack: .005, release: .2, pan: 0, reverse: false } },
+  out: { type: 'output', name: 'Output', st: { master: .8 } },
+  clock: { type: 'clock', name: 'Clock', st: { bpm: 110, run: true } },
+  // euclidean: `pulses` hits spread as evenly as possible over `steps`, turned by `rotate`; a step lasts `div` clock ticks (sixteenths)
+  seq: { type: 'seq', name: 'Seq 1', st: { steps: 8, pulses: 5, rotate: 0, div: 2, run: true } },
+  seq2: { type: 'seq', name: 'Seq 2', st: { steps: 8, pulses: 3, rotate: 0, div: 2, run: true } },
+  seq3: { type: 'seq', name: 'Seq 3', st: { steps: 16, pulses: 7, rotate: 2, div: 1, run: false } },
+};
+const LFOS = ['cross1', 'cross2', 'cross3'], CLAWS = ['claw1', 'claw2', 'claw3'], SEQS = ['seq', 'seq2', 'seq3'];
+const INL = { a: 'pitch', b: 'start', c: 'length', d: 'pan' };
+const OUT_INS = ['in1', 'in2', 'in3'];
+let links = [
+  { from: 'cross1', to: 'claw1.a', depth: .4 }, { from: 'cross2', to: 'claw1.a', depth: .15 }, { from: 'cross2', to: 'claw1.b', depth: .3 },
+  { from: 'claw1', to: 'out.in1' }, { from: 'claw3', to: 'out.in3' }, { from: 'seq3', to: 'claw3.t2' }, { from: 'seq', to: 'claw1.t2' }, { from: 'clock', to: 'seq.clk' }, { from: 'clock', to: 'seq2.clk' }, { from: 'clock', to: 'seq3.clk' },
+];
+/* ---- saved in this browser: values, cables, the arrangement ---- */
+const STORE = 'osct-claw-demo-v2';
+let saved = null; try { saved = JSON.parse(localStorage.getItem(STORE) || 'null'); } catch (e) {}
+if (saved) { Object.keys(M).forEach(id => { if (saved.st && saved.st[id]) Object.assign(M[id].st, saved.st[id]); }); if (Array.isArray(saved.links)) links = saved.links; }
+SEQS.forEach(id => { const st = M[id].st;   // a sequencer saved with a step list becomes euclidean with as many hits
+  if (Array.isArray(st.steps)) { const hitsOn = st.steps.filter(Boolean).length; Object.assign(st, { steps: 8, pulses: hitsOn, rotate: 0, div: 2 }); }
+  delete st.tempo; ['steps', 'pulses', 'rotate', 'div'].forEach(k => { st[k] = Number(st[k]) || 0; }); st.steps = Math.max(1, st.steps); if (![1, 2, 4].includes(st.div)) st.div = 2; });
+if (saved && !(saved.st && saved.st.claw3)) { if (!links.some(l => l.from === 'claw3')) links.push({ from: 'claw3', to: 'out.in3' }); if (!links.some(l => l.to === 'claw3.t2')) links.push({ from: 'seq3', to: 'claw3.t2' }); }
+if (saved && !(saved.st && saved.st.clock)) SEQS.forEach(id => { if (!links.some(l => l.from === 'clock' && l.to === id + '.clk')) links.push({ from: 'clock', to: id + '.clk' }); });   // saved before the clock: every sequencer follows it
+let dirty = false;
+const save = () => { try { localStorage.setItem(STORE, JSON.stringify({ st: Object.fromEntries(Object.keys(M).map(id => [id, M[id].st])), links, layout: layoutNow(), auto: autoLayout, views: VIEWS, nodePos: NODE_POS, inside: INSIDE })); } catch (e) {} dirty = false; };
+let autoLayout = !saved || saved.auto !== false;
+const layoutNow = () => Object.fromEntries(Object.entries(R3).map(([id, r]) => [id, { p: r.g.position.toArray(), q: r.g.quaternion.toArray() }]));
+
+const kindOf = from => M[from].type === 'lfo' ? 'control' : M[from].type === 'seq' ? 'event' : M[from].type === 'clock' ? 'clock' : 'audio';
+const fits = (from, to) => { const [mod, port] = to.split('.'); if (kindOf(from) === 'clock') return M[mod].type === 'seq' && port === 'clk'; if (kindOf(from) === 'event') return M[mod].type === 'sampler' && (port === 't1' || port === 't2'); return kindOf(from) === 'control' ? (M[mod].type === 'sampler' && port in INL) || (M[mod].type === 'lfo' && port === 'f' && mod !== from) : M[mod].type === 'output'; };
+const feeds = to => links.filter(l => l.to === to);
+const audible = claw => links.some(l => l.from === claw && l.to.startsWith('out.'));
+const SPEC = {
+  amp: { label: 'ampl.', min: 0, max: 1, fmt: v => Math.round(v * 100) + ' %' },
+  phase: { label: 'phase', min: 0, max: 1, fmt: v => Math.round(v * 360) + '°' },
+  offset: { label: 'offset', min: -1, max: 1, fmt: v => (v >= 0 ? '+' : '') + v.toFixed(2) },
+  freq: { label: 'freq.', min: .05, max: 4, fmt: v => v.toFixed(2) + ' Hz' },
+  pitch: { label: 'pitch', min: -24, max: 24, fmt: v => v.toFixed(1) + ' st' },
+  start: { label: 'start', min: 0, max: 1, fmt: v => Math.round(v * 100) + ' %' },
+  length: { label: 'length', min: .05, max: 4, fmt: v => v.toFixed(2) + ' s' },
+  volume: { label: 'volume', min: 0, max: 1, fmt: v => Math.round(v * 100) + ' %' },
+  attack: { label: 'attack', min: .002, max: 1, fmt: v => v < .1 ? Math.round(v * 1000) + ' ms' : v.toFixed(2) + ' s' },
+  release: { label: 'release', min: .01, max: 2, fmt: v => v < .1 ? Math.round(v * 1000) + ' ms' : v.toFixed(2) + ' s' },
+  pan: { label: 'pan', min: -1, max: 1, fmt: v => v < -.02 ? 'L ' + Math.round(-v * 100) : v > .02 ? 'R ' + Math.round(v * 100) : 'C' },
+  master: { label: 'master', min: 0, max: 1, fmt: v => Math.round(v * 100) + ' %' },
+  bpm: { label: 'bpm', min: 40, max: 220, fmt: v => Math.round(v) + ' bpm' },
+  steps: { label: 'steps', min: 1, max: 16, fmt: v => String(Math.round(v)) },
+  pulses: { label: 'pulses', min: 0, max: 16, fmt: v => String(Math.round(v)) },
+  rotate: { label: 'rotate', min: 0, max: 15, fmt: v => '+' + Math.round(v) },
+  tempo: { label: 'tempo', min: 30, max: 240, fmt: v => Math.round(v) + ' bpm' },
+  depth: { label: 'depth', min: -1, max: 1, fmt: v => (v >= 0 ? '+' : '') + Math.round(v * 100) + ' %' },
+};
+const frac = (k, v) => (v - SPEC[k].min) / (SPEC[k].max - SPEC[k].min);
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+// each LFO runs its own phase, so a rate modulated by another LFO glides instead of jumping (FM between LFOs)
+const lfoPh = { cross1: 0, cross2: 0, cross3: 0 }, lfoHist = { cross1: [], cross2: [], cross3: [] };
+const rateOf = id => M[id].st.freq * Math.pow(2, 2 * modSum(id + '.f'));   // ±2 octaves at full depth
+// the waveform: a setting of the LFO, not a port – sine, square, saw, or random (a new value each cycle: sample and hold)
+const WAVES = ['sine', 'square', 'saw', 'random'], WAVE_SIGN = { sine: '∿', square: '⊓', saw: '⩘', random: '⁂' };
+const rnd = n => { const x = Math.sin(n * 12.9898 + 78.233) * 43758.5453; return (x - Math.floor(x)) * 2 - 1; };
+const wave = (w, x, seed) => { const fr = x - Math.floor(x);
+  return w === 'square' ? (fr < .5 ? 1 : -1) : w === 'saw' ? 2 * fr - 1 : w === 'random' ? rnd(Math.floor(x) + seed) : Math.sin(2 * Math.PI * x); };
+const lfoVal = id => { const c = M[id].st; const v = clamp(c.offset + c.amp * wave(c.wave || 'sine', lfoPh[id] + c.phase, LFOS.indexOf(id) * 101), -1, 1); return c.invert ? -v : v; };
+function setWave(id, w) { M[id].st.wave = w; dirty = true; playClick(1000); renderLogic(); renderInsp(); }
+const LV = { cross1: 0, cross2: 0, cross3: 0 };
+const modSum = to => feeds(to).reduce((s, l) => s + (l.depth || 0) * LV[l.from], 0);
+const live = {};
+function compute(id) {
+  const s = M[id].st;
+  live[id] = { pitch: s.pitch + 12 * modSum(id + '.a'), start: clamp(s.start + .5 * modSum(id + '.b'), 0, 1),
+    length: clamp(s.length * (1 + .5 * modSum(id + '.c')), .05, 4), pan: clamp(s.pan + modSum(id + '.d'), -1, 1) };
+}
+const SCALE = { pitch: () => 12, start: () => .5, length: id => M[id].st.length * .5, pan: () => 1 };
+const modOf = (id, key) => () => {
+  const inl = Object.keys(INL).find(k => INL[k] === key), r = feeds(id + '.' + inl).reduce((s, l) => s + Math.abs(l.depth || 0), 0);
+  if (!r || !live[id]) return null; const b = M[id].st[key], sc = SCALE[key](id);
+  return { lo: frac(key, b - sc * r), hi: frac(key, b + sc * r), now: frac(key, live[id][key]) };
+};
+const listeners = [], linkListeners = [];
+const changed = () => { dirty = true; listeners.forEach(f => f()); };
+const linksChanged = () => { dirty = true; linkListeners.forEach(f => f()); };
+
+/* ================= a knob for the 2D faces ================= */
+function arc(r, f0, f1) {
+  const a0 = (135 + 270 * f0) * Math.PI / 180, a1 = (135 + 270 * f1) * Math.PI / 180, p = a => [22 + r * Math.cos(a), 22 + r * Math.sin(a)];
+  const [x0, y0] = p(a0), [x1, y1] = p(a1);
+  return `M${x0.toFixed(1)},${y0.toFixed(1)} A${r},${r} 0 ${(f1 - f0) * 270 > 180 ? 1 : 0} 1 ${x1.toFixed(1)},${y1.toFixed(1)}`;
+}
+const knobs = [];
+function mk(obj, key, size, mod) {
+  const el = document.createElement('div'); el.className = 'knob' + (size > 40 ? ' big' : '');
+  el.innerHTML = `<svg width="${size}" height="${size}" viewBox="-6 -6 56 56"><path class="bg" stroke="#3a434c" stroke-width="3.5" fill="none"/><path class="fg" stroke="#e8edf2" stroke-width="3.5" fill="none"/><path class="mod" stroke="#46d36a" stroke-width="2" fill="none"/><circle class="dot" r="2.8" fill="#46d36a"/></svg><b></b><small>${SPEC[key].label}</small>`;
+  const [bg, fg, md, dot] = ['bg', 'fg', 'mod', 'dot'].map(c => el.querySelector('.' + c)); bg.setAttribute('d', arc(15, 0, 1));
+  let memo = '';
+  el.draw = () => {
+    const pane = el._pane || (el._pane = el.closest('.pane')); if (pane && pane.style.display === 'none') return;
+    const m0 = mod && mod(), sig = obj[key] + '|' + (m0 ? m0.lo.toFixed(3) + m0.hi.toFixed(3) + m0.now.toFixed(3) : ''); if (sig === memo) return; memo = sig;
+    const f = frac(key, obj[key]); fg.setAttribute('d', arc(15, 0, Math.max(.001, f))); el.querySelector('b').textContent = SPEC[key].fmt(obj[key]);
+    const m = m0;
+    if (m) { md.setAttribute('d', arc(20, clamp(Math.min(m.lo, m.hi), 0, 1), clamp(Math.max(m.lo, m.hi), 0, 1))); const a = (135 + 270 * clamp(m.now, 0, 1)) * Math.PI / 180; dot.setAttribute('cx', 22 + 20 * Math.cos(a)); dot.setAttribute('cy', 22 + 20 * Math.sin(a)); md.style.display = dot.style.display = ''; }
+    else md.style.display = dot.style.display = 'none';
+  };
+  const svg = el.querySelector('svg'); let y0 = 0, v0 = 0, down = false;
+  svg.addEventListener('pointerdown', e => { y0 = e.clientY; v0 = obj[key]; down = true; svg.setPointerCapture(e.pointerId); e.stopPropagation(); });
+  svg.addEventListener('pointermove', e => { if (!down) return; const sp = SPEC[key]; obj[key] = clamp(v0 + (y0 - e.clientY) / (e.shiftKey ? 600 : 150) * (sp.max - sp.min), sp.min, sp.max); changed(); });
+  svg.addEventListener('pointerup', () => { down = false; });
+  el.addEventListener('dblclick', () => { obj[key] = key === 'depth' ? .3 : (SPEC[key].min + SPEC[key].max) / 2; changed(); });
+  el.draw(); knobs.push(el); return el;
+}
+
+/* ================= the inside's wiring (shared by both claws) ================= */
+const INSIDE_DEFAULT = [['f1', 'sRev'], ['f2', 'sPlay'], ['fa', 'sSemi'], ['fb', 'sStart'], ['fc', 'sLen'], ['fd', 'pPan'], ['sOut', 'vIn'], ['vOut', 'pIn'], ['pOut', 'oIn']];
+let INSIDE = (saved && Array.isArray(saved.inside)) ? saved.inside : INSIDE_DEFAULT.map(x => x.slice());
+const IN_OUTS = new Set(['f1', 'f2', 'fa', 'fb', 'fc', 'fd', 'sOut', 'vOut', 'pOut']), IN_INS = new Set(['sPlay', 'sRev', 'sSemi', 'sStart', 'sLen', 'vIn', 'pIn', 'pPan', 'oIn']);
+const IN_KIND = { f1: 'evt', f2: 'evt', sPlay: 'evt', sRev: 'evt', fa: 'ctl', fb: 'ctl', fc: 'ctl', fd: 'ctl', sSemi: 'ctl', sStart: 'ctl', sLen: 'ctl', pPan: 'ctl', sOut: 'aud', vOut: 'aud', pOut: 'aud', vIn: 'aud', pIn: 'aud', oIn: 'aud' };
+const FACE_KEY = { fa: 'pitch', fb: 'start', fc: 'length', fd: 'pan' }, PARAM_OF = { sSemi: 'pitch', sStart: 'start', sLen: 'length', pPan: 'pan' };
+const NEUTRAL = { pitch: 0, start: 0, length: 4, pan: 0 };
+const insideFits = (a, b) => IN_OUTS.has(a) && IN_INS.has(b) && IN_KIND[a] === IN_KIND[b];
+// what a claw plays: each spore pin takes the face value wired to it (carried across ranges by its place in the range); unwired: neutral
+function played(claw) {
+  const L = live[claw], out = {};
+  Object.entries(PARAM_OF).forEach(([pinId, key]) => { const src = INSIDE.find(([, b]) => b === pinId);
+    out[key] = src && FACE_KEY[src[0]] ? SPEC[key].min + frac(FACE_KEY[src[0]], L[FACE_KEY[src[0]]]) * (SPEC[key].max - SPEC[key].min) : NEUTRAL[key]; });
+  // the audio path: from the sample's out through the vca and the pan to the face's out
+  // an outlet may feed several inlets: search every branch; the shortest path that reaches the out wins
+  const THRU = { vIn: ['vOut', 'vca'], pIn: ['pOut', 'pan'] }, walk = (at, via, seen) => { if (seen.has(at)) return null; seen = new Set(seen).add(at); let best = null;
+    INSIDE.filter(([x]) => x === at).forEach(([, to]) => { const r = to === 'oIn' ? via : THRU[to] ? walk(THRU[to][0], via.concat(THRU[to][1]), seen) : null;
+      if (r && (!best || r.length < best.length)) best = r; }); return best; };
+  const path = walk('sOut', [], new Set());
+  out.sounds = !!path; out.vca = !!path && path.includes('vca'); out.panned = !!path && path.includes('pan');
+  return out;
+}
+const insideTargets = facePin => INSIDE.filter(([a]) => a === facePin).map(([, b]) => b);
+/* ================= triggers ================= */
+const lastTrig = { claw1: -9, claw2: -9, claw3: -9 };
+const flashers = [];
+function trigger(claw, kind) {   // a face trigger does what the inside wires it to: play, reverse, both or nothing
+  const to = insideTargets(kind === 'reverse' ? 'f1' : 'f2');
+  if (to.includes('sRev')) { M[claw].st.reverse = !M[claw].st.reverse; dirty = true; renderInsp(); }
+  if (to.includes('sPlay')) { lastTrig[claw] = performance.now() / 1000; playSound(claw); }
+  flashers.forEach(f => f(claw, kind));
+}
+const lensFlash = {};
+function lfoButton(id, kind) {
+  if (kind === 'retrigger') lfoPh[id] = 0; else { M[id].st.invert = !M[id].st.invert; dirty = true; }
+  lensFlash[id + kind] = clock.getElapsedTime(); playClick(kind === 'retrigger' ? 1600 : 700); renderInsp(); renderLogic();
+}
+const flashAmt = id => Math.max(0, 1 - (performance.now() / 1000 - lastTrig[id]) * 1.5);
+
+/* ================= the inside (OSCT Logic) ================= */
+const VIEWS = {}, NODE_POS = (saved && saved.nodePos) || {};
+const GHOST = {};   // a cable in the hand, per node view: { a: [x, y], b: [x, y], color }
+function nodeView(pane, key, wiring) {
+  const w = document.createElement('div'); w.className = 'world'; pane.appendChild(w);
+  const v = VIEWS[key] = Object.assign({ x: 0, y: 0, s: 1 }, (saved && saved.views && saved.views[key]) || {});
+  const apply = () => { w.style.transform = `translate(${v.x}px, ${v.y}px) scale(${v.s})`; }; apply();
+  pane.addEventListener('wheel', e => { e.preventDefault(); const r = pane.getBoundingClientRect(), cx = e.clientX - r.left, cy = e.clientY - r.top;
+    const s2 = clamp(v.s * Math.exp(-e.deltaY * .0015), .35, 2.5); v.x = cx - (cx - v.x) * s2 / v.s; v.y = cy - (cy - v.y) * s2 / v.s; v.s = s2; apply(); dirty = true; }, { passive: false });
+  let pan = null, node = null, cable = null;
+  const at = e => { const r = pane.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+  pane.addEventListener('pointerdown', e => {
+    const pinEl = wiring && e.target.closest('.pin');
+    if (pinEl && !e.target.closest('button, .knob')) { const st = wiring.start(pinEl); if (st) { cable = st; GHOST[key] = { a: st.a, b: at(e), color: st.color }; pane.setPointerCapture(e.pointerId); e.preventDefault(); return; } }
+    const head = e.target.closest('.ch, .sh'), card = e.target.closest('.card, .sp');
+    if (head && card && !e.target.closest('button, .knob, .pin')) {   // a node, by its head
+      node = { el: card, key: key + ':' + (card.dataset.mod || card.dataset.kind), x0: e.clientX, y0: e.clientY, l0: parseFloat(card.style.left), t0: parseFloat(card.style.top), moved: false };
+      pane.setPointerCapture(e.pointerId); e.preventDefault(); return; }
+    if (!card) { pan = { x0: e.clientX, y0: e.clientY, vx: v.x, vy: v.y }; pane.setPointerCapture(e.pointerId); pane.style.cursor = 'grabbing'; }
+  });
+  pane.addEventListener('pointermove', e => {
+    if (cable) { GHOST[key].b = at(e); return; }
+    if (node) { const dx = (e.clientX - node.x0) / v.s, dy = (e.clientY - node.y0) / v.s; if (Math.abs(dx) + Math.abs(dy) > 2) node.moved = true;
+      node.el.style.left = (node.l0 + dx) + 'px'; node.el.style.top = (node.t0 + dy) + 'px'; NODE_POS[node.key] = [node.l0 + dx, node.t0 + dy]; dirty = true; }
+    else if (pan) { v.x = pan.vx + e.clientX - pan.x0; v.y = pan.vy + e.clientY - pan.y0; apply(); dirty = true; }
+  });
+  pane.addEventListener('pointerup', e => {
+    if (cable) { const under = document.elementFromPoint(e.clientX, e.clientY), target = under && under.closest('.pin'); wiring.drop(cable, target && pane.contains(target) ? target : null); cable = null; delete GHOST[key]; return; }
+    if (node && node.moved) node.el.dataset.dragged = '1'; node = null; pan = null; pane.style.cursor = ''; });
+  pane.addEventListener('dblclick', e => { if (e.target.closest('.card, .sp')) return; v.x = 0; v.y = 0; v.s = 1; apply(); dirty = true; });   // double-click the ground: back to the start
+  return w;
+}
+const placed = (key, x, y) => NODE_POS[key] || [x, y];
+const COLORS = { evt: '#f3f3f0', ctl: '#46d36a', aud: '#19b8d8', control: '#46d36a', audio: '#19b8d8', event: '#f3f3f0', clock: '#e5484d' };
+const pinAt = (pane, el) => { const s2 = el.querySelector('s') || el, r = s2.getBoundingClientRect(), c = pane.getBoundingClientRect(); return [r.left + r.width / 2 - c.left, r.top + r.height / 2 - c.top]; };
+const inside = document.getElementById('inside'), insideWorld = nodeView(inside, 'inside', {
+  start(el) { const id = el.dataset.pin; if (!id) return null;
+    if (IN_OUTS.has(id)) return { from: id, a: pinAt(inside, el), color: COLORS[IN_KIND[id]] };
+    const old = INSIDE.find(([, b]) => b === id); if (!old) return null;   // a plugged inlet: pull its cable out and carry it
+    INSIDE = INSIDE.filter(x => x !== old); dirty = true; const fromEl = inside.querySelector(`[data-pin="${old[0]}"]`);
+    return { from: old[0], a: pinAt(inside, fromEl), color: COLORS[IN_KIND[old[0]]] }; },
+  drop(c, el) { const to = el && el.dataset.pin; if (!to || !insideFits(c.from, to)) return;   // one cable per inlet: a new one replaces the old
+    INSIDE = INSIDE.filter(([, b]) => b !== to); INSIDE.push([c.from, to]); dirty = true; playClick(1200); },
+});
+const pin = (cls, label, id, val) => `<div class="pin" data-pin="${id || ''}"><s class="${cls}"></s>${label}${val ? ` <em id="${val}"></em>` : ''}</div>`;
+const xp = t => `<span class="xp">⇱ ${t}</span>`;
+function spore(x, y, kind, title, left, right, extra = '', cls = '') {
+  const d = document.createElement('div'); d.className = 'sp ' + cls; d.dataset.kind = kind; [x, y] = placed('inside:' + kind, x, y); d.style.left = x + 'px'; d.style.top = y + 'px';
+  d.innerHTML = `<div class="sh"><div><small>${kind}</small><b>${title}</b></div></div><div class="rows"><div class="col">${left.join('')}</div><div class="col r">${right.join('')}</div></div>${extra}`;
+  insideWorld.appendChild(d); return d;
+}
+let insideClaw = 'claw1';
+spore(8, 30, 'face · in', 'Claw', [], [pin('evt', '1 reverse', 'f1'), pin('evt', '2 trigger', 'f2'), pin('ctl', 'a · pitch', 'fa', 'va'), pin('ctl', 'b · start', 'fb', 'vb'), pin('ctl', 'c · length', 'fc', 'vc'), pin('ctl', 'd · pan', 'fd', 'vd')], '', 'edge');
+const spSample = spore(160, 30, 'sample', 'field-rec-tide.wav', [pin('evt', 'play ' + xp('2'), 'sPlay'), pin('evt', 'reverse ' + xp('1'), 'sRev'), pin('ctl', 'semi ' + xp('a'), 'sSemi'), pin('ctl', 'start ' + xp('b'), 'sStart'), pin('ctl', 'length ' + xp('c'), 'sLen')], [pin('aud', 'out', 'sOut')], '<div class="val" id="vrev"></div>');
+spore(330, 30, 'vca', 'Amp', [pin('aud', 'in', 'vIn')], [pin('aud', 'out', 'vOut')], '<div class="val">⇱ volume · attack · release</div>');
+spore(330, 125, 'pan', 'Stereo', [pin('aud', 'in', 'pIn'), pin('ctl', 'pan ' + xp('d'), 'pPan')], [pin('aud', 'out', 'pOut')]);
+spore(478, 125, 'face · out', 'Claw', [pin('aud', 'out', 'oIn')], [], '', 'edge');
+
+/* ================= face 1: the Logic view ================= */
+const logic = document.getElementById('logic'), logicWorld = nodeView(logic, 'logic', {
+  start(el) { const id = el.dataset.lpin; if (!id) return null;
+    if (id.endsWith('.out')) { const from = id.split('.')[0]; return { from, depth: kindOf(from) === 'control' ? .3 : null, a: pinAt(logic, el), color: COLORS[kindOf(from)] }; }
+    const l = feeds(id).pop(); if (!l) return null;
+    links.splice(links.indexOf(l), 1); linksChanged(); const fromEl = logic.querySelector(`[data-lpin="${l.from}.out"]`);
+    return { from: l.from, depth: l.depth, a: fromEl ? pinAt(logic, fromEl) : [0, 0], color: COLORS[kindOf(l.from)] }; },
+  drop(c, el) { const to = el && el.dataset.lpin; if (!to || to.endsWith('.out') || !fits(c.from, to) || links.some(l => l.from === c.from && l.to === to)) return;
+    const l = { from: c.from, to }; if (c.depth != null) l.depth = c.depth; links.push(l); linksChanged(); playClick(1200); },
+});
+const S_ = { ctl: '<s class="ctl"></s>', aud: '<s class="aud"></s>', evt: '<s class="evt"></s>' };
+const lp = (cls, label, id, extra = '') => `<div class="pin" data-lpin="${id}"><s class="${cls}"></s>${label}${extra}</div>`;
+function renderLogic() {
+  logic.querySelectorAll('.card').forEach(c => { c.querySelectorAll('.knob').forEach(k => knobs.splice(knobs.indexOf(k), 1)); c.remove(); });
+  const card = (x, y, w, id, kind, html) => {
+    [x, y] = placed('logic:' + id, x, y); const d = document.createElement('div'); d.className = 'card' + (id === inspSel ? ' sel' : ''); d.style.left = x + 'px'; d.style.top = y + 'px'; d.style.width = w + 'px'; d.dataset.mod = id;
+    d.innerHTML = `<div class="ch"><div><small>${kind}</small><b>${M[id].name}</b></div><span style="border:1px solid #444;padding:0 4px;color:var(--muted)">↘</span></div>${html}`;
+    d.addEventListener('click', e => { if (e.target.closest('button,.knob')) return; if (d.dataset.dragged) { delete d.dataset.dragged; return; } select(id); });
+    logicWorld.appendChild(d); return d;
+  };
+  LFOS.forEach((id, i) => {
+    const c = card(8, 22 + i * 134, 205, id, 'module · lfo', `<div class="kr"></div><div class="rows"><div class="col">
+      ${lp('ctl', 'f · rate', id + '.f')}<div class="pin"><s class="evt"></s><button class="push" data-l="${id}" data-k="retrigger">retrigger</button><button class="push ${M[id].st.invert ? 'on' : ''}" data-l="${id}" data-k="invert">invert ${M[id].st.invert ? 'on' : 'off'}</button></div></div>
+      <div class="col r">${lp('ctl', 'mod', id + '.out')}</div></div><div class="waves">${WAVES.map(w => `<button class="push ${(M[id].st.wave || 'sine') === w ? 'on' : ''}" data-wl="${id}" data-w="${w}" title="${w}">${WAVE_SIGN[w]}</button>`).join('')}</div>`);
+    ['amp', 'phase', 'offset', 'freq'].forEach(k => c.querySelector('.kr').appendChild(mk(M[id].st, k, 24)));
+  });
+  CLAWS.forEach((id, i) => {
+    const c = card(222, 26 + i * 196, 180, id, 'module · sampler', `<div class="rows"><div class="col">
+      ${lp('evt', '1 reverse', id + '.t1', ` <button class="push" data-c="${id}" data-k="reverse">push</button>`)}${lp('evt', '2 trigger', id + '.t2', ` <button class="push" data-c="${id}" data-k="trigger">push</button>`)}
+      ${lp('ctl', 'a · pitch', id + '.a')}${lp('ctl', 'b · start', id + '.b')}${lp('ctl', 'c · length', id + '.c')}${lp('ctl', 'd · pan', id + '.d')}</div>
+      <div class="col r">${lp('aud', 'out', id + '.out')}</div></div><div class="kr"></div>`);
+    ['pitch', 'start', 'length', 'pan'].forEach(k => c.querySelector('.kr').appendChild(mk(M[id].st, k, 22, modOf(id, k))));
+  });
+  SEQS.forEach((id, i) => {
+    const st = M[id].st, sc = card(410, 158 + i * 112, 165, id, 'module · euclidean sequencer', `<div class="seqrow">${lp('clk', 'clk', id + '.clk')}<span class="kn"></span></div>
+      <div class="seqrow">${divButtons(id)}<button class="push ${st.run ? 'on' : ''}" data-run="${id}">${st.run ? '■' : '▶'}</button><span class="sp"></span>${lp('evt', 'trig', id + '.out')}</div><div class="steps"></div>`);
+    ['steps', 'pulses', 'rotate'].forEach(k => sc.querySelector('.kn').appendChild(mk(st, k, 22))); stepDots(sc.querySelector('.steps'), id);
+    sc.querySelector('[data-run]').onclick = () => { st.run = !st.run; dirty = true; renderLogic(); renderInsp(); };
+  });
+  const ck = card(410, 494, 165, 'clock', 'module · master clock', `<div class="seqrow"><span class="kn"></span><button class="push ${M.clock.st.run ? 'on' : ''}" data-crun="1">${M.clock.st.run ? '■ stop' : '▶ run'}</button><i class="beat"></i><span class="sp"></span>${lp('clk', 'clk', 'clock.out')}</div>`);
+  ck.querySelector('.kn').appendChild(mk(M.clock.st, 'bpm', 26));
+  ck.querySelector('[data-crun]').onclick = () => { M.clock.st.run = !M.clock.st.run; dirty = true; renderLogic(); renderInsp(); };
+  logic.querySelectorAll('button[data-div]').forEach(b => b.onclick = () => { M[b.dataset.div].st.div = +b.dataset.v; dirty = true; renderLogic(); renderInsp(); });
+  card(428, 28, 120, 'out', 'module', `<div class="rows"><div class="col">${OUT_INS.map((p, i) => lp('aud', 'in ' + (i + 1), 'out.' + p)).join('')}</div></div><div class="kr" id="outKn"></div>`)
+    .querySelector('#outKn').appendChild(mk(M.out.st, 'master', 26));
+  logic.querySelectorAll('button[data-c]').forEach(b => b.onclick = () => trigger(b.dataset.c, b.dataset.k));
+  logic.querySelectorAll('button[data-l]').forEach(b => b.onclick = () => lfoButton(b.dataset.l, b.dataset.k));
+  logic.querySelectorAll('button[data-wl]').forEach(b => b.onclick = () => setWave(b.dataset.wl, b.dataset.w));
+}
+
+// the euclidean pattern: k hits spread over n steps (Bresenham), turned by r
+function pattern(st) { const n = Math.max(1, Math.round(st.steps)), k = Math.min(n, Math.max(0, Math.round(st.pulses))), r = Math.round(st.rotate) % n;
+  const fl = new Set(st.flip || []);
+  return Array.from({ length: n }, (_, i) => ((((i + r) % n) * k) % n < k && k > 0 ? 1 : 0) ^ (fl.has(i) ? 1 : 0)); }
+// a step clicked by hand: flipped against the euclidean pattern (on → off, off → on); kept when the dials turn
+function flipStep(id, i) { const st = M[id].st, fl = new Set(st.flip || []); if (fl.has(i)) fl.delete(i); else fl.add(i);
+  st.flip = [...fl].sort((a, b) => a - b); dirty = true; playClick(pattern(st)[i] ? 1400 : 700); drawSeqSteps(); renderInsp(); }
+document.addEventListener('click', e => { const b = e.target.closest('.step'); if (b && b.dataset.s) { e.stopPropagation(); flipStep(b.dataset.s, +b.dataset.i); } }, true);
+const DIVS = [[4, '¼'], [2, '⅛'], [1, '1/16']];
+const divButtons = id => DIVS.map(([v, l]) => `<button class="push ${M[id].st.div === v ? 'on' : ''}" data-div="${id}" data-v="${v}">${l}</button>`).join('');
+function stepDots(box, id) { for (let i = 0; i < 16; i++) { const b = document.createElement('span'); b.className = 'step'; b.dataset.i = i; b.dataset.s = id; box.appendChild(b); } }
+function drawSeqSteps() { document.querySelectorAll('.step').forEach(b => { const id = b.dataset.s, pat = pattern(M[id].st), i = +b.dataset.i;
+  b.style.display = i < pat.length ? '' : 'none'; b.classList.toggle('on', !!pat[i]); b.classList.toggle('now', i === SQ[id].step); b.classList.toggle('hand', (M[id].st.flip || []).includes(i)); }); }
+/* ================= face 2: the inspector ================= */
+const insp = document.getElementById('insp');
+let inspSel = 'claw1';
+function renderInsp() {
+  insp.querySelectorAll('.knob').forEach(k => knobs.splice(knobs.indexOf(k), 1));
+  const tabs = Object.keys(M).map(id => `<button data-s="${id}" class="${inspSel === id ? 'on' : ''}">${M[id].name}</button>`).join('');
+  const m = M[inspSel];
+  insp.innerHTML = `<div class="tabs">${tabs}</div><div class="ih"><div><small>module · ${m.type}</small><b>${m.name}</b></div>${m.type === 'sampler' ? '<button class="push" id="enter">↘ Enter</button>' : ''}</div>`;
+  insp.querySelectorAll('.tabs button').forEach(b => b.onclick = () => select(b.dataset.s));
+  const sec = (title, sub, html) => insp.insertAdjacentHTML('beforeend', `<div class="isec"><div class="ish">${title}<span>${sub}</span></div>${html}</div>`);
+  if (m.type === 'sampler') {
+    insp.querySelector('#enter').onclick = () => { insideClaw = inspSel; };
+    sec('Triggers', 'also on the card and in 3D', `<div class="trig"><button data-t="reverse" class="${m.st.reverse ? 'on' : ''}">1 ⇄ Reverse</button><button data-t="trigger">2 ▶ Trigger</button></div>`);
+    insp.querySelectorAll('.trig button').forEach(b => b.onclick = () => trigger(inspSel, b.dataset.t));
+    sec('Knobs', 'preset Tidal', '<div class="kgrid" id="ik"></div>');
+    ['pitch', 'start', 'length', 'pan', 'volume', 'attack', 'release'].forEach(k => insp.querySelector('#ik').append(mk(m.st, k, 44, ['volume', 'attack', 'release'].includes(k) ? null : modOf(inspSel, k))));
+    const own = SAMPLES[inspSel];
+    sec('Sample', own ? 'your file' : 'built-in', `<div class="wavebox"><canvas id="wv" width="270" height="52"></canvas><i id="wsel"></i></div>
+      <div class="note" style="padding-top:4px">${own ? own.name + ' · ' + own.buf.duration.toFixed(2) + ' s' : 'field-rec-tide (generated) · 2.40 s'}</div>
+      <div class="trig" style="padding-top:0"><button id="ld">Load a file…</button><button id="df" ${own ? '' : 'disabled'}>Built-in</button></div><input type="file" id="fi" accept="audio/*" hidden>`);
+    const cv = insp.querySelector('#wv'), fi = insp.querySelector('#fi');
+    if (own) drawWave(cv, own.buf); else if (sample) drawWave(cv, sample); else { const g2 = cv.getContext('2d'); g2.fillStyle = '#5a6570'; g2.font = '11px system-ui'; g2.fillText('the built-in sample loads with the sound', 8, 30); }
+    insp.querySelector('#ld').onclick = () => fi.click();
+    fi.onchange = async () => { const f = fi.files[0]; if (!f) return; const id = inspSel;
+      if (f.size > 30e6) { alert('Please pick a file under 30 MB.'); return; }
+      try { await useSample(id, f.name, await f.arrayBuffer(), true); } catch (e) { alert('This file could not be decoded: ' + (e.message || e)); } };
+    insp.querySelector('#df').onclick = () => { delete SAMPLES[inspSel]; keepSample(inspSel, null); renderInsp(); };
+    sec('Inlets', 'what feeds them', '<div id="inlets"></div>');
+    const box = insp.querySelector('#inlets');
+    Object.entries(INL).forEach(([p, key]) => {
+      const f = feeds(inspSel + '.' + p);
+      box.insertAdjacentHTML('beforeend', `<div class="inl">${p} · ${key} <span>${f.length ? (f.length > 1 ? 'sum of ' + f.length : '') : 'nothing assigned'}</span></div>`);
+      f.forEach(l => feedRow(box, l, `${S_.ctl} ${M[l.from].name} · mod`));
+    });
+    const o = links.filter(l => l.from === inspSel);
+    sec('Out', 'audio', `<div class="note">${o.length ? o.map(l => '→ Output · in ' + l.to.slice(-1)).join('<br>') : 'not wired – silent. Pull a cable from its audio out onto the Output.'}</div>`);
+  } else if (m.type === 'seq') {
+    sec('Euclid', `E(${Math.round(m.st.pulses)}, ${Math.round(m.st.steps)}) rotated ${Math.round(m.st.rotate)}`, '<div class="kgrid" id="ik"></div>'); ['steps', 'pulses', 'rotate'].forEach(k => insp.querySelector('#ik').append(mk(m.st, k, 44)));
+    sec('Division', 'clock ticks are sixteenths', `<div class="waves" style="padding:10px">${divButtons(inspSel)}</div>`);
+    insp.querySelectorAll('button[data-div]').forEach(b => b.onclick = () => { m.st.div = +b.dataset.v; dirty = true; renderInsp(); renderLogic(); });
+    const nf = (m.st.flip || []).length;
+    sec('Pattern', 'click a step to flip it', `<div class="steps" id="isteps"></div><div class="note" style="padding-top:0">${nf ? nf + ' step' + (nf > 1 ? 's' : '') + ' set by hand (dashed)' : 'pure euclidean'}</div>
+      <div class="trig" style="padding-top:0"><button id="clrflip" ${nf ? '' : 'disabled'}>Back to euclidean</button></div>`); stepDots(insp.querySelector('#isteps'), inspSel);
+    insp.querySelector('#clrflip').onclick = () => { m.st.flip = []; dirty = true; drawSeqSteps(); renderInsp(); };
+    sec('Inlet clk', '', `<div class="note">${feeds(inspSel + '.clk').length ? 'follows the Clock' : 'not clocked – silent. Pull a cable from the Clock onto its red inlet.'}</div>`);
+    sec('Transport', '', `<div class="trig"><button id="irun" class="${m.st.run ? 'on' : ''}">${m.st.run ? '■ Stop' : '▶ Run'}</button></div>`);
+    insp.querySelector('#irun').onclick = () => { m.st.run = !m.st.run; dirty = true; renderInsp(); renderLogic(); };
+    const o = links.filter(l => l.from === inspSel);
+    sec('Outlet trig', 'events', `<div id="souts"></div>`); const box = insp.querySelector('#souts');
+    if (!o.length) box.insertAdjacentHTML('beforeend', '<div class="note">triggers nothing – pull a cable from its outlet onto a claw\'s jaw (trigger) or emblem (reverse)</div>');
+    o.forEach(l => feedRow(box, l, `→ ${M[l.to.split('.')[0]].name} · ${l.to.endsWith('t1') ? 'reverse' : 'trigger'}`));
+  } else if (m.type === 'clock') {
+    sec('Tempo', 'the master clock: sixteenths for every sequencer it feeds', '<div class="kgrid" id="ik"></div>'); insp.querySelector('#ik').append(mk(m.st, 'bpm', 44));
+    sec('Transport', '', `<div class="trig"><button id="crun" class="${m.st.run ? 'on' : ''}">${m.st.run ? '■ Stop' : '▶ Run'}</button></div>`);
+    insp.querySelector('#crun').onclick = () => { m.st.run = !m.st.run; dirty = true; renderInsp(); renderLogic(); };
+    const o = links.filter(l => l.from === 'clock'); sec('Outlet clk', 'clock', '<div id="couts"></div>'); const box = insp.querySelector('#couts');
+    if (!o.length) box.insertAdjacentHTML('beforeend', '<div class="note">clocks nothing</div>');
+    o.forEach(l => feedRow(box, l, `→ ${M[l.to.split('.')[0]].name}`));
+  } else if (m.type === 'lfo') {
+    sec('Knobs', 'the four keys', '<div class="kgrid" id="ik"></div>');
+    ['amp', 'phase', 'offset', 'freq'].forEach(k => insp.querySelector('#ik').append(mk(m.st, k, 44)));
+    sec('Waveform', 'a switch, not a port', `<div class="waves" style="padding:10px">${WAVES.map(w => `<button class="push ${(m.st.wave || 'sine') === w ? 'on' : ''}" data-w="${w}">${WAVE_SIGN[w]} ${w}</button>`).join('')}</div>`);
+    insp.querySelectorAll('button[data-w]').forEach(b => b.onclick = () => setWave(inspSel, b.dataset.w));
+    sec('Buttons', 'the lenses', `<div class="trig"><button data-k="retrigger">Retrigger</button><button data-k="invert" class="${m.st.invert ? 'on' : ''}">Phase invert ${m.st.invert ? 'on' : 'off'}</button></div>`);
+    insp.querySelectorAll('.trig button').forEach(b => b.onclick = () => lfoButton(inspSel, b.dataset.k));
+    sec('Inlet f · rate', 'another LFO bends its frequency', '<div id="fin"></div>');
+    const fb = insp.querySelector('#fin'), ff = feeds(inspSel + '.f');
+    if (!ff.length) fb.insertAdjacentHTML('beforeend', '<div class="note">nothing assigned – pull a cable from another cross onto its left lens</div>');
+    ff.forEach(l => feedRow(fb, l, `${S_.ctl} ${M[l.from].name} · mod`));
+    const o = links.filter(l => l.from === inspSel);
+    sec('Outlet mod', '◎ assign', '<div id="outs"></div>');
+    const box = insp.querySelector('#outs');
+    if (!o.length) box.insertAdjacentHTML('beforeend', '<div class="note">feeds nothing – pull a cable from its outlet in 3D</div>');
+    o.forEach(l => { const [tm, tp] = l.to.split('.'); feedRow(box, l, `→ ${M[tm].name} · ${tp === 'f' ? 'rate' : INL[tp]}`); });
+    sec('Now', '', '<svg id="scope" width="280" height="60"></svg>');
+  } else {
+    sec('Knobs', '', '<div class="kgrid" id="ik"></div>'); insp.querySelector('#ik').append(mk(m.st, 'master', 44));
+    sec('Inlets', 'audio', '<div id="inlets"></div>');
+    const box = insp.querySelector('#inlets');
+    OUT_INS.forEach((p, i) => { const f = feeds('out.' + p); box.insertAdjacentHTML('beforeend', `<div class="inl">in ${i + 1} <span>${f.length ? f.map(l => M[l.from].name).join(', ') : 'free'}</span></div>`); });
+    sec('Meter', 'L / R', '<div style="padding:10px 10px 4px"><i id="mL" style="display:block;height:8px;background:#333"></i></div><div style="padding:0 10px 10px"><i id="mR" style="display:block;height:8px;background:#333"></i></div>');
+  }
+  insp.insertAdjacentHTML('beforeend', `<div class="note">One model, three faces: the inspector, the card in the Logic view and the model in 3D show the same knobs, ports and cables. Everything is kept in this browser.</div>`);
+}
+function feedRow(box, l, text) {
+  const row = document.createElement('div'); row.className = 'feed'; row.innerHTML = `${text}<span class="d" data-now="${links.indexOf(l)}"></span>`;
+  if (l.depth != null) row.insertBefore(mk(l, 'depth', 24), row.querySelector('.d'));
+  const x = document.createElement('button'); x.className = 'push'; x.textContent = '×'; x.title = 'unplug';
+  x.onclick = () => { links.splice(links.indexOf(l), 1); linksChanged(); }; row.append(x); box.append(row);
+}
+function select(id) { inspSel = id; renderInsp(); renderLogic(); if (window.__ready && R3[id] && tmode !== 'select') tc.attach(R3[id].g); }
+
+/* ================= 2D threads ================= */
+function center(container, sel) { const el = container.querySelector(sel); if (!el) return null; const s = el.querySelector('s') || el, r = s.getBoundingClientRect(), c = container.getBoundingClientRect(); return [r.left + r.width / 2 - c.left, r.top + r.height / 2 - c.top]; }
+function wire(a, b, color, w, glow) { if (!a || !b) return ''; const mx = Math.max(30, Math.abs(b[0] - a[0]) / 2); return `<path d="M${a[0]},${a[1]} C${a[0] + mx},${a[1]} ${b[0] - mx},${b[1]} ${b[0]},${b[1]}" stroke="${color}" stroke-width="${w}" fill="none" opacity="${.5 + .5 * glow}"/>`; }
+function drawWires() {
+  const P = s => center(inside, `[data-pin="${s}"]`), fa = flashAmt(insideClaw);
+  const gh = k => GHOST[k] ? wire(GHOST[k].a, GHOST[k].b, GHOST[k].color, 2.4, 1) : '';
+  if (SHOW.inside) document.getElementById('w-inside').innerHTML = INSIDE.map(([a, b]) => wire(P(a), P(b), COLORS[IN_KIND[a]], IN_KIND[a] === 'evt' ? 1.6 : 2, IN_KIND[a] === 'ctl' ? .55 : fa)).join('') + gh('inside');
+  const Q = s => center(logic, `[data-lpin="${s}"]`);
+  if (SHOW.logic) document.getElementById('w-logic').innerHTML = links.map(l => kindOf(l.from) === 'control'
+    ? wire(Q(l.from + '.out'), Q(l.to), '#46d36a', 2.2, (LV[l.from] + 1) / 2) : kindOf(l.from) === 'clock' ? wire(Q(l.from + '.out'), Q(l.to), '#e5484d', 1.8, Math.max(0, 1 - (clock.getElapsedTime() - CK.flash) * 4)) : kindOf(l.from) === 'event' ? wire(Q(l.from + '.out'), Q(l.to), '#f3f3f0', 1.8, Math.max(0, 1 - (clock.getElapsedTime() - SQ[l.from].flash) * 4)) : wire(Q(l.from + '.out'), Q(l.to), '#19b8d8', 2.4, flashAmt(l.from))).join('') + gh('logic');
+}
+
+/* ================= face 3: in place, three.js ================= */
+const host = document.getElementById('view3d');
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(Math.min(2, devicePixelRatio)); renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.ACESFilmicToneMapping;
+host.appendChild(renderer.domElement);
+const scene = new THREE.Scene(); scene.background = new THREE.Color(0x0f141a);
+const camera = new THREE.PerspectiveCamera(35, 1, .01, 100);
+const controls = new OrbitControls(camera, renderer.domElement); controls.enableDamping = true;
+controls.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.PAN, RIGHT: THREE.MOUSE.PAN };   // the middle button pans, the wheel zooms to the pointer
+controls.zoomToCursor = true;
+scene.add(new THREE.HemisphereLight(0xffffff, 0x334455, 1.6));
+const keyL = new THREE.DirectionalLight(0xffffff, 2.2); keyL.position.set(2, 3, 3); scene.add(keyL);
+const rimL = new THREE.DirectionalLight(0x88bbff, 1.2); rimL.position.set(-3, 2, -2); scene.add(rimL);
+scene.add(new THREE.GridHelper(10, 40, 0x2c3742, 0x1a222b));
+// arrange: move and rotate a model
+const tc = new TransformControls(camera, renderer.domElement); tc.setSize(.8); scene.add(tc.getHelper());
+let tmode = 'translate', emptyDown = null;
+tc.addEventListener('dragging-changed', e => { controls.enabled = !e.value; if (!e.value) dirty = true; });
+tc.addEventListener('objectChange', () => { rebuildCables(); dirty = true; });
+// the gizmo shows on the selected model only; Move / Rotate (W / E) choose what it does
+// Select: for playing – a click selects (the inspector follows), no gizmo, a drag on a model turns the camera; keys, steps and cables still work
+const setMode = m => { tmode = m; document.getElementById('tSel').classList.toggle('on', m === 'select'); document.getElementById('tMove').classList.toggle('on', m === 'translate'); document.getElementById('tRot').classList.toggle('on', m === 'rotate');
+  try { localStorage.setItem('osct-claw-tool', m); } catch (e) {}
+  if (m === 'select') { tc.detach(); return; }
+  tc.setMode(m); tc.showX = tc.showY = tc.showZ = true;   // all three axes: arrows to move, rings to turn
+  if (window.__ready && R3[inspSel] && !tc.object) tc.attach(R3[inspSel].g); };
+setMode((() => { try { return localStorage.getItem('osct-claw-tool'); } catch (e) { return null; } })() || 'translate');
+document.getElementById('tSel').onclick = () => setMode('select');
+document.getElementById('tMove').onclick = () => setMode('translate'); document.getElementById('tRot').onclick = () => setMode('rotate');
+addEventListener('keydown', e => { if (e.target.closest && e.target.closest('input, textarea')) return; if (e.key === 'q' || e.key === 'Q') setMode('select'); else if (e.key === 'w' || e.key === 'W') setMode('translate'); else if (e.key === 'e' || e.key === 'E') setMode('rotate'); else if (e.key === 'Escape') tc.detach(); });
+const autoBtn = document.getElementById('autoL');
+const showAuto = () => { autoBtn.classList.toggle('on', autoLayout); autoBtn.textContent = autoLayout ? '⌖ Auto layout on' : '⌖ Auto layout off'; };
+autoBtn.onclick = () => { autoLayout = !autoLayout; if (autoLayout) computeLayout(); dirty = true; showAuto(); };   // off: everything stays where it is, free to move
+showAuto();
+document.getElementById('reset').onclick = () => { try { localStorage.removeItem(STORE); } catch (e) {} location.reload(); };
+
+const loader = new GLTFLoader();
+const load = url => new Promise((ok, no) => loader.load(url, g => ok(g.scene), undefined, no));
+const labels = [];
+function label(text, cls, obj, offset) { const d = document.createElement('div'); d.className = 'lbl ' + cls; d.textContent = text; host.appendChild(d); labels.push({ d, obj, offset: offset || new THREE.Vector3(), hidden: false }); return d; }
+function fit(root, height) { const box = new THREE.Box3().setFromObject(root), size = box.getSize(new THREE.Vector3()), c = box.getCenter(new THREE.Vector3()); const s = height / size.y; root.scale.setScalar(s); root.position.sub(c.multiplyScalar(s)); root.position.y += height / 2; const g = new THREE.Group(); g.add(root); return g; }
+const sock = (color, r = .045) => new THREE.Mesh(new THREE.SphereGeometry(r, 20, 14), new THREE.MeshBasicMaterial({ color }));
+const centre = o => new THREE.Box3().setFromObject(o).getCenter(new THREE.Vector3());
+const ports = {}, hits = [], R3 = {};
+// a port sits on its module (it moves with it): its ring and core are children of the module's group
+const ringPort = (g, id, pos, normal, color, r) => {
+  const ring = new THREE.Group(); ring.position.copy(g.worldToLocal(pos.clone().addScaledVector(normal, r * .4))); g.add(ring);
+  const t = new THREE.Mesh(new THREE.TorusGeometry(r, r * .3, 12, 32), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: .95 }));
+  t.lookAt(normal); ring.add(t); const s = sock(color, r * .55); s.material.transparent = true; ring.add(s);
+  s.userData.port = id; hits.push(s); ports[id] = { ring, core: s, torus: t, color: new THREE.Color(color), nLocal: normal.clone() }; return ring;
+};
+const surf = (g, body, from, dir, nth = 0) => { g.updateMatrixWorld(true); const rc = new THREE.Raycaster(g.localToWorld(from.clone()), dir.clone().normalize());
+  const h = rc.intersectObject(body, true)[nth]; if (!h) return null;
+  return { p: g.worldToLocal(h.point.clone()), w: h.point.clone(), n: h.face.normal.clone().transformDirection(h.object.matrixWorld).normalize() }; };
+const glossy = (body, amt) => body.traverse(o => { if (o.isMesh) { o.material = o.material.clone(); o.material.envMap = glossEnv(); o.material.envMapIntensity = amt; o.material.roughness = Math.min(o.material.roughness == null ? .5 : o.material.roughness, .28); } });
+const portPos = p => ports[p].ring.getWorldPosition(new THREE.Vector3());
+const portNormal = p => ports[p].nLocal.clone().applyQuaternion(ports[p].ring.parent.getWorldQuaternion(new THREE.Quaternion()));
+
+/* ---- an LFO ---- */
+function makeCross(id, src, x, z, scale) {
+  src.rotation.z = Math.PI;
+  const g = fit(src, 1.1 * scale); g.position.set(x, .05, z); g.userData.mod = id; scene.add(g); g.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(g), size = box.getSize(new THREE.Vector3());
+  const parts = {}; src.traverse(o => { if (o.isMesh) parts[o.name.replace(/\.\d+$/, '')] = o; });
+  const hub = centre(parts.tripo_part_30);
+  ['tripo_part_29', 'tripo_part_13', 'tripo_part_26', 'tripo_part_15'].forEach(n => { if (parts[n]) parts[n].visible = false; });
+  const tubeParts = ['tripo_part_9', 'tripo_part_24'].map(n => parts[n]).filter(Boolean);
+  const tb = new THREE.Box3(); tubeParts.forEach(o => tb.expandByObject(o)); const tubeC = tb.getCenter(new THREE.Vector3());
+  const away = tubeC.clone().sub(centre(parts.tripo_part_28)).normalize();
+  let tMax = 0; tubeParts.forEach(o => { const pa = o.geometry.attributes.position, w = new THREE.Vector3(); for (let i = 0; i < pa.count; i += 2) tMax = Math.max(tMax, w.fromBufferAttribute(pa, i).applyMatrix4(o.matrixWorld).sub(tubeC).dot(away)); });
+  ringPort(g, id + '.out', tubeC.clone().addScaledVector(away, tMax * .9), away, 0x46d36a, .04 * scale);
+  label(M[id].name, 'mod', ports[id + '.out'].ring, new THREE.Vector3(0, .1, 0));
+  const keys = { 1: [], 2: [], 3: [], 4: [] };
+  Object.values(parts).forEach(o => { if (!o.visible) return; const c = centre(o), u = (c.x - hub.x) / size.x, v = (c.y - hub.y) / size.x; if (Math.hypot(u, v) < .27 || Math.abs(u) < .14) return; keys[u > 0 ? (v > 0 ? 1 : 2) : (v > 0 ? 4 : 3)].push(o); });
+  const knobsOf = ['amp', 'phase', 'offset', 'freq'];
+  const keyAxis = meshes => {
+    const pts = [], v = new THREE.Vector3();
+    meshes.forEach(o => { const p = o.geometry.attributes.position, st = Math.max(1, Math.floor(p.count / 1500)); for (let i = 0; i < p.count; i += st) pts.push(v.fromBufferAttribute(p, i).applyMatrix4(o.matrixWorld).clone()); });
+    const m = new THREE.Vector3(); pts.forEach(p => m.add(p)); m.divideScalar(pts.length);
+    const c = [[0, 0, 0], [0, 0, 0], [0, 0, 0]]; pts.forEach(p => { const d = [p.x - m.x, p.y - m.y, p.z - m.z]; for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) c[i][j] += d[i] * d[j]; });
+    let a = m.clone().sub(hub).normalize();
+    for (let k = 0; k < 40; k++) a = new THREE.Vector3(c[0][0] * a.x + c[0][1] * a.y + c[0][2] * a.z, c[1][0] * a.x + c[1][1] * a.y + c[1][2] * a.z, c[2][0] * a.x + c[2][1] * a.y + c[2][2] * a.z).normalize();
+    if (a.dot(m.clone().sub(hub)) < 0) a.negate();
+    let t0 = Infinity, t1 = -Infinity; pts.forEach(p => { const t = p.clone().sub(m).dot(a); t0 = Math.min(t0, t); t1 = Math.max(t1, t); });
+    return { m, a, t0, t1, pts };
+  };
+  const pivots = [1, 2, 3, 4].map(n => {
+    const meshes = keys[n]; if (!meshes.length) return null;
+    const K = keyAxis(meshes), dir = K.a;
+    const pivot = new THREE.Object3D(); pivot.position.copy(g.worldToLocal(K.m.clone())); g.add(pivot); g.updateMatrixWorld(true); meshes.forEach(o => pivot.attach(o));
+    meshes.forEach(o => { o.material = o.material.clone(); o.userData.key = { mod: id, n, k: knobsOf[n - 1] }; hits.push(o); });
+    const tr = K.t0 + (K.t1 - K.t0) * .3, ringAt = K.m.clone().addScaledVector(dir, tr);
+    let rad = 0; K.pts.forEach(p => { const d = p.clone().sub(K.m), t = d.dot(dir); if (Math.abs(t - tr) < (K.t1 - K.t0) * .08) rad = Math.max(rad, d.addScaledVector(dir, -t).length()); });
+    const ringR = Math.max(rad * 1.35, size.x * .05) * 4, tube = ringR * .045;   // a big hoop around the arm
+    const ring = new THREE.Group(); ring.position.copy(g.worldToLocal(ringAt)); ring.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), dir); g.add(ring);
+    const spin = new THREE.Group(); spin.rotation.z = -Math.PI * .75; ring.add(spin);
+    const rail = new THREE.Mesh(new THREE.TorusGeometry(ringR, tube * 1.6, 12, 128, Math.PI * 1.5), railMat()); rail.renderOrder = 7;   // the rail: faint glass
+    const val = new THREE.Mesh(new THREE.TorusGeometry(ringR, tube * 1.1, 8, 96, .01), new THREE.MeshBasicMaterial({ color: 0x9dffb8, transparent: true, opacity: .8, blending: THREE.AdditiveBlending, depthWrite: false })); val.renderOrder = 8;
+    const glow = new THREE.Mesh(new THREE.TorusGeometry(ringR, tube * 3.2, 8, 96, .01), new THREE.MeshBasicMaterial({ color: 0x46d36a, transparent: true, opacity: .28, blending: THREE.AdditiveBlending, depthWrite: false })); glow.renderOrder = 9;
+    const dot = sock(0xffffff, tube * 1.5), halo = sock(0x9dffb8, tube * 3); Object.assign(halo.material, { transparent: true, opacity: .25, blending: THREE.AdditiveBlending, depthWrite: false });
+    spin.add(rail, val, glow, dot, halo);
+    const tag = label('', 'knob', dot, new THREE.Vector3(0, .03, 0));
+    ring.visible = false;   // shown while the cross is hovered or one of its keys is turned
+    return { ringG: ring, pivot, dir: pivot.parent.worldToLocal(K.m.clone().add(dir)).sub(pivot.position).normalize(), meshes, n, k: knobsOf[n - 1], tag, f0: frac(knobsOf[n - 1], M[id].st[knobsOf[n - 1]]), ringR, tube, val, glow, dot, halo, lastF: -1 };
+  }).filter(Boolean);
+  const lA = centre(parts.tripo_part_8), lB = centre(parts.tripo_part_19), [left, right] = lA.x < lB.x ? [lA, lB] : [lB, lA];
+  const lens = (p, kind) => { const s = sock(0xffffff, .03 * scale); s.position.copy(g.worldToLocal(p.clone().add(new THREE.Vector3(0, 0, .05)))); s.userData.lens = { mod: id, kind }; g.add(s); hits.push(s); return s; };
+  ringPort(g, id + '.f', left.clone().add(new THREE.Vector3(0, 0, .03)), left.clone().sub(hub).setZ(0).normalize(), 0x46d36a, .045 * scale);   // the left lens: rate in
+  label('rate', 'ctl', ports[id + '.f'].ring, new THREE.Vector3(-.08, .06, 0));
+  const face = parts.tripo_part_30; face.material = face.material.clone(); face.userData.wave = id; hits.push(face);
+  const waveTag = label('', 'knob', face, new THREE.Vector3(0, -.06, .05));
+  const lbox = new THREE.Box3().setFromObject(g).translate(g.position.clone().negate());   // its extent around its own origin, for lifting it when it lies down
+  R3[id] = { g, pivots, inv: lens(right, 'invert'), face, waveTag, lbox };
+}
+
+/* ---- a sampler: sockets as sketched, pan on the left side's port, audio out at the back; the jaw turns about its hinge ---- */
+function makeClaw(id, src, x, z, scale) {
+  const g = fit(src, 1.6 * scale); g.position.set(x, 0, z); g.userData.mod = id; scene.add(g); g.updateMatrixWorld(true);
+  let jawMesh = null; src.traverse(o => { if (o.name.startsWith('tripo_part_2')) jawMesh = o; });
+  const mats = []; g.traverse(o => { if (o.isMesh) { o.material = o.material.clone(); mats.push(o.material); } });
+  let jaw = null;
+  if (jawMesh) {   // the hinge: the jaw's highest point, where it hangs on the hook; it swings about the axis facing the viewer
+    const pa = jawMesh.geometry.attributes.position, w = new THREE.Vector3(); let top = null;
+    for (let i = 0; i < pa.count; i++) { w.fromBufferAttribute(pa, i).applyMatrix4(jawMesh.matrixWorld); if (!top || w.y > top.y) top = w.clone(); }
+    jaw = new THREE.Object3D(); jaw.position.copy(g.worldToLocal(top.clone())); g.add(jaw); g.updateMatrixWorld(true); jaw.attach(jawMesh);
+    jawMesh.userData.trig = { mod: id, kind: 'trigger' }; hits.push(jawMesh);
+  }
+  // the arm: the hook, its bolts and the jaw turn about the neck joint (part 3) – start about the arm's x axis, length about its y axis
+  const partOf = n => { let r = null; src.traverse(o => { if (o.isMesh && o.name.replace(/\.\d+$/, '') === n) r = o; }); return r; };
+  const neck = partOf('tripo_part_3'); let arm = null;
+  if (neck) {
+    arm = new THREE.Object3D(); arm.position.copy(g.worldToLocal(centre(neck))); g.add(arm); g.updateMatrixWorld(true);
+    ['tripo_part_1', 'tripo_part_4', 'tripo_part_5', 'tripo_part_6', 'tripo_part_7', 'tripo_part_8'].map(partOf).filter(Boolean).forEach(o => arm.attach(o));
+    if (jaw) arm.attach(jaw);   // the jaw rides on the arm and keeps its own swing about its hinge
+  }
+  const cb = new THREE.Box3().setFromObject(g), cs = cb.getSize(new THREE.Vector3());
+  const at = (fx, fy, fz) => new THREE.Vector3(cb.min.x + cs.x * fx, cb.min.y + cs.y * fy, cb.min.z + cs.z * fz);
+  const k = scale;
+  const bodyMesh = (() => { let b = null; src.traverse(o => { if (o.name.startsWith('tripo_part_0')) b = o; }); return b; })();
+  const sidePort = sign => {   // the side port: the body's vertices farthest out on that side (within the ports' band of height), averaged
+    const pa = bodyMesh.geometry.attributes.position, w = new THREE.Vector3(), pts = [];
+    for (let i = 0; i < pa.count; i++) { w.fromBufferAttribute(pa, i).applyMatrix4(bodyMesh.matrixWorld); const fy = (w.y - cb.min.y) / cs.y; if (fy > .18 && fy < .42) pts.push(w.clone()); }
+    const ext = pts.reduce((m, q) => sign > 0 ? Math.max(m, q.x) : Math.min(m, q.x), sign > 0 ? -Infinity : Infinity);
+    const near = pts.filter(q => Math.abs(q.x - ext) < cs.x * .025), c = new THREE.Vector3(); near.forEach(q => c.add(q)); return c.divideScalar(Math.max(1, near.length));
+  };
+  const portA = bodyMesh ? sidePort(1) : at(.97, .30, .5), portD = bodyMesh ? sidePort(-1) : at(.47, .33, .5);
+  ringPort(g, id + '.a', portA, new THREE.Vector3(1, 0, 0), 0x46d36a, .055 * k);
+  ringPort(g, id + '.b', at(.84, .08, .62), new THREE.Vector3(.7, -.7, .2).normalize(), 0x46d36a, .04 * k);
+  ringPort(g, id + '.c', at(.55, .015, .5), new THREE.Vector3(0, -1, 0), 0x46d36a, .07 * k);
+  ringPort(g, id + '.d', portD, new THREE.Vector3(-1, 0, 0), 0x46d36a, .055 * k);
+  // the audio out: the small port low on the back – the body's vertex farthest from its vertical axis behind it, in the lower band
+  let outPos = at(.72, .12, .04), outN = new THREE.Vector3(0, 0, -1);
+  if (bodyMesh) {
+    const bb = new THREE.Box3().setFromObject(bodyMesh), ax = bb.getCenter(new THREE.Vector3()), pa = bodyMesh.geometry.attributes.position, w = new THREE.Vector3(), pts = [];
+    for (let i = 0; i < pa.count; i++) { w.fromBufferAttribute(pa, i).applyMatrix4(bodyMesh.matrixWorld); const fy = (w.y - cb.min.y) / cs.y; if (fy > .03 && fy < .2 && w.z < ax.z) pts.push(w.clone()); }
+    const rad = q => Math.hypot(q.x - ax.x, q.z - ax.z), far = pts.reduce((m, q) => Math.max(m, rad(q)), 0), near = pts.filter(q => rad(q) > far - cs.x * .03);
+    if (near.length) { outPos = new THREE.Vector3(); near.forEach(q => outPos.add(q)); outPos.divideScalar(near.length); outN = new THREE.Vector3(outPos.x - ax.x, 0, outPos.z - ax.z).normalize(); }
+  }
+  ringPort(g, id + '.out', outPos, outN, 0x19b8d8, .05 * k);
+  const emb = sock(0xffffff, .035 * k); emb.position.copy(g.worldToLocal(at(.76, .31, .95))); emb.userData.trig = { mod: id, kind: 'reverse' }; g.add(emb); hits.push(emb);
+  ringPort(g, id + '.t1', at(.76, .31, .95), new THREE.Vector3(0, 0, 1), 0xff4d5e, .05 * k);   // reverse in, around the emblem
+  if (jawMesh) {   // trigger in: on the jaw's front face – it rides with the jaw
+    const jb = new THREE.Box3().setFromObject(jawMesh), jc = jb.getCenter(new THREE.Vector3()); jc.z = jb.max.z;
+    ringPort(g, id + '.t2', jc, new THREE.Vector3(0, 0, 1), 0xff4d5e, .06 * k); if (jaw) jaw.attach(ports[id + '.t2'].ring);
+    label('trigger in', 'trg', ports[id + '.t2'].ring, new THREE.Vector3(0, .08, 0));
+  }
+  label('reverse in', 'trg', ports[id + '.t1'].ring, new THREE.Vector3(0, .08, 0));
+  label('pitch', 'ctl', ports[id + '.a'].ring, new THREE.Vector3(.12 * k, .07, 0)); label('start', 'ctl', ports[id + '.b'].ring, new THREE.Vector3(.11 * k, -.07, 0));
+  label('length', 'ctl', ports[id + '.c'].ring, new THREE.Vector3(0, -.09, 0)); label('pan', 'ctl', ports[id + '.d'].ring, new THREE.Vector3(-.1 * k, .07, 0));
+  label('out', 'aud', ports[id + '.out'].ring, new THREE.Vector3(0, -.07, 0)); label(M[id].name, 'mod', g, new THREE.Vector3(0, 1.7 * k, 0));
+  const lbox = new THREE.Box3().setFromObject(g).translate(g.position.clone().negate());
+  R3[id] = { g, jaw, arm, mats, emb, lbox };
+}
+
+/* ---- the Output ---- */
+const FIRE_VS = `varying vec2 vUv;
+void main() { vec3 c = (modelMatrix * vec4(0., 0., 0., 1.)).xyz, ay = (modelMatrix * vec4(0., 1., 0., 0.)).xyz; float h = length(ay); ay /= h;
+  float w = length((modelMatrix * vec4(1., 0., 0., 0.)).xyz); vec3 r = normalize(cross(ay, cameraPosition - c));
+  vUv = position.xy; gl_Position = projectionMatrix * viewMatrix * vec4(c + r * position.x * w + ay * position.y * h, 1.); }`;
+const FIRE_FS = `uniform float uTime, uPower, uSeed; uniform vec3 cA, cB, cC; varying vec2 vUv;
+float h2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float n2(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(h2(i), h2(i + vec2(1, 0)), f.x), mix(h2(i + vec2(0, 1)), h2(i + vec2(1, 1)), f.x), f.y); }
+void main() { float x = vUv.x, y = vUv.y;
+  float n = .65 * n2(vec2(x * 5. + uSeed, y * 4. - uTime * 4.)) + .35 * n2(vec2(x * 11. - uSeed, y * 9. - uTime * 7.));
+  float d = abs(x + sin(uTime * 6. + y * 7. + uSeed) * .06 * y) / (mix(.42, .03, y) * (.65 + .7 * n));
+  float dens = smoothstep(1., .25, d) * smoothstep(1., .55, y + (n - .5) * .45) * smoothstep(0., .05, y), temp = clamp((1. - y) * (1.2 - d), 0., 1.);
+  vec3 col = mix(cC, cB, smoothstep(.05, .45, temp)); col = mix(col, cA, smoothstep(.45, .9, temp));
+  gl_FragColor = vec4(col * dens * (1.2 + 1.3 * uPower), 1.);
+  #include <colorspace_fragment>
+}`;
+function flame(seed) {
+  const geo = new THREE.PlaneGeometry(1, 1); geo.translate(0, .5, 0);
+  const mat = new THREE.ShaderMaterial({ vertexShader: FIRE_VS, fragmentShader: FIRE_FS, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+    uniforms: { uTime: { value: 0 }, uPower: { value: .1 }, uSeed: { value: seed }, cA: { value: new THREE.Color(0xffe68c) }, cB: { value: new THREE.Color(0xff7305) }, cC: { value: new THREE.Color(0xff0000) } } });
+  const m = new THREE.Mesh(geo, mat); m.raycast = () => {}; m.frustumCulled = false; m.userData.pw = 0; return m;
+}
+// the pipes (in the model's own units): the opening's centre and the pipe's axis; in 1 → the two left, in 2 → the centre, in 3 → the two right
+const PIPES = [[[-.267, .817, -.169], [-.054, .162, -.035], 0], [[-.169, .906, -.091], [-.053, .191, -.004], 0], [[0, 1, -.141], [0, .201, -.047], 1], [[.169, .906, -.091], [.053, .191, -.004], 2], [[.267, .817, -.169], [.054, .162, -.035], 2]];
+function makeOutput(x, z, model) {
+  const g = new THREE.Group(); g.position.set(x, 0, z); g.userData.mod = 'out'; scene.add(g);
+  const H = .85, body = fit(model, H); g.add(body); glossy(body, .5); g.updateMatrixWorld(true);
+  const k = H / 1.0;
+  const flames = PIPES.map(([tip, axis, bus], i) => { const f = flame(i * 7.3); f.position.set(tip[0] * k, tip[1] * k - .01, tip[2] * k);
+    f.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(...axis).normalize()); f.userData.k = k; f.userData.bus = bus; f.visible = false; g.add(f); return f; });
+  OUT_INS.forEach((p, i) => { const h = surf(g, body, new THREE.Vector3((-.15 + i * .15) * k, .25 * k, 2), new THREE.Vector3(0, 0, -1)) || { w: new THREE.Vector3(-.12 + i * .12, .2, .2).applyMatrix4(g.matrixWorld), n: new THREE.Vector3(0, 0, 1) };
+    ringPort(g, 'out.' + p, h.w, h.n, 0x19b8d8, .04); label('in ' + (i + 1), 'aud', ports['out.' + p].ring, new THREE.Vector3(0, -.06, 0)); });
+  label('Output', 'mod', g, new THREE.Vector3(0, H + .12, 0));
+  R3.out = { g, flames };
+}
+
+function dialAt(g, id, k, x, z, r) {   // a dial; like a cross's key, its arc (a glass rail, the value glowing) and its value show only while hovered or turned
+  const dial = new THREE.Mesh(new THREE.CylinderGeometry(r * .8, r * .9, .06, 28), new THREE.MeshStandardMaterial({ color: 0x9aa3ad, metalness: .7, roughness: .3 }));
+  dial.position.set(x, .11, z); dial.userData.key = { mod: id, n: -1, k }; g.add(dial); hits.push(dial);
+  const R = r * 3, T2 = R * .045;
+  const ringG = new THREE.Group(); ringG.position.set(x, .15, z); ringG.rotation.x = -Math.PI / 2; ringG.visible = false; g.add(ringG);
+  const spin = new THREE.Group(); spin.rotation.z = -Math.PI * .75; ringG.add(spin);
+  const rail = new THREE.Mesh(new THREE.TorusGeometry(R, T2 * 1.6, 12, 96, Math.PI * 1.5), railMat()); rail.renderOrder = 7;
+  const val = new THREE.Mesh(new THREE.TorusGeometry(R, T2 * 1.1, 8, 96, .01), new THREE.MeshBasicMaterial({ color: 0x9dffb8, transparent: true, opacity: .8, blending: THREE.AdditiveBlending, depthWrite: false })); val.renderOrder = 8;
+  const glow = new THREE.Mesh(new THREE.TorusGeometry(R, T2 * 3.2, 8, 96, .01), new THREE.MeshBasicMaterial({ color: 0x46d36a, transparent: true, opacity: .3, blending: THREE.AdditiveBlending, depthWrite: false })); glow.renderOrder = 9;
+  const dot = sock(0xffffff, T2 * 1.5), halo = sock(0x9dffb8, T2 * 3); Object.assign(halo.material, { transparent: true, opacity: .25, blending: THREE.AdditiveBlending, depthWrite: false });
+  spin.add(rail, val, glow, dot, halo);
+  const tag = label('', 'knob', dot, new THREE.Vector3(0, .03, 0));
+  return { k, mod: id, ringG, val, glow, dot, halo, tag, r: R, t: T2, lastF: -1 };
+}
+function updDial(d, st, hv) {
+  const on = hv && hv.mod === d.mod && hv.k === d.k; d.ringG.visible = !!on; d.tag.dataset.on = on ? 1 : 0;
+  const f = frac(d.k, st[d.k]); d.tag.textContent = `${SPEC[d.k].label} ${SPEC[d.k].fmt(st[d.k])}`;
+  d.glow.material.opacity = .12 + .55 * f; d.halo.material.opacity = .1 + .45 * f; d.val.material.color.setRGB(.35 + .27 * f, .55 + .45 * f, .4 + .32 * f);
+  if (Math.abs(f - d.lastF) > .002) { const al = Math.max(.01, f * Math.PI * 1.5);
+    d.val.geometry.dispose(); d.val.geometry = new THREE.TorusGeometry(d.r, d.t * 1.1, 8, 96, al); d.glow.geometry.dispose(); d.glow.geometry = new THREE.TorusGeometry(d.r, d.t * 3.2, 8, 96, al);
+    d.dot.position.set(Math.cos(al) * d.r, Math.sin(al) * d.r, 0); d.halo.position.copy(d.dot.position); d.lastF = f; }
+}
+const HALO_TEX = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d'), r = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  r.addColorStop(0, 'rgba(255,255,255,1)'); r.addColorStop(.35, 'rgba(255,255,255,.45)'); r.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = r; g.fillRect(0, 0, 64, 64);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; })();
+let GLOSS_ENV = null;   // a studio reflection for the glossy sequencer boards only (the rest of the scene keeps its light)
+const glossEnv = () => GLOSS_ENV = GLOSS_ENV || new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), .04).texture;
+function makeSeq(id, x, z, model) {
+  const g = new THREE.Group(); g.position.set(x, 0, z); g.userData.mod = id; scene.add(g);
+  const H = .9, body = fit(model, H); g.add(body); glossy(body, 1); g.updateMatrixWorld(true);
+  const k = H / .978, V3 = THREE.Vector3, DOWN = new V3(0, -1, 0);
+  const edge = Array.from({ length: 49 }, (_, i) => { const xm = -.46 + i * (.92 / 48); return surf(g, body, new V3(xm * k, 2, 0), DOWN); }).filter(Boolean);
+  let run0 = 0; edge.forEach((e, i) => { e.d = i ? run0 += e.p.distanceTo(edge[i - 1].p) : 0; });
+  const pads = Array.from({ length: 16 }, (_, i) => {   // a step: a coloured bubble (as in the hoses) with a glow of its colour
+    const bm = bubbleMat(0xdfe6ee); bm.blending = THREE.NormalBlending;   // normal, not additive: the colour must hold against the yellow fin
+    bm.fragmentShader = `uniform vec3 color; uniform float alpha; varying vec3 vN; varying vec3 vV;
+      void main() { vec3 n = normalize(vN); float f = pow(1.0 - abs(dot(n, normalize(vV))), 2.0); float spec = pow(max(dot(n, normalize(vec3(0.4, 0.8, 0.45))), 0.0), 24.0);
+        float a = clamp(alpha * (0.55 + 0.45 * f) + spec, 0.0, 1.0); gl_FragColor = vec4(color * (0.75 + 0.6 * f) + vec3(spec), a); }`;   // a bubble filled with its colour
+    const m = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 16), bm); m.renderOrder = 6; m.userData.seqPad = [id, i]; g.add(m); hits.push(m);
+    const hs = new THREE.Sprite(new THREE.SpriteMaterial({ map: HALO_TEX, color: 0xffffff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
+    hs.scale.setScalar(3.2); hs.raycast = () => {}; m.add(hs); m.userData.halo = hs; return m; });
+  // the dials: on the lower fin's top, inside the V (the third surface a ray from above meets), tilted with the fin
+  const dials = ['steps', 'pulses', 'rotate'].map((key, i) => { const xm = -.33 + i * .13, h = surf(g, body, new V3(xm * k, 2, 0), DOWN, 2) || { p: new V3(xm * k, .25, 0), n: new V3(0, 1, 0) };
+    const sub = new THREE.Group(); sub.quaternion.setFromUnitVectors(new V3(0, 1, 0), h.n); sub.position.copy(h.p).addScaledVector(h.n, -.08); g.add(sub); return dialAt(sub, id, key, 0, 0, .032); });
+  const rh = surf(g, body, new V3(.28 * k, .45 * k, 2), new V3(0, 0, -1)) || { p: new V3(.28 * k, .45 * k, .33 * k), n: new V3(0, 0, 1) };
+  const run = sock(0x46d36a, .024); run.position.copy(rh.p).addScaledVector(rh.n, .015); run.userData.seqRun = id; g.add(run); hits.push(run);
+  const oh = surf(g, body, new V3(-2, .88 * k, 0), new V3(1, 0, 0)), ch = surf(g, body, new V3(2, .45 * k, 0), new V3(-1, 0, 0));
+  ringPort(g, id + '.out', oh ? oh.w : new V3(-.45, .8, 0).applyMatrix4(g.matrixWorld), new V3(-1, 0, 0), 0xf3f3f0, .04);
+  ringPort(g, id + '.clk', ch ? ch.w : new V3(.45, .42, 0).applyMatrix4(g.matrixWorld), new V3(1, 0, 0), 0xe5484d, .04);
+  label('trig', 'evt', ports[id + '.out'].ring, new V3(-.05, .06, 0)); label('clk', 'trg', ports[id + '.clk'].ring, new V3(.05, .06, 0));
+  label(M[id].name, 'mod', g, new V3(0, H + .14, 0));
+  const tag = label('', 'knob', g, new V3(-.2 * k, .62 * k, .25));
+  R3[id] = { g, pads, dials, run, tag, edge, n: 0 };
+}
+// n steps spread evenly along the fin's edge; the fewer they are, the bigger
+function seqLayout(sq, n) {
+  const E = sq.edge, len = E[E.length - 1].d, gap = len / n, r = Math.min(.045, gap * .42);
+  sq.pads.forEach((m, i) => { if (i >= n) return; const d = (i + .5) * gap; let j = 1; while (j < E.length - 1 && E[j].d < d) j++;
+    const a = E[j - 1], b = E[j], f = (d - a.d) / Math.max(1e-6, b.d - a.d), nn = a.n.clone().lerp(b.n, f).normalize();
+    m.userData.p0 = a.p.clone().lerp(b.p, f).addScaledVector(nn, r * .05); m.userData.n0 = nn; m.userData.r = r; m.scale.setScalar(r); m.position.copy(m.userData.p0); });
+  sq.n = n;
+}
+function makeClock(x, z) {
+  const g = new THREE.Group(); g.position.set(x, 0, z); g.userData.mod = 'clock'; scene.add(g);
+  const body = new THREE.Mesh(new THREE.BoxGeometry(.42, .16, .36), new THREE.MeshStandardMaterial({ color: 0xdedad2, roughness: .45 })); body.position.y = .08; g.add(body);
+  const dial = dialAt(g, 'clock', 'bpm', -.04, 0, .085); dial.ringG.position.y = .2; g.children.find(c => c.userData.key && c.userData.key.k === 'bpm').position.y = .17;
+  const lamp = new THREE.Mesh(new THREE.SphereGeometry(.03, 16, 12), new THREE.MeshBasicMaterial({ color: 0xe5484d })); lamp.position.set(.14, .18, -.08); g.add(lamp);
+  const run = sock(0x46d36a, .024); run.position.set(.14, .17, .1); run.userData.clockRun = true; g.add(run); hits.push(run);
+  g.updateMatrixWorld(true);
+  ringPort(g, 'clock.out', new THREE.Vector3(.23, .08, 0).applyMatrix4(g.matrixWorld), new THREE.Vector3(1, 0, 0), 0xe5484d, .045);
+  label('clk', 'trg', ports['clock.out'].ring, new THREE.Vector3(.05, .06, 0)); label('Clock', 'mod', g, new THREE.Vector3(0, .38, 0));
+  const tag = label('', 'knob', g, new THREE.Vector3(-.04, .32, 0));
+  R3.clock = { g, dial, lamp, run, tag };
+}
+/* ---- auto layout: the claws in a row; each cross in an arc beside the claws it feeds, a cross that feeds only another cross
+   further out behind it, a cross wired to nothing parked at the back; then a few rounds of pushing apart ---- */
+const T = {}, VEL = {};   // the targets and the springs' velocities
+function computeLayout() {
+  const V3 = THREE.Vector3, n = CLAWS.length;
+  CLAWS.forEach((id, i) => { T[id] = { p: new V3((i - (n - 1) / 2) * 1.7 + .6, 0, 0), q: new THREE.Quaternion() }; });
+  const fed = id => links.filter(l => l.from === id).map(l => l.to.split('.')[0]);
+  const groups = {}, chained = [], loose = [];
+  LFOS.forEach(id => { const claws = [...new Set(fed(id).filter(m => M[m].type === 'sampler'))].sort();
+    if (claws.length) (groups[claws.join()] = groups[claws.join()] || []).push(id);
+    else if (fed(id).some(m => M[m].type === 'lfo')) chained.push(id); else loose.push(id); });
+  const clawMid = new V3(); CLAWS.forEach(id => clawMid.add(T[id].p)); clawMid.divideScalar(n);
+  Object.entries(groups).forEach(([key, ids]) => {   // an arc on the claws' left and front
+    const anchor = new V3(); key.split(',').forEach(c => anchor.add(T[c].p)); anchor.divideScalar(key.split(',').length);
+    ids.forEach((id, i) => { const a = (-.55 + (ids.length > 1 ? 1.25 * i / (ids.length - 1) : .35)) * Math.PI / 2, r = 1.6;
+      T[id] = { p: anchor.clone().add(new V3(-Math.cos(a) * r, 0, Math.sin(a) * r + .25)), q: new THREE.Quaternion() }; });
+  });
+  for (let pass = 0; pass < 3; pass++) chained.forEach(id => { if (T[id] && pass) return;   // behind the cross it feeds, away from the claws
+    const tgt = fed(id).find(m => M[m].type === 'lfo' && T[m]); if (!tgt) return;
+    const out = T[tgt].p.clone().sub(clawMid).setY(0); if (out.lengthSq() < .01) out.set(-1, 0, 0); out.normalize();
+    T[id] = { p: T[tgt].p.clone().addScaledVector(out, 1.35).add(new V3(0, 0, -.3)), q: new THREE.Quaternion() }; });
+  chained.filter(id => !T[id]).forEach(id => loose.push(id));
+  loose.forEach((id, i) => { T[id] = { p: new V3(-2.6 + i * 1.35, 0, -1.9), q: new THREE.Quaternion() }; });
+  const ids = [...CLAWS, ...LFOS];
+  for (let it = 0; it < 40; it++) ids.forEach(a => ids.forEach(b => { if (a >= b) return;
+    const d = T[b].p.clone().sub(T[a].p).setY(0), len = d.length(), min = (CLAWS.includes(a) || CLAWS.includes(b)) ? 1.55 : 1.3;
+    if (len < min) { if (len < 1e-3) d.set(1, 0, 0); d.normalize().multiplyScalar((min - len) / 2);
+      if (!CLAWS.includes(a)) T[a].p.sub(d); if (!CLAWS.includes(b)) T[b].p.add(d); } }));
+  // the crosses' base pose: 90° about x and 90° about y (lying with the face up), lifted so they rest on the floor
+  // the pose: any orientation (8 × 8 × 12 steps about x, z and y) that brings each wired port closest to its partner and opens it
+  // towards it; upright wins only a tie; each pose is lifted so the model rests on the floor
+  const liftOf = (id, q) => { const b = R3[id].lbox; if (!b) return 0; let minY = Infinity;
+    [b.min.x, b.max.x].forEach(x => [b.min.y, b.max.y].forEach(y => [b.min.z, b.max.z].forEach(z => { minY = Math.min(minY, new THREE.Vector3(x, y, z).applyQuaternion(q).y); })));
+    return -minY + .03; };
+  const POSES = []; for (let i = 0; i < 8; i++) for (let j = 0; j < 8; j++) for (let k = 0; k < 12; k++) POSES.push(new THREE.Quaternion().setFromEuler(new THREE.Euler(i * Math.PI / 4, k * Math.PI / 6, j * Math.PI / 4, 'YXZ')));
+  const cache = {}; Object.keys(ports).forEach(p => { const r = R3[p.split('.')[0]]; if (!r) return;
+    const q0 = r.g.quaternion.clone().invert(); cache[p] = { pos: r.g.worldToLocal(portPos(p)), n: portNormal(p).applyQuaternion(q0) }; });
+  const at = p => { const id = p.split('.')[0]; return T[id] && cache[p] ? cache[p].pos.clone().applyQuaternion(T[id].q).add(T[id].p) : portPos(p); };
+  const UP = new THREE.Vector3(0, 1, 0);
+  [...CLAWS, ...LFOS].forEach(id => { T[id].q = LFOS.includes(id) ? CROSS_BASE.clone() : new THREE.Quaternion(); T[id].p.y = liftOf(id, T[id].q); });
+  for (let pass = 0; pass < 3; pass++) [...CLAWS, ...LFOS].forEach(id => {
+    const mine = links.filter(l => l.from === id || l.to.startsWith(id + '.')).map(l => l.from === id ? [id + '.out', l.to] : [l.to, l.from + '.out']).filter(([my]) => cache[my]);
+    if (!mine.length) return;
+    let best = null, bestCost = Infinity;
+    for (const q of POSES) {
+      const lift = liftOf(id, q), P = T[id].p.clone().setY(lift);
+      let cost = .05 * (1 - UP.clone().applyQuaternion(q).y);
+      for (const [my, other] of mine) { const here = cache[my].pos.clone().applyQuaternion(q).add(P), there = at(other), toward = there.clone().sub(here).normalize();
+        cost += here.distanceTo(there) + 1.2 * (1 - cache[my].n.clone().applyQuaternion(q).dot(toward)); }
+      if (cost < bestCost) { bestCost = cost; best = { q, lift }; } }
+    T[id].q = best.q.clone(); T[id].p.y = best.lift;
+  });
+}
+const _fb = new THREE.Box3(), _mb = new THREE.Box3();
+function footprint(g) {   // the module's solid parts only: no glows, flames, hidden dial arcs or ports
+  _fb.makeEmpty(); g.traverseVisible(o => { if (!o.isMesh || o.isSprite || !o.geometry || o.userData.port) return; const m = o.material;
+    if (!m || m.blending === THREE.AdditiveBlending || o.userData.seqPad || o.parent && o.parent.userData && o.parent.userData.port) return;
+    if (!o.geometry.boundingBox) o.geometry.computeBoundingBox(); _mb.copy(o.geometry.boundingBox).applyMatrix4(o.matrixWorld); _fb.union(_mb); });
+  return _fb.clone();
+}
+function collide() {
+  const ids = Object.keys(R3).filter(id => R3[id] && R3[id].g), held = id => (body && body.id === id) || (tc.object === R3[id].g && tc.dragging), GAP = .04;
+  ids.forEach(id => R3[id].g.updateMatrixWorld(true)); let moved = false;
+  for (let pass = 0; pass < 2; pass++) { const B = Object.fromEntries(ids.map(id => [id, footprint(R3[id].g)]));
+    for (let i = 0; i < ids.length; i++) for (let j = i + 1; j < ids.length; j++) { const a = ids[i], b = ids[j], A = B[a], C = B[b]; if (A.isEmpty() || C.isEmpty()) continue;
+      const ox = Math.min(A.max.x, C.max.x) - Math.max(A.min.x, C.min.x) + GAP, oz = Math.min(A.max.z, C.max.z) - Math.max(A.min.z, C.min.z) + GAP;
+      if (ox <= 1e-3 || oz <= 1e-3) continue;   // apart on the floor (a rounding error is no overlap)
+      const ca = A.getCenter(new THREE.Vector3()), cb = C.getCenter(new THREE.Vector3()), push = ox < oz ? new THREE.Vector3(Math.sign(cb.x - ca.x || 1) * ox, 0, 0) : new THREE.Vector3(0, 0, Math.sign(cb.z - ca.z || 1) * oz);
+      const ha = held(a), hb = held(b), wa = ha ? 1 : hb ? 0 : .5;   // the one in the hand gives way fully: it cannot go through
+      [[a, -wa], [b, 1 - wa]].forEach(([id, w]) => { if (!w) return; const d = push.clone().multiplyScalar(w); R3[id].g.position.add(d); R3[id].g.updateMatrixWorld(true);
+        if (autoLayout && T[id] && !held(id)) T[id].p.add(d);   // the spring's target moves along, so the two do not fight
+        const bx = B[id]; bx.min.add(d); bx.max.add(d); }); moved = true; } }
+  if (moved) dirty = true; return moved;
+}
+function arrange(dt) {   // a spring towards each target: a little bounce, then it rests; a model in the hand is left alone
+  if (!autoLayout) return false;
+  let moved = false;
+  [...CLAWS, ...LFOS].forEach(id => {
+    const r = R3[id], tg = T[id]; if (!r || !tg) return;
+    if ((body && body.id === id) || (tc.dragging && tc.object === r.g)) { VEL[id] = new THREE.Vector3(); return; }
+    const v = VEL[id] = VEL[id] || new THREE.Vector3(), pos = r.g.position;
+    const d = tg.p.clone().sub(pos); if (d.lengthSq() < 1e-6 && v.lengthSq() < 1e-6 && r.g.quaternion.angleTo(tg.q) < 1e-3) return;
+    v.addScaledVector(d, 70 * dt).multiplyScalar(Math.exp(-7 * dt)); pos.addScaledVector(v, dt);
+    r.g.quaternion.slerp(tg.q, 1 - Math.exp(-9 * dt)); r.g.updateMatrixWorld(true); moved = true;
+  });
+  return moved;
+}
+const CROSS_BASE = new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.PI / 2, Math.PI / 2, 0));   // 90° about x and y
+const relayout = () => { if (autoLayout) computeLayout(); };
+/* ---- cables: glass hoses with bubbles inside (as the SCUTOONS deck's hoses: a clear middle, a glowing rim, bands flowing to the target) ---- */
+const hoseMat = color => new THREE.ShaderMaterial({
+  uniforms: { color: { value: new THREE.Color(color) }, time: { value: 0 }, activity: { value: .5 }, speed: { value: 1 } },
+  vertexShader: `varying vec3 vN; varying vec3 vV; varying float vT;
+    void main() { vT = uv.x; vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vV = -mv.xyz; gl_Position = projectionMatrix * mv; }`,
+  fragmentShader: `uniform vec3 color; uniform float time; uniform float activity; uniform float speed; varying vec3 vN; varying vec3 vV; varying float vT;
+    void main() { float f = pow(1.0 - abs(dot(normalize(vN), normalize(vV))), 2.0);
+      float bands = 0.5 + 0.5 * sin((vT * 6.0 - time * speed) * 6.2831853);
+      float a = (0.22 + 0.78 * f) * (0.6 + 0.4 * activity) * (1.0 + activity * 0.9 * bands);
+      gl_FragColor = vec4(color * a * 1.8, a); }`,
+  transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+});
+const bubbleMat = color => new THREE.ShaderMaterial({
+  uniforms: { color: { value: new THREE.Color(color) }, alpha: { value: .9 } },
+  vertexShader: `varying vec3 vN; varying vec3 vV; void main() { vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vV = -mv.xyz; gl_Position = projectionMatrix * mv; }`,
+  fragmentShader: `uniform vec3 color; uniform float alpha; varying vec3 vN; varying vec3 vV;
+    void main() { vec3 n = normalize(vN); float f = pow(1.0 - abs(dot(n, normalize(vV))), 2.0);
+      float spec = pow(max(dot(n, normalize(vec3(0.4, 0.8, 0.45))), 0.0), 24.0);
+      float a = alpha * (0.25 + 0.75 * f) + spec; gl_FragColor = vec4(color * a + vec3(spec), a); }`,
+  transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+});
+const railMat = () => { const m = hoseMat(0xcfe3ff); m.uniforms.activity.value = 0; m.uniforms.speed.value = 0; m.uniforms.color.value.multiplyScalar(.45); return m; };
+const HOSE_R = .032, BUBBLE_FILL = .6, BUBBLES = 12;
+const cables = [];
+const cableCurve = (a, n0, b, n1) => { const a2 = a.clone().addScaledVector(n0, .22), b2 = n1 ? b.clone().addScaledVector(n1, .2) : b.clone().add(new THREE.Vector3(0, .1, 0)); const mid = a2.clone().lerp(b2, .5); mid.y = Math.min(a2.y, b2.y) - .22; mid.z += .12; return new THREE.CatmullRomCurve3([a, a2, mid, b2, b]); };
+function rebuildCables() {
+  const keep = new Map(cables.map(c => [c.link, c]));
+  cables.forEach(c => { scene.remove(c.tube); c.tube.geometry.dispose(); const i = hits.indexOf(c.tube); if (i >= 0) hits.splice(i, 1); });
+  const next = [];
+  links.forEach(l => {
+    if (!ports[l.from + '.out'] || !ports[l.to]) return;
+    const audio = kindOf(l.from) !== 'control', curve = cableCurve(portPos(l.from + '.out'), portNormal(l.from + '.out'), portPos(l.to), portNormal(l.to));
+    const old = keep.get(l); keep.delete(l);
+    const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, 90, HOSE_R, 12), old ? old.tube.material : hoseMat(kindOf(l.from) === 'clock' ? 0xe5484d : kindOf(l.from) === 'event' ? 0xf3f3f0 : audio ? 0x19b8d8 : 0x46d36a)); tube.renderOrder = 3;
+    tube.userData.link = l; scene.add(tube); hits.push(tube);
+    const bubbles = old ? old.bubbles : Array.from({ length: BUBBLES }, () => { const s = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 12), bubbleMat(kindOf(l.from) === 'clock' ? 0xff9aa3 : kindOf(l.from) === 'event' ? 0xffffff : audio ? 0xa8eeff : 0xb6ffca)); s.visible = false; s.renderOrder = 4; scene.add(s); return { s, t: 0, size: 0, speed: .25 }; });
+    next.push({ curve, tube, bubbles, link: l, audio, acc: old ? old.acc : 0 });
+  });
+  keep.forEach(c => { c.bubbles.forEach(b => scene.remove(b.s)); });   // cables that are gone take their bubbles with them
+  cables.length = 0; cables.push(...next);
+}
+
+/* ---- pointer ---- */
+const ray = new THREE.Raycaster(), mv = new THREE.Vector2();
+const setRay = e => { const r = renderer.domElement.getBoundingClientRect(); mv.set((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1); ray.setFromCamera(mv, camera); };
+const pick = e => { setRay(e); const h = ray.intersectObjects(hits, false).find(h => h.object.visible); return h && h.object; };
+const pickModule = e => { setRay(e); const h = ray.intersectObjects(Object.values(R3).map(r => r.g), true).find(h => h.object.visible); if (!h) return null; let o = h.object; while (o && !o.userData.mod) o = o.parent; return o && o.userData.mod; };
+const toScreen = v3 => { const r = renderer.domElement.getBoundingClientRect(), v = v3.clone().project(camera); return [r.left + (v.x + 1) / 2 * r.width, r.top + (1 - v.y) / 2 * r.height]; };
+const nearPort = (e, ok, within = 44) => { let best = null, bd = within; Object.keys(ports).forEach(p => { if (!ok(p)) return; const [x, y] = toScreen(portPos(p)), d = Math.hypot(x - e.clientX, y - e.clientY); if (d < bd) { bd = d; best = p; } }); return best; };
+let drag = null, hover = null, wiring = null, body = null, hoverMod = null;
+const ghost = new THREE.Mesh(new THREE.BufferGeometry(), hoseMat(0xffffff)); ghost.material.uniforms.activity.value = 1;
+const plug = sock(0xffffff, .03); ghost.visible = plug.visible = false; scene.add(ghost, plug);
+const pointerPlane = e => { setRay(e); const n = camera.getWorldDirection(new THREE.Vector3()); return ray.ray.intersectPlane(new THREE.Plane().setFromNormalAndCoplanarPoint(n, controls.target), new THREE.Vector3()) || controls.target.clone(); };
+function drawGhost(e) {
+  const p = nearPort(e, q => !q.endsWith('.out') && fits(wiring.from, q)); wiring.over = p;
+  const end = p ? portPos(p) : pointerPlane(e);
+  ghost.geometry.dispose(); ghost.geometry = new THREE.TubeGeometry(cableCurve(portPos(wiring.from + '.out'), portNormal(wiring.from + '.out'), end, p ? portNormal(p) : null), 60, HOSE_R, 10);
+  ghost.material.uniforms.color.value.set(kindOf(wiring.from) === 'audio' ? 0x19b8d8 : 0x46d36a); ghost.visible = plug.visible = true; plug.position.copy(end);
+}
+function startWiring(from, depth, e) { wiring = { from, depth }; controls.enabled = false; try { renderer.domElement.setPointerCapture(e.pointerId); } catch (x) {} drawGhost(e); }
+function unplug(l, e) { links.splice(links.indexOf(l), 1); linksChanged(); startWiring(l.from, l.depth, e); }
+renderer.domElement.addEventListener('pointerdown', e => {
+  if (!window.__ready || tc.dragging || tc.axis) return;
+  emptyDown = null;
+  const po = nearPort(e, q => q.endsWith('.out'), 20); if (po) { const from = po.split('.')[0]; startWiring(from, kindOf(from) === 'control' ? .3 : null, e); return; }   // an outlet wins over the parts in front of it
+  const p = nearPort(e, q => !q.endsWith('.out'), 24); if (p) { const l = feeds(p).pop(); if (l) { unplug(l, e); return; } }
+  const o = pick(e);
+  if (!o || !(o.userData.port || o.userData.link || o.userData.key || o.userData.lens || o.userData.trig || o.userData.wave || o.userData.clockRun || o.userData.seqRun || o.userData.seqPad)) {
+    const id = pickModule(e); if (!id) { emptyDown = { x: e.clientX, y: e.clientY }; return; }
+    if (tmode === 'select') { select(id); return; }   // Select: picked, never moved; the drag turns the camera
+    select(id); setRay(e); const g = R3[id].g, grab = ray.intersectObject(g, true).map(h => h.point)[0] || g.position.clone();
+    const floor = new THREE.Plane().setFromNormalAndCoplanarPoint(camera.getWorldDirection(new THREE.Vector3()), grab);
+    body = { id, g, floor, grab, p0: g.position.clone(), x0: e.clientX, r0: g.rotation.y, turn: e.altKey || e.ctrlKey || e.metaKey };
+    controls.enabled = false; try { renderer.domElement.setPointerCapture(e.pointerId); } catch (x) {} renderer.domElement.style.cursor = body.turn ? 'ew-resize' : 'move'; return;
+  }
+  if (o.userData.port && o.userData.port.endsWith('.out')) { const from = o.userData.port.split('.')[0]; startWiring(from, kindOf(from) === 'control' ? .3 : null, e); return; }
+  if (o.userData.link) { unplug(o.userData.link, e); return; }
+  if (o.userData.key) { const k = o.userData.key; drag = { k, y: e.clientY, v0: M[k.mod].st[k.k] }; controls.enabled = false; try { renderer.domElement.setPointerCapture(e.pointerId); } catch (x) {} return; }
+  if (o.userData.lens) { lfoButton(o.userData.lens.mod, o.userData.lens.kind); return; }
+  if (o.userData.wave) { const id = o.userData.wave; setWave(id, WAVES[(WAVES.indexOf(M[id].st.wave || 'sine') + 1) % WAVES.length]); return; }
+  if (o.userData.clockRun) { M.clock.st.run = !M.clock.st.run; dirty = true; renderLogic(); renderInsp(); return; }
+  if (o.userData.seqPad) { if (o.visible) flipStep(...o.userData.seqPad); return; }
+  if (o.userData.seqRun) { const st = M[o.userData.seqRun].st; st.run = !st.run; dirty = true; renderLogic(); renderInsp(); return; }
+  if (o.userData.trig) trigger(o.userData.trig.mod, o.userData.trig.kind);
+});
+renderer.domElement.addEventListener('pointermove', e => {
+  if (wiring) { drawGhost(e); return; }
+  if (body) {
+    if (body.turn) body.g.rotation.y = body.r0 + (e.clientX - body.x0) * .012;
+    else { setRay(e); const hit = ray.ray.intersectPlane(body.floor, new THREE.Vector3());
+      if (hit) { const d = hit.sub(body.grab); const cd = camera.getWorldDirection(new THREE.Vector3()); cd.y = 0; cd.normalize();
+        // the screen's up and down push the model away and near along the floor; left and right move it sideways
+        const along = d.y * (cd.lengthSq() ? 1 : 0); body.g.position.set(clamp(body.p0.x + d.x + cd.x * along * 1.5, -12, 12), body.p0.y, clamp(body.p0.z + d.z + cd.z * along * 1.5, -12, 12)); } }
+    body.g.updateMatrixWorld(true); rebuildCables(); dirty = true; return;
+  }
+  if (drag) { const sp = SPEC[drag.k.k]; M[drag.k.mod].st[drag.k.k] = clamp(drag.v0 + (drag.y - e.clientY) / (e.shiftKey ? 600 : 160) * (sp.max - sp.min), sp.min, sp.max); changed(); return; }
+  if (!window.__ready || tc.dragging) return;
+  hoverMod = pickModule(e);   // labels show for the model under the pointer
+  const o = pick(e); hover = o && o.userData.key ? o.userData.key : null; if (!hoverMod && o) { let p = o; while (p && !p.userData.mod) p = p.parent; hoverMod = p && p.userData.mod; }
+  renderer.domElement.style.cursor = o ? (o.userData.key ? 'ns-resize' : (o.userData.port || o.userData.link) ? 'grab' : 'pointer') : '';
+});
+renderer.domElement.addEventListener('pointerleave', () => { hoverMod = null; });
+renderer.domElement.addEventListener('pointerup', e => {
+  if (wiring) {
+    if (wiring.over && !links.some(l => l.from === wiring.from && l.to === wiring.over)) { const l = { from: wiring.from, to: wiring.over }; if (wiring.depth != null) l.depth = wiring.depth; links.push(l); linksChanged(); playClick(1200); }
+    ghost.visible = plug.visible = false; wiring = null;
+  }
+  drag = null; if (body) { body = null; renderer.domElement.style.cursor = ''; } if (!tc.dragging) controls.enabled = true;
+  if (emptyDown && Math.hypot(e.clientX - emptyDown.x, e.clientY - emptyDown.y) < 4) tc.detach();   // a click into the empty room deselects
+  emptyDown = null;
+});
+
+Promise.all([load('lfo.glb'), load('lfo.glb'), load('lfo.glb'), load('claw.glb'), load('claw.glb'), load('claw.glb'), load('spoiler.glb'), load('spoiler.glb'), load('spoiler.glb'), load('exhaust.glb')]).then(([l1, l2, l3, c1, c2, c3, sp1, sp2, sp3, ex]) => {
+  makeCross('cross1', l1, -1.9, -.5, 1); makeCross('cross2', l2, -.85, .7, .72); makeCross('cross3', l3, -.75, -1.0, .72);
+  makeClaw('claw1', c1, .55, 0, 1); makeClaw('claw2', c2, 1.55, -.55, .85); makeClaw('claw3', c3, 2.75, -.25, .8);
+  makeOutput(2.35, .75, ex); makeSeq('seq', -1.0, 1.6, sp1); makeSeq('seq2', .75, 1.6, sp2); makeSeq('seq3', 2.5, 1.6, sp3); makeClock(-2.35, 1.6);
+  if (saved && saved.layout) Object.entries(saved.layout).forEach(([id, t]) => { if (R3[id]) { R3[id].g.position.fromArray(t.p); R3[id].g.quaternion.fromArray(t.q); R3[id].g.updateMatrixWorld(true); } });
+  LFOS.forEach(id => { if (saved && saved.layout && saved.layout[id]) return;   // a cross without a saved place starts in its base pose, resting on the floor
+    const r = R3[id], b = r.lbox; let minY = Infinity; r.g.quaternion.copy(CROSS_BASE);
+    [b.min.x, b.max.x].forEach(x => [b.min.y, b.max.y].forEach(y => [b.min.z, b.max.z].forEach(z => { minY = Math.min(minY, new THREE.Vector3(x, y, z).applyQuaternion(CROSS_BASE).y); })));
+    r.g.position.y = -minY + .03; r.g.updateMatrixWorld(true); });
+  rebuildCables(); linkListeners.push(rebuildCables, relayout); relayout();
+  const all = new THREE.Box3(); Object.values(R3).forEach(r => all.expandByObject(r.g));
+  const ctr = all.getCenter(new THREE.Vector3()), ext = all.getSize(new THREE.Vector3()), vf = camera.fov * Math.PI / 180, hf = 2 * Math.atan(Math.tan(vf / 2) * camera.aspect);
+  let dist = Math.max((ext.x / 2) / Math.tan(hf / 2), (ext.y / 2) / Math.tan(vf / 2)) * 1.05 + ext.z / 2;
+  if (!isFinite(dist) || dist <= 0) dist = 9;   // a pane hidden while loading has no size yet
+  controls.target.copy(ctr); camera.position.set(ctr.x - dist * .2, ctr.y + dist * .4, ctr.z + dist); camera.near = dist / 200; camera.far = dist * 20; camera.updateProjectionMatrix();
+  const qs = new URLSearchParams(location.search);
+  if (qs.has('look') && R3[qs.get('look')]) { const id = qs.get('look'); hoverMod = id; const b = new THREE.Box3().setFromObject(R3[id].g), c = b.getCenter(new THREE.Vector3()), r = b.getSize(new THREE.Vector3()).length(); controls.target.copy(c); camera.position.set(c.x + r * .15, c.y + r * .25, c.z + r * 1.2); }
+  if (qs.has('focus')) { hoverMod = 'cross1'; const b = new THREE.Box3().setFromObject(R3.cross1.g), c = b.getCenter(new THREE.Vector3()), r = b.getSize(new THREE.Vector3()).length(); controls.target.copy(c); camera.position.set(c.x - r * .25, c.y + r * .35, c.z + r * 1.05); }
+  window.__ready = true;
+}).catch(e => { host.insertAdjacentHTML('beforeend', `<div class="lbl" style="left:50%;top:50%">could not load the models: ${e.message || e}</div>`); console.error(e); });
+function resize() { const r = host.getBoundingClientRect(); if (r.width < 2 || r.height < 2) return; renderer.setSize(r.width, r.height); camera.aspect = r.width / r.height; camera.updateProjectionMatrix(); }
+addEventListener('resize', resize); new ResizeObserver(resize).observe(host); resize();
+
+/* ================= a claw's own sample (a file of your choice); none: the built-in field recording ================= */
+const SAMPLES = {};
+const revBuf = b => { const r = new AudioBuffer({ length: b.length, numberOfChannels: b.numberOfChannels, sampleRate: b.sampleRate });
+  for (let ch = 0; ch < b.numberOfChannels; ch++) { const src = b.getChannelData(ch), d = r.getChannelData(ch); for (let i = 0; i < src.length; i++) d[i] = src[src.length - 1 - i]; } return r; };
+const idb = (() => { let p = null; return () => p = p || new Promise((ok, no) => { const r = indexedDB.open('osct-claw-demo', 1);
+  r.onupgradeneeded = () => r.result.createObjectStore('samples'); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); }); })();
+async function keepSample(id, v) { try { const db = await idb(), tx = db.transaction('samples', 'readwrite'); if (v) tx.objectStore('samples').put(v, id); else tx.objectStore('samples').delete(id); } catch (e) {} }
+async function storedSample(id) { try { const db = await idb(); return await new Promise(ok => { const r = db.transaction('samples').objectStore('samples').get(id); r.onsuccess = () => ok(r.result); r.onerror = () => ok(null); }); } catch (e) { return null; } }
+async function useSample(id, name, bytes, keep) {
+  const buf = await new OfflineAudioContext(2, 1, 44100).decodeAudioData(bytes.slice(0));
+  SAMPLES[id] = { buf, rev: revBuf(buf), name }; if (keep) keepSample(id, { name, bytes }); renderInsp();
+}
+CLAWS.forEach(async id => { const v = await storedSample(id); if (v) useSample(id, v.name, v.bytes, false).catch(() => {}); });
+function drawWave(canvas, buf) {
+  const c = canvas.getContext('2d'), w = canvas.width, h = canvas.height, d = buf.getChannelData(0), step = Math.max(1, Math.floor(d.length / w));
+  c.clearRect(0, 0, w, h); c.fillStyle = '#8b98a5';
+  for (let x = 0; x < w; x++) { let mn = 1, mx = -1; for (let i = x * step; i < Math.min(d.length, (x + 1) * step); i++) { const v = d[i]; if (v < mn) mn = v; if (v > mx) mx = v; }
+    c.fillRect(x, (1 - mx) * h / 2, 1, Math.max(1, (mx - mn) * h / 2)); }
+}
+/* ================= sound: one sampler voice per trigger, heard only through a cable to the Output ================= */
+let ac = null, soundOn = true, masterG = null, sample = null, sampleRev = null, analyser = null, BUS = [];
+const BUS_LEVEL = OUT_INS.map(() => 0);
+const voices = [];
+const sndBtn = document.getElementById('snd');
+const sndLabel = () => { sndBtn.textContent = soundOn && ac && ac.state === 'running' ? '🔊 Sound on' : (soundOn ? '🔈 Click to start the sound' : '🔇 Sound off'); };
+function makeSample(ctx) {
+  const sr = ctx.sampleRate, n = Math.floor(sr * 2.4), buf = ctx.createBuffer(2, n, sr);
+  for (let ch = 0; ch < 2; ch++) { const d = buf.getChannelData(ch); let lp = 0, lp2 = 0;
+    for (let i = 0; i < n; i++) { const t = i / sr, env = Math.sin(Math.PI * Math.min(1, t / 2.4)) ** 1.5, sw = .55 + .45 * Math.sin(2 * Math.PI * .7 * t + ch);
+      lp += (Math.random() * 2 - 1 - lp) * .06; lp2 += (lp - lp2) * .3;
+      d[i] = (lp2 * 2.2 * sw * env + Math.sin(2 * Math.PI * 440 * t) * Math.exp(-t * 1.6) * .5 + Math.sin(2 * Math.PI * 1320 * t + ch) * Math.exp(-t * 3) * .18) * .7; } }
+  return buf;
+}
+const reversed = (ctx, buf) => { const r = ctx.createBuffer(buf.numberOfChannels, buf.length, buf.sampleRate); for (let ch = 0; ch < buf.numberOfChannels; ch++) { const s = buf.getChannelData(ch), d = r.getChannelData(ch); for (let i = 0; i < s.length; i++) d[i] = s[s.length - 1 - i]; } return r; };
+function startAudio() {
+  if (!soundOn) return;
+  if (!ac) { ac = new AudioContext(); masterG = ac.createGain(); masterG.gain.value = M.out.st.master;
+    const lim = ac.createDynamicsCompressor(); lim.threshold.value = -6; lim.ratio.value = 12; analyser = ac.createAnalyser(); analyser.fftSize = 256;
+    masterG.connect(lim).connect(analyser).connect(ac.destination); sample = makeSample(ac); sampleRev = reversed(ac, sample);
+    BUS = OUT_INS.map(() => { const g = ac.createGain(), an = ac.createAnalyser(); an.fftSize = 256; g.connect(an); g.connect(masterG); return { g, an }; }); }
+  if (ac.state !== 'running') ac.resume().then(sndLabel); else sndLabel();
+}
+let wasOff = false;   // the sound was not running when this press began: a click on the sound button then only starts it
+addEventListener('pointerdown', () => { wasOff = !ac || ac.state !== 'running'; startAudio(); }, true);
+sndBtn.onclick = e => { e.stopPropagation(); if (wasOff || !ac || ac.state !== 'running' || !soundOn) { wasOff = false; soundOn = true; startAudio(); } else { soundOn = false; ac.suspend(); } sndLabel(); };
+function playSound(claw) {
+  if (!soundOn || !ac || ac.state !== 'running' || !audible(claw) || !live[claw]) return;
+  const s = M[claw].st, L = played(claw), t = ac.currentTime; if (!L.sounds) return;   // the inside's audio path is broken: silent
+  const src = ac.createBufferSource(), g = ac.createGain(), p = ac.createStereoPanner();
+  const own = SAMPLES[claw], B = own ? (s.reverse ? own.rev : own.buf) : (s.reverse ? sampleRev : sample);
+  src.buffer = B; src.playbackRate.value = Math.pow(2, L.pitch / 12);
+  const off = L.start * B.duration, len = Math.max(.05, Math.min(L.length, B.duration - off));
+  p.pan.value = L.panned ? L.pan : 0; const vol = L.vca ? s.volume : 1;
+  // envelope: attack from silence, hold for the length, release after it (as far as the sample reaches); never a hard cut
+  const rate = Math.pow(2, L.pitch / 12), left = (B.duration - off) / rate, A = Math.max(.002, s.attack == null ? .01 : s.attack), Rl = Math.max(.01, s.release == null ? .15 : s.release);
+  const hold = Math.min(len, Math.max(A, left - Rl)), end = Math.min(left, hold + Rl);
+  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + Math.min(A, hold)); g.gain.setValueAtTime(vol, t + hold); g.gain.linearRampToValueAtTime(0, t + end);
+  const ins = OUT_INS.map((q, i) => links.some(l => l.from === claw && l.to === 'out.' + q) ? i : -1).filter(i => i >= 0), sh = ac.createGain(); sh.gain.value = 1 / Math.max(1, ins.length);
+  src.connect(g).connect(p).connect(sh); ins.forEach(i => sh.connect(BUS[i] ? BUS[i].g : masterG)); src.start(t, off); src.stop(t + end + .01);
+  const v = { claw, src, p }; voices.push(v); src.onended = () => voices.splice(voices.indexOf(v), 1);
+}
+function playClick(freq) { if (!soundOn || !ac || ac.state !== 'running') return; const t = ac.currentTime, o = ac.createOscillator(), g = ac.createGain(); o.frequency.value = freq; g.gain.setValueAtTime(.1, t); g.gain.exponentialRampToValueAtTime(.001, t + .06); o.connect(g).connect(masterG); o.start(t); o.stop(t + .07); }
+window.__audio = () => ({ state: ac && ac.state, voices: voices.length, soundOn });
+
+flashers.push((claw, kind) => {
+  if (claw === insideClaw) { spSample.classList.add('flash'); setTimeout(() => spSample.classList.remove('flash'), 220); }
+  document.querySelectorAll(`button[data-c="${claw}"][data-k="${kind}"]`).forEach(b => { b.classList.add('hit'); setTimeout(() => b.classList.remove('hit'), 200); });
+  const card = logic.querySelector(`.card[data-mod="${claw}"]`); if (card) { card.classList.add('flash'); setTimeout(() => card.classList.remove('flash'), 200); }
+});
+
+/* ================= the loop ================= */
+// the master clock ticks in sixteenths; every sequencer wired to it takes a step every `div` ticks
+const SQ = Object.fromEntries(SEQS.map(id => [id, { sub: 0, step: -1, flash: -9 }])), CK = { acc: 0, tick: -1, flash: -9 };
+function seqTick(dt, t) {
+  const c = M.clock.st; if (!c.run) return;
+  CK.acc += dt * c.bpm / 60 * 4;
+  while (CK.acc >= 1) { CK.acc -= 1; CK.tick++; if (CK.tick % 4 === 0) CK.flash = t;
+    links.filter(l => l.from === 'clock').forEach(l => { const id = l.to.split('.')[0], st = M[id].st, q = SQ[id]; if (!st.run || !q) return;
+      if (CK.tick % st.div !== 0) return;
+      const pat = pattern(st); q.step = (q.step + 1) % pat.length;
+      if (pat[q.step]) { q.flash = t; links.filter(x => x.from === id).forEach(x => { const [claw, port] = x.to.split('.'); trigger(claw, port === 't1' ? 'reverse' : 'trigger'); }); } }); }
+}
+const clock = new THREE.Clock();
+let lastDrawnStep = -2, lastSave = 0, prevT = 0, frameNo = 0; const occ = new THREE.Raycaster();
+renderLogic(); renderInsp(); linkListeners.push(renderInsp, renderLogic);
+listeners.push(() => { if (masterG) masterG.gain.value = M.out.st.master; });
+const PROF = window.__prof = { tick: 0, arrange: 0, collide: 0, cables: 0, rebuilds: 0, wires: 0, render: 0, frames: 0 };
+const FPS = { n: 0, t0: performance.now() }, fpsEl = document.getElementById('fps');
+function tick() { const __T = performance.now(); tickBody(); PROF.tick += performance.now() - __T;
+  FPS.n++; if (__T - FPS.t0 > 1000) { fpsEl.textContent = Math.round(FPS.n * 1000 / (__T - FPS.t0)) + ' fps'; FPS.n = 0; FPS.t0 = __T; } }
+function tickBody() {
+  const t = clock.getElapsedTime(), dt = Math.min(.05, t - prevT); prevT = t;
+  LFOS.forEach(id => { lfoPh[id] += rateOf(id) * dt; }); LFOS.forEach(id => { LV[id] = lfoVal(id); const h = lfoHist[id]; h.push(LV[id]); if (h.length > 141) h.shift(); }); CLAWS.forEach(compute);
+  seqTick(dt, t); { const k = SEQS.map(id => SQ[id].step + ':' + pattern(M[id].st).join('') + ':' + (M[id].st.flip || []).join('.')).join(); if (k !== lastDrawnStep) { lastDrawnStep = k; drawSeqSteps(); } }
+  document.querySelectorAll('i.beat').forEach(b => { b.style.background = (t - CK.flash) < .12 ? '#ff4d5e' : '#3a1a1c'; });
+  voices.forEach(v => { const P2 = played(v.claw); v.src.playbackRate.setTargetAtTime(Math.pow(2, P2.pitch / 12), ac.currentTime, .03); v.p.pan.setTargetAtTime(P2.panned ? P2.pan : 0, ac.currentTime, .03); });
+  if (dirty && t - lastSave > .5) { save(); lastSave = t; }
+  knobs.forEach(k => k.draw());
+  const smpTitle = spSample.querySelector('.sh b'), nm = SAMPLES[insideClaw] ? SAMPLES[insideClaw].name : 'field-rec-tide.wav'; if (smpTitle.textContent !== nm) smpTitle.textContent = nm;
+  const L = live[insideClaw]; document.getElementById('insideTitle').textContent = `Logic · ${M[insideClaw].name} – Claw 1 and Claw 2 share this inside`;
+  if (L) { va.textContent = L.pitch.toFixed(1) + ' st'; vb.textContent = Math.round(L.start * 100) + ' %'; vc.textContent = L.length.toFixed(2) + ' s'; vd.textContent = SPEC.pan.fmt(L.pan); vrev.textContent = (M[insideClaw].st.reverse ? 'reversed' : 'forward') + (played(insideClaw).sounds ? '' : ' · no path to out: silent'); }
+  if (SHOW.insp) insp.querySelectorAll('[data-now]').forEach(el => { const l = links[+el.dataset.now]; if (!l || l.depth == null) { el.textContent = ''; return; } const v = l.depth * LV[l.from], to = l.to.split('.')[1];
+    el.textContent = 'now ' + (to === 'f' ? '×' + Math.pow(2, 2 * v).toFixed(2) + ' rate' : to === 'a' ? (12 * v).toFixed(1) + ' st' : to === 'b' ? Math.round(50 * v) + ' %' : to === 'c' ? Math.round(v * 50) + ' %' : SPEC.pan.fmt(v)); });
+  const ws = SHOW.insp && document.getElementById('wsel'); if (ws && live[inspSel]) { const own = SAMPLES[inspSel], dur = own ? own.buf.duration : 2.4, L = live[inspSel];
+    ws.style.left = (L.start * 100).toFixed(1) + '%'; ws.style.width = (Math.min(1 - L.start, L.length / dur * Math.pow(2, L.pitch / 12)) * 100).toFixed(1) + '%'; }
+  const sc = SHOW.insp && document.getElementById('scope'); if (sc && lfoHist[inspSel]) { let p = ''; lfoHist[inspSel].forEach((v, i) => p += `${i * 2},${30 - 24 * v} `); sc.innerHTML = `<line x1="0" y1="30" x2="280" y2="30" stroke="#2c3742"/><polyline points="${p}" stroke="#46d36a" fill="none" stroke-width="1.5"/>`; }
+  BUS.forEach((b, i) => { let lv = 0; if (ac.state === 'running') { const a = new Uint8Array(b.an.fftSize); b.an.getByteTimeDomainData(a); a.forEach(x => lv = Math.max(lv, Math.abs(x - 128) / 128)); } BUS_LEVEL[i] = lv; });
+  let level = 0; if (analyser && ac.state === 'running') { const a = new Uint8Array(analyser.fftSize); analyser.getByteTimeDomainData(a); a.forEach(x => level = Math.max(level, Math.abs(x - 128) / 128)); }
+  const ml = document.getElementById('mL'), mr = document.getElementById('mR'); if (ml) { ml.style.background = `linear-gradient(90deg,#e8edf2 ${Math.round(level * 100)}%,#333 0)`; mr.style.background = ml.style.background; }
+  const __t0 = performance.now(); drawWires(); const __t1 = performance.now();
+  if (window.__ready && SHOW.v3d) {
+    const __a = performance.now(), ar = arrange(dt), __b = performance.now(), co = collide(), __c = performance.now(); if (ar || co) rebuildCables(); const __d = performance.now();
+    PROF.arrange += __b - __a; PROF.collide += __c - __b; PROF.cables += __d - __c; PROF.rebuilds += (ar || co) ? 1 : 0;
+    const hv = drag ? drag.k : hover;
+    LFOS.forEach(id => {
+      const r = R3[id];
+      r.pivots.forEach(p => {
+        const mine = hv && hv.mod === id && hv.n === p.n;   // each key's arc and value only while the pointer is on that key, or it is turned
+        p.ringG.visible = !!mine; p.tag.dataset.on = mine ? 1 : 0;
+        const val = M[id].st[p.k], f = frac(p.k, val);
+        p.pivot.quaternion.setFromAxisAngle(p.dir, (f - p.f0) * 1.5 * Math.PI);
+        p.glow.material.opacity = .12 + .55 * f; p.halo.material.opacity = .1 + .45 * f; p.val.material.color.setRGB(.35 + .27 * f, .55 + .45 * f, .4 + .32 * f);
+        if (Math.abs(f - p.lastF) > .002) { const al = Math.max(.01, f * Math.PI * 1.5);
+          p.val.geometry.dispose(); p.val.geometry = new THREE.TorusGeometry(p.ringR, p.tube * 1.1, 8, 96, al); p.glow.geometry.dispose(); p.glow.geometry = new THREE.TorusGeometry(p.ringR, p.tube * 3.2, 8, 96, al);
+          p.dot.position.set(Math.cos(al) * p.ringR, Math.sin(al) * p.ringR, 0); p.halo.position.copy(p.dot.position); p.lastF = f; }
+        const on = hv && hv.mod === id && hv.n === p.n; p.meshes.forEach(o => o.material.emissive && o.material.emissive.setRGB(on ? .12 : 0, on ? .3 : 0, on ? .14 : 0));
+        p.tag.textContent = `${SPEC[p.k].label} ${SPEC[p.k].fmt(val)}`;
+      });
+      r.waveTag.textContent = 'wave ' + WAVE_SIGN[M[id].st.wave || 'sine'] + ' ' + (M[id].st.wave || 'sine');
+      r.inv.material.color.setRGB(M[id].st.invert ? 1 : .45, M[id].st.invert ? .35 : .45, M[id].st.invert ? .35 : .45);
+    });
+    CLAWS.forEach(id => { const r = R3[id], fl = flashAmt(id);
+      if (r.jaw) r.jaw.rotation.z = (frac('pitch', live[id].pitch) - .5) * .7 - fl * .25 + (M[id].st.reverse ? .12 : 0);   // the pitch played: knob and modulation   // it bites on a trigger, swings with the pitch's modulation
+      if (r.arm) {   // the arm wobbles with the modulation: start about x, length about y (relative to the claw)
+        r.arm.rotation.x = (frac('start', live[id].start) - .3) * 1.4; r.arm.rotation.y = (frac('length', live[id].length) - .45) * 1.4;   // the start and length played
+      }
+      r.mats.forEach(m => m.emissive && m.emissive.setRGB(fl * .12, fl * .12, fl * .14)); r.emb.scale.setScalar(1 + fl * .6);
+      ['a', 'b', 'c', 'd'].forEach(p => ports[id + '.' + p].ring.scale.setScalar(wiring ? (wiring.over === id + '.' + p ? 1.8 : fits(wiring.from, id + '.' + p) ? 1.15 + .15 * Math.sin(t * 8) : .7) : 1));
+      ports[id + '.out'].ring.scale.setScalar(1 + (audible(id) ? fl : 0) * .8); });
+    LFOS.forEach(id => { const q = id + '.f'; ports[q].ring.scale.setScalar(wiring ? (wiring.over === q ? 1.8 : fits(wiring.from, q) ? 1.15 + .15 * Math.sin(t * 8) : .7) : 1); });
+    OUT_INS.forEach(p => ports['out.' + p].ring.scale.setScalar(wiring ? (wiring.over === 'out.' + p ? 1.8 : fits(wiring.from, 'out.' + p) ? 1.15 + .15 * Math.sin(t * 8) : .7) : 1));
+    if (R3.clock) { const ck = R3.clock; updDial(ck.dial, M.clock.st, hv); ck.lamp.material.color.set((t - CK.flash) < .12 && M.clock.st.run ? 0xff4d5e : 0x3a1a1c);
+      ck.tag.textContent = SPEC.bpm.fmt(M.clock.st.bpm); ck.run.material.color.set(M.clock.st.run ? 0x46d36a : 0x5a5a5a); }
+    SEQS.forEach(id => { if (!R3[id]) return; const sq = R3[id], st = M[id].st, q = SQ[id], fs = Math.max(0, 1 - (t - q.flash) * 4), pat = pattern(st);
+      sq.dials.forEach(d => updDial(d, st, hv)); sq.tag.textContent = `E(${Math.round(st.pulses)},${Math.round(st.steps)}) +${Math.round(st.rotate)} · ${DIVS.find(d => d[0] === st.div)[1]}`;
+      sq.run.material.color.set(st.run ? 0x46d36a : 0x5a5a5a);
+      if (sq.n !== pat.length) seqLayout(sq, pat.length);
+      sq.pads.forEach((m, i) => { m.visible = i < pat.length; if (!m.visible) return; const on = pat[i], now = i === q.step, h = m.userData.halo, u = m.material.uniforms;
+        // a bubble: blue for a trigger (hit), red for the step being played (flaring when it fires), a pale clear bubble for a rest
+        if (now) { u.color.value.setRGB(1, .28, .22); u.alpha.value = .75 + .25 * fs; h.material.color.setRGB(1, .25, .18); h.material.opacity = on ? .3 + .35 * fs : .22; }
+        else if (on) { u.color.value.setRGB(.3, .6, 1); u.alpha.value = .85; h.material.color.setRGB(.25, .5, 1); h.material.opacity = .35; }
+        else { u.color.value.setRGB(.75, .8, .88); u.alpha.value = .4; h.material.opacity = 0; }
+        m.scale.setScalar(m.userData.r * (now && on ? 1 + .18 * fs : 1)); m.position.copy(m.userData.p0); });
+    });
+    CLAWS.forEach(id => ['t1', 't2'].forEach(p => { const q = id + '.' + p; if (ports[q]) ports[q].ring.scale.setScalar(wiring ? (wiring.over === q ? 1.8 : fits(wiring.from, q) ? 1.15 + .15 * Math.sin(t * 8) : .7) : 1); }));
+    R3.out.flames.forEach(f => {   // no sound into its inlet: no flame; loud: huge (the flame's box grows with the level)
+      const b = f.userData.bus, want = Math.min(1, BUS_LEVEL[b] * 3), k2 = f.userData.k;
+      f.userData.pw += (want - f.userData.pw) * (want > f.userData.pw ? .35 : .1); const pw = f.userData.pw;
+      f.visible = pw > .015; if (!f.visible) return;
+      f.scale.set((.07 + .38 * pw) * k2, (.12 + 2.1 * pw) * k2, (.07 + .38 * pw) * k2);
+      const u = f.material.uniforms; u.uTime.value = t; u.uPower.value = pw; });
+    // the hoses: how busy each one is, its bands and its bubbles (spawned while something flows, riding to the target)
+    cables.forEach(c => {
+      const act = c.link.from === 'clock' ? Math.max(0, 1 - (t - CK.flash) * 4) : SQ[c.link.from] ? Math.max(0, 1 - (t - SQ[c.link.from].flash) * 3) : c.audio ? Math.max(flashAmt(c.link.from), voices.some(v => v.claw === c.link.from) ? .5 : 0) : .25 + .75 * Math.abs(LV[c.link.from]) * Math.min(1, M[c.link.from].st.freq);
+      const u = c.tube.material.uniforms; u.time.value = t; u.activity.value = act; u.speed.value = c.link.from === 'clock' ? M.clock.st.bpm / 60 : SQ[c.link.from] ? M.clock.st.bpm / 60 / M[c.link.from].st.div * 4 : c.audio ? 1.2 : .4 + M[c.link.from].st.freq * .4;
+      c.acc += dt * (c.audio ? 12 * act : 1.5 + 5 * act);
+      while (c.acc > 1) { c.acc -= 1; const free = c.bubbles.find(b => b.size === 0); if (free) { free.t = 0; free.size = .3 + .7 * Math.random(); free.speed = .18 + .12 * Math.random() + (c.audio ? .15 : 0); free.off = new THREE.Vector2((Math.random() - .5) * .5, (Math.random() - .5) * .5); } }
+      c.bubbles.forEach(b => {
+        if (b.size === 0) { b.s.visible = false; return; }
+        b.t += dt * b.speed; if (b.t >= 1) { b.size = 0; b.s.visible = false; return; }
+        const fade = Math.min(1, b.t * 6) * Math.min(1, (1 - b.t) * 6), pos = c.curve.getPointAt(b.t);
+        const tan = c.curve.getTangentAt(b.t), side = new THREE.Vector3(0, 1, 0).cross(tan).normalize(), up = tan.clone().cross(side);
+        pos.addScaledVector(side, b.off.x * HOSE_R).addScaledVector(up, b.off.y * HOSE_R);
+        b.s.position.copy(pos); b.s.scale.setScalar(HOSE_R * BUBBLE_FILL * (.45 + .55 * b.size) * Math.max(.2, fade)); b.s.visible = true;
+      });
+    });
+    // ports: bright while free, dimmed once a cable is in them
+    Object.entries(ports).forEach(([p, pr]) => { const used = p.endsWith('.out') ? links.some(l => l.from + '.out' === p) : links.some(l => l.to === p);
+      pr.torus.material.opacity = used ? .35 : .95; pr.core.material.opacity = used ? .4 : 1; pr.core.material.color.copy(pr.color).multiplyScalar(used ? .55 : 1); });
+    // labels: hidden while the model stands between the eye and what they name (checked a few times a second)
+    if ((frameNo = (frameNo + 1) % 8) === 0) { const eye = camera.position, w = new THREE.Vector3(), solids = Object.values(R3).map(x => x.g);
+      labels.forEach(l => { l.obj.getWorldPosition(w); const d = w.distanceTo(eye); occ.set(eye, w.clone().sub(eye).normalize()); occ.far = d - .06;
+        const h = occ.intersectObjects(solids, true).find(h => h.object.visible && h.object.isMesh && h.object.material && h.object.material.isMeshStandardMaterial); l.hidden = !!h; }); }
+    const r = host.getBoundingClientRect(), v = new THREE.Vector3();
+    const selMod = tc.object && tc.object.userData.mod;
+    labels.forEach(l => {
+      if (l.mod === undefined) { let p = l.obj; while (p && !p.userData.mod) p = p.parent; l.mod = p ? p.userData.mod : null; }
+      const want = l.mod && (l.mod === hoverMod || l.mod === selMod || (wiring && !l.d.classList.contains('knob') && !l.d.classList.contains('mod')));
+      if (!want || l.d.dataset.on === '0') { l.d.style.display = 'none'; return; }
+      l.obj.getWorldPosition(v); v.add(l.offset).project(camera); l.d.style.left = ((v.x + 1) / 2 * r.width) + 'px'; l.d.style.top = ((1 - v.y) / 2 * r.height) + 'px'; l.d.style.display = v.z < 1 && !l.hidden ? '' : 'none'; });
+  }
+  PROF.wires += __t1 - __t0; const __r = performance.now(); if (SHOW.v3d) { controls.update(); renderer.render(scene, camera); } PROF.render += performance.now() - __r; PROF.frames++;
+}
+window.__dbg = { inside: () => INSIDE, played, links: () => links };
+window.__links = () => links; window.__hov = () => hoverMod; window.__ports = ports; window.__portPos = portPos; window.__camera = camera; window.__controls = controls; window.__M = M; window.__R3 = R3; window.__tc = tc;
+requestAnimationFrame(function loop() { tick(); requestAnimationFrame(loop); });
+</script>
+</body>
+</html>

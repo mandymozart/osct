@@ -21,11 +21,14 @@
     "docs-reference": "node tools/docs-reference/plugin-api.mjs"
   },
   "dependencies": {
+    "@wasm-audio-decoders/flac": "0.2.12",
     "@xyflow/svelte": "^1.7.0",
+    "codec-parser": "2.5.0",
     "esbuild-wasm": "0.25.2",
     "monaco-editor": "^0.57.0",
     "sucrase": "^3.35.1",
-    "three": "^0.174.0"
+    "three": "^0.174.0",
+    "wasm-media-encoders": "0.7.0"
   },
   "devDependencies": {
     "@sveltejs/adapter-static": "^4.0.1",

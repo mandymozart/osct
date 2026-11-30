@@ -1,0 +1,446 @@
+{
+  "revision": "093670e787f51124aed2fd28092d275edfaca9e4",
+  "file": "theme/sama/assets/js/motion.js",
+  "master": 0.8,
+  "presets": {
+    "hiss": {
+      "name": "Hiss",
+      "synth": "noise",
+      "p": {
+        "pitch": 1910,
+        "len": 1.2,
+        "vol": 0.032,
+        "tone": 0.49,
+        "shape": 0.35,
+        "glitch": 0,
+        "start": 0,
+        "attack": 0.005,
+        "release": 0.08,
+        "semi": 0,
+        "pan": 0
+      },
+      "fx": {
+        "cut": 12000,
+        "res": 0.7,
+        "dtime": 0.41,
+        "dfb": 0.3,
+        "dmix": 0.32,
+        "rsize": 1.6,
+        "rmix": 1.14,
+        "drive": 0,
+        "env": 0,
+        "edecay": 0.3,
+        "dwidth": 0.6,
+        "rwidth": 0.8
+      },
+      "lfo": {
+        "shape": "sine",
+        "rate": 1,
+        "fade": 0,
+        "amount": 1,
+        "retrig": 1,
+        "routes": []
+      }
+    },
+    "thud": {
+      "name": "Thud",
+      "synth": "sine",
+      "p": {
+        "pitch": 870,
+        "len": 0.12,
+        "vol": 0.038,
+        "tone": 0.3,
+        "shape": 0.45,
+        "glitch": 0,
+        "start": 0,
+        "attack": 0.005,
+        "release": 0.08,
+        "semi": 0,
+        "pan": 0
+      },
+      "fx": {
+        "cut": 12000,
+        "res": 0.7,
+        "dtime": 0.41,
+        "dfb": 0.3,
+        "dmix": 0.32,
+        "rsize": 1.6,
+        "rmix": 1.14,
+        "drive": 0,
+        "env": 0,
+        "edecay": 0.3,
+        "dwidth": 0.6,
+        "rwidth": 0.8
+      },
+      "lfo": {
+        "shape": "sine",
+        "rate": 1,
+        "fade": 0,
+        "amount": 1,
+        "retrig": 1,
+        "routes": []
+      }
+    },
+    "breeze": {
+      "name": "Breeze",
+      "synth": "wind",
+      "p": {
+        "pitch": 900,
+        "len": 1,
+        "vol": 0.03,
+        "tone": 0.04,
+        "shape": 0.5,
+        "glitch": 0,
+        "start": 0,
+        "attack": 0.005,
+        "release": 0.08,
+        "semi": 0,
+        "pan": 0
+      },
+      "fx": {
+        "cut": 12000,
+        "res": 0.7,
+        "dtime": 0.41,
+        "dfb": 0.3,
+        "dmix": 0.32,
+        "rsize": 1.6,
+        "rmix": 1.14,
+        "drive": 0,
+        "env": 0,
+        "edecay": 0.3,
+        "dwidth": 0.6,
+        "rwidth": 0.8
+      },
+      "lfo": {
+        "shape": "sine",
+        "rate": 1,
+        "fade": 0,
+        "amount": 1,
+        "retrig": 1,
+        "routes": []
+      }
+    },
+    "swell": {
+      "name": "Swell",
+      "synth": "noise",
+      "p": {
+        "pitch": 520,
+        "len": 0.9,
+        "vol": 0.02,
+        "tone": 0.15,
+        "shape": 0.6,
+        "glitch": 0,
+        "start": 0,
+        "attack": 0.005,
+        "release": 0.08,
+        "semi": 0,
+        "pan": 0
+      },
+      "fx": {
+        "cut": 5000,
+        "res": 0.7,
+        "dtime": 0.41,
+        "dfb": 0.25,
+        "dmix": 0.25,
+        "rsize": 2.2,
+        "rmix": 1,
+        "drive": 0,
+        "env": 0,
+        "edecay": 0.3,
+        "dwidth": 0.6,
+        "rwidth": 0.8
+      },
+      "lfo": {
+        "shape": "sine",
+        "rate": 1,
+        "fade": 0,
+        "amount": 1,
+        "retrig": 1,
+        "routes": []
+      }
+    },
+    "chime": {
+      "name": "Chime",
+      "synth": "fm",
+      "p": {
+        "pitch": 1320,
+        "len": 0.9,
+        "vol": 0.022,
+        "tone": 0.25,
+        "shape": 0.35,
+        "glitch": 0,
+        "start": 0,
+        "attack": 0.005,
+        "release": 0.08,
+        "semi": 0,
+        "pan": 0
+      },
+      "fx": {
+        "cut": 9000,
+        "res": 0.7,
+        "dtime": 0.33,
+        "dfb": 0.35,
+        "dmix": 0.3,
+        "rsize": 2,
+        "rmix": 1,
+        "drive": 0,
+        "env": 0,
+        "edecay": 0.3,
+        "dwidth": 0.6,
+        "rwidth": 0.8
+      },
+      "lfo": {
+        "shape": "sine",
+        "rate": 1,
+        "fade": 0,
+        "amount": 1,
+        "retrig": 1,
+        "routes": []
+      }
+    },
+    "rise": {
+      "name": "Rise",
+      "synth": "noise",
+      "p": {
+        "pitch": 900,
+        "len": 0.28,
+        "vol": 0.02,
+        "tone": 0.3,
+        "shape": 0.8,
+        "glitch": 0,
+        "start": 0,
+        "attack": 0.005,
+        "release": 0.08,
+        "semi": 0,
+        "pan": 0
+      },
+      "fx": {
+        "cut": 9000,
+        "res": 0.7,
+        "dtime": 0.2,
+        "dfb": 0.15,
+        "dmix": 0.15,
+        "rsize": 1.2,
+        "rmix": 0.6,
+        "drive": 0,
+        "env": 0,
+        "edecay": 0.3,
+        "dwidth": 0.6,
+        "rwidth": 0.8
+      },
+      "lfo": {
+        "shape": "sine",
+        "rate": 1,
+        "fade": 0,
+        "amount": 1,
+        "retrig": 1,
+        "routes": []
+      }
+    },
+    "fall": {
+      "name": "Fall",
+      "synth": "sine",
+      "p": {
+        "pitch": 520,
+        "len": 0.22,
+        "vol": 0.022,
+        "tone": 0.2,
+        "shape": 0.6,
+        "glitch": 0,
+        "start": 0,
+        "attack": 0.005,
+        "release": 0.08,
+        "semi": 0,
+        "pan": 0
+      },
+      "fx": {
+        "cut": 7000,
+        "res": 0.7,
+        "dtime": 0.2,
+        "dfb": 0.15,
+        "dmix": 0.15,
+        "rsize": 1.2,
+        "rmix": 0.6,
+        "drive": 0,
+        "env": 0,
+        "edecay": 0.3,
+        "dwidth": 0.6,
+        "rwidth": 0.8
+      },
+      "lfo": {
+        "shape": "sine",
+        "rate": 1,
+        "fade": 0,
+        "amount": 1,
+        "retrig": 1,
+        "routes": []
+      }
+    },
+    "tick": {
+      "name": "Tick",
+      "synth": "sine",
+      "p": {
+        "pitch": 1800,
+        "len": 0.04,
+        "vol": 0.016,
+        "tone": 0.5,
+        "shape": 0.2,
+        "glitch": 0,
+        "start": 0,
+        "attack": 0.005,
+        "release": 0.08,
+        "semi": 0,
+        "pan": 0
+      },
+      "fx": {
+        "cut": 12000,
+        "res": 0.7,
+        "dtime": 0.2,
+        "dfb": 0.1,
+        "dmix": 0.1,
+        "rsize": 0.8,
+        "rmix": 0.4,
+        "drive": 0,
+        "env": 0,
+        "edecay": 0.3,
+        "dwidth": 0.6,
+        "rwidth": 0.8
+      },
+      "lfo": {
+        "shape": "sine",
+        "rate": 1,
+        "fade": 0,
+        "amount": 1,
+        "retrig": 1,
+        "routes": []
+      }
+    }
+  },
+  "map": {
+    "hover": "hiss",
+    "click": "thud",
+    "wind": "breeze",
+    "page": "swell",
+    "success": "chime",
+    "open": "rise",
+    "close": "fall",
+    "focus": "tick"
+  },
+  "ranges": {
+    "p.pan": [
+      -1,
+      1,
+      0
+    ],
+    "fx.dwidth": [
+      0,
+      1,
+      0
+    ],
+    "fx.rwidth": [
+      0,
+      1,
+      0
+    ],
+    "p.start": [
+      0,
+      0.99,
+      0
+    ],
+    "p.attack": [
+      0.001,
+      1,
+      1
+    ],
+    "p.release": [
+      0.005,
+      2,
+      1
+    ],
+    "p.semi": [
+      -24,
+      24,
+      0
+    ],
+    "p.pitch": [
+      40,
+      8000,
+      1
+    ],
+    "p.len": [
+      0.03,
+      2.5,
+      1
+    ],
+    "p.vol": [
+      0,
+      0.12,
+      0
+    ],
+    "p.tone": [
+      0,
+      1,
+      0
+    ],
+    "p.shape": [
+      0,
+      1,
+      0
+    ],
+    "p.glitch": [
+      0,
+      1,
+      0
+    ],
+    "fx.drive": [
+      0,
+      1,
+      0
+    ],
+    "fx.cut": [
+      200,
+      12000,
+      1
+    ],
+    "fx.res": [
+      0.3,
+      12,
+      1
+    ],
+    "fx.env": [
+      -1,
+      1,
+      0
+    ],
+    "fx.edecay": [
+      0.02,
+      2,
+      1
+    ],
+    "fx.dtime": [
+      0.03,
+      0.9,
+      1
+    ],
+    "fx.dfb": [
+      0,
+      0.85,
+      0
+    ],
+    "fx.dmix": [
+      0,
+      1,
+      0
+    ],
+    "fx.rsize": [
+      0.2,
+      3,
+      1
+    ],
+    "fx.rmix": [
+      0,
+      1.5,
+      0
+    ]
+  }
+}

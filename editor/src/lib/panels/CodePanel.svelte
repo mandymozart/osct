@@ -73,6 +73,7 @@
   let saving = $state(false);
   let notice = $state<string | null>(null);
   let confirmingDelete = $state(false);
+  let cloning = $state(false);
   /** The delete was refused: where the draft uses the plugin's types */
   let inUse = $state<string | null>(null);
   let host = $state<HTMLElement>();
@@ -101,6 +102,7 @@
   /** Save has something to store: edits, or a declared plugin's files that have no stored copy yet */
   const dirty = $derived(buffer.key !== buffer.saved);
   const current = $derived(shown.find(p => p.id === buffer.open));
+  const factory = $derived(plugins.stored.find(p => p.id === buffer.open)?.factory);
   const options = $derived(pluginOptions(shown.map(p => p.id), buffer, plugins.typeErrorIds()));
   const hasPlugin = $derived(!!buffer.open || buffer.adding);
   /** What is wrong with the files as they are (a name, a size) – Save waits for it */
@@ -143,8 +145,10 @@
     renaming = null;
   };
 
+  let openRequest = 0;
   const openPlugin = async (id: string) => {
     if (buffer.unsaved && !window.confirm("Discard the unsaved changes?")) return;
+    const request = ++openRequest;
     buffer.open = id;
     buffer.adding = false;
     buffer.active = PLUGIN_ENTRY;
@@ -153,21 +157,25 @@
     try {
       if (storedIds.includes(id)) {
         const { files, origin } = await plugins.readStored(experienceId, id);
-        buffer.load(files, true, origin);
+        if (request === openRequest) buffer.load(files, true, origin);
       } else {
-        buffer.load(await plugins.declaredFiles(declared.find(d => d.id === id)!.src), false);
+        const files = await plugins.declaredFiles(declared.find(d => d.id === id)!.src);
+        if (request === openRequest) buffer.load(files, false);
       }
     } catch (e) {
+      if (request !== openRequest) return;
       buffer.load([{ name: PLUGIN_ENTRY, text: "" }], false);
       notice = `The source could not be read: ${errorText(e)}`;
     } finally {
-      loadingSource = false;
+      if (request === openRequest) loadingSource = false;
     }
   };
 
   /** A new plugin: the template, or the files of a dropped zip with the id its folder gives */
   const startNew = (files: PluginFile[] = [{ name: PLUGIN_ENTRY, text: NEW_PLUGIN_SOURCE }], id = "") => {
     if (buffer.unsaved && !window.confirm("Discard the unsaved changes?")) return;
+    openRequest++;
+    loadingSource = false;
     buffer.adding = true;
     buffer.open = null;
     buffer.newId = id;
@@ -181,7 +189,7 @@
 
   const save = async () => {
     const id = buffer.adding ? buffer.newId : buffer.open;
-    if (!id || (buffer.adding && !newIdOk) || filesProblem) return;
+    if (factory || !id || (buffer.adding && !newIdOk) || filesProblem) return;
     saving = true;
     notice = null;
     try {
@@ -210,11 +218,25 @@
 
   const run = async () => {
     const id = buffer.adding ? (newIdOk ? buffer.newId : "draft") : buffer.open;
-    if (!id) return;
+    if (factory || !id) return;
     notice = null;
     const ok = await plugins.run(id, buffer.files, stage);
     if (ok) notice = `ran ${id}${plugins.lastRun?.types.length ? ` – registered ${plugins.lastRun.types.join(", ")}` : ""}`;
     else showErrorFile();
+  };
+
+  const cloneToProject = async () => {
+    const original = buffer.open;
+    if (!factory || !original || cloning) return;
+    cloning = true;
+    try {
+      const copy = await plugins.cloneFactory(experienceId, original);
+      await openPlugin(copy);
+    } catch (e) {
+      notice = errorText(e);
+    } finally {
+      cloning = false;
+    }
   };
 
   const remove = async (force = false) => {
@@ -248,9 +270,10 @@
 
   const download = async () => {
     const id = buffer.adding ? buffer.newId || "plugin" : buffer.open;
-    if (!id) return;
+    if (!id || loadingSource) return;
+    const files = sortPluginFiles(buffer.files);
     const { default: pluginApi } = await import("#lib/plugins/plugin-api.d.ts?raw");
-    const zip = zipFiles(downloadFiles(id, sortPluginFiles(buffer.files), pluginApi));
+    const zip = zipFiles(downloadFiles(id, files, pluginApi));
     const url = URL.createObjectURL(new Blob([zip as BlobPart], { type: "application/zip" }));
     const link = document.createElement("a");
     link.href = url;
@@ -372,10 +395,10 @@
   const drop = (e: DragEvent) => {
     e.preventDefault();
     dragOver = false;
-    if (e.dataTransfer?.files.length) void takeFiles(e.dataTransfer.files);
+    if (!factory && e.dataTransfer?.files.length) void takeFiles(e.dataTransfer.files);
   };
 
-  const readOnly = $derived(loadingSource || !hasPlugin);
+  const readOnly = $derived(loadingSource || !hasPlugin || !!factory);
 
   // Monaco comes with this tab (its own chunk); the panel works on `buffer.files`, the editor mirrors them – one model per file
   onMount(() => {
@@ -445,7 +468,7 @@
   /** **Repair**: the known fault repaired and saved as the person's own save, checked again (`plugins.repair`) */
   const repairOpen = async () => {
     const id = buffer.open;
-    if (!id || repairing) return;
+    if (factory || !id || repairing) return;
     repairing = true;
     notice = null;
     try {
@@ -493,6 +516,9 @@
     <button type="button" class="text-link" onclick={unlink}>Unlink</button>
   </p>
 {/if}
+{#if factory}
+  <p class="linked small">Factory · {factory.bundle} {factory.version}{factory.author ? ` · ${factory.author}` : ""}</p>
+{/if}
 
 {#if hasPlugin}
   <!-- One tab per file (#352), the entry first; + at the right edge; files dropped here join the plugin -->
@@ -508,9 +534,10 @@
           <span class="file" class:on={buffer.active === file.name}>
             <button type="button" role="tab" class="pill tab" class:on={buffer.active === file.name} aria-selected={buffer.active === file.name}
               title={file.name === PLUGIN_ENTRY ? "The entry: it exports register(api)" : "Double-click or F2 renames it"}
-              onclick={() => (buffer.active = file.name)} ondblclick={() => startRename(file.name)} oncontextmenu={e => openTabMenu(e, file.name)}
-              onkeydown={e => { if (e.key === "F2") startRename(file.name); }}>{file.name}</button>
-            {#if file.name !== PLUGIN_ENTRY}
+              onclick={() => (buffer.active = file.name)} ondblclick={() => { if (!factory) startRename(file.name); }}
+              oncontextmenu={e => { if (!factory) openTabMenu(e, file.name); }}
+              onkeydown={e => { if (!factory && e.key === "F2") startRename(file.name); }}>{file.name}</button>
+            {#if !factory && file.name !== PLUGIN_ENTRY}
               <button type="button" class="icon-button close" aria-label="Delete {file.name}" title="Delete {file.name} – Undo brings it back"
                 onclick={() => void closeFile(file.name)}><Icon name="close" /></button>
             {/if}
@@ -518,7 +545,7 @@
         {/if}
       {/each}
     </span>
-    <button type="button" class="icon-button add" aria-label="Add a file" aria-haspopup="menu" title="Add a file to the plugin" onclick={e => openAddMenu(e.currentTarget)}><Icon name="plus" /></button>
+    {#if !factory}<button type="button" class="icon-button add" aria-label="Add a file" aria-haspopup="menu" title="Add a file to the plugin" onclick={e => openAddMenu(e.currentTarget)}><Icon name="plus" /></button>{/if}
     <input type="file" multiple hidden accept=".ts,.frag,.vert,.glsl,.wgsl,.zip" bind:this={upload} onchange={e => { const input = e.currentTarget as HTMLInputElement; if (input.files) void takeFiles(input.files); input.value = ""; }} />
   </div>
 {/if}
@@ -543,7 +570,7 @@
   <div class="verdict small" data-help-name="Type check" data-help="The saved files' type check – the one Publish runs: while it finds errors the plugin does not publish. A click on an error opens its file at the line. Saving checks it again.">
     <p class="danger message" title={verdictText(verdict)}>
       will not publish – {verdict.problems.length} type {verdict.problems.length === 1 ? "error" : "errors"} in the saved files{verdict.repair ? ` · ${verdict.repair.fault.title}` : ""}
-      {#if verdict.repair}
+      {#if verdict.repair && !factory}
         <button type="button" class="text-link" onclick={repairOpen} disabled={repairing}
           data-help-name="Repair" data-help={`A known fault, repaired the same way everywhere: Repair ${verdict.repair.fault.change}, saves the plugin as your own save (a change in History – Undo brings the old files back) and checks it again. Your unsaved edits stay edits.`}>{repairing ? "Repairing…" : "Repair"}</button>
       {/if}
@@ -572,7 +599,7 @@
 {/if}
 
 <div class="actions">
-  {#if current?.stored}
+  {#if current?.stored && !factory}
     {#if inUse !== null}
       <span class="small danger in-use" title="Where the draft uses what the plugin registers">used by {inUse || "the draft"} –</span>
       <button type="button" class="text-link danger" onclick={() => void remove(true)}>Delete anyway</button>
@@ -585,9 +612,13 @@
     {/if}
   {/if}
   <span class="grow"></span>
-  <button type="button" class="text-link" onclick={download} disabled={!hasPlugin} title="The plugin's files as a zip, with plugin-api.d.ts and a tsconfig.json, so they type-check the same way in another editor – drop the zip here again to make it a plugin">Download</button>
-  <button type="button" class="pill framed" onclick={run} disabled={plugins.running || !hasPlugin} title="Bundle in the browser and run it on the stage (Ctrl+Enter)">{plugins.running ? "Running…" : "Run"}</button>
-  <button type="button" class="pill primary" onclick={save} disabled={saving || !dirty || !!filesProblem || (buffer.adding && !newIdOk)} title="Store the files (Ctrl+S) – a plugin compiled by the content build gets a copy of its files here">{saving ? "Saving…" : "Save"}</button>
+  <button type="button" class="text-link" onclick={download} disabled={!hasPlugin || loadingSource} title="The plugin's files as a zip, with plugin-api.d.ts and a tsconfig.json, so they type-check the same way in another editor – drop the zip here again to make it a plugin">Download</button>
+  {#if factory}
+    <button type="button" class="pill primary" onclick={() => void cloneToProject()} disabled={cloning}>{cloning ? "Cloning…" : "Clone to project"}</button>
+  {:else}
+    <button type="button" class="pill framed" onclick={run} disabled={plugins.running || !hasPlugin} title="Bundle in the browser and run it on the stage (Ctrl+Enter)">{plugins.running ? "Running…" : "Run"}</button>
+    <button type="button" class="pill primary" onclick={save} disabled={saving || !dirty || !!filesProblem || (buffer.adding && !newIdOk)} title="Store the files (Ctrl+S) – a plugin compiled by the content build gets a copy of its files here">{saving ? "Saving…" : "Save"}</button>
+  {/if}
 </div>
 
 <style>

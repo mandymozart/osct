@@ -4,8 +4,8 @@ import { GraphicsService, type GraphicsSettings, isMediaQuality, isTextureQualit
 import { escapeHtml } from "@/utils";
 import { SettingsSection } from "./settings-section";
 
-type SwitchSetting = "onionSky" | "surroundings";
-const SETTINGS: readonly SwitchSetting[] = ["onionSky", "surroundings"];
+type SwitchSetting = "onionSky" | "surroundings" | "headphones";
+const SETTINGS: readonly SwitchSetting[] = ["onionSky", "surroundings", "headphones"];
 
 /** Each choice's name (literal keys: the i18n extraction finds them) */
 const qualityLabel = (quality: TextureQuality): string => ({
@@ -75,6 +75,8 @@ export class SettingsGraphics extends SettingsSection {
       </div>
       ${this.open === "media" ? `<div class="options" role="group">${mediaOptions}</div>` : ""}
       <p class="description">${t("settings:mediaQualityDescription")}</p>
+      ${toggle("headphones", t("settings:headphonesLabel"))}
+      <p class="description">${t("settings:headphonesDescription")}</p>
     `;
   }
 
