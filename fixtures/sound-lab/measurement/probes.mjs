@@ -61,6 +61,7 @@ export function installNativeObservation(wavs) {
   const starts = [];
   const automation = new Map();
   const compressors = [];
+  const worklets = new Map();
   const media = [];
   let hrtfReadyFrame;
   let panOverride;
@@ -94,6 +95,17 @@ export function installNativeObservation(wavs) {
     if (this instanceof AudioContext) compressors.push(node);
     return node;
   };
+  // The combined graph's Master limiter is an AudioWorkletNode (#442). Record each
+  // worklet's processor name so the route check can tell it from the recorder.
+  const NativeWorklet = window.AudioWorkletNode;
+  if (NativeWorklet) {
+    window.AudioWorkletNode = class extends NativeWorklet {
+      constructor(context, name, ...rest) {
+        super(context, name, ...rest);
+        if (context instanceof AudioContext) worklets.set(this, name);
+      }
+    };
+  }
   const videoSource = AudioContext.prototype.createMediaElementSource;
   AudioContext.prototype.createMediaElementSource = function (element) {
     const node = videoSource.call(this, element);
@@ -130,7 +142,7 @@ export function installNativeObservation(wavs) {
   };
 
   window.measureClaw = {
-    control, edges, starts, automation, compressors, media,
+    control, edges, starts, automation, compressors, worklets, media,
     get hrtfReadyFrame() { return hrtfReadyFrame; },
     setPan(param, value) {
       panOverride = { param, value };
