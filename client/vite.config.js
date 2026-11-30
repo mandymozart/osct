@@ -449,7 +449,7 @@ export default defineConfig(async ({command,mode})=>{
       resolve: { tsconfigPaths: true },
       optimizeDeps: { entries: ['claw-proof.html'] },
       server: {
-        host: '127.0.0.1', port: 5195, strictPort: true,
+        host: '127.0.0.1', port: Number(process.env.OSCT_CLAW_PROOF_PORT || 5195), strictPort: true,
         fs: { allow: [resolve(import.meta.dirname, '..')] },
       },
     };

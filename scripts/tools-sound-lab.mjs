@@ -119,7 +119,7 @@ if (clawProof) {
   const { createServer } = await import(pathToFileURL(requireClient.resolve("vite")).href);
   const server = await createServer({ root: client, mode: "claw-proof" });
   await server.listen();
-  console.log("Claw proof: http://127.0.0.1:5195/claw-proof.html");
+  console.log("Claw proof: http://127.0.0.1:" + server.config.server.port + "/claw-proof.html");
   const close = async () => { await server.close(); process.exit(0); };
   process.once("SIGINT", close);
   process.once("SIGTERM", close);
