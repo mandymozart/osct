@@ -116,7 +116,9 @@ def analyze(directory):
             and offset == 0 and round(duration * rate) == manifest["sourceFrames"]
             and channel_count == voice["channels"] == expected
             and voice["frames"] == manifest["sourceFrames"]
-            and abs(aligned_frame - quantized_time) <= 128
+            # Since #438/#450 the sampler can schedule at the trigger's audio-clock time, which may
+            # already be past when start() runs; the source then starts at the next render quantum.
+            and abs(aligned_frame - max(quantized_time, round(voice["time"] * rate))) <= 128
             and case["readinessFrame"] <= before["frame"] and settled
         )
         details = {
@@ -133,6 +135,7 @@ def analyze(directory):
             "tapDifferencePeak": tap_difference, "inactiveInputFrames": case["silent"],
             "idleWeights": before["routeWeights"], "activeWeights": active["routeWeights"],
             "sampleStartDelta": aligned_frame - quantized_time,
+            "startCallDelta": aligned_frame - round(voice["time"] * rate),
         })
         if config["route"] == "spatial":
             pair = data[name]
