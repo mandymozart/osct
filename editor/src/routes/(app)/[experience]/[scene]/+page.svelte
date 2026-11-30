@@ -597,6 +597,8 @@
   /** Load the draft (unless it is loaded) and build the stage on it; a failure shows in the stage area with a retry */
   const start = async () => {
     loadError = null;
+    // #476: the stage's auto-load is coming – a Publish opened meanwhile waits for it (until it ran or this page leaves)
+    if (!stage) plugins.expectStage(experienceId);
     try {
       let recovered = false;
       let error = content.experienceId === experienceId ? content.error : await content.load(experienceId);
@@ -615,6 +617,7 @@
       }
       if (error) {
         loadError = `${error.msg}${error.details?.[0] ? ` – ${error.details[0]}` : ""}`;
+        plugins.stageGone(experienceId);
         return;
       }
       if (disposed || !container) return;
@@ -678,6 +681,7 @@
       await stage.open(sceneId);
     } catch (e) {
       loadError = errorText(e);
+      plugins.stageGone(experienceId);
     }
   };
 
@@ -692,6 +696,7 @@
     void start();
     return () => {
       disposed = true;
+      plugins.stageGone(experienceId);
       pluginGuard.dismiss();
       void stage?.dispose();
       stage = null;

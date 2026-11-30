@@ -221,6 +221,11 @@ class Plugins {
   autoLoading = $state(false);
   /** The experience whose stage finished its first auto-load (#476): until then its saved sources have not run */
   autoLoaded = $state<string | null>(null);
+  /**
+   * The experience whose stage is about to start its auto-load (#476): the scene page marks it when it mounts and clears
+   * it when it leaves. Only then does the Publish dialog wait – a workspace without a stage (Landing) runs no code to wait for
+   */
+  stagePending = $state<string | null>(null);
   /** Whoever waits for the stage's code run to end (`codeLoaded`) */
   private codeWaiters: Array<() => void> = [];
   /** The stored files of each plugin as last read or saved (`filesKey`): a run of the same files runs the saved version */
@@ -363,12 +368,25 @@ class Plugins {
 
   /**
    * The experience's saved code has not finished its first run on the stage (#476): the auto-load is running, a source is
-   * loading, or the stage has not started it yet. Ends with the auto-load (`codeLoaded`), failed sources included.
+   * loading, or a mounted stage has not started it yet (`expectStage`). Ends with the auto-load (`codeLoaded`), failed
+   * sources included, or when the stage's page leaves first (`stageGone`). Without a stage (Landing) nothing waits.
    */
   get loadingCode(): boolean {
     if (this.autoLoading || [...this.status.values()].some(s => s.state === "loading")) return true;
-    if (this.autoLoaded === this.experienceId) return false;
+    if (this.autoLoaded === this.experienceId || this.stagePending !== this.experienceId) return false;
     return this.stored.some(row => !shadowsBuiltInSound(row.factory));
+  }
+
+  /** A stage for this experience is mounting (#476): its auto-load follows, the Publish dialog waits for it */
+  expectStage(experienceId: string): void {
+    if (this.autoLoaded !== experienceId) this.stagePending = experienceId;
+  }
+
+  /** The stage's page left or failed before its auto-load ran (#476): nothing is coming – whoever waits goes on */
+  stageGone(experienceId: string): void {
+    if (this.stagePending !== experienceId) return;
+    this.stagePending = null;
+    if (!this.loadingCode) this.codeWaiters.splice(0).forEach(resolve => resolve());
   }
 
   /** Resolves when the stage's auto-load ends (at once when the code is not loading) – no polling */
@@ -463,6 +481,7 @@ class Plugins {
     } finally {
       this.autoLoading = false;
       this.autoLoaded = experienceId;
+      if (this.stagePending === experienceId) this.stagePending = null;
       const waiting = this.codeWaiters.splice(0);
       for (const resolve of waiting) resolve();
     }

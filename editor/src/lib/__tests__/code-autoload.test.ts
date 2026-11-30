@@ -247,10 +247,19 @@ describe("why a type is missing", () => {
 });
 
 describe("the Publish dialog waits for the stage's first code run (#476)", () => {
-  it("is loading from before the stage starts until the auto-load ends, then enables", async () => {
+  it("on the Landing workspace (no stage) nothing waits: Publish is on at once", async () => {
     const id = nextExperience();
     await plugins.load(id);
-    // The stage has not started its auto-load yet: the saved code has not run
+    expect(plugins.stored.length).toBeGreaterThan(0);
+    expect(plugins.loadingCode).toBe(false);
+    await plugins.codeLoaded();
+  });
+
+  it("the scene page: is loading from the stage's mount until the auto-load ends, then enables", async () => {
+    const id = nextExperience();
+    await plugins.load(id);
+    // The scene page mounts its stage: the auto-load has not started yet, the saved code has not run
+    plugins.expectStage(id);
     expect(plugins.loadingCode).toBe(true);
     let settled = false;
     const waiting = plugins.codeLoaded().then(() => { settled = true; });
@@ -265,9 +274,33 @@ describe("the Publish dialog waits for the stage's first code run (#476)", () =>
     await plugins.codeLoaded();
   });
 
+  it("a scene page that leaves before its auto-load ends the wait (back on Landing, Publish is on)", async () => {
+    const id = nextExperience();
+    await plugins.load(id);
+    plugins.expectStage(id);
+    let settled = false;
+    const waiting = plugins.codeLoaded().then(() => { settled = true; });
+    await Promise.resolve();
+    expect(settled).toBe(false);
+    plugins.stageGone(id);
+    await waiting;
+    expect(settled).toBe(true);
+    expect(plugins.loadingCode).toBe(false);
+  });
+
+  it("a stage that ran its auto-load is not waited for again when it mounts once more", async () => {
+    const id = nextExperience();
+    await plugins.load(id);
+    plugins.expectStage(id);
+    await plugins.autoLoad(id, new FakeStage());
+    plugins.expectStage(id);
+    expect(plugins.loadingCode).toBe(false);
+  });
+
   it("a failed run ends the wait too – and stays on record for the dialog to say", async () => {
     const id = nextExperience();
     await plugins.load(id);
+    plugins.expectStage(id);
     const waiting = plugins.codeLoaded();
     await plugins.autoLoad(id, new FakeStage(run => (run === "reveal" ? { ok: false, error: "boom" } : { ok: true, types: [] })));
     await waiting;
