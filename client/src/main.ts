@@ -76,13 +76,23 @@ export class ReaderApp extends HTMLElement {
       return;
     }
 
+    // The first render does not wait for the experience's plugins (#300 step 3): they load alongside, and the visits
+    // start after them (`startReaderVisits` enters the current scene once). Until then the AR scene loads nothing
+    // (`whenVisitsReady` in ArBridge); the scan view waits for the plugins as before.
     const connection = this.connection = new AbortController();
-    const stop = await prepareReaderVisits(connection.signal);
-    if (connection.signal.aborted) { stop?.(); return; }
-    this.stopVisits = stop;
+    const visits = prepareReaderVisits(connection.signal);
     this.render();
     this.initializeComponents();
-    this.setupGameState();
+    void this.setupGameState();
+    const stop = await visits.catch(error => {
+      // The plugins' loader chunk did not load (a deploy removed it under the open page): the pages stay usable, the
+      // new-version notice offers the reload the scan view needs
+      console.error("[ReaderApp] The experience's plugins did not load:", error);
+      UpdateService.getInstance().reportStaleCode();
+      return undefined;
+    });
+    if (connection.signal.aborted) { stop?.(); return; }
+    this.stopVisits = stop;
   }
 
   disconnectedCallback() {

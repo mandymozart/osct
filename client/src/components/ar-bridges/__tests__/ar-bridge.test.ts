@@ -5,6 +5,7 @@ import { getEntry, getScenes, getTargets } from "@/utils/game-config";
 import { getArError } from "@engine/utils/camera-debug";
 import { getPreparedWindow } from "@engine/utils/prepared-scenes";
 import { targetWithVideo } from "@/test/content-fixtures";
+import { readerVisits, startReaderVisits } from "@/services/reader-visits";
 
 const { ArBridge } = await import("../ar-bridge");
 
@@ -17,7 +18,8 @@ class FakeArScene implements IArScene {
   disposed = false;
   private listeners = new Map<keyof ArSceneEvents, Array<(...args: any[]) => void>>();
 
-  async load(sceneId: string) { this.loads.push(sceneId); this.sceneId = sceneId; }
+  generations: Array<number | undefined> = [];
+  async load(sceneId: string, generation?: number) { this.loads.push(sceneId); this.generations.push(generation); this.sceneId = sceneId; }
   async setState(state: ArState) { this.states.push(state); }
   celebrated: string[] = [];
   async dispose() { this.disposed = true; }
@@ -50,12 +52,14 @@ describe("<ar-bridge>", () => {
   const scene2 = getScenes().find(s => s.id !== scene1.id)!;
   let scene: FakeArScene;
   let bridge: HTMLElement;
+  let stopVisits: () => void;
 
   beforeEach(() => {
     localStorage.clear();
     game.history.reset();
     game.router.navigate("/");
     game.scenes.switchScene(scene1.id);
+    stopVisits = startReaderVisits();
     scene = new FakeArScene();
     ArBridge.sceneFactory = () => scene;
     bridge = document.createElement("ar-bridge");
@@ -64,6 +68,7 @@ describe("<ar-bridge>", () => {
 
   afterEach(() => {
     bridge.remove();
+    stopVisits();
     ArBridge.sceneFactory = null;
     document.body.classList.remove("ar-active");
     vi.restoreAllMocks();
@@ -263,5 +268,51 @@ describe("<ar-bridge>", () => {
     expect(scene.disposed).toBe(true);
     game.scenes.switchScene(scene2.id);
     expect(scene.loads).toEqual([scene1.id]);
+  });
+
+  describe("before the visits run (#300 step 3: the reader renders before the plugins loaded)", () => {
+    let held: FakeArScene;
+    let heldBridge: HTMLElement;
+
+    beforeEach(() => {
+      bridge.remove();
+      stopVisits();
+      held = new FakeArScene();
+      ArBridge.sceneFactory = () => held;
+      heldBridge = document.createElement("ar-bridge");
+      document.body.appendChild(heldBridge);
+    });
+
+    afterEach(() => heldBridge.remove());
+
+    it("no AR load leaves before the visits run; then the current scene loads with its visit's generation", () => {
+      expect(held.loads).toEqual([]);
+      stopVisits = startReaderVisits();
+      expect(held.loads).toEqual([scene1.id]);
+      expect(held.generations).toEqual([readerVisits.current!.generation]);
+      expect(readerVisits.current!.sceneId).toBe(scene1.id);
+    });
+
+    it("a scene switched twice before the visits run replays only the last, with its generation; later switches follow", () => {
+      game.scenes.switchScene(scene2.id);
+      game.scenes.switchScene(scene1.id);
+      game.scenes.switchScene(scene2.id);
+      expect(held.loads).toEqual([]);
+      stopVisits = startReaderVisits();
+      expect(held.loads).toEqual([scene2.id]);
+      const visit = readerVisits.current!;
+      expect(visit.sceneId).toBe(scene2.id);
+      expect(held.generations).toEqual([visit.generation]);
+      game.scenes.switchScene(scene1.id);
+      expect(held.loads).toEqual([scene2.id, scene1.id]);
+      expect(held.generations[1]).toBe(readerVisits.current!.generation);
+      expect(held.generations[1]).toBeGreaterThan(visit.generation);
+    });
+
+    it("removed before the visits run: nothing loads when they start", () => {
+      heldBridge.remove();
+      stopVisits = startReaderVisits();
+      expect(held.loads).toEqual([]);
+    });
   });
 });

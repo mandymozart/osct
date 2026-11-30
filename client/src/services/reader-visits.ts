@@ -19,6 +19,24 @@ export const readerProgress = (): ProgressReader => {
 
 export const readerVisits = new ReaderVisits();
 
+/**
+ * Whether the visits run (#300 step 3): the reader renders before the experience's plugins loaded, and the visits start
+ * after them (`prepareReaderVisits`). Until then nothing may load an AR scene – a load without a visit has no generation
+ * and the scene drops it (`ArScene.changeScene`, `staleVisit`) – so `ArBridge` waits with `whenVisitsReady`.
+ */
+let visitsRunning = false;
+const waiting = new Set<() => void>();
+
+/** Run `ready` once the visits run – at once when they do – after `startReaderVisits` subscribed to the scene; returns the cancel */
+export function whenVisitsReady(ready: () => void): () => void {
+  if (visitsRunning) {
+    ready();
+    return () => {};
+  }
+  waiting.add(ready);
+  return () => { waiting.delete(ready); };
+}
+
 export function startReaderVisits(): () => void {
   const game = GameStoreService.getInstance();
   setProgressReader(readerProgress());
@@ -27,10 +45,16 @@ export function startReaderVisits(): () => void {
   const enter = (id: string | null) => { if (id) readerVisits.enter(id); };
   const unsubscribe = game.subscribeToProperty("currentScene", enter);
   enter(game.state.currentScene);
+  visitsRunning = true;
+  for (const ready of [...waiting]) {
+    waiting.delete(ready);
+    ready();
+  }
   let active = true;
   return () => {
     if (!active) return;
     active = false;
+    visitsRunning = false;
     unsubscribe();
     readerVisits.dispose();
     setNavigator(undefined);

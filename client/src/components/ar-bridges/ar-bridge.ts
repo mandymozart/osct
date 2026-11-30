@@ -3,7 +3,7 @@ import { type ArError, type ArStatus, CameraPermissionStatus, CARD_FLIGHT_EVENT,
 import { getEntry, getTarget } from "@/utils/game-config";
 import { EntryCategory } from "@/types";
 import { bookCoverUrl } from "@/utils/book-cover";
-import { readerVisits } from "@/services/reader-visits";
+import { readerVisits, whenVisitsReady } from "@/services/reader-visits";
 import { LazyArScene } from "./lazy-ar-scene";
 import { prefetchTrackingEngine } from "./xr8-base";
 import { reportArError } from "@engine/utils/camera-debug";
@@ -80,9 +80,6 @@ export class ArBridge extends HTMLElement {
       }),
       // The scene is tracked (or its window changed): fetch the window's target images + content into the cache
       arScene.on("ready", sceneId => void PreloaderService.getInstance().preloadScenes(getPreparedWindow(sceneId).map(scene => scene.id))),
-      game.subscribeToProperty("currentScene", id => {
-        if (id) load(id);
-      }),
       game.subscribeToProperty("mode", mode => {
         if (mode === GameMode.SCAN) this.scanSince = Date.now();
         this.applyArState();
@@ -90,8 +87,17 @@ export class ArBridge extends HTMLElement {
       game.subscribeToProperty("currentRoute", () => this.applyArState()),
     );
 
-    const scene = game.state.currentScene;
-    if (scene) load(scene);
+    // Every load waits for the visits (#300 step 3: the reader renders before the plugins loaded): scene changes before
+    // them only move the store, and when they start, the latest scene loads with its visit's generation. Subscribed
+    // after the visits' own subscription, so a later switch finds its visit already entered.
+    this.cleanups.push(whenVisitsReady(() => {
+      if (this.arScene !== arScene) return;
+      this.cleanups.push(game.subscribeToProperty("currentScene", id => {
+        if (id) load(id);
+      }));
+      const scene = game.state.currentScene;
+      if (scene) load(scene);
+    }));
     this.applyArState();
     if (lazy) this.scheduleWarmUp(lazy);
   }
