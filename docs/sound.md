@@ -141,6 +141,78 @@ six times with a period error of 0 and releases to silence at 36192 (2.7e-8); pr
 and 40007 exactly (the frame before 0), a second prepared onset cancelled before it never sounds, a newly selected but
 undecoded rendition keeps the onset exact with the one in hand (2e-6) and the next onset plays the new one.
 
+**A placed instrument by address (#475).** A placement of a Library instrument (a compound with an `instrument`
+binding and a public `trigger`) declares its own play inlet: `play scene:<placement>` fires its public trigger – the
+voice with the definition's trigger targets, as a wire into it does (#472). It declares no stop; `stop` on it is the
+usual "no declared stop inlet" diagnostic. A compound without an instrument binding still needs a declared transport.
+
+## One trigger to several placements (#475)
+
+One trigger that reaches two or more recipients able to prepare is **one occurrence, all of them or none**. A
+recipient is a wire into a placement's public inlet or a module's event inlet (each with its own #472 fan-out); the
+scene's and the experience's graph share the owner's one transport (`engine/src/audio/transport.ts`).
+
+**Ingress.** A predictable event (a plugin's `ctx.schedule`) is one occurrence already: one ordinal, one frame. An
+immediate emission on the event bus (a tap, a find, a rule's or plugin's emit, the Logic panel's *Fire*) goes through the
+owner's ingress for that event (`SceneSound.ingressFor`): it resolves the wires the emission reaches, and when two or
+more of them can prepare it allocates one ordinal and one frame (`ingressFrame`: the guard plus at least 20 ms for the
+prepare pass) and enqueues them as one batch – `recipients` fixes the set, `quiet` keeps the event from reaching its
+other listeners a second time. Same-frame triggers are separate occurrences with their own ordinals (an ordinal is never
+reused). A single recipient keeps its immediate fire, so a sampler's queued play across a decode (#438) is unchanged; a
+rule's `sound` action, a component's `sound.play` and the Inspector's *Fire* address exactly one endpoint and keep the
+direct path.
+
+**The frozen batch.** The recipients are fixed when the occurrence is enqueued. Within the prepare horizon (300 ms) every
+recipient prepares in **one synchronous pass** (`prepareBatch`): each prepare schedules its voice and automation for the
+frame and starts nothing before it. A recipient that declines rolls the whole pass back – every handle of the occurrence
+is cancelled before its onset – and the next refill tries again; a recipient that throws, leaves (its graph disposed on
+a scene switch, an unsubscribe) or goes stale inside the guard (a hold or a tune that re-prepares it) rejects the batch.
+At the deadline – the frame minus the guard – a batch that is not complete is terminal: `declined` or `missed`, no
+recipient sounds and none takes a late ordinary delivery. The transport reports the reason (`rejected`; the reader's
+console says which).
+
+**Cancel and reschedule by occurrence.** `cancel(ordinal, frame)` cancels every handle of that occurrence at the frame
+and leaves other occurrences, already rendered audio and other voices and tails alone; past the onset it stops only that
+occurrence's voices. A cancel that comes inside the guard of a decided batch cannot take the onset back on only one
+recipient, so every recipient starts and stops together at the first frame past the guard. `rebase` (a tempo edit)
+re-prepares the whole batch while it is still before its guard. `retire` and the owner's disposal take every handle back.
+
+### Why the scheduled start is the acceptance decision (no AudioWorklet gate)
+
+The amendment asked for one audio-thread decision per render frame, an AudioWorklet command if needed. The evidence says
+the existing scheduled start already is that decision, provided the decision is made outside the race window:
+
+1. **One node is frame-exact.** `AudioScheduledSourceNode.start(when)` and AudioParam automation take effect at `when`
+   inside the render quantum that contains it (Web Audio 1.0: `start()`, and "Rendering an Audio Graph" – the control
+   message queue is swapped atomically and processed at the start of every render quantum, before it is rendered). A
+   message that arrives before the quantum containing frame *t* is rendered starts its node exactly at *t*.
+2. **The race is only the render-ahead.** Two `start(t)` calls are not one transaction: the render thread may take one
+   quantum's messages between them. That can only matter when the quantum containing *t* is being rendered meanwhile,
+   i.e. when the render cursor is within its render-ahead of *t*. JS reads `currentTime` up to one callback buffer
+   (≈ `baseLatency`) behind the render thread.
+3. **So the decision keeps a guard.** `guard` = two render quanta + `ceil(baseLatency × sampleRate)` (256 frames in an
+   OfflineAudioContext). Every prepare and every rollback of a batch is issued in one task while the cursor is at least
+   the guard before *t*. The pass is timed with the wall clock as well (Firefox keeps `currentTime` for the whole task):
+   a pass that ends past the deadline is a `stall` and is rolled back – its cancels still land before *t*.
+4. **Then all-or-none holds per node.** Accepted: every node has `start(t)` before the quantum containing *t*, so every
+   one starts at *t* (1). Rejected: every node's `stop(≤ t)` lands before that quantum, so none starts. No cross-node
+   transaction is needed because no node can be inside its onset quantum while the batch is undecided.
+
+The residual is owner retirement inside the guard (a graph disposed or held within ≈ 5–20 ms of a batched onset): the
+cancel is issued at once but may land one render-ahead late, so a sibling can be heard for at most that long. An
+AudioWorklet gate would close that window, but it needs every voice routed through a per-batch gate (a plugin API change
+for every module that prepares, and an audio-thread hop per trigger); it is not built.
+
+**Measured** (`fixtures/sound-lab/batch/capture-batch.mjs`, 48 kHz OfflineAudioContext in headless Edge, `applySound`,
+the prepared Master limiter and this transport; A hard left, B hard right, first non-zero frame per channel,
+`%LOCALAPPDATA%/osct-workflow/475/pcm/`): a beat for frame 12037 sounds on both at 12038 (the sine's first non-zero
+sample) and ends on both at 19236; B declining until after the deadline leaves both silent (`declined`); cancelling
+occurrence 1 after both prepared, with occurrence 2 queued, silences 12037 on both and plays 24061 on both at 24062;
+two same-frame occurrences, one cancelled, play once on both at 12038; a batch enqueued 133 frames before its onset
+(inside the 256-frame guard) is `missed` – silent on both – and the next plays at 24062; a pass stalled 40 ms is
+`stall` – silent on both; a cancel 133 frames before the onset plays both from 12038 and stops both after 12159; B's
+graph disposed after the prepare (`stale`) silences A too, and A alone plays the next beat at 36012.
+
 ## What loads when (#477)
 
 The engine's audio code is split so a reader that needs no sound downloads none of it:

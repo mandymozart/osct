@@ -8,6 +8,7 @@ import type { SpatialAudioRoute } from "../../audio/spatial-audio";
 import type { EntityData, Target } from "../../types";
 import { SceneSound, sameVisualEntity } from "../scene-sound";
 import type { ArView } from "../view";
+import { runtimeApi } from "../plugin-runtime";
 
 const { graph } = vi.hoisted(() => ({ graph: vi.fn() }));
 vi.mock("../../audio/context", () => ({
@@ -248,5 +249,47 @@ it("hands a Spatial insert the Claw renderer at its node's pose with its Width a
   } finally {
     create.mockRestore();
     pluginSoundSpecs.delete("spatialProof");
+  }
+});
+
+it("takes one emission to several placements as one occurrence – all of them or none – and keeps a single wire immediate (#475)", async () => {
+  const fires: string[] = [];
+  const handles: Array<{ who: string; frame: number; cancel: ReturnType<typeof vi.fn> }> = [];
+  let decline = "";
+  const instance = (wires: Array<[string, string]>) => (_: SoundData, options: SoundOptions) => {
+    const stops = wires.map(([event, who]) => options.listen!({ event }, () => fires.push(who), frame => {
+      if (decline === who) return undefined;
+      const handle = { who, frame, cancel: vi.fn() };
+      handles.push(handle);
+      return handle;
+    }));
+    return { mute: vi.fn(), hold: vi.fn(), syncPresets: vi.fn(), dispose: () => stops.forEach(stop => stop()) };
+  };
+  const graph = vi.fn().mockImplementationOnce(instance([["ping", "book"]])).mockImplementationOnce(instance([["ping", "a"], ["ping", "b"], ["pong", "solo"]]));
+  const clock = { sampleRate: 48000, currentTime: 0 } as AudioContext;
+  const lease = vi.spyOn(audio, "acquireAudio").mockReturnValue({
+    context: clock, running: true, graphReady: true, time: 1, unlock: vi.fn(), graph, sample: vi.fn(), play: vi.fn(), release: vi.fn(),
+  });
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  const stage = new SceneSound({ content: { sceneId: "door", anchors: [], targets: [] }, view: null, found: new Set(["t"]),
+    clockHeld: false, running: true, container: document.createElement("div"), asset: () => undefined, passesOf: () => [],
+    soundEnabled: () => true, entityOf: () => undefined });
+  const events = runtimeApi("ingress proof").events;
+  try {
+    const data: SoundData = { modules: {}, links: [] };
+    stage.syncSound("door", data, { ...data });
+    await stage.unlockSound();
+    events.emit("ping");
+    // the experience's and the scene's placements: one frame (guard 256 + 20 ms), none fired on its own
+    expect(handles.map(h => [h.who, h.frame])).toEqual([["book", 1216], ["a", 1216], ["b", 1216]]);
+    expect(fires).toEqual([]);
+    decline = "b";
+    events.emit("ping");
+    expect(handles.slice(3).map(h => [h.who, h.cancel.mock.calls.length])).toEqual([["book", 1], ["a", 1]]);
+    expect(fires).toEqual([]);
+    events.emit("pong");
+    expect(fires).toEqual(["solo"]);
+  } finally {
+    stage.closeScene(); stage.release(); lease.mockRestore(); warn.mockRestore();
   }
 });

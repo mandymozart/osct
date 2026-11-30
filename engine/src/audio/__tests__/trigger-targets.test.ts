@@ -8,6 +8,7 @@ import { SoundTransport, type PreparedSound, type ScheduledSubscription } from "
 const log: string[] = [];
 let declineVoice = false;
 let throwVoice = false;
+const declined = new Set<string>();
 
 function mockContext() {
   const param = () => ({ value: 0, setValueAtTime: vi.fn(), setTargetAtTime: vi.fn(), linearRampToValueAtTime: vi.fn(), cancelScheduledValues: vi.fn() });
@@ -38,7 +39,7 @@ const factories: Record<string, Factory> = {
     prepareTrigger: frame => {
       log.push(`prepare ${id} @${frame} tone=${live.values.tone.toFixed(2)}`);
       if (throwVoice) throw new Error("voice failed to prepare");
-      return declineVoice ? undefined : handle(id, { active: false });
+      return declineVoice || declined.has(id) ? undefined : handle(id, { active: false });
     },
     dispose() {},
   }),
@@ -101,6 +102,7 @@ describe("instrument trigger targets", () => {
     log.length = 0;
     declineVoice = false;
     throwVoice = false;
+    declined.clear();
     for (const [type, factory] of Object.entries(factories)) pluginSoundFactories.set(type, { owner: "test", spec: specs[type], factory });
   });
   afterEach(() => { for (const type of Object.keys(factories)) pluginSoundFactories.delete(type); });
@@ -166,6 +168,38 @@ describe("instrument trigger targets", () => {
     declineVoice = true;
     transport.enqueue({ ordinal: 2, event: "beat", frame: 20000 });
     expect(log).toEqual(["prepare a~lfo @20000", "prepare a~filter @20000", "prepare a~voice @20000 tone=0.10", "cancel a~lfo @20000", "cancel a~filter @20000"]);
+    instance.dispose();
+    transport.dispose();
+  });
+
+  it("prepares both placements of one beat for one frame, or neither when one placement's voice declines (#475)", () => {
+    const { instance, transport, at } = owner({ modules: {}, compounds: {}, links: [{ from: { event: "beat" }, to: { at: "b", item: "trigger" } }] });
+    at(4864);
+    log.length = 0;
+    transport.enqueue({ ordinal: 1, event: "beat", frame: 12000 });
+    expect(log.filter(line => line.startsWith("prepare")).map(line => line.split(" tone")[0])).toEqual([
+      "prepare b~lfo @12000", "prepare b~filter @12000", "prepare b~voice @12000", "prepare a~lfo @12000", "prepare a~filter @12000", "prepare a~voice @12000"]);
+    at(12288);
+    expect([instance.onset("a~voice", "trigger"), instance.onset("b~voice", "trigger")]).toEqual([.25, .25]);
+
+    log.length = 0;
+    declined.add("a~voice");
+    transport.enqueue({ ordinal: 2, event: "beat", frame: 20000 });
+    // b's whole fan-out is taken back with a's decline, before the onset
+    expect(log.filter(line => line.startsWith("cancel b~"))).toEqual(["cancel b~lfo @12288", "cancel b~filter @12288", "cancel b~voice @12288"]);
+    at(20000 - 256);
+    at(20288);
+    expect([instance.onset("a~voice", "trigger"), instance.onset("b~voice", "trigger")]).toEqual([.25, .25]);
+    expect(log.some(line => line.startsWith("fire"))).toBe(false);
+    instance.dispose();
+    transport.dispose();
+  });
+
+  it("plays a placed instrument by address through its public trigger with its trigger targets; it declares no stop (#475)", () => {
+    const { instance, transport } = owner({ modules: {}, compounds: {}, links: [] });
+    instance.direct("a", "play", "scene:a");
+    expect(log.map(line => line.split(" tone")[0])).toEqual(["fire a~lfo", "fire a~filter", "fire a~voice"]);
+    expect(() => instance.direct("a", "stop", "scene:a")).toThrow(/no declared stop inlet/);
     instance.dispose();
     transport.dispose();
   });

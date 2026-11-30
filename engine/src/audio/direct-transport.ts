@@ -12,6 +12,17 @@ interface TransportPorts {
   compoundTransport?: ReadonlyMap<string, TransportDeclaration>;
 }
 
+/**
+ * A placed Library instrument's transport (#475): play fires its public `trigger` – the voice with the definition's trigger
+ * targets, as a wire into it does. No stop: an instrument without a declared stop inlet refuses one.
+ */
+export function instrumentTransport(compounds: Record<string, SoundCompound>): ReadonlyMap<string, TransportDeclaration> {
+  const declared = new Map<string, TransportDeclaration>();
+  for (const [at, group] of Object.entries(compounds))
+    if (group.instrument && Object.prototype.hasOwnProperty.call(group.interface, "trigger")) declared.set(at, { play: "trigger" });
+  return declared;
+}
+
 /** Used by the candidate authoring check and again against instantiated provider specs at dispatch. */
 export function transportInlet(ports: TransportPorts, at: string, op: Operation, address: string): SoundPort {
   const fail = (reason: string): never => { throw new Error(`${op} ${address}: ${reason}`); };
@@ -19,14 +30,16 @@ export function transportInlet(ports: TransportPorts, at: string, op: Operation,
   const provider = ports.provider(at);
   if (compound && provider) return fail("ambiguous module and compound");
   if (!compound && !provider) return fail("no such active module or placement");
-  const declaration = compound ? ports.compoundTransport?.get(at) : provider?.transport;
+  const declaration = compound ? (ports.compoundTransport ?? instrumentTransport(ports.compounds!)).get(at) : provider?.transport;
   const item = declaration?.[op];
   if (typeof item !== "string" || !item) return fail("no declared " + op + " inlet");
   const endpoint = resolveSoundPort({ at, item }, ports.compounds);
   if (!endpoint) return fail("invalid compound alias " + item);
   const leaf = ports.provider(endpoint.at);
   const inlet = leaf && Object.prototype.hasOwnProperty.call(leaf.interface, endpoint.item) && leaf.interface[endpoint.item];
-  if (!inlet || inlet.signal !== "event" || inlet.direction === "out" || leaf?.transport?.[op] !== endpoint.item)
+  // A placed Library instrument declares its play inlet itself (its public trigger, #475); a leaf declares its own
+  const instrument = compound && !!ports.compounds![at].instrument && ports.compoundTransport === undefined;
+  if (!inlet || inlet.signal !== "event" || inlet.direction === "out" || (!instrument && leaf?.transport?.[op] !== endpoint.item))
     return fail(`${endpoint.at}.${endpoint.item} is not a registered ${op} event inlet`);
   return endpoint;
 }

@@ -4,6 +4,18 @@ Decisions and context that are not obvious from the code. Newest first.
 Add new entries at the top with a date. Tick `[x]` open items when resolved and note the
 outcome in the line (or move it into a dated decision block).
 
+## 2026-11-30 · #475 one trigger to several placements: the scheduled start is the batch decision
+
+- **Decision by evidence, not an AudioWorklet gate:** a batch is accepted or rolled back in one synchronous prepare pass
+  at least `guard` (2 render quanta + `baseLatency`) before its onset, timed by the wall clock too; outside that window no
+  node can be inside its onset quantum, so per-node `start(t)` / `stop(≤ t)` already make it all-or-none
+  (docs/sound.md "Why the scheduled start is the acceptance decision"). A worklet gate would need every preparing module to
+  route its voices through a per-batch gate (plugin API change) – not built.
+- **Scope:** two or more preparable recipients only. A single wire keeps the immediate fire and the sampler's queued play
+  (#438); rule `sound`, component `sound.play` and the Inspector's Fire address one endpoint and stay direct.
+- Open: owner retirement inside the guard (dispose/hold within ≈ 5–20 ms of a batched onset) is best effort – a sibling
+  can be heard for at most one render-ahead. Per-preset lanes and tween tails stay out (owner decisions, after Tokyo).
+
 ## 2026-11-30 · #478 Spatial is a factory insert attached to a node
 
 - **Authoring:** Spatial is placed with a scene node selected (Library → Nodes → Spatial Audio → Place, or the Logic

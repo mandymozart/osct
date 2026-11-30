@@ -363,8 +363,11 @@ export class SceneSound {
       for (const [receipt, listener] of this.receiptListeners) {
         if (covered.has(receipt) || !eligible.has(receipt)) listeners.add(listener);
       }
+      // A scheduled occurrence is already one batch: the immediate ingress stays out of its delivery
+      for (const group of this.ingress.values()) listeners.add(group.dispatch);
       deliverSoundOccurrence(occurrence.event, occurrence.payload, listeners);
-    });
+    }, { rejected: (occurrence, reason, detail) =>
+      this.reportSound(`${occurrence.event}: no recipient plays it – one of its placements ${reason === "declined" ? "declined" : reason}${detail ? ` (${detail})` : ""} (#475)`) });
     const scheduleEvent = (event: string, frame: number, payload: unknown, delivered: () => void) => {
       validatePredictableEvent(event);
       const ordinal = ++this.ordinal;
@@ -392,16 +395,31 @@ export class SceneSound {
       const matches = (payload: unknown) => (!source.at || (payload !== null && typeof payload === "object" &&
         "targetId" in payload && source.at.split("/")[0] === payload.targetId)) &&
         !(event === "targetFound" && payload !== null && typeof payload === "object" && "targetId" in payload && duplicate(payload.targetId));
-      const listener = (payload: unknown) => { if (matches(payload)) fire(); };
-      const unsubscribe = this.soundEvents.on(event, listener);
       const receipt: ScheduledSubscription = {
         sounded,
         matches: occurrence => occurrence.event === event && matches(occurrence.payload),
         prepare: prepare && (occurrence => prepare(occurrence.frame, occurrence.payload)),
       };
+      // The event's ingress (subscribed before this wire) may have taken this wire into a batch for this emission (#475)
+      const group = this.ingressFor(event, transport);
+      group.wires.add(receipt);
+      const listener = (payload: unknown) => {
+        if (!matches(payload)) return;
+        const claim = this.claims.get(event);
+        if (claim?.delete(receipt)) {
+          if (!claim.size) this.claims.delete(event);
+          return;
+        }
+        fire();
+      };
+      const unsubscribe = this.soundEvents.on(event, listener);
       this.receiptListeners.set(receipt, listener);
       const remove = transport.subscribe(receipt);
-      return Object.assign(() => { remove(); unsubscribe(); this.receiptListeners.delete(receipt); },
+      return Object.assign(() => {
+        remove(); unsubscribe(); this.receiptListeners.delete(receipt);
+        group.wires.delete(receipt);
+        if (!group.wires.size && this.ingress.get(event) === group) { group.off(); this.ingress.delete(event); }
+      },
         { refresh: prepare && (() => transport.refresh(receipt)),
            renderedFrame: prepare && (() => transport.renderedFrame(receipt)) });
     };
@@ -442,6 +460,34 @@ export class SceneSound {
       this.sceneSoundData = undefined;
       if (!this.experienceSound) this.experienceSoundData = undefined;
     }
+  }
+
+  /** Per bus event wired into sound: its wires and the one ingress listener ahead of them (#475) */
+  private readonly ingress = new Map<string, { wires: Set<ScheduledSubscription>; dispatch: (payload: unknown) => void; off: () => void }>();
+  /** The wires the current emission of an event took into its batch: they do not also fire on their own */
+  private readonly claims = new Map<string, Set<ScheduledSubscription>>();
+
+  /**
+   * One owner-scoped ingress per event (#475): an emission that reaches two or more wires able to prepare becomes one
+   * occurrence – one ordinal, one frame (`ingressFrame`) – for those wires across the scene's and the experience's graph,
+   * all of them or none. A single wire keeps its immediate fire (and a sampler's queued play, #438).
+   */
+  private ingressFor(event: string, transport: SoundTransport) {
+    const existing = this.ingress.get(event);
+    if (existing) return existing;
+    const wires = new Set<ScheduledSubscription>();
+    const dispatch = (payload: unknown) => {
+      this.claims.delete(event);
+      const recipients = new Set([...wires].filter(wire => wire.prepare && wire.matches({ event, payload, frame: 0, ordinal: 0 })));
+      if (recipients.size < 2) return;
+      try {
+        transport.enqueue({ event, payload, frame: transport.ingressFrame, ordinal: ++this.ordinal }, undefined, { recipients, quiet: true });
+        this.claims.set(event, new Set(recipients));
+      } catch (error) { this.reportSound(error); }
+    };
+    const group = { wires, dispatch, off: this.soundEvents.on(event, dispatch) };
+    this.ingress.set(event, group);
+    return group;
   }
 
   private updateSound(delta: number): void {

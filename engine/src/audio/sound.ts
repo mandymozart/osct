@@ -5,7 +5,7 @@ import {
 
 import type { ImpulseAsset } from "./impulse-loader";
 import type { ISpatialAudioRenderer, SpatialAudioHost, SpatialAudioRoute, SpatialAudioTap } from "./spatial-audio";
-import { transportInlet, type Operation, type TransportDeclaration } from "./direct-transport";
+import { instrumentTransport, transportInlet, type Operation, type TransportDeclaration } from "./direct-transport";
 import type { Runtime, Factory, Values, SoundLive, ScheduledBeat } from "./runtime";
 import { builtins } from "./modules";
 import { masterOutputNode, type MasterLimiterFactory } from "./master-output";
@@ -687,7 +687,8 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
       if (op === "play" && (held || muted || context.state !== "running")) throw new Error(`${op} ${address}: audio unavailable`);
       if (options.nodes?.has(port.at) && Object.prototype.hasOwnProperty.call(sound.modules, port.at))
         throw new Error(`${op} ${address}: ambiguous module and placement at ${port.at}`);
-      const declared = sound.compounds && Object.prototype.hasOwnProperty.call(sound.compounds, at) ? options.compoundTransport?.get(at)?.[op] : undefined;
+      const declared = sound.compounds && Object.prototype.hasOwnProperty.call(sound.compounds, at)
+        ? (options.compoundTransport ?? instrumentTransport(sound.compounds)).get(at)?.[op] : undefined;
       const plan = declared ? fanout({ at, item: declared }) : undefined;
       // The authority rides with the resolved leaf into its pending play: the sampler checks it again after its decode
       if (plan) fireFan(plan, op === "stop", authority);
