@@ -1,5 +1,6 @@
 import { SvelteMap } from "svelte/reactivity";
-import { nodeTypeFailure, pluginNodeTypesOf, uninstallPlugin } from "@engine/scene/plugins";
+import { nodeTypeFailure, pluginNodeTypesOf, resetPlugins, uninstallPlugin } from "@engine/scene/plugins";
+import { adoptRecordedSpecs } from "#lib/plugins/recorded.js";
 import { getPlugins } from "@engine/content/game-config";
 import type { EntityData } from "@engine/types";
 import { cloneFactoryPlugin, deletePlugin, errorText, getPlugin, listPlugins, putPlugin, recordPluginSound, replacePluginFile, uploadPlugin, type PluginSource, type PluginSummary } from "./api";
@@ -226,6 +227,11 @@ class Plugins {
    * it when it leaves. Only then does the Publish dialog wait – a workspace without a stage (Landing) runs no code to wait for
    */
   stagePending = $state<string | null>(null);
+  /**
+   * The experience whose saved code `runHere` ran in this page without a stage (#476: Landing, an experience without scenes):
+   * its registrations stay for the Publish until that page leaves (`leaveRunHere`)
+   */
+  private ranHere: string | null = null;
   /** Whoever waits for the stage's code run to end (`codeLoaded`) */
   private codeWaiters: Array<() => void> = [];
   /** The stored files of each plugin as last read or saved (`filesKey`): a run of the same files runs the saved version */
@@ -400,7 +406,29 @@ class Plugins {
     if (!this.needsRunHere(experienceId)) return this.codeLoaded();
     this.declined.clear();
     declined.forEach((why, id) => this.declined.set(id, why));
+    this.ranHere = experienceId;
     await this.autoLoad(experienceId, { runPlugin: run, refresh: async () => {} }, { refresh: false });
+  }
+
+  /**
+   * The page that ran the saved code without a stage (`runHere`) leaves: its registrations go with it, as a closing stage's
+   * do, so the next experience – its stage, its Landing hero – starts with none of this one's types (#476)
+   */
+  leaveRunHere(): void {
+    if (this.ranHere === null) return;
+    this.ranHere = null;
+    this.resetRegistry();
+  }
+
+  /**
+   * This page's plugin registry is emptied (a stage closes, a page that ran the code here leaves): the draft's recorded
+   * specs stay known, and the saved code counts as not run here any more – the next Publish without a stage runs it again
+   */
+  resetRegistry(): void {
+    resetPlugins();
+    adoptRecordedSpecs(getPlugins());
+    this.autoLoaded = null;
+    this.version += 1;
   }
 
   /** The stage's page left or failed before its auto-load ran (#476): nothing is coming – whoever waits goes on */

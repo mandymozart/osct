@@ -10,6 +10,7 @@
   import { landingEditProblem } from "#lib/landing-edit.js";
   import { landingPickScenes, landingSaveKey, saveLanding } from "#lib/landing-pick.js";
   import { library } from "#lib/library.svelte.js";
+  import { plugins } from "#lib/plugins.svelte.js";
   import type { LibraryPick } from "#lib/library-pick.js";
   import { scenes } from "#lib/scenes.svelte.js";
   import LandingStage from "#lib/LandingStage.svelte";
@@ -61,6 +62,8 @@
       place: at("bottom-right", 0, 0, { closed: true }), size: { w: 28, h: 20 }, min: { w: 16, h: 8 } },
   ];
   const floats = new Floats("landing", LANDING_PANELS, LANDING_TABS);
+  // A Publish from here ran the experience's saved code in this page (#476, no stage): its registrations leave with the page
+  $effect(() => () => plugins.leaveRunHere());
 
   /** The draft as the landing shows it; null while it is read */
   let draft = $state<DraftLanding | null>(null);

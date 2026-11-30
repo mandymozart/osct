@@ -6,12 +6,11 @@ import type { EnvironmentData } from "@shared/types/environment";
 import type { ExperienceAppearance, Moment } from "@shared/types/appearance";
 import { getEntityRef, getPlugins, getTarget, getTargetsUsingEntity, getVariableTypes } from "@engine/content/game-config";
 import { setVariableTypes } from "@engine/scene/plugin-runtime";
-import { keepPlugin, pluginRegistryRevision, resetPlugins } from "@engine/scene/plugins";
+import { keepPlugin, pluginRegistryRevision } from "@engine/scene/plugins";
 import type { HandRun, RuleHome, VarScope, VarValue } from "@engine/scene";
 import type { EntityData, NodeTimeline, PassData } from "@engine/types";
 import { nodeAt, removeNode, withNode } from "#lib/values.js";
 import { plugins } from "#lib/plugins.svelte.js";
-import { adoptRecordedSpecs } from "#lib/plugins/recorded.js";
 import { LOG_MAX, REMOVED_ENTITY, type RunResult, type SurfacePick, type SurfaceSnapshot } from "./stage-types";
 import type { SurfaceReferences } from "./surfaces";
 import type { GizmoPlacement, StageTool } from "./gizmo";
@@ -571,8 +570,6 @@ export class Stage {
     this.cleanups = [];
     await this.core.dispose();
     this.host.remove();
-    resetPlugins();
-    adoptRecordedSpecs(getPlugins());
-    plugins.version += 1;
+    plugins.resetRegistry();
   }
 }

@@ -288,6 +288,40 @@ describe("the Publish dialog waits for the stage's first code run (#476)", () =>
     expect(plugins.loadingCode).toBe(false);
   });
 
+  it("Landing: the code it ran in this page leaves the registry with the page, and the next Publish runs it again", async () => {
+    const { installPlugin, installedPlugins, keepPlugin } = await import("@engine/scene/plugins");
+    const id = nextExperience();
+    await plugins.load(id);
+    const run = async (plugin: string): Promise<RunResult> => {
+      installPlugin(plugin, { register: () => {} });
+      keepPlugin(plugin);
+      return { ok: true, types: [] };
+    };
+    await plugins.runHere(id, run, async () => new Map());
+    expect(installedPlugins()).toEqual(expect.arrayContaining(["lifts", "reveal"]));
+    const version = plugins.version;
+    plugins.leaveRunHere();
+    expect(installedPlugins()).toEqual([]);
+    expect(plugins.version).toBe(version + 1);
+    expect(plugins.needsRunHere(id)).toBe(true);
+    // A second leave (nothing ran since) leaves the registry alone
+    installPlugin("other", { register: () => {} });
+    plugins.leaveRunHere();
+    expect(installedPlugins()).toEqual(["other"]);
+    plugins.resetRegistry();
+  });
+
+  it("a stage that closes empties the registry and the next Publish without a stage runs the code again", async () => {
+    const id = nextExperience();
+    await plugins.load(id);
+    plugins.expectStage(id);
+    await plugins.autoLoad(id, new FakeStage());
+    expect(plugins.needsRunHere(id)).toBe(false);
+    plugins.stageGone(id);
+    plugins.resetRegistry();
+    expect(plugins.needsRunHere(id)).toBe(true);
+  });
+
   it("the scene page's mounting stage runs it: a Publish there waits instead of running it a second time", async () => {
     const id = nextExperience();
     await plugins.load(id);
