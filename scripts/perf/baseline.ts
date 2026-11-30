@@ -3,16 +3,18 @@
  * phone's Chrome over `--cdp`) through the DevTools protocol with plain Node 22 – no packages, no Lighthouse – and
  * measures a cold start of the reader under Lighthouse's mobile settings. Method and numbers: docs/performance.md.
  *
- *   npm run perf:baseline -- [--url <reader url>] [--runs 3] [--scenes 20] [--out <dir>] [--port 9341]
+ *   npm run perf:baseline -- [--url <reader url>] [--runs 3] [--scenes 20] [--out <dir>] [--port 9333–9399]
  *                            [--cdp 127.0.0.1:9444 --device real] [--no-throttle] [--first n] [--rescore]
  *
  * Raw JSON per run and `summary.json` go to `--out` (default: %TEMP%\osct-shots\305-baseline); the table on stdout.
+ * `--rescore` recomputes kinds and totals from the stored runs into `<out>/rescored/`, leaving the runs as recorded.
  */
 import { spawn, type ChildProcess } from "node:child_process";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { blockingTime, classify, contentKey, formatBytes, KINDS, median, startedWithin, totalsUntil, type Kind, type RequestRecord, type Totals } from "./kinds.ts";
+import { blockingTime, classify, contentKey, formatBytes, KINDS, median, startedWithin, totalsUntil, transferOf, type Kind, type RequestRecord, type Totals } from "./kinds.ts";
 
 // ---------------------------------------------------------------- settings
 
@@ -28,7 +30,8 @@ const settings = {
   runs: Number(arg("runs", "3")),
   scenes: Number(arg("scenes", "20")),
   out: arg("out", join(tmpdir(), "osct-shots", "305-baseline"))!,
-  port: Number(arg("port", "9341")),
+  /** Headless Edge's DevTools port: the first free one of 9333–9399 (agents/ORCHESTRATION.md), or this one */
+  port: arg("port") === undefined ? null : Number(arg("port")),
   /** An already running browser's DevTools (the phone: `adb forward tcp:9444 localabstract:chrome_devtools_remote`) */
   cdp: arg("cdp"),
   /** `real`: no device emulation and no CPU throttle (a phone measures itself) */
@@ -36,7 +39,34 @@ const settings = {
   throttle: !flag("no-throttle"),
   edge: process.env.OSCT_PERF_BROWSER ?? "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
 };
-if (settings.port >= 9500 && settings.port <= 9599) throw new Error("Ports 9500–9599 belong to another project – use 9333–9399");
+const PORTS = { first: 9333, last: 9399 };
+if (settings.port !== null && !(Number.isInteger(settings.port) && settings.port >= PORTS.first && settings.port <= PORTS.last))
+  throw new Error(`--port must be in ${PORTS.first}–${PORTS.last} (OSCT's headless browsers; other projects use other ranges)`);
+
+const isFree = (port: number): Promise<boolean> =>
+  new Promise(resolve => {
+    const server = createServer();
+    server.once("error", () => resolve(false));
+    server.listen(port, "127.0.0.1", () => server.close(() => resolve(true)));
+  });
+
+/** The port given with `--port` when it is free, else the first free port of 9333–9399 */
+const freePort = async (): Promise<number> => {
+  if (settings.port !== null) {
+    if (await isFree(settings.port)) return settings.port;
+    throw new Error(`Port ${settings.port} is in use`);
+  }
+  for (let port = PORTS.first; port <= PORTS.last; port++) if (await isFree(port)) return port;
+  throw new Error(`No free port in ${PORTS.first}–${PORTS.last}`);
+};
+
+/** The running browser's teardown, for Ctrl+C / SIGTERM: Edge is closed and its profile removed whatever happens */
+let teardown: (() => Promise<void>) | null = null;
+for (const signal of ["SIGINT", "SIGTERM"] as const)
+  process.on(signal, () => {
+    console.error(`\n${signal}: closing the browser`);
+    void (teardown ?? (async () => {}))().finally(() => process.exit(130));
+  });
 
 /** Lighthouse's mobile emulation (moto g power): 412×823 at DPR 1.75, touch, 4× CPU */
 const DEVICE = { width: 412, height: 823, deviceScaleFactor: 1.75, mobile: true };
@@ -153,13 +183,14 @@ const launchEdge = (port: number, profile: string): ChildProcess =>
  */
 const INSTRUMENT = `(() => {
   if (window.top !== window) return;
-  const P = (window.__perf = { lcp: null, longtasks: [], marks: {}, gl: { textures: 0, buffers: 0, vertexArrays: 0, framebuffers: 0, programs: 0 }, ar: null, scene: null });
+  const P = (window.__perf = { lcp: null, lcps: [], longtasks: [], marks: {}, gl: { textures: 0, buffers: 0, vertexArrays: 0, framebuffers: 0, programs: 0 }, ar: null, scene: null });
   try {
     new PerformanceObserver(list => {
       for (const e of list.getEntries()) {
         const el = e.element;
         P.lcp = { t: e.startTime, size: e.size, url: e.url || null,
           element: el ? el.tagName.toLowerCase() + (el.id ? '#' + el.id : '') + (typeof el.className === 'string' && el.className ? '.' + el.className.trim().split(/\\s+/)[0] : '') : null };
+        P.lcps.push(P.lcp);
       }
     }).observe({ type: 'largest-contentful-paint', buffered: true });
   } catch (e) {}
@@ -196,12 +227,14 @@ const INSTRUMENT = `(() => {
 /**
  * Headless only: Chromium's fake camera has no facing mode, so the engine's `facingMode: { exact: "environment" }`
  * fails with OverconstrainedError ("Camera unavailable"). This turns an exact facing mode into a preference – the
- * fake device then serves as the back camera. Nothing else in the request changes. Not used on a phone (`--cdp`).
+ * fake device then serves as the back camera. Nothing else in the request changes. Not used on a phone (`--cdp` or
+ * `--device real`).
  */
 const FAKE_BACK_CAMERA = `(() => {
   const md = navigator.mediaDevices;
   if (!md || !md.getUserMedia) return;
   const original = md.getUserMedia.bind(md);
+  md.__osctOriginalGetUserMedia = original; // the environment probe asks the camera as the page would without the shim
   const relax = c => {
     if (!c || typeof c !== "object" || typeof c.video !== "object" || !c.video) return c;
     const v = { ...c.video };
@@ -211,8 +244,12 @@ const FAKE_BACK_CAMERA = `(() => {
   md.getUserMedia = constraints => original(relax(constraints));
 })();`;
 
+type Lcp = { t: number; size: number; url: string | null; element: string | null };
+
 interface PagePerf {
-  lcp: { t: number; size: number; url: string | null; element: string | null } | null;
+  lcp: Lcp | null;
+  /** Every LCP entry in order – the metric is the last one at or before scan ready */
+  lcps: Lcp[];
   longtasks: { start: number; duration: number }[];
   marks: Record<string, number>;
   gl: Record<string, number>;
@@ -237,7 +274,9 @@ interface RunResult {
   startedAt: string;
   version: string | null;
   fcp: number | null;
-  lcp: PagePerf["lcp"];
+  lcp: Lcp | null;
+  /** Every LCP entry (runs recorded before this field: only `lcp`, the last one) */
+  lcps?: Lcp[];
   appReady: number | null;
   scanReady: number | null;
   arMarks: Record<string, number>;
@@ -249,18 +288,52 @@ interface RunResult {
   all: Totals;
   windowRequests: { start: number; kind: string; url: string; transfer: number; decoded: number; cached: boolean }[];
   windowTotals: Totals | null;
+  /** Downloads started after the loading window: the scene steps */
+  afterWindow?: Totals | null;
   snapshots: { scanReady: Snapshot | null; afterSteps: Snapshot | null };
   steps: { scene: string; ms: number; requests: number; transfer: number }[];
   notes: string[];
   console: string[];
   environment: Record<string, unknown>;
+  /** Content keys of the experience's target images (`game.config.json`) – what `target` means; absent in older runs */
+  targetKeys?: string[];
   requests: (RequestRecord & { kind: Kind; source: string })[];
 }
+
+/** The LCP metric: the last entry at or before scan ready (all entries when scan ready was not reached) */
+const lcpOf = (r: Pick<RunResult, "lcp" | "lcps" | "scanReady">): Lcp | null => {
+  if (!r.lcps) return r.lcp; // older runs kept the last entry only – before scan ready in every stored run
+  const until = r.scanReady ?? Infinity;
+  return r.lcps.filter(e => e.t <= until).pop() ?? null;
+};
+
+/**
+ * Kinds and totals from a run's requests (live, and again with `--rescore`): every request classified anew against the
+ * target keys, the boundaries' totals, the loading window. The target keys of runs recorded without them are taken
+ * from the requests that were classified `target` then.
+ */
+const score = (r: RunResult): RunResult => {
+  const targets = new Set(r.targetKeys ?? r.requests.filter(q => q.kind === "target").map(q => contentKey(q.url)));
+  const requests = r.requests.map(q => ({ ...q, kind: classify(q, targets) }));
+  const s = r.scanReady;
+  const windowFrom = s === null ? 0 : s - WINDOW_LEAD_MS;
+  const windowRequests = s === null ? [] : startedWithin(requests, windowFrom, WINDOW_MS + WINDOW_LEAD_MS);
+  return {
+    ...r,
+    requests,
+    lcp: lcpOf(r),
+    atAppReady: totalsUntil(requests, r.appReady ?? Infinity, targets),
+    atScanReady: s === null ? null : totalsUntil(requests, windowFrom - 0.001, targets),
+    all: totalsUntil(requests, Infinity, targets),
+    windowRequests: windowRequests.map(w => ({ start: Math.round(w.start - s!), kind: w.kind, url: w.url, transfer: transferOf(w), decoded: w.decoded, cached: w.cached })),
+    windowTotals: s === null ? null : totalsUntil(requests, s + WINDOW_MS, targets, windowFrom),
+    afterWindow: s === null ? null : totalsUntil(requests, Infinity, targets, s + WINDOW_MS + 0.001),
+  };
+};
 
 interface Pending extends RequestRecord {
   source: string;
   key: string;
-  /** Encoded bytes of the `dataReceived` events (the transfer of a request that never finishes) */
   received: number;
 }
 
@@ -268,291 +341,310 @@ const run = async (n: number): Promise<RunResult> => {
   const notes: string[] = [];
   const profile = join(tmpdir(), "osct-perf-305", `profile-${n}`);
   let edge: ChildProcess | null = null;
-  let wsUrl: string;
-  if (settings.cdp) wsUrl = await browserWs(settings.cdp);
-  else {
-    rmSync(profile, { recursive: true, force: true });
-    mkdirSync(profile, { recursive: true });
-    edge = launchEdge(settings.port, profile);
-    wsUrl = await browserWs(`127.0.0.1:${settings.port}`);
-  }
-  const cdp = await Cdp.connect(wsUrl);
-  const { targetId } = await cdp.send<{ targetId: string }>("Target.createTarget", { url: "about:blank" });
-  const { sessionId: page } = await cdp.send<{ sessionId: string }>("Target.attachToTarget", { targetId, flatten: true });
-
-  // ---- network records from the page, its workers and the service worker
-  const records = new Map<string, Pending>();
-  const sessions = new Map<string, string>([[page, "page"]]);
-  let docTs: number | null = null;
-  let docWall: number | null = null;
-  let lastNetworkAt = Date.now();
-  let inFlight = 0;
-  let configRequest: { id: string; session: string } | null = null;
-  const consoleLines: string[] = [];
-
-  const enableNetwork = async (sessionId: string) => {
-    await cdp.send("Network.enable", {}, sessionId);
-    if (settings.throttle) await cdp.send("Network.emulateNetworkConditions", NETWORK, sessionId).catch(() => notes.push(`no network throttling on ${sessions.get(sessionId)}`));
-  };
-
-  cdp.on((method, p, sessionId) => {
-    if (method === "Target.attachedToTarget") {
-      const kind = p.targetInfo.type === "service_worker" ? "sw" : p.targetInfo.type;
-      sessions.set(p.sessionId, kind);
-      void enableNetwork(p.sessionId)
-        .catch(() => {})
-        .finally(() => cdp.send("Runtime.runIfWaitingForDebugger", {}, p.sessionId).catch(() => {}));
-      return;
+  let cdpRef: Cdp | null = null;
+  let closed = false;
+  /** Closes what this run opened – the tab, the headless Edge, its profile – once, on success, error or a signal */
+  const close = async () => {
+    if (closed) return;
+    closed = true;
+    if (cdpRef) {
+      const cdp = cdpRef;
+      if (targetIdOf) await cdp.send("Target.closeTarget", { targetId: targetIdOf }).catch(() => {});
+      if (edge) await Promise.race([cdp.send("Browser.close").catch(() => {}), sleep(2000)]);
+      cdp.close();
     }
-    if (method === "Target.targetCreated" && p.targetInfo.type === "service_worker") {
-      void cdp.send("Target.attachToTarget", { targetId: p.targetInfo.targetId, flatten: true }).catch(() => {});
-      return;
-    }
-    if (sessionId === page && (method === "Runtime.consoleAPICalled" || method === "Runtime.exceptionThrown")) {
-      const text = method === "Runtime.exceptionThrown"
-        ? `exception: ${p.exceptionDetails?.exception?.description ?? p.exceptionDetails?.text}`
-        : `${p.type}: ${(p.args ?? []).map((a: { value?: unknown; description?: string }) => a.value ?? a.description ?? "").join(" ")}`;
-      if (method === "Runtime.exceptionThrown" || p.type === "error" || p.type === "warning" || /\[(ArScene|ImageTracker|xr8|Tracker|LazyArScene)/.test(text)) consoleLines.push(text.slice(0, 400));
-      return;
-    }
-    if (!sessionId || !method.startsWith("Network.")) return;
-    const source = sessions.get(sessionId) ?? "other";
-    const key = `${sessionId}:${p.requestId}`;
-    lastNetworkAt = Date.now();
-    switch (method) {
-      case "Network.requestWillBeSent": {
-        if (source === "page" && p.type === "Document" && docTs === null) {
-          docTs = p.timestamp;
-          docWall = p.wallTime;
-        }
-        if (p.redirectResponse && records.has(key)) {
-          // a redirect: keep the hop as its own record
-          const prev = records.get(key)!;
-          records.set(`${key}:r${p.timestamp}`, { ...prev, end: p.timestamp, status: p.redirectResponse.status });
-        } else inFlight++;
-        if (/\/game\.config\.json(\?|$)/.test(p.request.url) && source === "page") configRequest = { id: p.requestId, session: sessionId };
-        records.set(key, {
-          key, source, url: p.request.url, resourceType: p.type ?? "Other", mimeType: "", start: p.timestamp, end: null,
-          transfer: 0, decoded: 0, received: 0, status: 0, cached: false, failed: false,
-        });
-        break;
+    if (edge) {
+      await sleep(800);
+      edge.kill();
+      await sleep(500);
+      try {
+        rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
+      } catch {
+        notes.push(`profile not removed: ${profile}`);
       }
-      case "Network.requestServedFromCache": {
-        const r = records.get(key);
-        if (r) r.cached = true;
-        break;
-      }
-      case "Network.responseReceived": {
-        const r = records.get(key);
-        if (!r) break;
-        r.mimeType = p.response.mimeType ?? "";
-        r.status = p.response.status;
-        if (p.response.fromDiskCache || p.response.fromServiceWorker || p.response.fromPrefetchCache) r.cached = true;
-        r.resourceType = p.type ?? r.resourceType;
-        break;
-      }
-      case "Network.dataReceived": {
-        const r = records.get(key);
-        if (r) {
-          r.decoded += p.dataLength;
-          r.received += p.encodedDataLength;
-        }
-        break;
-      }
-      case "Network.loadingFinished": {
-        const r = records.get(key);
-        if (!r) break;
-        r.end = p.timestamp;
-        r.transfer = r.url.startsWith("data:") ? 0 : p.encodedDataLength; // inlined (e.g. the engine's WASM in xr-tracking.js)
-        inFlight = Math.max(0, inFlight - 1);
-        break;
-      }
-      case "Network.loadingFailed": {
-        const r = records.get(key);
-        if (!r) break;
-        r.end = p.timestamp;
-        r.failed = true;
-        r.transfer = r.received; // an aborted range request (a video the element stopped): what arrived until then
-        inFlight = Math.max(0, inFlight - 1);
-        break;
-      }
-    }
-  });
-
-  await cdp.send("Target.setDiscoverTargets", { discover: true });
-  for (const domain of ["Page", "Runtime", "Performance"]) await cdp.send(`${domain}.enable`, {}, page);
-  await enableNetwork(page);
-  await cdp.send("Network.clearBrowserCache", {}, page);
-  await cdp.send("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: true, flatten: true }, page);
-  if (settings.device === "emulated") {
-    await cdp.send("Emulation.setDeviceMetricsOverride", DEVICE, page);
-    await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 }, page);
-    await cdp.send("Emulation.setUserAgentOverride", { userAgent: USER_AGENT, platform: "Android" }, page);
-    if (settings.throttle) await cdp.send("Emulation.setCPUThrottlingRate", { rate: CPU_SLOWDOWN }, page);
-  }
-  await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: INSTRUMENT }, page);
-  if (!settings.cdp) await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: FAKE_BACK_CAMERA }, page);
-
-  const evaluate = async <T>(expression: string): Promise<T> => {
-    const r = await cdp.send<{ result: { value: T }; exceptionDetails?: unknown }>("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true }, page);
-    return r.result.value;
-  };
-  const perf = () => evaluate<PagePerf | null>("window.__perf ? JSON.parse(JSON.stringify(window.__perf)) : null");
-  const waitFor = async (test: (p: PagePerf) => boolean, timeout: number): Promise<PagePerf | null> => {
-    const until = Date.now() + timeout;
-    while (Date.now() < until) {
-      const p = await perf().catch(() => null);
-      if (p && test(p)) return p;
-      await sleep(250);
-    }
-    return null;
-  };
-  const shot = async (name: string) => {
-    try {
-      const { data } = await cdp.send<{ data: string }>("Page.captureScreenshot", { format: "png" }, page);
-      writeFileSync(join(settings.out, `run-${n}-${name}.png`), Buffer.from(data, "base64"));
-    } catch {
-      notes.push(`no screenshot ${name}`);
     }
   };
-  const snapshot = async (): Promise<Snapshot> => {
-    await cdp.send("HeapProfiler.collectGarbage", {}, page).catch(() => {});
-    await sleep(500);
-    const heap = await cdp.send<{ usedSize: number; totalSize: number }>("Runtime.getHeapUsage", {}, page);
-    const p = await perf();
-    return { at: Date.now(), heapUsed: heap.usedSize, heapTotal: heap.totalSize, gl: p?.gl ?? {}, scene: p?.scene ?? null };
-  };
-
-  const startedAt = new Date().toISOString();
-  await cdp.send("Page.navigate", { url: settings.url }, page);
-
-  // ---- app ready
-  const ready = await waitFor(p => p.marks.appReady !== undefined, APP_READY_TIMEOUT);
-  if (!ready) notes.push(`app ready not reached in ${APP_READY_TIMEOUT / 1000} s`);
-  await shot("app-ready");
-
-  // ---- scan ready (a link to /scene opens scan mode directly; the camera is the fake device)
-  let scan = await waitFor(p => p.marks["ar:running"] !== undefined || p.marks["ar:error"] !== undefined, SCAN_READY_TIMEOUT / 2);
-  if (!scan) {
-    // The reader may wait for a gesture (sound / camera explanation): one tap in the middle, as a reader would
-    notes.push("scan ready not reached without input – tapped the screen centre once");
-    for (const type of ["touchStart", "touchEnd"])
-      await cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x: DEVICE.width / 2, y: DEVICE.height / 2 }] }, page);
-    scan = await waitFor(p => p.marks["ar:running"] !== undefined || p.marks["ar:error"] !== undefined, SCAN_READY_TIMEOUT / 2);
-  }
-  if (scan?.marks["ar:error"] !== undefined && scan.marks["ar:running"] === undefined) notes.push("the AR scene reported an error before running");
-  if (!scan) notes.push(`scan ready not reached in ${SCAN_READY_TIMEOUT / 1000} s`);
-  await shot("scan-ready");
-  const scanSnap = scan?.marks["ar:running"] !== undefined ? await snapshot() : null;
-
-  // ---- the loading window at work: 10 s after scan ready
-  if (scan?.marks["ar:running"] !== undefined) await sleep(WINDOW_MS + 500);
-
-  // ---- the experience (scene order, target images) from the reader's own game.config.json
-  const targets = new Set<string>();
-  let sceneIds: string[] = [];
-  if (configRequest) {
-    try {
-      const { id, session } = configRequest;
-      const body = await cdp.send<{ body: string; base64Encoded: boolean }>("Network.getResponseBody", { requestId: id }, session);
-      const config = JSON.parse(body.base64Encoded ? Buffer.from(body.body, "base64").toString() : body.body);
-      sceneIds = (config.scenes ?? []).map((s: { id: string }) => s.id);
-      for (const e of config.entries ?? []) {
-        if (e.target?.imageSrc) targets.add(contentKey(e.target.imageSrc));
-        if (e.target?.recognition?.imageSrc) targets.add(contentKey(e.target.recognition.imageSrc));
-      }
-    } catch (error) {
-      notes.push(`game.config.json not read: ${(error as Error).message}`);
+  let targetIdOf: string | null = null;
+  teardown = close;
+  try {
+    let wsUrl: string;
+    if (settings.cdp) wsUrl = await browserWs(settings.cdp);
+    else {
+      const port = await freePort();
+      rmSync(profile, { recursive: true, force: true });
+      mkdirSync(profile, { recursive: true });
+      edge = launchEdge(port, profile);
+      wsUrl = await browserWs(`127.0.0.1:${port}`);
     }
-  } else notes.push("game.config.json not seen – no target kind, no scene steps");
+    const cdp = await Cdp.connect(wsUrl);
+    cdpRef = cdp;
+    const { targetId } = await cdp.send<{ targetId: string }>("Target.createTarget", { url: "about:blank" });
+    targetIdOf = targetId;
+    const { sessionId: page } = await cdp.send<{ sessionId: string }>("Target.attachToTarget", { targetId, flatten: true });
 
-  // ---- step through scenes: the next N in experience order from the current one
-  const steps: RunResult["steps"] = [];
-  let afterSnap: Snapshot | null = null;
-  if (scanSnap && sceneIds.length) {
-    const current = (await perf())?.scene ?? sceneIds[0];
-    const from = Math.max(0, sceneIds.indexOf(current));
-    const order = Array.from({ length: Math.min(settings.scenes, sceneIds.length - 1) }, (_, i) => sceneIds[(from + 1 + i) % sceneIds.length]);
-    for (const id of order) {
-      const before = records.size;
-      const t0 = Date.now();
-      await evaluate(`window.READER.scenes.switchScene(${JSON.stringify(id)}), true`);
+    // ---- network records from the page, its workers and the service worker
+    const records = new Map<string, Pending>();
+    const sessions = new Map<string, string>([[page, "page"]]);
+    let docTs: number | null = null;
+    let docWall: number | null = null;
+    let lastNetworkAt = Date.now();
+    let inFlight = 0;
+    let configRequest: { id: string; session: string } | null = null;
+    const consoleLines: string[] = [];
+
+    const enableNetwork = async (sessionId: string) => {
+      await cdp.send("Network.enable", {}, sessionId);
+      if (settings.throttle) await cdp.send("Network.emulateNetworkConditions", NETWORK, sessionId).catch(() => notes.push(`no network throttling on ${sessions.get(sessionId)}`));
+    };
+
+    cdp.on((method, p, sessionId) => {
+      if (method === "Target.attachedToTarget") {
+        const kind = p.targetInfo.type === "service_worker" ? "sw" : p.targetInfo.type;
+        sessions.set(p.sessionId, kind);
+        void enableNetwork(p.sessionId)
+          .catch(() => {})
+          .finally(() => cdp.send("Runtime.runIfWaitingForDebugger", {}, p.sessionId).catch(() => {}));
+        return;
+      }
+      if (method === "Target.targetCreated" && p.targetInfo.type === "service_worker") {
+        void cdp.send("Target.attachToTarget", { targetId: p.targetInfo.targetId, flatten: true }).catch(() => {});
+        return;
+      }
+      if (sessionId === page && (method === "Runtime.consoleAPICalled" || method === "Runtime.exceptionThrown")) {
+        const text = method === "Runtime.exceptionThrown"
+          ? `exception: ${p.exceptionDetails?.exception?.description ?? p.exceptionDetails?.text}`
+          : `${p.type}: ${(p.args ?? []).map((a: { value?: unknown; description?: string }) => a.value ?? a.description ?? "").join(" ")}`;
+        if (method === "Runtime.exceptionThrown" || p.type === "error" || p.type === "warning" || /\[(ArScene|ImageTracker|xr8|Tracker|LazyArScene)/.test(text)) consoleLines.push(text.slice(0, 400));
+        return;
+      }
+      if (!sessionId || !method.startsWith("Network.")) return;
+      const source = sessions.get(sessionId) ?? "other";
+      const key = `${sessionId}:${p.requestId}`;
       lastNetworkAt = Date.now();
-      while (Date.now() - t0 < SCENE_MAX_MS) {
-        await sleep(200);
-        if (inFlight === 0 && Date.now() - lastNetworkAt > QUIET_MS) break;
+      switch (method) {
+        case "Network.requestWillBeSent": {
+          if (source === "page" && p.type === "Document" && docTs === null) {
+            docTs = p.timestamp;
+            docWall = p.wallTime;
+          }
+          if (p.redirectResponse && records.has(key)) {
+            // a redirect: keep the hop as its own record
+            const prev = records.get(key)!;
+            records.set(`${key}:r${p.timestamp}`, { ...prev, end: p.timestamp, status: p.redirectResponse.status });
+          } else inFlight++;
+          if (/\/game\.config\.json(\?|$)/.test(p.request.url) && source === "page") configRequest = { id: p.requestId, session: sessionId };
+          records.set(key, {
+            key, source, url: p.request.url, resourceType: p.type ?? "Other", mimeType: "", start: p.timestamp, end: null,
+            transfer: 0, decoded: 0, received: 0, status: 0, cached: false, failed: false,
+          });
+          break;
+        }
+        case "Network.requestServedFromCache": {
+          const r = records.get(key);
+          if (r) r.cached = true;
+          break;
+        }
+        case "Network.responseReceived": {
+          const r = records.get(key);
+          if (!r) break;
+          r.mimeType = p.response.mimeType ?? "";
+          r.status = p.response.status;
+          if (p.response.fromDiskCache || p.response.fromServiceWorker || p.response.fromPrefetchCache) r.cached = true;
+          r.resourceType = p.type ?? r.resourceType;
+          break;
+        }
+        case "Network.dataReceived": {
+          const r = records.get(key);
+          if (r) {
+            r.decoded += p.dataLength;
+            r.received += p.encodedDataLength;
+          }
+          break;
+        }
+        case "Network.loadingFinished": {
+          const r = records.get(key);
+          if (!r) break;
+          r.end = p.timestamp;
+          r.transfer = r.url.startsWith("data:") ? 0 : p.encodedDataLength; // inlined (e.g. the engine's WASM in xr-tracking.js)
+          inFlight = Math.max(0, inFlight - 1);
+          break;
+        }
+        case "Network.loadingFailed": {
+          const r = records.get(key);
+          if (!r) break;
+          r.end = p.timestamp;
+          r.failed = true;
+          inFlight = Math.max(0, inFlight - 1);
+          break;
+        }
       }
-      const added = [...records.values()].slice(before);
-      steps.push({ scene: id, ms: Date.now() - t0, requests: added.length, transfer: added.reduce((s, r) => s + r.transfer, 0) });
+    });
+
+    await cdp.send("Target.setDiscoverTargets", { discover: true });
+    for (const domain of ["Page", "Runtime", "Performance"]) await cdp.send(`${domain}.enable`, {}, page);
+    await enableNetwork(page);
+    await cdp.send("Network.clearBrowserCache", {}, page);
+    await cdp.send("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: true, flatten: true }, page);
+    if (settings.device === "emulated") {
+      await cdp.send("Emulation.setDeviceMetricsOverride", DEVICE, page);
+      await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 }, page);
+      await cdp.send("Emulation.setUserAgentOverride", { userAgent: USER_AGENT, platform: "Android" }, page);
+      if (settings.throttle) await cdp.send("Emulation.setCPUThrottlingRate", { rate: CPU_SLOWDOWN }, page);
     }
-    await sleep(3000);
-    afterSnap = await snapshot();
-    await shot("after-steps");
-  } else if (!scanSnap) notes.push("no scene steps: scan ready was not reached");
+    await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: INSTRUMENT }, page);
+    const cameraShim = !settings.cdp && settings.device !== "real";
+    if (cameraShim) await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: FAKE_BACK_CAMERA }, page);
 
-  const final = await perf();
-  const version = await evaluate<string | null>("window.READER ? window.READER.version.version : null").catch(() => null);
-  const fcp = await evaluate<number | null>("(performance.getEntriesByName('first-contentful-paint')[0] || {}).startTime ?? null").catch(() => null);
-  const timeOrigin = await evaluate<number>("performance.timeOrigin");
-  // What the browser offers the engine: WebGL and its renderer, and a back camera (the fake device headless)
-  const environment = await evaluate<Record<string, unknown>>(`(async () => {
-    const out = {};
-    try {
-      const gl = document.createElement('canvas').getContext('webgl2');
-      const info = gl && gl.getExtension('WEBGL_debug_renderer_info');
-      out.webgl2 = !!gl; out.renderer = gl ? (info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)) : null;
-    } catch (e) { out.webgl2 = 'error: ' + e.message; }
-    for (const [name, video] of [['camera', true], ['backCamera', { facingMode: 'environment' }], ['backCameraExact', { facingMode: { exact: 'environment' } }]]) {
-      try { const s = await navigator.mediaDevices.getUserMedia({ video }); const t = s.getVideoTracks()[0]; out[name] = t.label + ' ' + JSON.stringify(t.getSettings()); s.getTracks().forEach(x => x.stop()); }
-      catch (e) { out[name] = 'error: ' + e.name + ' ' + e.message; }
+    const evaluate = async <T>(expression: string): Promise<T> => {
+      const r = await cdp.send<{ result: { value: T }; exceptionDetails?: unknown }>("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true }, page);
+      return r.result.value;
+    };
+    const perf = () => evaluate<PagePerf | null>("window.__perf ? JSON.parse(JSON.stringify(window.__perf)) : null");
+    const waitFor = async (test: (p: PagePerf) => boolean, timeout: number): Promise<PagePerf | null> => {
+      const until = Date.now() + timeout;
+      while (Date.now() < until) {
+        const p = await perf().catch(() => null);
+        if (p && test(p)) return p;
+        await sleep(250);
+      }
+      return null;
+    };
+    const shot = async (name: string) => {
+      try {
+        const { data } = await cdp.send<{ data: string }>("Page.captureScreenshot", { format: "png" }, page);
+        writeFileSync(join(settings.out, `run-${n}-${name}.png`), Buffer.from(data, "base64"));
+      } catch {
+        notes.push(`no screenshot ${name}`);
+      }
+    };
+    const snapshot = async (): Promise<Snapshot> => {
+      await cdp.send("HeapProfiler.collectGarbage", {}, page).catch(() => {});
+      await sleep(500);
+      const heap = await cdp.send<{ usedSize: number; totalSize: number }>("Runtime.getHeapUsage", {}, page);
+      const p = await perf();
+      return { at: Date.now(), heapUsed: heap.usedSize, heapTotal: heap.totalSize, gl: p?.gl ?? {}, scene: p?.scene ?? null };
+    };
+
+    const startedAt = new Date().toISOString();
+    await cdp.send("Page.navigate", { url: settings.url }, page);
+
+    // ---- app ready
+    const ready = await waitFor(p => p.marks.appReady !== undefined, APP_READY_TIMEOUT);
+    if (!ready) notes.push(`app ready not reached in ${APP_READY_TIMEOUT / 1000} s`);
+    await shot("app-ready");
+
+    // ---- scan ready (a link to /scene opens scan mode directly; the camera is the fake device)
+    let scan = await waitFor(p => p.marks["ar:running"] !== undefined || p.marks["ar:error"] !== undefined, SCAN_READY_TIMEOUT / 2);
+    if (!scan) {
+      // The reader may wait for a gesture (sound / camera explanation): one tap in the middle, as a reader would
+      notes.push("scan ready not reached without input – tapped the screen centre once");
+      for (const type of ["touchStart", "touchEnd"])
+        await cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x: DEVICE.width / 2, y: DEVICE.height / 2 }] }, page);
+      scan = await waitFor(p => p.marks["ar:running"] !== undefined || p.marks["ar:error"] !== undefined, SCAN_READY_TIMEOUT / 2);
     }
-    return out;
-  })()`).catch(error => ({ error: String(error) }));
+    if (scan?.marks["ar:error"] !== undefined && scan.marks["ar:running"] === undefined) notes.push("the AR scene reported an error before running");
+    if (!scan) notes.push(`scan ready not reached in ${SCAN_READY_TIMEOUT / 1000} s`);
+    await shot("scan-ready");
+    const scanSnap = scan?.marks["ar:running"] !== undefined ? await snapshot() : null;
 
-  // ---- close the browser before the (CPU-free) arithmetic
-  await cdp.send("Target.closeTarget", { targetId }).catch(() => {});
-  if (edge) {
-    await cdp.send("Browser.close").catch(() => {});
-    cdp.close();
-    await sleep(800);
-    edge.kill();
-    await sleep(500);
-    try {
-      rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
-    } catch {
-      // Edge still holds a file – the next run of this number starts with rmSync again
-    }
-  } else cdp.close();
+    // ---- the loading window at work: 10 s after scan ready
+    if (scan?.marks["ar:running"] !== undefined) await sleep(WINDOW_MS + 500);
 
-  // ---- CDP monotonic seconds → ms on the page's clock (performance.now)
-  const offset = docWall !== null ? docWall * 1000 - timeOrigin : 0;
-  const toPage = (ts: number) => (docTs === null ? ts * 1000 : (ts - docTs) * 1000 + offset);
-  const requests = [...records.values()].map(r => ({
-    url: r.url, resourceType: r.resourceType, mimeType: r.mimeType, start: toPage(r.start), end: r.end === null ? null : toPage(r.end),
-    transfer: r.transfer, decoded: r.decoded, status: r.status, cached: r.cached, failed: r.failed, source: r.source,
-    kind: classify(r, targets),
-  }));
+    // ---- the experience (scene order, target images) from the reader's own game.config.json
+    const targets = new Set<string>();
+    let sceneIds: string[] = [];
+    if (configRequest) {
+      try {
+        const { id, session } = configRequest;
+        const body = await cdp.send<{ body: string; base64Encoded: boolean }>("Network.getResponseBody", { requestId: id }, session);
+        const config = JSON.parse(body.base64Encoded ? Buffer.from(body.body, "base64").toString() : body.body);
+        sceneIds = (config.scenes ?? []).map((s: { id: string }) => s.id);
+        for (const e of config.entries ?? []) {
+          if (e.target?.imageSrc) targets.add(contentKey(e.target.imageSrc));
+          if (e.target?.recognition?.imageSrc) targets.add(contentKey(e.target.recognition.imageSrc));
+        }
+      } catch (error) {
+        notes.push(`game.config.json not read: ${(error as Error).message}`);
+      }
+    } else notes.push("game.config.json not seen – no target kind, no scene steps");
 
-  const marks = final?.marks ?? {};
-  const appReady = marks.appReady ?? null;
-  const scanReady = marks["ar:running"] ?? null;
-  const tasks = final?.longtasks ?? [];
-  const arMarks = Object.fromEntries(Object.entries(marks).filter(([k]) => k.startsWith("ar:") || k.startsWith("route:")));
-  const windowRequests = scanReady === null ? [] : startedWithin(requests, scanReady - WINDOW_LEAD_MS, WINDOW_MS + WINDOW_LEAD_MS);
+    // ---- step through scenes: the next N in experience order from the current one
+    const steps: RunResult["steps"] = [];
+    let afterSnap: Snapshot | null = null;
+    if (scanSnap && sceneIds.length) {
+      const current = (await perf())?.scene ?? sceneIds[0];
+      const from = Math.max(0, sceneIds.indexOf(current));
+      const order = Array.from({ length: Math.min(settings.scenes, sceneIds.length - 1) }, (_, i) => sceneIds[(from + 1 + i) % sceneIds.length]);
+      for (const id of order) {
+        const before = records.size;
+        const t0 = Date.now();
+        await evaluate(`window.READER.scenes.switchScene(${JSON.stringify(id)}), true`);
+        lastNetworkAt = Date.now();
+        while (Date.now() - t0 < SCENE_MAX_MS) {
+          await sleep(200);
+          if (inFlight === 0 && Date.now() - lastNetworkAt > QUIET_MS) break;
+        }
+        const added = [...records.values()].slice(before);
+        steps.push({ scene: id, ms: Date.now() - t0, requests: added.length, transfer: added.reduce((s, r) => s + transferOf(r), 0) });
+      }
+      await sleep(3000);
+      afterSnap = await snapshot();
+      await shot("after-steps");
+    } else if (!scanSnap) notes.push("no scene steps: scan ready was not reached");
 
-  return {
-    run: n, url: settings.url, startedAt, version, fcp, lcp: final?.lcp ?? null, appReady, scanReady, arMarks,
-    tbtToAppReady: fcp !== null && appReady !== null ? blockingTime(tasks, fcp, appReady) : null,
-    tbtToScanReady: fcp !== null && scanReady !== null ? blockingTime(tasks, fcp, scanReady) : null,
-    longTaskTotalToScanReady: scanReady !== null ? tasks.filter(t => t.start <= scanReady).reduce((s, t) => s + t.duration, 0) : null,
-    atAppReady: totalsUntil(requests, appReady ?? Infinity, targets),
-    atScanReady: scanReady === null ? null : totalsUntil(requests, scanReady - WINDOW_LEAD_MS - 0.001, targets),
-    all: totalsUntil(requests, Infinity, targets),
-    windowRequests: windowRequests.map(r => ({ start: Math.round(r.start - scanReady!), kind: r.kind, url: r.url, transfer: r.transfer, decoded: r.decoded, cached: r.cached })),
-    windowTotals: scanReady === null ? null : totalsUntil(windowRequests, Infinity, targets),
-    snapshots: { scanReady: scanSnap, afterSteps: afterSnap },
-    steps, notes, console: consoleLines.slice(0, 60), environment, requests,
-  };
+    const final = await perf();
+    const version = await evaluate<string | null>("window.READER ? window.READER.version.version : null").catch(() => null);
+    const fcp = await evaluate<number | null>("(performance.getEntriesByName('first-contentful-paint')[0] || {}).startTime ?? null").catch(() => null);
+    const timeOrigin = await evaluate<number>("performance.timeOrigin");
+    // What the browser offers the engine: WebGL and its renderer, and a back camera (the fake device headless)
+    const environment = await evaluate<Record<string, unknown>>(`(async () => {
+      const out = { cameraShim: ${cameraShim} };
+      const md = navigator.mediaDevices;
+      const ask = md.__osctOriginalGetUserMedia || md.getUserMedia.bind(md); // without the shim
+      try {
+        const gl = document.createElement('canvas').getContext('webgl2');
+        const info = gl && gl.getExtension('WEBGL_debug_renderer_info');
+        out.webgl2 = !!gl; out.renderer = gl ? (info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)) : null;
+      } catch (e) { out.webgl2 = 'error: ' + e.message; }
+      for (const [name, video] of [['camera', true], ['backCamera', { facingMode: 'environment' }], ['backCameraExact', { facingMode: { exact: 'environment' } }]]) {
+        try { const s = await ask({ video }); const t = s.getVideoTracks()[0]; out[name] = t.label + ' ' + JSON.stringify(t.getSettings()); s.getTracks().forEach(x => x.stop()); }
+        catch (e) { out[name] = 'error: ' + e.name + ' ' + e.message; }
+      }
+      return out;
+    })()`).catch(error => ({ error: String(error) }));
+
+    // ---- close the browser before the (CPU-free) arithmetic
+    await close();
+
+    // ---- CDP monotonic seconds → ms on the page's clock (performance.now)
+    const offset = docWall !== null ? docWall * 1000 - timeOrigin : 0;
+    const toPage = (ts: number) => (docTs === null ? ts * 1000 : (ts - docTs) * 1000 + offset);
+    const requests = [...records.values()].map(r => ({
+      url: r.url, resourceType: r.resourceType, mimeType: r.mimeType, start: toPage(r.start), end: r.end === null ? null : toPage(r.end),
+      transfer: r.transfer, decoded: r.decoded, received: r.received, status: r.status, cached: r.cached, failed: r.failed, source: r.source,
+      kind: classify(r, targets),
+    }));
+
+    const marks = final?.marks ?? {};
+    const appReady = marks.appReady ?? null;
+    const scanReady = marks["ar:running"] ?? null;
+    const tasks = final?.longtasks ?? [];
+    const arMarks = Object.fromEntries(Object.entries(marks).filter(([k]) => k.startsWith("ar:") || k.startsWith("route:")));
+
+    return score({
+      run: n, url: settings.url, startedAt, version, fcp, lcp: final?.lcp ?? null, lcps: final?.lcps ?? [], appReady, scanReady, arMarks,
+      tbtToAppReady: fcp !== null && appReady !== null ? blockingTime(tasks, fcp, appReady) : null,
+      tbtToScanReady: fcp !== null && scanReady !== null ? blockingTime(tasks, fcp, scanReady) : null,
+      longTaskTotalToScanReady: scanReady !== null ? tasks.filter(t => t.start <= scanReady).reduce((s, t) => s + t.duration, 0) : null,
+      // filled in by score()
+      atAppReady: totalsUntil([], 0), atScanReady: null, all: totalsUntil([], 0), windowRequests: [], windowTotals: null,
+      snapshots: { scanReady: scanSnap, afterSteps: afterSnap },
+      steps, notes, console: consoleLines.slice(0, 60), environment, targetKeys: [...targets], requests,
+    });
+  } finally {
+    await close();
+    teardown = null;
+  }
 };
 
 // ---------------------------------------------------------------- report
@@ -562,7 +654,7 @@ const md = (cells: string[]) => `| ${cells.join(" | ")} |`;
 
 const summarize = (results: RunResult[]) => {
   const m = (pick: (r: RunResult) => number | null | undefined) => median(results.map(pick));
-  const kinds = [...KINDS, "all"] as const;
+  const kinds = [...KINDS, "all", "local"] as const;
   const kindTable = (pick: (r: RunResult) => Totals | null) =>
     Object.fromEntries(kinds.map(k => [k, {
       requests: m(r => pick(r)?.[k].requests), transfer: m(r => pick(r)?.[k].transfer), decoded: m(r => pick(r)?.[k].decoded),
@@ -576,8 +668,10 @@ const summarize = (results: RunResult[]) => {
     texturesAtScanReady: m(r => r.snapshots.scanReady?.gl.textures), texturesAfterSteps: m(r => r.snapshots.afterSteps?.gl.textures),
     buffersAtScanReady: m(r => r.snapshots.scanReady?.gl.buffers), buffersAfterSteps: m(r => r.snapshots.afterSteps?.gl.buffers),
     vaosAtScanReady: m(r => r.snapshots.scanReady?.gl.vertexArrays), vaosAfterSteps: m(r => r.snapshots.afterSteps?.gl.vertexArrays),
+    stepsTransfer: m(r => r.afterWindow?.all.transfer), stepsRequests: m(r => r.afterWindow?.all.requests),
     atAppReady: kindTable(r => r.atAppReady), atScanReady: kindTable(r => r.atScanReady), window: kindTable(r => r.windowTotals), all: kindTable(r => r.all),
     lcpElement: results.map(r => r.lcp?.element ?? r.lcp?.url ?? null),
+    cameraShim: results.map(r => r.environment?.cameraShim ?? null),
     notes: [...new Set(results.flatMap(r => r.notes))],
   };
 };
@@ -596,7 +690,7 @@ const printTables = (s: ReturnType<typeof summarize>) => {
     md(["Kind", "→ app ready (req · transfer · decoded)", "→ scan ready", "10 s after scan ready", "whole run"]),
     md(["---", "---", "---", "---", "---"]),
   ];
-  for (const k of [...KINDS, "all"] as const) {
+  for (const k of [...KINDS, "all", "local"] as const) {
     const cell = (t: Record<string, { requests: number | null; transfer: number | null; decoded: number | null }>) =>
       `${t[k].requests ?? "–"} · ${formatBytes(t[k].transfer)} · ${formatBytes(t[k].decoded)}`;
     lines.push(md([k, cell(s.atAppReady), cell(s.atScanReady), cell(s.window), cell(s.all)]));
@@ -610,24 +704,20 @@ const main = async () => {
   // `--first n`: continue an interrupted series – runs before n are read back from `--out`
   const first = Number(arg("first", "1"));
   for (let i = 1; i < first; i++) results.push(JSON.parse(readFileSync(join(settings.out, `run-${i}.json`), "utf8")) as RunResult);
-  // `--rescore`: no browser – the boundaries and totals again from the stored requests of every run (after a change here)
-  if (flag("rescore")) {
-    for (let i = first; i <= settings.runs; i++) {
-      const r = JSON.parse(readFileSync(join(settings.out, `run-${i}.json`), "utf8")) as RunResult;
-      // Runs recorded before failed requests kept their received bytes: an aborted video (incompressible) by its decoded size
-      for (const q of r.requests) if (q.failed && q.transfer === 0 && q.kind === "video") q.transfer = q.decoded;
-      const s = r.scanReady;
-      const win = s === null ? [] : startedWithin(r.requests, s - WINDOW_LEAD_MS, WINDOW_MS + WINDOW_LEAD_MS);
-      r.atAppReady = totalsUntil(r.requests, r.appReady ?? Infinity);
-      r.atScanReady = s === null ? null : totalsUntil(r.requests, s - WINDOW_LEAD_MS - 0.001);
-      r.windowRequests = win.map(w => ({ start: Math.round(w.start - s!), kind: w.kind, url: w.url, transfer: w.transfer, decoded: w.decoded, cached: w.cached }));
-      r.windowTotals = s === null ? null : totalsUntil(win, Infinity);
-      r.all = totalsUntil(r.requests, Infinity);
-      writeFileSync(join(settings.out, `run-${i}.json`), JSON.stringify(r, null, 2));
+  // `--rescore`: no browser – every stored run classified and totalled again by score() (after a change here), written to
+  // `<out>/rescored/`; the recorded runs stay as they are
+  const rescore = flag("rescore");
+  const outDir = rescore ? join(settings.out, "rescored") : settings.out;
+  if (rescore) {
+    mkdirSync(outDir, { recursive: true });
+    results.length = 0;
+    for (let i = 1; i <= settings.runs; i++) {
+      const r = score(JSON.parse(readFileSync(join(settings.out, `run-${i}.json`), "utf8")) as RunResult);
+      writeFileSync(join(outDir, `run-${i}.json`), JSON.stringify(r, null, 2));
       results.push(r);
     }
   }
-  for (let i = first; i <= settings.runs && !flag("rescore"); i++) {
+  for (let i = first; i <= settings.runs && !rescore; i++) {
     console.log(`run ${i}/${settings.runs}: ${settings.url}`);
     const result = await run(i);
     writeFileSync(join(settings.out, `run-${i}.json`), JSON.stringify(result, null, 2));
@@ -635,9 +725,9 @@ const main = async () => {
     results.push(result);
   }
   const summary = { settings: { ...settings, device: settings.device, emulation: DEVICE, cpu: CPU_SLOWDOWN, network: NETWORK }, ...summarize(results) };
-  writeFileSync(join(settings.out, "summary.json"), JSON.stringify(summary, null, 2));
+  writeFileSync(join(outDir, "summary.json"), JSON.stringify(summary, null, 2));
   printTables(summary);
-  console.log(`\nraw: ${settings.out}`);
+  console.log(`\nraw: ${outDir}`);
 };
 
 main().catch(error => {

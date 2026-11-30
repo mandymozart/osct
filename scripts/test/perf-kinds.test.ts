@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { blockingTime, classify, contentKey, formatBytes, median, startedWithin, totalsUntil, type RequestRecord } from "../perf/kinds.ts";
+import { blockingTime, classify, contentKey, formatBytes, isLocal, median, startedWithin, totalsUntil, transferOf, type RequestRecord } from "../perf/kinds.ts";
 
 const rec = (url: string, extra: Partial<RequestRecord> = {}): RequestRecord => ({
   url, resourceType: "Other", mimeType: "", start: 0, end: 1, transfer: 100, decoded: 300, status: 200, cached: false, failed: false, ...extra,
@@ -39,6 +39,46 @@ describe("perf kinds (#305 baseline)", () => {
     expect(t.css.requests).toBe(1);
     expect(t.all).toEqual({ requests: 2, transfer: 200, decoded: 600 });
     expect(totalsUntil(records, Infinity).js).toEqual({ requests: 2, transfer: 150, decoded: 370 });
+  });
+
+  it("keeps data: and blob: URLs and zero-transfer repeats out of the kinds and of all (the local row)", () => {
+    const wasm = rec("data:application/octet-stream;base64,AGFzbQEAAAAB", { start: 5, transfer: 0, decoded: 2_623_592 });
+    const records = [
+      rec("https://x/assets/xr8/xr.js", { start: 1, transfer: 316_758, decoded: 1_014_245 }),
+      rec("https://x/assets/xr8/xr.js", { start: 2, transfer: 0, decoded: 0 }), // the second request, no transfer
+      rec("https://x/assets/xr8/xr-tracking.js", { start: 3, transfer: 0, decoded: 0, cached: true }),
+      wasm,
+      rec("blob:https://x/ce94", { start: 6, transfer: 0, decoded: 40_000 }),
+    ];
+    const t = totalsUntil(records, Infinity);
+    expect(t.js).toEqual({ requests: 1, transfer: 316_758, decoded: 1_014_245 });
+    expect(t.all).toEqual(t.js);
+    expect(t.local).toEqual({ requests: 4, transfer: 0, decoded: 2_663_592 });
+    expect(isLocal(records[0], new Set())).toBe(false);
+    expect(isLocal(records[1], new Set([records[0].url]))).toBe(true);
+  });
+
+  it("gives a download reported with no decoded body the body of its repeat, once", () => {
+    const records = [
+      rec("https://x/assets/xr8/xr-tracking.js", { start: 1, resourceType: "Fetch", transfer: 1_053_197, decoded: 0 }),
+      rec("https://x/assets/xr8/xr-tracking.js", { start: 2, resourceType: "Script", transfer: 0, decoded: 3_887_693, cached: true }),
+    ];
+    const t = totalsUntil(records, Infinity);
+    expect(t.js).toEqual({ requests: 1, transfer: 1_053_197, decoded: 3_887_693 });
+    expect(t.local).toEqual({ requests: 1, transfer: 0, decoded: 0 });
+  });
+
+  it("recognises repeats inside a range by the requests before it", () => {
+    const records = [rec("https://x/t.jpg", { start: 10, transfer: 500 }), rec("https://x/t.jpg", { start: 100, transfer: 0, decoded: 500 }), rec("https://x/u.jpg", { start: 110 })];
+    const t = totalsUntil(records, 200, new Set(), 50);
+    expect(t.all.requests).toBe(1);
+    expect(t.local.requests).toBe(1);
+  });
+
+  it("counts an aborted request by what arrived (received, else decoded for older runs)", () => {
+    expect(transferOf(rec("v.mp4", { failed: true, transfer: 0, received: 1234, decoded: 1300 }))).toBe(1234);
+    expect(transferOf(rec("v.mp4", { failed: true, transfer: 0, decoded: 1300 }))).toBe(1300);
+    expect(transferOf(rec("a.js", { transfer: 99 }))).toBe(99);
   });
 
   it("lists the requests started in a window, earliest first", () => {

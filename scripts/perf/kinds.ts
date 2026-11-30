@@ -22,8 +22,8 @@ export interface RequestRecord {
   /** Served from the browser's memory / disk cache or the service worker (no network transfer) */
   cached: boolean;
   failed: boolean;
-  /** The kind when already known (a stored run) – `totalsUntil()` takes it instead of classifying again */
-  kind?: Kind;
+  /** Encoded bytes of the `dataReceived` events – what arrived of a request that never finished (absent in older runs) */
+  received?: number;
 }
 
 export interface KindTotals {
@@ -32,7 +32,25 @@ export interface KindTotals {
   decoded: number;
 }
 
-export type Totals = Record<Kind, KindTotals> & { all: KindTotals };
+/**
+ * Per-kind totals. `all` sums the downloads; `local` is what the browser recorded as a request but did not download:
+ * `data:` URLs (the engine's WASM inlined in xr-tracking.js), `blob:` URLs (the grey frames) and repeats of a URL
+ * served with no transfer (a second request for `xr.js`, the tracker reading what the preloader fetched). They are
+ * kept out of every kind and out of `all`.
+ */
+export type Totals = Record<Kind, KindTotals> & { all: KindTotals; local: KindTotals };
+
+/**
+ * The bytes a request moved over the network. One rule for an aborted request (a video range request the element
+ * stopped): what arrived until the abort – the encoded bytes received, or, in runs recorded before those were kept,
+ * the decoded bytes (a video is stored without content encoding, so the two match).
+ */
+export const transferOf = (r: Pick<RequestRecord, "transfer" | "decoded" | "failed" | "received">): number =>
+  r.failed ? (r.received ?? r.decoded) : r.transfer;
+
+/** Not a download (see `Totals.local`): `earlier` holds the URLs of the requests started before this one */
+export const isLocal = (r: Pick<RequestRecord, "url" | "transfer" | "decoded" | "failed" | "received" | "cached">, earlier: ReadonlySet<string>): boolean =>
+  r.url.startsWith("data:") || r.url.startsWith("blob:") || ((r.cached || earlier.has(r.url)) && transferOf(r) === 0);
 
 const ext = (url: string): string => {
   let path = url;
@@ -87,17 +105,35 @@ const empty = (): KindTotals => ({ requests: 0, transfer: 0, decoded: 0 });
 
 /**
  * Per-kind totals of the requests **started** at or before `until` (ms from navigation start; `Infinity` = all), each
- * with its full size even when it finished later – the bytes the boundary set in motion.
+ * with its full size even when it finished later – the bytes the boundary set in motion. With `from`, only requests
+ * started in `[from, until]` count (the loading window); the earlier ones still tell which later requests are repeats.
  */
-export const totalsUntil = (records: readonly RequestRecord[], until: number, targets: ReadonlySet<string> = new Set()): Totals => {
-  const totals = Object.fromEntries([...KINDS, "all"].map(k => [k, empty()])) as Totals;
-  for (const r of records) {
-    if (r.start > until) continue;
-    for (const key of [r.kind ?? classify(r, targets), "all"] as const) {
+export const totalsUntil = (records: readonly RequestRecord[], until: number, targets: ReadonlySet<string> = new Set(), from = -Infinity): Totals => {
+  const totals = Object.fromEntries([...KINDS, "all", "local"].map(k => [k, empty()])) as Totals;
+  const earlier = new Set<string>();
+  /** Downloads whose body CDP reported as 0 decoded bytes (`xr-tracking.js`, fetched by the engine's loader) */
+  const bodiless = new Map<string, Kind>();
+  for (const r of [...records].sort((a, b) => a.start - b.start)) {
+    if (r.start > until) break;
+    const local = isLocal(r, earlier);
+    earlier.add(r.url);
+    if (r.start < from) continue; // before the range: only remembered, so a repeat inside it is still recognised
+    const kind = classify(r, targets);
+    if (!local && r.decoded === 0 && transferOf(r) > 0) bodiless.set(r.url, kind);
+    const keys = local ? (["local"] as const) : ([kind, "all"] as const);
+    for (const key of keys) {
       const t = totals[key];
       t.requests += 1;
-      t.transfer += r.transfer;
+      t.transfer += transferOf(r);
       t.decoded += r.decoded;
+    }
+    // The repeat that carries such a download's body (its decoded size): the body belongs to the download, counted once
+    const owner = local ? bodiless.get(r.url) : undefined;
+    if (owner && r.decoded > 0) {
+      bodiless.delete(r.url);
+      totals.local.decoded -= r.decoded;
+      totals[owner].decoded += r.decoded;
+      totals.all.decoded += r.decoded;
     }
   }
   return totals;
