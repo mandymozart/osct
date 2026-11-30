@@ -41,6 +41,15 @@ describe("a model's maps by texture quality (#260)", () => {
     expect(wantedTextureSize("auto", { connection: "4g" })).toBe(2048);
   });
 
+  it("auto on a phone: 1024 whatever its memory (#300); a larger screen keeps 2048; a size set by hand stays", () => {
+    expect(wantedTextureSize("auto", { phone: true, memory: 8 })).toBe(1024);
+    expect(wantedTextureSize(undefined, { phone: true })).toBe(1024);
+    expect(wantedTextureSize("auto", { phone: false, memory: 8 })).toBe(2048);
+    expect(wantedTextureSize("auto", { phone: true, connection: "3g" })).toBe(512);
+    expect(wantedTextureSize(2048, { phone: true, memory: 8 })).toBe(2048);
+    expect(wantedTextureSize(4096, { phone: true })).toBe(4096);
+  });
+
   it("the reader's own choice counts, up to what the graphics card takes", () => {
     expect(wantedTextureSize(4096, { memory: 2, saveData: true })).toBe(4096);
     expect(wantedTextureSize(4096, { maxTextureSize: 2048 })).toBe(2048);

@@ -240,7 +240,7 @@ export default interface Resources {
     "textureQualityAuto": "Automatic",
     "textureQualityBest": "Best",
     "textureQualityChange": "Change",
-    "textureQualityDescription": "Models can load their surfaces in more or less detail. Automatic chooses by your phone and connection. More detail takes longer to load; choose less if your phone gets slow or warm.",
+    "textureQualityDescription": "Models can load their surfaces in more or less detail. Automatic chooses by your phone and connection – on a phone it loads Medium. More detail takes longer to load; choose less if your phone gets slow or warm.",
     "textureQualityHigh": "High",
     "textureQualityLabel": "Model detail:",
     "textureQualityLow": "Low",

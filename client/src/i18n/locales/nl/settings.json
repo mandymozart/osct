@@ -16,7 +16,7 @@
   "headphonesDescription": "Met een koptelefoon komen geluiden die in het boek geplaatst zijn van hun plek. Zonder worden ze gemengd voor de luidspreker van je telefoon.",
   "textureQualityLabel": "Modeldetail:",
   "textureQualityChange": "Wijzigen",
-  "textureQualityDescription": "Modellen kunnen hun oppervlakken met meer of minder detail laden. Automatisch kiest op basis van je telefoon en je verbinding. Meer detail laadt langer; kies minder als je telefoon traag of warm wordt.",
+  "textureQualityDescription": "Modellen kunnen hun oppervlakken met meer of minder detail laden. Automatisch kiest op basis van je telefoon en je verbinding – op een telefoon laadt het Gemiddeld. Meer detail laadt langer; kies minder als je telefoon traag of warm wordt.",
   "textureQualityAuto": "Automatisch",
   "textureQualityLow": "Laag",
   "textureQualityMedium": "Gemiddeld",
