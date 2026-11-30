@@ -30,6 +30,10 @@ describe("files the reader may preload", () => {
     expect(isAssetFileOf("https://elsewhere.example/assets/a.jpg", [APP, BASE])).toBe(false);
     expect(isAssetFileOf("https://buildingfictions.b-cdn.net/fonts/abc-areal/a.woff2", [APP, BASE])).toBe(false);
     expect(isAssetFileOf("not a url", [""])).toBe(false);
+    // nor the app's own build
+    expect(isAssetFileOf("https://osct.porschuetz.de/assets/xr8/xr-tracking.js", [APP, BASE])).toBe(false);
+    expect(isAssetFileOf("https://osct.porschuetz.de/assets/app/main-abc123.js", [APP, BASE])).toBe(false);
+    expect(isAssetFileOf("/assets/index-abc123.css", [APP, BASE])).toBe(false);
   });
 
   it("content URLs and same-origin Library paths count in the running reader", () => {

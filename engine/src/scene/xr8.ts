@@ -104,7 +104,6 @@ declare global {
   }
 }
 
-
 let loading: Promise<XR8Tracking> | null = null;
 
 /** Load the engine (script tag – it is not a module) and its image tracking chunk from `base`; retried after a failure */
@@ -139,7 +138,6 @@ export const loadXr8 = (base: string): Promise<XR8Tracking> => {
   }
   return loading;
 };
-
 
 /** A target image prepared for the engine, plus the factor its anchors need */
 export interface PreparedImageTarget {

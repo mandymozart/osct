@@ -19,7 +19,6 @@ export * from "@engine/scene";
 /** Fetch the tracking engine's files into the HTTP cache (the warm-up; shares a prefetch already started by trigger) */
 export const prefetchXr8 = (): Promise<void> => prefetchTrackingEngine();
 
-
 /**
  * `navigate`: a rule's `goto` (schema 5.0) – the bridge resolves the address through the router (`resolveAddress`).
  * `experienceSound`: the experience's sound (#428), opened by the bridge only for content with sound (#477) – the stage

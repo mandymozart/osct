@@ -121,6 +121,25 @@ describe("PreloaderService", () => {
       expect(capped()).toEqual(["/assets/content/entries/cap/0.webp", "/assets/content/entries/cap/1.webp", "/assets/content/entries/cap/2.webp"]);
     });
 
+    it("binds the cap inside a scene: files of unknown size load one after another until it is reached", async () => {
+      const part = Math.ceil(WINDOW_BYTE_CAP * 0.4);
+      let inFlight = 0;
+      let most = 0;
+      fetchMock.mockImplementation(async url => {
+        if (!url.includes("/many/")) return new Response(new Uint8Array(8), { status: 200 });
+        most = Math.max(most, ++inFlight);
+        await new Promise(resolve => setTimeout(resolve, 1));
+        inFlight--;
+        return new Response(new Uint8Array(part), { status: 200 });
+      });
+      const sceneId = withTargets[1].id;
+      withAssets(sceneId, Array.from({ length: 5 }, (_, i) => ({ assetType: "glb" as const, src: `${location.origin}/assets/osct/many/${i}.glb` })));
+      await preloader.preloadScenes([sceneId], from);
+      const many = fetchedUrls().filter(url => url.includes("/many/"));
+      expect(many).toEqual([0, 1, 2].map(i => `${location.origin}/assets/osct/many/${i}.glb`)); // 0.4 + 0.4 + 0.4 ≥ the cap
+      expect(most).toBe(1);
+    });
+
     it("the whole-book download takes Library files too", async () => {
       const library = `${location.origin}/assets/osct/whole/v1.glb`;
       withAssets(withTargets[1].id, [{ assetType: "glb", src: library }]);

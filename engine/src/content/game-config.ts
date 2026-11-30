@@ -282,7 +282,8 @@ export const isAssetFileOf = (src: string, bases: readonly string[]): boolean =>
   }
   try {
     const url = new URL(src, bases.find(base => /^[a-z]+:\/\//i.test(base)));
-    return origins.has(url.origin) && /\/assets\//.test(url.pathname);
+    // Not the app's own build: its code (`/assets/app/`, `/assets/index-*`) and the tracking engine (`/assets/xr8/`)
+    return origins.has(url.origin) && /\/assets\//.test(url.pathname) && !/^\/assets\/(app\/|xr8\/|index-)/.test(url.pathname);
   } catch {
     return false;
   }

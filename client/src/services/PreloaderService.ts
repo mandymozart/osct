@@ -174,6 +174,9 @@ export class PreloaderService {
     for (const id of ids) {
       if (run !== this.windowRun || spent >= WINDOW_BYTE_CAP) break;
       const loads: Promise<LoadResult>[] = [];
+      // Files of unknown size (not in files.json – Library files): one after another, the cap checked before each, so
+      // a scene's unknown files cannot all start before their bytes count
+      const unknown: LoadOptions[] = [];
       for (const options of getSceneContent(id)) {
         if (options.type === "video" && distance(id) > 1) continue;
         // Cached or on its way already: costs the window nothing
@@ -182,11 +185,22 @@ export class PreloaderService {
           continue;
         }
         const known = sizes[options.src];
-        if (spent >= WINDOW_BYTE_CAP || (known !== undefined && spent + known > WINDOW_BYTE_CAP)) continue;
-        spent += known ?? 0;
-        loads.push(this.preload(options, known === undefined ? bytes => { spent += bytes; } : undefined));
+        if (known === undefined) unknown.push(options);
+        else if (spent + known <= WINDOW_BYTE_CAP) {
+          spent += known;
+          loads.push(this.preload(options));
+        }
       }
-      results.push(...await Promise.all(loads));
+      const oneByOne = async (): Promise<LoadResult[]> => {
+        const loaded: LoadResult[] = [];
+        for (const options of unknown) {
+          if (spent >= WINDOW_BYTE_CAP || run !== this.windowRun) break;
+          loaded.push(await this.preload(options, bytes => { spent += bytes; }));
+        }
+        return loaded;
+      };
+      const [parallel, sequential] = await Promise.all([Promise.all(loads), oneByOne()]);
+      results.push(...parallel, ...sequential);
     }
     return results;
   }

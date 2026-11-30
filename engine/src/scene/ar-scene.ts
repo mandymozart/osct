@@ -549,7 +549,16 @@ export class ArScene implements IArScene {
   }
 
   private async step(): Promise<void> {
-    if (!this.wantedScene) return this.teardown();
+    if (!this.wantedScene) {
+      // Asked to run (or pause) before any scene was loaded (#300: a scan link's RUNNING comes before the visits let
+      // the first load through): nothing was built, nothing to tear down – the load that follows starts it. A dispose
+      // (STOPPED) still tears down.
+      if (!this.view && this.wantedState !== ArState.STOPPED) {
+        this.setStatus("idle");
+        return;
+      }
+      return this.teardown();
+    }
     // Lazy: the first RUNNING builds the renderer; until then only the request is kept
     if (!this.view && this.wantedState !== ArState.RUNNING) {
       this.setStatus("idle");

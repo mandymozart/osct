@@ -76,4 +76,25 @@ describe("ArScene: the first start's file textures wait for the scan (#300 step 
     expect(scene.status).toBe("running");
     expect(holdFileLoads).not.toHaveBeenCalled();
   });
+
+  it("RUNNING before any load (a scan link before the visits run) tears nothing down; the load that follows starts it", async () => {
+    const createTracker = vi.fn(() => { throw new Error("not before a load"); });
+    const scene = new ArScene(document.createElement("div"), { holdFirstTextures: true, createTracker });
+    const internals = scene as unknown as { view: unknown; tracker: unknown; teardown: () => void };
+    const teardown = vi.spyOn(internals, "teardown");
+    await scene.setState(ArState.RUNNING);
+    expect(teardown).not.toHaveBeenCalled();
+    expect(createTracker).not.toHaveBeenCalled();
+    expect(holdFileLoads).not.toHaveBeenCalled();
+    expect(scene.status).toBe("idle");
+    // The first load: built and started (the stubs stand in for the view and tracker ensureView would create)
+    const { tracker } = sceneWith(true);
+    internals.view = { scene: { add: () => {}, remove: () => {}, userData: {} }, resize: () => {}, start: () => {}, stop: () => {}, setPasses: () => {}, dispose: () => {} };
+    internals.tracker = tracker;
+    await scene.load("a");
+    expect(scene.status).toBe("running");
+    expect(tracker.loadTargets).toHaveBeenCalledTimes(1);
+    await scene.dispose();
+    expect(teardown).toHaveBeenCalledTimes(1);
+  });
 });
