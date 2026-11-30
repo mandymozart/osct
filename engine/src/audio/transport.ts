@@ -16,6 +16,8 @@ export interface PreparedSound {
 }
 
 export interface ScheduledSubscription {
+  /** What the wire plays (`at.item`), named in a batch rejection's diagnostic (#475) */
+  label?: string;
   sounded?(frame: number): void;
   matches(occurrence: SoundOccurrence): boolean;
   prepare?(occurrence: SoundOccurrence): PreparedSound | undefined;
@@ -47,6 +49,8 @@ interface PendingOccurrence {
   rejected?: BatchRejection;
   /** A pass declined before the deadline: the deadline reports it as declined, not missed. */
   declined?: boolean;
+  /** The recipient that declined last (its `label`) */
+  decliner?: string;
   quiet?: boolean;
   delivered?: boolean;
   cancelAt?: number;
@@ -252,7 +256,7 @@ export class SoundTransport {
     const members = [...entry.eligible].filter(subscription => subscription.prepare);
     if (members.every(member => entry.prepared.has(member))) return;
     const deadline = event.frame - this.guard;
-    if (now >= deadline) return this.reject(entry, entry.declined ? "declined" : "missed");
+    if (now >= deadline) return this.reject(entry, entry.declined ? "declined" : "missed", entry.declined ? entry.decliner : undefined);
     const started = this.clock();
     let failure: { reason: "declined" | "threw"; detail?: unknown } | undefined;
     for (const member of members) {
@@ -264,7 +268,7 @@ export class SoundTransport {
         handle?.cancel(this.frame);
         return;
       }
-      if (!handle) { failure = { reason: "declined" }; break; }
+      if (!handle) { failure = { reason: "declined", detail: member.label }; entry.decliner = member.label; break; }
       entry.prepared.set(member, handle);
     }
     // Firefox holds currentTime for the task: the wall clock bounds how far the render thread can have moved meanwhile

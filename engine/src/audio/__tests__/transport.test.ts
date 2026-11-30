@@ -237,6 +237,26 @@ describe("all-or-none batch across recipients (#475)", () => {
     } finally { transport.dispose(); }
   });
 
+  it("a batch retried after a decline and then prepared plays without a report; a terminal decline names the recipient", () => {
+    const { transport, rejected, wire, at, live } = setup();
+    let ready = false;
+    const a = wire("a"), b = { ...wire("b", () => ready), label: "tone2.trigger" };
+    transport.subscribe(a); transport.subscribe(b);
+    try {
+      transport.enqueue({ ordinal: 1, event: "beat", frame: 4800 });
+      ready = true; at(1000); transport.refill();
+      at(4801); transport.refill();
+      expect(a.sounded).toHaveBeenCalledWith(4800);
+      expect(b.sounded).toHaveBeenCalledWith(4800);
+      expect(rejected).not.toHaveBeenCalled();
+      ready = false;
+      transport.enqueue({ ordinal: 2, event: "beat", frame: 9600 });
+      at(9600 - 512); transport.refill();
+      expect(rejected).toHaveBeenCalledWith(expect.objectContaining({ ordinal: 2 }), "declined", "tone2.trigger");
+      expect(live().filter(h => h.frame === 9600)).toEqual([]);
+    } finally { transport.dispose(); }
+  });
+
   it("rolls a declined pass back, retries before the deadline and is terminal at it", () => {
     const { transport, deliver, rejected, handles, wire, at, live } = setup();
     let ready = false;

@@ -396,6 +396,7 @@ export class SceneSound {
         "targetId" in payload && source.at.split("/")[0] === payload.targetId)) &&
         !(event === "targetFound" && payload !== null && typeof payload === "object" && "targetId" in payload && duplicate(payload.targetId));
       const receipt: ScheduledSubscription = {
+        label: to ? `${to.at}.${to.item}` : undefined,
         sounded,
         matches: occurrence => occurrence.event === event && matches(occurrence.payload),
         prepare: prepare && (occurrence => prepare(occurrence.frame, occurrence.payload)),
