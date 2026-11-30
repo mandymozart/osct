@@ -12,13 +12,6 @@ export interface SoundNode {
   pores: readonly SoundPore[];
 }
 
-/** The first Spatial Source placed directly inside this node, in authored order. */
-export function spatialSourceOf(parent: EntityData) {
-  const index = parent.children?.findIndex(child => child.type === "group" && !!child.spatialAudio) ?? -1;
-  const settings = parent.children?.[index]?.spatialAudio;
-  return settings && { index, settings };
-}
-
 /** The clips removed from model autoplay and driven by the sound component's pores. */
 export function soundDriveClips(data: EntityData): (string | undefined)[] | undefined {
   const component = data.components?.find(part => part.type === "sound") as SoundComponentData | undefined;

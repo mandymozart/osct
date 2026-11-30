@@ -4,7 +4,7 @@ import {
 } from "@shared/types/sound";
 
 import type { ImpulseAsset } from "./impulse-loader";
-import type { ISpatialAudioRenderer, SpatialAudioRoute } from "./spatial-audio";
+import type { ISpatialAudioRenderer, SpatialAudioHost, SpatialAudioRoute, SpatialAudioTap } from "./spatial-audio";
 import { transportInlet, type Operation, type TransportDeclaration } from "./direct-transport";
 import type { Runtime, Factory, Values, SoundLive, ScheduledBeat } from "./runtime";
 import { builtins } from "./modules";
@@ -62,8 +62,13 @@ export interface SoundOptions {
   /** `to` is the wire's resolved event inlet (after every compound alias): the owner may skip a delivery that duplicates its own (#439) */
   listen?: (event: SoundEvent, fire: () => void, prepare?: Runtime["prepareTrigger"], sounded?: (frame: number) => void, to?: SoundPort) => WireListener;
   page?: boolean;
-  /** Selects the pre-pan renderer return for the listed modules' authored audio wires. */
+  /** A host's opt-in (the Claw proof): selects the pre-pan renderer return for the listed samplers' authored audio wires. */
   spatialAudio?: ReadonlyMap<string, SpatialAudioRoute>;
+  /**
+   * The spatial host for a module placed on a scene node whose spec declares `spatial` (#478): handed to its factory as
+   * `spatial`. Undefined for any other address.
+   */
+  spatialHost?: (at: string) => SpatialAudioHost | undefined;
   busScope?: BusScope;
   /** Immutable bus identities indexed by the graph's local module keys. */
   busIdentities?: ReadonlyMap<string, string>;
@@ -408,8 +413,10 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
         ? () => options.selectSample?.(file, module.levels) ?? file : undefined;
       // Older providers ask for their authored URL. Resolve their request with the same quality policy.
       const sample = (url: string) => options.sample(url === file && sampleSource ? sampleSource() : url);
+      const spatial = spec.spatial === true && options.nodes?.has(id) ? options.spatialHost?.(id) : undefined;
       const factoryOptions = { context, id, scheduleEvent, src: module.src, sampleSource, settings, live: state, sample, impulse,
-        selectedVideo: () => module.videoPlacement && options.selectedVideo?.(module.videoPlacement), video: () => options.video?.(id) };
+        selectedVideo: () => module.videoPlacement && options.selectedVideo?.(module.videoPlacement), video: () => options.video?.(id),
+        ...(spatial && { spatial }) };
       const channel = factory === builtins.bus ? builtins.bus(factoryOptions) : undefined;
       const runtime = channel ?? (factory === builtins.master ? builtins.master(factoryOptions, {
         scene: !!sceneLevel, experience: !!options.busScope && options.busScope.sceneId === undefined, limiter: options.masterLimiter,
@@ -473,6 +480,8 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
     }
     const occupied = new Set<string>();
     const spatialDestinations = new Map<string, Set<AudioNode>>();
+    /** Per sampler, the spatial modules it is wired straight into (#478): each takes the sampler's tap, not its output */
+    const tapConsumers = new Map<string, Set<(tap: SpatialAudioTap) => void>>();
     for (const link of sound.links) {
       const from = "item" in link.from ? resolveSoundPort(link.from,sound.compounds) : link.from;
       if (link.to.item === PRESET_INLET && sound.compounds?.[link.to.at]?.instrument) {
@@ -548,6 +557,10 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
             const destinations = spatialDestinations.get(from.at) ?? new Set<AudioNode>();
             destinations.add(destination);
             spatialDestinations.set(from.at, destinations);
+          } else if (source.runtime.onSpatialTap && target.runtime.connectSpatialTap && destination === target.runtime.input) {
+            const consumers = tapConsumers.get(from.at) ?? new Set<(tap: SpatialAudioTap) => void>();
+            consumers.add(target.runtime.connectSpatialTap);
+            tapConsumers.set(from.at, consumers);
           } else {
             source.runtime.output.connect(destination);
           }
@@ -575,6 +588,8 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
       }
       occupied.add(key);
     }
+    const tapListeners = new Map<string, ((tap: SpatialAudioTap) => void)[]>();
+    for (const [at, consumers] of tapConsumers) tapListeners.set(at, [tap => { for (const consume of consumers) consume(tap); }]);
     for (const [at, destinations] of spatialDestinations) {
       const route = options.spatialAudio!.get(at)!;
       let renderer: ISpatialAudioRenderer | undefined;
@@ -592,7 +607,9 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
       };
       cleanup.push(release);
       const source = modules.get(at)!.runtime;
-      source.onSpatialTap!(tap => {
+      const listeners = tapListeners.get(at) ?? [];
+      tapListeners.set(at, listeners);
+      listeners.push(tap => {
         if (disposed || renderer) return;
         const active = route.createRenderer(context, tap, source.output!);
         renderer = active;
@@ -608,6 +625,13 @@ export function applySound(sound: SoundData, options: SoundOptions): SoundInstan
           release();
           throw error;
         }
+      });
+    }
+    // One tap request per sampler: its host route (the Claw proof) and every spatial module it feeds share it
+    for (const [at, listeners] of tapListeners) {
+      modules.get(at)!.runtime.onSpatialTap!(tap => {
+        if (disposed) return;
+        for (const listen of listeners) listen(tap);
       });
     }
     for (const send of options.busSends ?? []) {

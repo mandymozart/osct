@@ -226,7 +226,7 @@ class SamaInstallerTest(FactoryFixture):
         self.worker("two")
         self.worker(update=True)
         originals = [row for row in self.rows("factory_originals") if row[0] == "one"]
-        self.assertEqual(len(originals), 15)
+        self.assertEqual(len(originals), 16)  # 1.0.0 three + sama twelve + Spatial (#478, 1.4.0)
         self.assertTrue(before <= {row[2:4] for row in originals})
         self.assertEqual(len(self.rows("factory_installs")), 2)
         installed = next(row[3] for row in self.rows("factory_versions") if row[1] == json.loads(self.product_manifest)["version"])

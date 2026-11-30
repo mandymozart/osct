@@ -11,5 +11,5 @@ export type { Feedback, FeedbackChannel, FeedbackOptions, FeedbackType } from ".
 export type { ComponentParamSpec, ComponentSpec, MaterialSpec, NodeSrcKind, NodeTypeSpec, PassSpec, TextureSpec, TextureValue, SpecLogic, SpecUses, ParamBuilders, ParamsOf, ActionsOf, EventsOf } from "../../../engine/src/types/index";
 
 export type { SoundFactory } from "../../../engine/src/audio/runtime";
-export type { SpatialAudioTap } from "../../../engine/src/audio/spatial-audio";
+export type { ISpatialAudioRenderer, SpatialAudioHost, SpatialAudioPose, SpatialAudioPoses, SpatialAudioTap } from "../../../engine/src/audio/spatial-audio";
 export type { SampleWaveformDisplay, SoundModuleSpec } from "../../../shared/types/sound";

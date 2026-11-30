@@ -63,6 +63,8 @@ export const samaPluginTypes = {
   "sama-sine": "samaSine", "sama-lfo": "samaLfo", "sama-drive": "samaDrive",
   "sama-filter": "samaFilter", "sama-delay": "samaDelay", "sama-reverb": "samaReverb",
 } as const;
+/** OSCT's own items after the sama set (#478: the Spatial insert, factory 1.4.0) */
+export const osctPluginTypes = { spatial: "spatial" } as const;
 export const samaPresets = ["hiss", "thud", "breeze", "swell", "chime", "rise", "fall", "tick"].map(name => "sama-" + name);
 export const samaProvenance = {
   repository: "https://github.com/mandymozart/samarecordings",
@@ -286,6 +288,7 @@ export async function validateFactoryPackage(root: string, { release = false } =
   const inventory = new Map(initialItems);
   if (!initial) {
     for (const [id, type] of Object.entries(samaPluginTypes)) inventory.set(id, { type, category: id === "sama-lfo" ? "logic" : "audio" });
+    for (const [id, type] of Object.entries(osctPluginTypes)) inventory.set(id, { type, category: "audio" });
   }
   if (plugins.length !== inventory.size || plugins.some(plugin => {
     const item = inventory.get(plugin.id);

@@ -4,6 +4,21 @@ Decisions and context that are not obvious from the code. Newest first.
 Add new entries at the top with a date. Tick `[x]` open items when resolved and note the
 outcome in the line (or move it into a dated decision block).
 
+## 2026-11-30 · #478 Spatial is a factory insert attached to a node
+
+- **Authoring:** Spatial is placed with a scene node selected (Library → Nodes → Spatial Audio → Place, or the Logic
+  menu). A node without a sound module gets it as its sound component (Tilman's case: a Logic sampler and a plain model
+  node – no sound component needed beforehand); a node that runs a module gets a child group "Spatial" with the
+  module's out wired through. The node's world pose is the source, the camera the listener (`spatial-insert.ts`).
+- **Plugin API 4.7:** a spec's `spatial: true` (schema 7.0, folded in), the factory's `spatial` host (the engine's Claw
+  renderer, Width, `readPoses()`), the runtime's `connectSpatialTap`. No second renderer in the bundle.
+- **Input:** a sampler wired straight in gives its #424 tap (one request per sampler, shared); anything else is one point
+  source (a bus too). #458's Spatial Source is gone from 7.0; `Migration7::spatialInserts` rewrote drafts. The insert
+  needs factory 1.4.0 installed: `POST /editor/experiences/{id}/factory/osct/install` (`{ "update": true }` from an older
+  version) does it, `GET` the same path shows the installed version.
+- Open: `scripts/tools-spatial-demo.mjs` still writes the old marker; the Claw proof keeps its host opt-in route (a host
+  test path, not content).
+
 ## 2026-11-29 · #477 the reader's sound engine loads only for content with sound
 
 - Tilman, 2026-11-29: *"my hope is to keep shipped builds small"* – the reader's `scene-sound` chunk (SceneSound,

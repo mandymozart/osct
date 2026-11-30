@@ -55,6 +55,12 @@ export interface SoundModuleSpec extends Pick<NodeTypeSpec, "src"> {
   fields?: Record<string, { kind: "audio" | "toggle" | "choice" | "vibrationPattern"; label: string; options?: string[] } | { kind: "number"; label: string; min: number; max: number; default: number }>;
   interface: Record<string, InterfaceItem>;
   /**
+   * Optional (schema 7.0, #478): the module renders its audio inlet `in` spatially at the scene node it is placed on – the
+   * host hands its factory `spatial` (the engine's renderer and the node's pose) and a sampler wired straight into `in`
+   * gives it its channel-preserving tap. The Mix and the map treat its address as a spatial source. Needs an audio `in`.
+   */
+  spatial?: true;
+  /**
    * The public event inlets a rule or a plugin's `sound.play` / `sound.stop` fire directly (#438): an address names the
    * module, never a port. Without it the module cannot be played or stopped by address.
    * @since 4.6
@@ -328,6 +334,8 @@ export function soundSpecProblems(type: string, spec: unknown): string[] {
     }
   }
   if (spec.src !== undefined && spec.src !== "audio") return ["A sound module source must take audio"];
+  if (spec.spatial !== undefined && (spec.spatial !== true || !isObject(spec.interface.in) || spec.interface.in.signal !== "audio" ||
+    spec.interface.in.direction === "out")) return ["A spatial sound module needs an audio inlet \"in\""];
   if (spec.transport !== undefined && (!isObject(spec.transport) || Object.entries(spec.transport).some(([op, item]) =>
     (op !== "play" && op !== "stop") || typeof item !== "string" || !Object.prototype.hasOwnProperty.call(spec.interface, item) ||
     (spec.interface as Record<string, InterfaceItem>)[item].signal !== "event" || (spec.interface as Record<string, InterfaceItem>)[item].direction === "out"))) {

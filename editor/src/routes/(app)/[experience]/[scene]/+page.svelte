@@ -45,9 +45,8 @@
   import { recognitionFrames } from "#lib/recognition-frames.svelte.js";
   import { plugins } from "#lib/plugins.svelte.js";
   import { nodeAt } from "#lib/values.js";
-  import { addNode } from "#lib/tree.js";
-  import { spatialSourceOf } from "@engine/scene/sound-nodes";
-  import { soundModuleSpec, type SoundComponentData } from "@shared/types/sound";
+  import { soundModuleSpec } from "@shared/types/sound";
+  import { logicDrag } from "#lib/logic-drag.svelte.js";
   import { queueTreeSaves } from "#lib/tree-autosave.js";
   import type { EntityData } from "@engine/types";
   import { selection } from "#lib/selection.svelte.js";
@@ -577,27 +576,21 @@
     const t = selection.target && !selection.onTarget ? stage?.treeOf(selection.target) : undefined;
     return t ? (nodeAt(t, selection.node) ?? t).type : null;
   });
+  /**
+   * The Spatial insert (#478, the factory bundle's `spatial`) is attached to the selected scene node – any node, with or
+   * without a sound module (`placeSpatial`, editor/src/lib/logic/spatial-insert.ts); the Logic panel places it
+   */
   const spatialParent = $derived.by(() => {
     void plugins.version;
     const target = selection.target;
-    if (!target || selection.onTarget || !stage) return null;
+    if (!target || selection.onTarget || !stage || !soundModuleSpec("spatial")?.spatial) return null;
     const tree = stage.treeOf(target);
-    const path = selection.node;
-    const parent = tree && nodeAt(tree, path);
-    if (!tree || !parent || spatialSourceOf(parent)) return null;
-    const sound = parent.components?.find(part => part.type === "sound") as SoundComponentData | undefined;
-    const spec = sound && soundModuleSpec(sound.module);
-    if (spec?.src !== "audio" && !Object.values(spec?.fields ?? {}).some(field => field.kind === "audio")) return null;
-    return { target, tree, path };
+    return tree && nodeAt(tree, selection.node) ? { target, path: selection.node } : null;
   });
   const placeSpatialSource = () => {
-    if (!stage || !spatialParent) return;
-    const { target, tree, path } = spatialParent;
-    const placed = addNode(tree, path, {
-      type: "group", name: "Spatial Source", assets: [], spatialAudio: { widthMetres: 0.2 },
-    }, "inside");
-    void stage.override(target, placed.tree);
-    selection.show({ target, node: placed.path, onTarget: false });
+    if (!spatialParent) return;
+    if (logicDrag.ondrop) logicDrag.ondrop("sound:spatial");
+    else logicDrag.refused = "Open the Logic panel to place Spatial.";
   };
 
   let disposed = false;

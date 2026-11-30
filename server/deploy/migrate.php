@@ -46,7 +46,10 @@ try {
 ";
     }
     $seven = Migration7::$last;
-    if ($seven && $seven['schema']) echo "osct: content schema 7.0 – {$seven['schema']} experiences → 7.0 (nothing rewritten)\n";
+    if ($seven && $seven['schema']) echo "osct: content schema 7.0 – {$seven['schema']} experiences → 7.0
+";
+    if ($seven && $seven['spatial']) echo "osct: #478 – {$seven['spatial']} Spatial Sources → Spatial inserts (they need the factory bundle 1.4.0)
+";
 } catch (Throwable $error) {
     fwrite(STDERR, 'osct: migration failed – ' . $error->getMessage() . "\n");
     exit(1);

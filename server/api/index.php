@@ -271,6 +271,8 @@ try {
         (bool) preg_match("#^GET /editor/experiences/($id)/factory/(osct)/documents$#", $route, $match) => FactoryDocuments::list($match[1], $match[2]),
         (bool) preg_match("#^GET /editor/experiences/($id)/factory/(osct)/documents/($id)$#", $route, $match) => FactoryDocuments::get($match[1], $match[2], $match[3]),
         (bool) preg_match("#^POST /editor/experiences/($id)/factory/(osct)/documents/($id)/clone$#", $route, $match) => FactoryDocuments::cloneInstrument($match[1], $match[2], $match[3]),
+        (bool) preg_match("#^GET /editor/experiences/($id)/factory/osct/install$#", $route, $match) => FactoryInstaller::status($match[1]),
+        (bool) preg_match("#^POST /editor/experiences/($id)/factory/osct/install$#", $route, $match) => FactoryInstaller::route($match[1]),
         (bool) preg_match("#^POST /editor/experiences/($id)/plugins$#", $route, $match) => Plugins::upload($match[1]),
         (bool) preg_match("#^POST /editor/experiences/($id)/plugins/($id)/clone$#", $route, $match) => FactoryPlugins::makeClone($match[1], $match[2]),
         (bool) preg_match("#^PUT /editor/experiences/($id)/plugins/($id)/file$#", $route, $match) => Plugins::replaceFile($match[1], $match[2]),

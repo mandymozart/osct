@@ -13,6 +13,40 @@ final class FactoryInstaller
         return ['bundle' => $manifest->id, 'version' => $manifest->version, 'sha256' => hash('sha256', $raw)];
     }
 
+    /**
+     * `POST /editor/experiences/{experience}/factory/osct/install` (#478): installs the server's factory bundle into the
+     * experience, or with `{ "update": true }` updates an older installed version to it – migrated content and the
+     * Spatial insert need 1.4.0. Optional `expected` (`{ bundle, version, sha256 }`, `GET` answers it) pins the package.
+     * Answers the installed receipt; installing the same version again changes nothing.
+     */
+    public static function route(string $experience): never
+    {
+        Editor::user();
+        Experiences::exists($experience);
+        $body = Http::bodyObject();
+        $update = $body->update ?? false;
+        if (!is_bool($update)) throw new ApiError(400, 'invalid-factory-install', 'update must be true or false.');
+        $expected = null;
+        if (property_exists($body, 'expected')) {
+            if (!$body->expected instanceof stdClass) throw new ApiError(400, 'invalid-factory-install', 'expected must be { bundle, version, sha256 }.');
+            $expected = (array) $body->expected;
+        }
+        self::install($experience, $update, $expected);
+        $installed = Db::one('SELECT version, author FROM factory_installs WHERE experience_id = :experience AND bundle_id = :bundle',
+            ['experience' => $experience, 'bundle' => 'osct']);
+        Http::json(200, ['package' => self::packageReceipt(), 'installed' => $installed]);
+    }
+
+    /** `GET …/factory/osct/install`: the server's package and the experience's installed version (null: not installed) */
+    public static function status(string $experience): never
+    {
+        Editor::user();
+        Experiences::exists($experience);
+        $installed = Db::one('SELECT version, author FROM factory_installs WHERE experience_id = :experience AND bundle_id = :bundle',
+            ['experience' => $experience, 'bundle' => 'osct']) ?: null;
+        Http::json(200, ['package' => self::packageReceipt(), 'installed' => $installed]);
+    }
+
     public static function install(string $experience, bool $update = false, ?array $expectedPackage = null): void
     {
         $user = Editor::user();

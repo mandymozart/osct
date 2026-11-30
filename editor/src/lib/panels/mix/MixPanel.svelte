@@ -12,7 +12,7 @@
   import { flowOf } from "#lib/logic/flow.js";
   import { soundRanges } from "#lib/logic/sound-ranges.js";
   import { decodeLogicLocation, encodeContext, levelName, sceneOfContext } from "#lib/logic/navigation.js";
-  import { addMixBus, masterCeiling, mixStrips, stripColour, mixStripValues, stripOutlet, withBusValue, withMixRoute, type MixOut, type MixStrip } from "#lib/logic/mix.js";
+  import { addMixBus, masterCeiling, spatialFeeds, mixStrips, stripColour, mixStripValues, stripOutlet, withBusValue, withMixRoute, type MixOut, type MixStrip } from "#lib/logic/mix.js";
   import { mixLevel } from "#lib/logic/mix-level.svelte.js";
   import type { Context } from "#lib/logic/types.js";
   import type { LogicCanvas } from "@engine/types";
@@ -192,14 +192,16 @@
   /** Sources not placed in the room: every module that makes sound and is not rendered spatially */
   const directSources = $derived.by((): Omit<MapSource, "number">[] => {
     const spatial = new Set(spatialSources);
-    return sceneProjected.nodes.flatMap(node => node.soundAddress && !spatial.has(node.soundAddress) && isSoundSource(node.soundModule?.module)
+    // a source wired into a Spatial insert (#478) is placed by it
+    const placed = sceneSound ? spatialFeeds(sceneSound, spatial) : new Set<string>();
+    return sceneProjected.nodes.flatMap(node => node.soundAddress && !spatial.has(node.soundAddress) && !placed.has(node.soundAddress) && isSoundSource(node.soundModule?.module)
       ? [{ address: node.soundAddress, ...describeSource(node.soundAddress) }] : []);
   });
   const samplerPath = (address: string) => {
     const at = address.indexOf("/");
     return at < 0 ? [] : address.slice(at + 1).split(".").map(Number);
   };
-  /** A source is selected as its Spatial Source, its sampler node, or its card (Logic, the strips' sound selection) */
+  /** A source is selected as its Spatial insert's node or its card (Logic, the strips' sound selection) */
   const chosenSource = (pose: SpatialSourcePose): boolean => {
     if (selection.sound) return selection.sound.scene === sceneId && selection.sound.at === pose.address;
     if (selection.target !== pose.target || selection.onTarget) return false;

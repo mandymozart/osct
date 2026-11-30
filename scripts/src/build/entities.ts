@@ -1,4 +1,4 @@
-import type { AssetData, EntityData, EntityRefData, SpatialAudioSourceData } from '../../../shared/types/game-config';
+import type { AssetData, EntityData, EntityRefData } from '../../../shared/types/game-config';
 import { isKnownNodeType, nodeAssetTypes, nodeParamProblems, nodeTypes, nodeTypeSpec } from '../../../shared/types/node-types';
 import { type FilterData, filterProblems } from '../../../shared/types/filters';
 import { componentProblems, componentSpec, paramProblems, textureSource, type ComponentData, type ComponentParamSpec } from '../../../shared/types/components';
@@ -88,12 +88,6 @@ export function buildEntities(): Record<string, EntityData> {
  * file next to the node becomes its content path; one that names a procedural texture must be a plugin's. Asset ids:
  * `<idBase>-<n>` for a shared root, `<targetId>-media` for an inline root, `<parent id>-<index>` below.
  */
-/** A Spatial Source keeps its Width only: the output mode is the experience's one setting (#446), not a source's. */
-function spatialSource(raw: unknown): SpatialAudioSourceData {
-  const width = (raw as { widthMetres?: unknown } | null)?.widthMetres;
-  return typeof width === 'number' ? { widthMetres: width } : {};
-}
-
 export function buildNode(
   node: unknown,
   label: string,
@@ -235,7 +229,6 @@ export function buildNode(
     type,
     assets,
     ...(isMapping(params) ? { params } : {}),
-    ...(raw.spatialAudio !== undefined ? { spatialAudio: spatialSource(raw.spatialAudio) } : {}),
     ...(filters ? { filters } : {}),
     ...(components?.length ? { components } : {}),
     ...(material ? { material } : {}),

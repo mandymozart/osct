@@ -11,7 +11,7 @@
    * bearing and ground distance, its Width as the line between its L and R emitters and the arc that takes up for the
    * listener, its bus named beside it. Below: *direct* (sources not placed in the room, with the bus they feed) and
    * *no place right now* (spatial, without a pose). Without any live pose it draws the draft's places around the target.
-   * A dot click selects the Spatial Source (the stage and the Inspector edit it). Identity is the number, never a hue: the
+   * A dot click selects the Spatial insert's node (the stage and the Inspector edit it). Identity is the number, never a hue: the
    * colour is the source card's (`boxColour`, the node type's), only a ring.
    *
    * It owns its pose reader while mounted (`MapReader`): the Mix shows it only while the Map is on and in view, so hiding
@@ -26,7 +26,7 @@
     describe: (address: string) => Omit<MapSource, "number" | "address" | "pose">;
     direct?: Omit<MapSource, "number">[];
     outputMode: "speakers" | "headphones";
-    /** Whether a source is what is selected (its Spatial Source, its sampler or its card): its dot is ringed */
+    /** Whether a source is what is selected (its Spatial insert's node or its card): its dot is ringed */
     chosen?: (pose: SpatialSourcePose) => boolean;
     size?: number;
     /** The lists beside the map instead of under it (a wide tab) */
@@ -158,7 +158,7 @@
         <text class="sub" x={c} y={c} text-anchor="middle">No spatial source in this scene</text>
       {/if}
     </svg>
-    <p class="note small muted">{live ? "Live · the listener is the stage's orbit camera" : authored.length ? "No live pose: the draft's places around the target" : "Place a Spatial Source (Library → Nodes) to see it here"}</p>
+    <p class="note small muted">{live ? "Live · the listener is the stage's orbit camera" : authored.length ? "No live pose: the draft's places around the target" : "Place Spatial on a node (Library → Nodes) to see it here"}</p>
   </div>
   <div class="lists">
     <div class="cap">direct · not placed in the room</div>

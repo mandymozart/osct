@@ -15,6 +15,7 @@ import { ReaderVisits } from "../../scene/reader-visits";
 import { DirectSoundTransport, scopedSound, transportInlet, type ProviderSpec } from "../direct-transport";
 import { applySound, inletValue, lfoWave } from "../sound";
 import type { SpatialAudioTap } from "../spatial-audio";
+import { register as spatialPlugin } from "../../../../server/api/src/factory/osct/plugins/spatial/index";
 
 function mockAudio() {
   let level = 0;
@@ -727,6 +728,89 @@ describe("sampler spatial routing", () => {
     await pending;
     expect(createRenderer).not.toHaveBeenCalled();
     expect(audio.voices).toHaveLength(0);
+  });
+});
+
+describe("the Spatial insert (#478)", () => {
+  // The factory bundle's own source: it registers `spatial` and drives whatever host the graph hands it
+  const host = () => {
+    const renderers: { tap: SpatialAudioTap; output: AudioNode; dispose: ReturnType<typeof vi.fn>; updatePoses: ReturnType<typeof vi.fn> }[] = [];
+    const node = () => ({ connect: vi.fn(), disconnect: vi.fn() }) as unknown as AudioNode;
+    const widths: number[] = [];
+    const spatialHost = vi.fn((_at: string) => ({
+      createRenderer: (tap: SpatialAudioTap) => {
+        const renderer = { tap, output: node(), dispose: vi.fn(), updatePoses: vi.fn() };
+        renderers.push(renderer);
+        return renderer;
+      },
+      setWidthMetres: (width: number) => widths.push(width),
+      readPoses: () => null,
+    }));
+    return { renderers, widths, spatialHost };
+  };
+  const place = (from: string) => ({
+    modules: {
+      claw: { module: "sampler", values: { sample: "cue" } },
+      tone: { module: "vca" },
+      room: { module: "bus" },
+    },
+    links: [
+      { from: { at: from, item: "out" }, to: { at: "screen/2.0", item: "in" } },
+      { from: { at: "screen/2.0", item: "out" }, to: { at: "room", item: "in" } },
+      { from: { at: "room", item: "out" }, to: { at: "master", item: "in" } },
+    ],
+  });
+  const nodes = new Map([["screen/2.0", { module: "spatial", values: { width: .3 } }]]);
+  const install = () => installPlugin("spatial", { register: spatialPlugin });
+
+  it("takes a sampler's channel-preserving tap instead of its panned output, keeps stereo for the renderer and tears down", async () => {
+    install();
+    try {
+      const audio = mockAudio();
+      const { renderers, widths, spatialHost } = host();
+      const sample = async () => ({ ...await audio.sample(), numberOfChannels: 2 }) as AudioBuffer;
+      const graph = applySound(place("claw"), { ...audio, sample, page: true, nodes, spatialHost });
+      expect(spatialHost).toHaveBeenCalledExactlyOnceWith("screen/2.0");
+      expect(widths).toEqual([.3]);
+      // its own input is one renderer (mono, one point source); the sampler adds its tap once decoded
+      expect(renderers.map(r => r.tap.channelCount)).toEqual([1]);
+      graph.fire("claw", "trigger");
+      await sample();
+      await sample();
+      expect(renderers.map(r => r.tap.channelCount)).toEqual([1, 2]);
+      // #438's request queue: the play queued before the decode starts after the tap was handed over – its voice feeds the tap
+      expect(audio.voices).toHaveLength(1);
+      expect(audio.voices[0].start).toHaveBeenCalled();
+      expect(renderers[1].tap.output).toMatchObject({ channelCount: 2, channelInterpretation: "discrete" });
+      // the sampler's panner (its ordinary output) is wired nowhere: the insert has the tap
+      expect(audio.panners[0].connect).not.toHaveBeenCalled();
+      graph.tick(.016);
+      expect(renderers.every(r => r.updatePoses.mock.calls.length >= 2)).toBe(true);
+      graph.dispose();
+      expect(renderers.every(r => r.dispose.mock.calls.length === 1 && (r.output.disconnect as ReturnType<typeof vi.fn>).mock.calls.length)).toBe(true);
+    } finally {
+      uninstallPlugin("spatial");
+    }
+  });
+
+  it("takes any other source as it is (one point source) and passes it dry off a scene node", () => {
+    install();
+    try {
+      const audio = mockAudio();
+      const { renderers, spatialHost } = host();
+      const graph = applySound(place("tone"), { ...audio, page: true, nodes, spatialHost });
+      expect(renderers.map(r => r.tap.channelCount)).toEqual([1]);
+      const input = renderers[0].tap.output;
+      expect(audio.gains.some(gain => gain.connect.mock.calls.some(([to]) => to === input))).toBe(true);
+      graph.dispose();
+      // in the scene's graph (no node, no host): a plain pass-through
+      const loose = host();
+      const dry = applySound({ modules: { spatial: { module: "spatial" } }, links: [] }, { ...mockAudio(), spatialHost: loose.spatialHost });
+      expect(loose.spatialHost).not.toHaveBeenCalled();
+      dry.dispose();
+    } finally {
+      uninstallPlugin("spatial");
+    }
   });
 });
 
