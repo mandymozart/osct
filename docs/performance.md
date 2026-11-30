@@ -1,8 +1,9 @@
 # Performance: the reader's baseline
 
-The "before" numbers of epic #305 (loading window #300, frame rate #40): a cold start of the reader on staging under
-Lighthouse's mobile settings, measured by a script anyone can run again. This page only reports. Nothing here has been
-fixed yet; the fixes are the epic's later stages.
+The numbers of epic #305 (loading window #300, frame rate #40): a cold start of the reader on staging under
+Lighthouse's mobile settings, measured by a script anyone can run again. "Today's numbers" are the baseline (6.31.0,
+before any fix); "After #300 (6.32.0)" is the same measurement after stage 3, with every target marked met or missed and
+the reasons for the misses; "Loading policy" is what the reader loads when. The S22 columns wait for the phone session.
 
 ## Running it
 
@@ -99,7 +100,7 @@ of 11 steps with content (the 9 of 20 counted at first were the 9 scenes without
 
 **Runs.** Three runs, one after the other. Every figure is the median of the three, per cell.
 
-## Today's numbers
+## Today's numbers (baseline, 6.31.0)
 
 Staging `https://osct.porschuetz.de/osct/scene`, reader and content 6.31.0 (content build `e9454f955815`, schema 7.0),
 git `7a21930e` (develop, 6.31.0). Measured 2026-11-30 between 15:30 and 15:42 UTC on the Windows workstation (Edge,
@@ -142,6 +143,206 @@ Requests · transfer · decoded per kind (median per cell; `npm run perf:baselin
 The loading window's first 10 s hold only the target images of the neighbouring scenes (`p004-1`, `p004-2`, `p005-3`,
 `p006-2` and one WebP target, ±2 around `s2-3`) and their grey frames. The neighbours' content (models, images)
 starts at about +11.9 s.
+
+## After #300 (6.32.0)
+
+The same script, the same method, against staging after `develop` 6.32.0 deployed (reader and content 6.32.0, content
+build `e9454f955815`, schema 7.0). Measured 2026-11-30 (23:01 UTC onwards) on the same Windows workstation, three runs,
+20 steps, `--url https://osct.porschuetz.de/osct/scene`. Raw runs and screenshots: `%TEMP%\osct-shots\300-after\`; the
+baseline they compare with: `%TEMP%\osct-shots\305-baseline\` (and its `rescored/`). "MB" on this page is MiB
+(1,048,576 B), as in the baseline table; the stored `summary.json` files show decimal bytes (14.62 MB there is 13.94 MB
+here).
+
+| Metric | Run 1 | Run 2 | Run 3 | **Median** | Baseline median (6.31.0) | S22 Chrome |
+|---|---|---|---|---|---|---|
+| FCP | 1.38 s | 1.50 s | 1.24 s | **1.38 s** | 1.46 s | pending phone session |
+| LCP | 7.57 s | 7.07 s | 7.47 s | **7.47 s** | 8.34 s | pending phone session |
+| App ready | 6.63 s | 6.10 s | 6.67 s | **6.63 s** | 7.48 s | pending phone session |
+| AR "starting" | 11.28 s | 11.13 s | 10.47 s | **11.13 s** | 8.92 s | pending phone session |
+| `xr.js` request start | 3.06 s | 2.69 s | 2.45 s | **2.69 s** | 8.89 s | pending phone session |
+| Scan ready | 17.36 s | 18.23 s | 16.79 s | **17.36 s** | 24.13 s | pending phone session |
+| TBT-like, FCP → app ready | 0.98 s | 0.72 s | 1.56 s | **0.98 s** | 0.89 s | pending phone session |
+| TBT-like, FCP → scan ready | 2.56 s | 2.43 s | 3.29 s | **2.56 s** | 3.53 s | pending phone session |
+| Long tasks in total → scan ready | 3.31 s | 3.38 s | 4.09 s | **3.38 s** | 4.48 s | pending phone session |
+| Transfer → scan ready | 2.66 MB (56 req.) | 2.66 MB (56) | 2.66 MB (56) | **2.66 MB (56 req.)** | 3.47 MB (57) | pending phone session |
+| First window content request, after scan ready | +4.21 s | +3.96 s | +3.99 s | **+3.99 s** | none | pending phone session |
+| Steps found loaded (strict definition, of the 11 with content) | 1 | 1 | 1 | **1 of 11** | 0 of 11 | pending phone session |
+| JS heap at scan ready | 10.13 MB | 10.36 MB | 10.27 MB | **10.27 MB** | 10.1 MB | pending phone session |
+| JS heap after 20 steps | 11.50 MB | 10.96 MB | 11.24 MB | **11.24 MB** | 10.95 MB | pending phone session |
+| WebGL textures / buffers / vertex arrays | 26 / 10 / 3 | 26 / 10 / 3 | 26 / 10 / 3 | **26 / 10 / 3** (no change) | 26 / 10 / 3 | pending phone session |
+| Bytes of the 20 scene steps | 13.94 MB | 13.94 MB | 13.94 MB | **13.94 MB** (73 requests) | 13.81 MB (59) | pending phone session |
+| Loading window, −0.3 … +10 s | 2.15 MB (11 req.) | 2.15 MB | 2.15 MB | **2.15 MB (11 req.)** | 0.77 MB (5) | pending phone session |
+| Whole run | 18.74 MB | 18.75 MB | 18.74 MB | **18.74 MB** (140 req.) | 18.04 MB (121) | pending phone session |
+| Target images over the run | 6.50 MB | 6.50 MB | 6.50 MB | **6.50 MB** (41 req.) | 6.50 MB (41) | pending phone session |
+| Time per scene step until quiet (median of 20) | 4.8 s | 4.7 s | 4.7 s | **4.7 s** | 4.9 s | pending phone session |
+
+Requests · transfer · decoded per kind (median per cell, from the run's `summary.json`):
+
+| Kind | → app ready | → scan ready | Loading window (−0.3 s … +10 s) | Whole run (with the 20 steps) |
+|---|---|---|---|---|
+| js | 24 · 1.68 MB · 1.39 MB | 24 · 1.68 MB · 6.06 MB | 0 | 24 · 1.68 MB · 6.06 MB |
+| css | 1 · 2.4 KB · 7.2 KB | 1 · 2.4 KB · 7.2 KB | 0 | 1 · 2.4 KB · 7.2 KB |
+| font | 1 · 196.4 KB · 195.5 KB | 1 · 196.4 KB · 195.5 KB | 0 | 1 · 196.4 KB · 195.5 KB |
+| image | 6 · 157.4 KB · 155.9 KB | 6 · 157.4 KB · 155.9 KB | 4 · 1.11 MB · 1.10 MB | 36 · 5.21 MB · 5.19 MB |
+| target | 0 | 2 · 305.9 KB · 304.5 KB | 5 · 774.5 KB · 770.9 KB | 41 · 6.50 MB · 6.47 MB |
+| model | 0 | 0 | 2 · 288.4 KB · 410.6 KB | 13 · 1.86 MB · 2.42 MB |
+| video | 0 | 0 | 0 | 2 · 2.97 MB · 2.97 MB |
+| audio | 0 | 0 | 0 | 0 |
+| plugin | 0 | 17 · 180.0 KB · 368.0 KB | 0 | 17 · 180.0 KB · 368.0 KB |
+| config | 3 · 146.3 KB · 1.30 MB | 3 · 146.3 KB · 1.30 MB | 0 | 3 · 146.3 KB · 1.30 MB |
+| other | 2 · 9.4 KB · 34.4 KB | 2 · 9.4 KB · 34.4 KB | 0 | 2 · 9.4 KB · 34.4 KB |
+| **all (downloads)** | **37 · 2.18 MB · 3.08 MB** | **56 · 2.66 MB · 8.41 MB** | **11 · 2.15 MB · 2.26 MB** | **140 · 18.74 MB · 25.01 MB** |
+| local (not downloaded) | 0 | 8 · 0 B · 3.32 MB | 5 · 0 B · 321.7 KB (grey frames) | 83 · 0 B · 10.53 MB |
+
+"→ app ready" now holds the engine's first 1.1 MB (it is requested before the first view), and no plugin: the 17 plugin
+modules load after the first render. The flip-card picture (857 KB) left "→ scan ready" and is the largest download of
+the window.
+
+### Targets of #300 against the measurement
+
+Targets from `agents/research/300-loading-policy-plan.md` section 2 (median of 3, scan link). **10 of 14 met, 4 missed**
+(app ready, LCP, steps found loaded, bytes of the steps).
+
+| Metric | Baseline | Target | After | Result |
+|---|---|---|---|---|
+| FCP | 1.46 s | ≤ 1.6 s | 1.38 s | **met** |
+| App ready | 7.48 s | ≤ 5.5 s | 6.63 s | **missed** (−0.85 s of the −1.98 s planned) |
+| LCP | 8.34 s | ≤ 6.3 s | 7.47 s | **missed** (−0.87 s of −2.04 s) |
+| `xr.js` request start | 8.89 s | ≤ 3.0 s | 2.69 s | **met** |
+| Scan ready | 24.13 s | ≤ 18 s | 17.36 s | **met** (run 2 18.23 s is over; spread 16.79–18.23 s) |
+| Transfer → scan ready | 3.47 MB, 57 req. | ≤ 2.7 MB, ≤ 57 req. | 2.66 MB, 56 req. | **met** |
+| TBT-like, FCP → app ready | 0.89 s | ≤ 1.0 s | 0.98 s | **met** (runs 0.72–1.56 s) |
+| TBT-like, FCP → scan ready | 3.53 s | ≤ 3.5 s | 2.56 s | **met** |
+| First window content request | none | ≤ +4 s | +3.99 s | **met** (run 1: +4.21 s) |
+| Steps found loaded, of 11 with content | 0 of 11 | ≥ 6 of 11 | 1 of 11 | **missed** (see (b): the definition counts the next window's preload; the scene's own content was found loaded in 10 of 11) |
+| Bytes of the 20 steps | 13.81 MB | ≤ 11.5 MB (decision 1 yes) | 13.94 MB | **missed** (window + steps together: 14.58 → 16.09 MB) |
+| Target transfer over the run | 6.50 MB | ≤ 6.5 MB (≤ 2.0 MB with *Prepared*) | 6.50 MB | **met**, unchanged; the 2.0 MB line waits for decision 2 (S22 session) |
+| JS heap after 20 steps | 10.95 MB | ≤ 12 MB | 11.24 MB | **met** |
+| WebGL textures / buffers / VAOs | 26 / 10 / 3 | unchanged | 26 / 10 / 3 | **met** |
+
+What the numbers say. The engine now crosses the line from 2.7 s on, so scan ready fell by 6.8 s and the first window
+content arrives on time. The price: the configuration shares the line with the engine, and config done moved from
+3.9 s to 5.2 s. Nothing in the preload is broken (see (b)), but the plan's byte target did not count what a working
+preload adds.
+
+### Why the four misses
+
+Read from `run-1..3.json` of both measurements (requests with start / end, steps with start time); timelines quote run
+2, the other runs differ by the same pattern. Sizes: S = under an hour, M = a few hours.
+
+**(a) App ready 6.63 s (target 5.5 s) and LCP 7.47 s (target 6.3 s).** Plugins left the critical path as planned: in
+the baseline the 17 plugin modules and three.js sat between config done (3.87 s median) and app ready (7.48 s: 3.5 s
+after config); now the first render comes 1.05 / 0.86 / 1.69 s after config done (runs 1–3, median 1.05 s) and the plugins
+(8.97–11.02 s in run 2) are not waited for. What is left is two things:
+1. **The engine competes with the configuration for the line.** `xr.js` (317 KB) and `xr-tracking.js` (1.05 MB) start
+   at 2.69 s, the same moment as `latest.json`, `game.config.json` (104 KB) and `files.json` (45 KB). The 104 KB file
+   took 3.01 → 5.24 s (2.2 s; baseline 2.97 → 4.14 s, 1.2 s). Config done is **5.24 s** (runs 5.58 / 5.24 / 4.99 s;
+   baseline 3.70 / 4.14 / 3.87 s): +1.4 s at the median, not the plan's +0.5 s. The plan assumed the engine "shares"
+   the line; on a fair-shared 200 KB/s with five streams a small file gets a fifth of it. three.js (182 KB) went the same
+   way: 5.53 → 8.90 s (baseline 4.37 → 5.50 s).
+2. **The tail after config done is about 1 s** (run 2): parsing the 1.3 MB configuration at 4× CPU (config done 5.24 s,
+   the next request 5.53 s: 0.29 s), the 12 KB `plugins` chunk (5.53 → 5.93 s, 0.4 s on the shared line), the render
+   (6.10 s). Then the AR chunk (21 KB) is requested only at 5.98 s, behind the engine, and ends at 6.66 s.
+**LCP** is app ready + 0.80–0.97 s and ends 0.38 / 0.41 / 0.42 s after the AR chunk's last byte (baseline 0.51–0.76 s):
+the biggest paint comes when the scan view is drawn, which needs that chunk. The LCP element is still not identified (the
+reader renders in shadow DOM; the entry has neither element nor URL), so this rests on timing alone.
+**Next fix (S):** order the line by need. Keep `xr.js` at `main.js` (xrJsStart stays ≈ 2.7 s), but request
+`xr-tracking.js` (the 1.05 MB part) when `files.json` and `game.config.json` have finished (`prefetchXr8` takes the
+two files apart; the line stays full – `xr.js` and the config together are ≈ 2.3 s of it – so scan ready should not
+move). Expected config done ≈ 4.1–4.4 s, app ready ≈ 5.1–5.4 s. In the same change request `files.json` after the first
+render (the first view does not read it) and import the AR chunk at `main.js` on a scan link so it is there when the
+route needs it; LCP should then follow app ready by ≈ 0.4 s (≈ 5.6 s). An estimate; one `--runs 1` on staging proves it.
+
+**(b) Steps found loaded: 1 of 11 (target ≥ 6).** What the window preload fetches (run 2, relative to scan ready): the
+window's five targets, the current scene's two files and the flip-card picture (857 KB) start at −0.12 s; the preloader's three content files are fetched
+one after another at +3.96 s (110 KB image), +5.92 s (182 KB model) and +8.50 s (80 KB image), done +9.43 s, 373 KB in
+all, the whole content of the two scenes ahead (`s4-5`, `s6-7`; the scene behind has none). The flip-card picture ends at
++10.8 s and step 1 starts at +11.74 s, so the harness is **not** faster than the preload on the first window; the 6 MB
+cap (0.37 MB spent) and the distance order did not stop anything. The preload is why the steps find their own
+content: step 1 asks for `ba7c9f19.glb` and `8fbfc51a.webp` at +0.04 / +0.40 s with **0 B** transfer, step 2 for
+`1e4cca88.glb` and `09157009.webp` (0 B), step 3 for four files fetched during step 1 (0 B).
+**Why the count is still 1: the definition counts the next window's preload as the step's bytes.** Every step ends with
+`ready`, which starts `preloadScenes()` for the new window at about +0.4 s (`Fetch` requests, low priority), and the
+harness waits until the line is quiet (or 8 s), so those downloads fall inside the step. In 10 of the 11 steps every
+byte that moved started at +0.39 s or later and is a cache hit in the following step (step 1's `9070c2e8.glb`,
+`ad604f16.webp`, `3aaaf563.glb`, `9ecef53d.webp`: 0 B in step 3; step 2's `18f8e17a.glb`, `9e320a94.jpg`: 0 B in step
+4); the only step that downloaded content of its own in its first 300 ms is **step 5** (`s12-13`: `p014-1/image.jpg`
+99 KB, `p015-1/image.jpg` 363 KB, `df353432.glb` 102 KB, a 3 KB model). Re-counted by that rule (not computed by the
+harness; the same in all three runs) the scene's own content was found loaded in **10 of 11 steps**, and the strict
+definition gives 1 (step 19, whose new window had nothing left to fetch).
+**Why step 5 missed: one whole-video download blocks the queue.** In step 4 the window's ±1 video, `p099-1/video.mp4`
+(2.09 MB), was fetched as a whole: `Fetch` +0.45 → +21.65 s (21 s on Slow 4G), with step 5 starting at +8.0 s. Step 5's
+own images were requested at +0.02 s and `p015-1/image.jpg` (363 KB, 1.8 s alone) took 6.3 s on the shared line. The
+preload never reached the scenes after the video's, and step 6's new window began its first download at +5.54 s – the
+moment the video ended (50.79 s page time against the step's start at 45.33 s) – as if the new run waited on the in-flight
+video: `preloadScenes()` puts a file that is already `loads.has(src)` into the scene's `Promise.all`, so a download
+in flight from an older run holds the whole scene loop. That reading is from the timing; the code to look at is the
+`loads.push(this.preload(options))` branch in `client/src/services/PreloaderService.ts`.
+**Next fixes: (1) S** – the in-flight or cached branch must not be awaited by a newer run (`allSettled` over the files
+the run started itself), and a video moves to a second pass after the images and models of all window scenes (or is not
+fetched whole at all, below). **(2) S** – the harness's `stepsFoundLoaded` counts the scene's own content: a download
+that starts within 300 ms of `switchScene()` is the step's, later ones are the next window's (or records
+`initialPriority` per request – `Low` is the preloader – and drops those). Both need a new measurement; the strict number
+moves only with (1) and (2) together.
+
+**(c) Bytes of the 20 steps: 13.94 MB, up from 13.81 MB (target ≤ 11.5 MB).** *Did 1024 maps apply?* **Yes.** The eleven
+files only the baseline downloads after scan ready (the eight 2048 model maps, 741,849 / 645,421 / 640,608 / 501,186 /
+481,895 / 460,704 / 358,339 / 316,145 B, and three more of 245,194 / 212,383 / 201,040 B – 4.58 MB together, all the
+baseline's step images) are not requested in any form in the after run: other file ids of ≈ 60–190 KB take their
+place (the 1024 variants). `isPhone()` is true under the harness's emulation (412 px wide, touch, `mobile: true` gives
+`userAgentData.mobile` and a coarse pointer), so step 7 works as built. What replaced it (run 2, decimal MB, steps
+phase = downloads started after the window):
+
+| | Baseline | After | Change |
+|---|---|---|---|
+| model maps and other images (the 11 files above → 11 smaller ones) | 4.80 MB (11 req.) | 1.46 MB | **−3.34 MB** |
+| **entry pictures** (`…/entries/pNNN-N/image.jpg`, 16 files, 2.79 MB; never downloaded before) | 0 | 2.68 MB in the steps | **+2.68 MB** |
+| models | 1.83 MB | 1.65 MB | −0.18 MB |
+| **videos** (`p099-1` 1.33 → 2.09 MB, `p106-1` 0.81 → 1.02 MB) | 2.14 MB | 3.12 MB | **+0.98 MB** |
+| targets | 5.71 MB | 5.71 MB | 0 |
+| **total** (decimal; 14.48 → 14.62) | 14.48 MB | 14.62 MB | **+0.14 MB** |
+
+The maps saved what the plan said (≈ 3.3 MB, the plan's 2.85 MB), and the working preload added more than that back:
+(1) **entry pictures**: the plan's policy preloads "window scenes' entry pictures after their assets", and
+`getSceneContent()` lists every entry's picture – 16 jpgs of 50–363 KB the baseline never loaded in the headless run,
+because nothing opens an entry there; on a phone a reader opens a few; (2) **whole videos**: the baseline's element
+streamed a range of the video and stopped it on scene change (1.33 MB, 0.81 MB); the preloader `Fetch`es the file
+completely (2.09 MB, 1.02 MB) and the element then reads it from the cache with 0 B. The plan's rule "compare window
+and steps together" gives 14.58 → 16.09 MB, +1.51 MB, and 0.82 MB of that is the flip card moving from before scan
+ready into the window (no new byte). The decision-1 line (≤ 11.5 MB) assumed the preloader only moves bytes; it also adds
+them. **Next fix (S, a decision for Tilman):** take videos out of the window preload (the element streams a video itself, as
+before; or keep a video only when the file is ≤ 1 MB) and keep entry pictures out of it, or limit them to the scenes at
+distance 1 and to what is left under the cap, after the scene's models and images. Without both, the run returns to
+14.62 − 2.68 − 0.98 = 10.96 MB decimal (10.45 MB in this page's units), under the 11.5 MB line; with distance-1 pictures
+it lands between.
+
+## Loading policy
+
+What the reader loads when, as built in 6.32.0 (#300, epic #305 stage 3; the plan and its reasoning:
+`agents/research/300-loading-policy-plan.md`). This page owns the policy (RULES #31); change the table with the code.
+The principle: *what the first scan needs starts as soon as it is known; everything else waits for scan ready and then
+loads nearest-first; nothing in the background competes with the current scene.* **Differences from the plan:** step 6
+(scene groups as loading windows) moved to #480, so the window is still ±2 scenes; step 7 (1024 maps on phones) is built;
+the last column of two rows says where the measurement above disagrees with the plan.
+
+| Kind | Trigger (starts when) | Priority | Deferred | Quality by device | Cache / eviction |
+|---|---|---|---|---|---|
+| **App shell** (`main.js`, CSS, font, config `latest.json` → `game.config.json`, `files.json`) | page load | as before | – | – | HTTP cache + service worker app shell |
+| **Plugins** (the experience's modules, three.js with them) | right after the configuration, in parallel with the first render | as before | the first render no longer waits; the rule visits and every AR scene load wait for them (`whenVisitsReady`, `ArBridge`) | – | module cache |
+| **Tracking engine** (`xr.js`, `xr-tracking.js`) | scan link (`/<experience>/scene…`, read from `location`; the folder is a build constant): when `main.js` runs (measured 2.69 s). Any other start: at app ready, no 1.5 s delay | scan link: default; the idle prefetch: `low` | evaluation (`loadXr8`) stays at the first scan | – | HTTP cache (the prefetch, the script tag and `loadChunk` hit one download); service worker as before. **Measured:** at default priority it takes the line from the configuration (config done 3.9 → 5.2 s, see "Why the four misses" (a)) |
+| **Camera** | the first RUNNING request, beside the scene's assets (before: after them) | – | – | – | one stream (RULES #12); `startCamera()` is one memoised start with a cancel path |
+| **Recognition targets**, current scene | the scene's load | default (`Image`) | – | *Original* (printed image) until *Prepared* passed the phone test (MEMORY 2026-11-20), then the 480×640 frames (#306) | the engine holds current + window; beyond it unloaded |
+| **Recognition targets**, window | scan ready: the tracker's `prepareTargets()` | default, all at once | – | as above | as above |
+| **Textures / images in WebGL** (model maps, texture parameters such as `flipCard.reveal`, image planes, video textures), current scene | first start: at scan ready (held while the engine and the current targets load, `holdFileLoads()` in `textures.ts`); a scene switch: at once | default | the first start's picture and video-texture downloads wait for scan ready | maps on *auto*: **1024 on a phone** (a touch screen under 600 CSS px, or the browser says mobile; any memory), 2048 on larger screens, 512 when slow or saving data; a size set by hand stays the reader's. A texture parameter has no levels yet (→ #302) | GPU: released on scene switch, ref-counted (`assets.ts`, `textures.ts`); HTTP + SW content cache |
+| **Images in the HTML interface** (entry pictures, landing, credits) | when shown; **as built the window preload also fetches the window scenes' entry pictures** after their assets | low | – | media levels (#331): covers the screen | HTTP + SW content cache. **Measured:** 16 entry pictures, 2.8 MB over the 20 steps, never opened in the harness – open fix in "Why the four misses" (c) |
+| **Scene content of the window** (models, images, subtitles – content and Library files, `isPreloadableUrl`) | scan ready, per scene, nearest first, one scene at a time (`preloadScenes()`); again on every `ready` | `low` | a newer window stops the older run between scenes; **stops at a byte cap of 6 MB per window** (not reached: 0.37 MB at the first window) | as the textures / media levels | HTTP + SW content cache. **Measured:** a download of an older run still in flight holds a newer run's scene loop – open fix in (b) |
+| **Video** | current scene: its element (`preload="auto"`); window: the scenes at distance ≤ 1, last in the scene's list, inside the cap | low | ±2 scenes download no videos | media levels (#331): ≤ 720p with ≤ 4 GB | the element is released on scene switch with its position (`assets.ts`). **Measured:** the preloader fetches the file whole (2.09 MB, 21 s on Slow 4G) where the element streamed a range – open fix in (c) |
+| **Sound** | the sound engine's chunk only for content with sound (#477); a sound asset with the scene's content | low | first use / streaming of long sounds is #301 | audio levels (#331) | as scene content |
+| **Scene groups** | **not built here (#480):** the loading window is the tracker's ±2 scenes; `GROUP_WINDOW_TARGETS` stays 20 until the S22 load test (plan section 3) gives the number | default | – | – | the tracker drops what leaves the window |
+
+What stays as it is: preloading into the browser cache only (RULES #4), the debug overlay's window settings (±n, grow,
+the load-test budget, the trial's ±1 override), the media-quality and model-detail settings (an explicit choice always
+wins over *auto*), the release of assets on scene switch.
 
 ## Compared with 2026-09-26 (Phase 9)
 
