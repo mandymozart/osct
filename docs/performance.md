@@ -82,6 +82,19 @@ thread's JS heap) and the live WebGL objects: the injected script counts `create
 buffers, vertex arrays, framebuffers and programs on every WebGL context of the page, three.js and the 8th Wall
 engine together. The same reading is taken at scan ready.
 
+**Loading-policy fields (#300).** Each step keeps the page time its `switchScene()` was called (`start`) and the index of
+its first request (`first`); runs recorded before that are counted back from the end of the request list (nothing was
+recorded after the steps). From these, per run and as the median:
+
+| Field | Definition |
+|---|---|
+| `xrJsStart` | start of the first request of `…/assets/xr8/xr.js` (the prefetch or the script tag, whichever came first) |
+| `firstWindowContent` | the first `model` / `image` / `video` / `audio` download (no local one: `blob:`, a repeat without transfer) that started after scan ready and before the first scene step, relative to scan ready; none = null |
+| `stepsFoundLoaded` | steps during which no `model` / `image` / `video` / `audio` request moved bytes (transfer > 0; an aborted video counts what arrived). Targets are excluded – the new window's targets load by design. A scene without content of its own counts as found loaded |
+
+Stored runs before #300 (rescored): `xrJsStart` 8.07 / 9.04 / 8.89 s (median 8.89 s), `firstWindowContent` none in
+all three, `stepsFoundLoaded` 9 / 9 / 9 of 20.
+
 **Runs.** Three runs, one after the other. Every figure is the median of the three, per cell.
 
 ## Today's numbers

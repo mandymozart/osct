@@ -7,6 +7,11 @@ are the same for the app, the content build, the server and the MCP server. What
 Sections per version: *Added*, *Changed*, *Fixed*, *Removed* (only those that apply). Versions before
 1.1.2 are in the git history.
 
+## Unreleased
+
+### Added
+- The performance baseline emits the loading policy's fields (#300 step 0): `xrJsStart` (first request of the tracking engine), `firstWindowContent` (the window's first content download before the first scene step, after scan ready) and `stepsFoundLoaded` (scene steps that moved no content bytes); each step keeps its start time and first request, and `--rescore` computes the fields for stored runs. Definitions: docs/performance.md "Loading-policy fields".
+
 ## 6.31.1 – 2026-11-30
 
 ### Added
