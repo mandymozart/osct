@@ -90,10 +90,12 @@ recorded after the steps). From these, per run and as the median:
 |---|---|
 | `xrJsStart` | start of the first request of `…/assets/xr8/xr.js` (the prefetch or the script tag, whichever came first) |
 | `firstWindowContent` | the first `model` / `image` / `video` / `audio` download (no local one: `blob:`, a repeat without transfer) that started after scan ready and before the first scene step, relative to scan ready; none = null |
-| `stepsFoundLoaded` | steps during which no `model` / `image` / `video` / `audio` request moved bytes (transfer > 0; an aborted video counts what arrived). Targets are excluded – the new window's targets load by design. A scene without content of its own counts as found loaded |
+| `stepsWithContent` | steps whose scene has content of its own: one of its entries' targets shows an entity with an asset (model, image, video, sound) anywhere in its node tree, shared entities resolved – read from the run's `game.config.json` (`contentScenes` in the run) |
+| `stepsFoundLoaded` | **among the steps with content**, those during which no `model` / `image` / `video` / `audio` request moved bytes (transfer > 0; an aborted video counts what arrived). Targets are excluded – the new window's targets load by design. A scene without content is left out: it would count as found loaded by definition. Without `contentScenes` (runs recorded before it, rescored without `--config`) all steps are counted |
 
-Stored runs before #300 (rescored): `xrJsStart` 8.07 / 9.04 / 8.89 s (median 8.89 s), `firstWindowContent` none in
-all three, `stepsFoundLoaded` 9 / 9 / 9 of 20.
+Stored runs before #300 (rescored with `--config` = the runs' own `game.config.json`, version `e9454f955815`):
+`xrJsStart` 8.07 / 9.04 / 8.89 s (median 8.89 s), `firstWindowContent` none in all three, `stepsFoundLoaded` 0 / 0 / 0
+of 11 steps with content (the 9 of 20 counted at first were the 9 scenes without content).
 
 **Runs.** Three runs, one after the other. Every figure is the median of the three, per cell.
 

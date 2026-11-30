@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { firstWindowContent, stepRanges, stepsFoundLoaded, xrJsStart, type Kind, type RequestRecord } from "../perf/kinds.ts";
+import { contentScenes, contentSteps, firstWindowContent, stepRanges, stepsFoundLoaded, xrJsStart, type Kind, type RequestRecord } from "../perf/kinds.ts";
 
 const rec = (url: string, kind: Kind, start: number, extra: Partial<RequestRecord> = {}): RequestRecord & { kind: Kind } => ({
   url, kind, resourceType: "Other", mimeType: "", start, end: start + 1, transfer: 100, decoded: 300, status: 200, cached: false, failed: false, ...extra,
@@ -38,5 +38,26 @@ describe("perf loading-policy fields (#300 step 0)", () => {
       rec("https://cdn/v.mp4", "video", 4, { failed: true, transfer: 0, received: 5000 }), // step 4: an aborted video that moved bytes
     ];
     expect(stepsFoundLoaded(records, [[0, 1], [1, 2], [2, 3], [3, 4]])).toBe(2);
+  });
+
+  it("contentScenes: scenes whose entries' targets show an asset anywhere in the tree, shared entities resolved", () => {
+    const config = {
+      entities: { shared: { assets: [{ src: "/a.glb" }] }, empty: { assets: [] } },
+      entries: [
+        { scene: "a", target: { entity: { assets: [{ src: "/b.webp" }] } } },
+        { scene: "b", target: { entity: { ref: "shared" } } },
+        { scene: "c", target: { entity: { ref: "empty" } } },
+        { scene: "d", target: { entity: { assets: [], children: [{ assets: [{ src: "/v.mp4" }] }] } } },
+        { scene: "e" }, // no target
+        { scene: "a", target: { entity: { assets: [{ src: "/c.webp" }] } } },
+      ],
+    };
+    expect(contentScenes(config)).toEqual(["a", "b", "d"]);
+  });
+
+  it("contentSteps leaves out steps whose scene has no content (they would count as found loaded by definition)", () => {
+    const records = [rec("https://cdn/a.glb", "model", 1), rec("https://cdn/t.jpg", "target", 2), rec("https://cdn/b.glb", "model", 3, { cached: true, transfer: 0 })];
+    const steps = ["a", "empty", "b"].map(scene => ({ scene, ms: 1, requests: 1, transfer: 0 }));
+    expect(contentSteps(records, steps, [[0, 1], [1, 2], [2, 3]], new Set(["a", "b"]))).toEqual({ stepsWithContent: 2, stepsFoundLoaded: 1 });
   });
 });

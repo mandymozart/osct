@@ -4,17 +4,18 @@
  * measures a cold start of the reader under Lighthouse's mobile settings. Method and numbers: docs/performance.md.
  *
  *   npm run perf:baseline -- [--url <reader url>] [--runs 3] [--scenes 20] [--out <dir>] [--port 9333–9399]
- *                            [--cdp 127.0.0.1:9444 --device real] [--no-throttle] [--first n] [--rescore]
+ *                            [--cdp 127.0.0.1:9444 --device real] [--no-throttle] [--first n] [--rescore [--config <game.config.json>]]
  *
  * Raw JSON per run and `summary.json` go to `--out` (default: %TEMP%\osct-shots\305-baseline); the table on stdout.
- * `--rescore` recomputes kinds and totals from the stored runs into `<out>/rescored/`, leaving the runs as recorded.
+ * `--rescore` recomputes kinds and totals from the stored runs into `<out>/rescored/`, leaving the runs as recorded;
+ * `--config` gives runs recorded without `contentScenes` the scenes with content (the same content version).
  */
 import { spawn, type ChildProcess } from "node:child_process";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { blockingTime, classify, contentKey, firstWindowContent, formatBytes, KINDS, median, startedWithin, stepRanges, stepsFoundLoaded, totalsUntil, transferOf, xrJsStart, type Kind, type RequestRecord, type StepRecord, type Totals } from "./kinds.ts";
+import { blockingTime, classify, contentKey, contentScenes, contentSteps, firstWindowContent, formatBytes, KINDS, median, startedWithin, stepRanges, stepsFoundLoaded, totalsUntil, transferOf, xrJsStart, type Kind, type RequestRecord, type StepRecord, type Totals } from "./kinds.ts";
 
 // ---------------------------------------------------------------- settings
 
@@ -296,8 +297,12 @@ interface RunResult {
   xrJsStart?: number | null;
   /** #300: the window's first content request before the first scene step, ms after scan ready; null when none */
   firstWindowContent?: number | null;
-  /** #300: steps during which no model / image / video / audio request moved bytes */
+  /** #300: steps with content (their scene shows a model, image, video or sound) during which no such request moved bytes */
   stepsFoundLoaded?: number | null;
+  /** #300: steps whose scene has content of its own (`contentScenes`); null when the scenes with content are unknown */
+  stepsWithContent?: number | null;
+  /** #300: the scenes with content of their own (`game.config.json`); absent in older runs (`--rescore --config <file>`) */
+  contentScenes?: string[];
   notes: string[];
   console: string[];
   environment: Record<string, unknown>;
@@ -337,7 +342,9 @@ const score = (r: RunResult): RunResult => {
     afterWindow: s === null ? null : totalsUntil(requests, Infinity, targets, s + WINDOW_MS + 0.001),
     xrJsStart: xrJsStart(requests),
     firstWindowContent: firstWindowContent(requests, s, ranges[0]?.[0]),
-    stepsFoundLoaded: ranges.length ? stepsFoundLoaded(requests, ranges) : null,
+    ...(r.contentScenes && ranges.length
+      ? contentSteps(requests, r.steps, ranges, new Set(r.contentScenes))
+      : { stepsWithContent: null, stepsFoundLoaded: ranges.length ? stepsFoundLoaded(requests, ranges) : null }),
   };
 };
 
@@ -563,12 +570,14 @@ const run = async (n: number): Promise<RunResult> => {
     // ---- the experience (scene order, target images) from the reader's own game.config.json
     const targets = new Set<string>();
     let sceneIds: string[] = [];
+    let withContent: string[] | undefined;
     if (configRequest) {
       try {
         const { id, session } = configRequest;
         const body = await cdp.send<{ body: string; base64Encoded: boolean }>("Network.getResponseBody", { requestId: id }, session);
         const config = JSON.parse(body.base64Encoded ? Buffer.from(body.body, "base64").toString() : body.body);
         sceneIds = (config.scenes ?? []).map((s: { id: string }) => s.id);
+        withContent = contentScenes(config);
         for (const e of config.entries ?? []) {
           if (e.target?.imageSrc) targets.add(contentKey(e.target.imageSrc));
           if (e.target?.recognition?.imageSrc) targets.add(contentKey(e.target.recognition.imageSrc));
@@ -650,7 +659,7 @@ const run = async (n: number): Promise<RunResult> => {
       // filled in by score()
       atAppReady: totalsUntil([], 0), atScanReady: null, all: totalsUntil([], 0), windowRequests: [], windowTotals: null,
       snapshots: { scanReady: scanSnap, afterSteps: afterSnap },
-      steps, notes, console: consoleLines.slice(0, 60), environment, targetKeys: [...targets], requests,
+      steps, notes, console: consoleLines.slice(0, 60), environment, targetKeys: [...targets], contentScenes: withContent, requests,
     });
   } finally {
     await close();
@@ -680,8 +689,8 @@ const summarize = (results: RunResult[]) => {
     buffersAtScanReady: m(r => r.snapshots.scanReady?.gl.buffers), buffersAfterSteps: m(r => r.snapshots.afterSteps?.gl.buffers),
     vaosAtScanReady: m(r => r.snapshots.scanReady?.gl.vertexArrays), vaosAfterSteps: m(r => r.snapshots.afterSteps?.gl.vertexArrays),
     stepsTransfer: m(r => r.afterWindow?.all.transfer), stepsRequests: m(r => r.afterWindow?.all.requests),
-    xrJsStart: m(r => r.xrJsStart), firstWindowContent: m(r => r.firstWindowContent), stepsFoundLoaded: m(r => r.stepsFoundLoaded),
-    perRun: results.map(r => ({ run: r.run, xrJsStart: r.xrJsStart ?? null, firstWindowContent: r.firstWindowContent ?? null, stepsFoundLoaded: r.stepsFoundLoaded ?? null, steps: r.steps.length })),
+    xrJsStart: m(r => r.xrJsStart), firstWindowContent: m(r => r.firstWindowContent), stepsFoundLoaded: m(r => r.stepsFoundLoaded), stepsWithContent: m(r => r.stepsWithContent),
+    perRun: results.map(r => ({ run: r.run, xrJsStart: r.xrJsStart ?? null, firstWindowContent: r.firstWindowContent ?? null, stepsFoundLoaded: r.stepsFoundLoaded ?? null, stepsWithContent: r.stepsWithContent ?? null, steps: r.steps.length })),
     atAppReady: kindTable(r => r.atAppReady), atScanReady: kindTable(r => r.atScanReady), window: kindTable(r => r.windowTotals), all: kindTable(r => r.all),
     lcpElement: results.map(r => r.lcp?.element ?? r.lcp?.url ?? null),
     cameraShim: results.map(r => r.environment?.cameraShim ?? null),
@@ -697,7 +706,7 @@ const printTables = (s: ReturnType<typeof summarize>) => {
     md(["Long tasks total → scan ready", ms(s.longTaskTotalToScanReady)]),
     md(["xr.js request start", ms(s.xrJsStart)]),
     md(["First window content request (after scan ready, before the first step)", s.firstWindowContent === null ? "none" : `+${ms(s.firstWindowContent)}`]),
-    md(["Steps found loaded", s.perRun.map(p => `${p.stepsFoundLoaded ?? "–"} of ${p.steps}`).join(" / ")]),
+    md(["Steps found loaded (of the steps with content)", s.perRun.map(p => `${p.stepsFoundLoaded ?? "–"} of ${p.stepsWithContent ?? `${p.steps} (all steps)`}`).join(" / ")]),
     md(["JS heap at scan ready / after steps", `${formatBytes(s.heapAtScanReady)} / ${formatBytes(s.heapAfterSteps)}`]),
     md(["WebGL textures at scan ready / after steps", `${s.texturesAtScanReady ?? "–"} / ${s.texturesAfterSteps ?? "–"}`]),
     md(["WebGL buffers at scan ready / after steps", `${s.buffersAtScanReady ?? "–"} / ${s.buffersAfterSteps ?? "–"}`]),
@@ -727,8 +736,12 @@ const main = async () => {
   if (rescore) {
     mkdirSync(outDir, { recursive: true });
     results.length = 0;
+    // `--config <game.config.json>`: the scenes with content for runs recorded without them (the same content version)
+    const configFile = arg("config");
+    const scenesWithContent = configFile ? contentScenes(JSON.parse(readFileSync(configFile, "utf8"))) : undefined;
     for (let i = 1; i <= settings.runs; i++) {
-      const r = score(JSON.parse(readFileSync(join(settings.out, `run-${i}.json`), "utf8")) as RunResult);
+      const stored = JSON.parse(readFileSync(join(settings.out, `run-${i}.json`), "utf8")) as RunResult;
+      const r = score({ ...stored, contentScenes: stored.contentScenes ?? scenesWithContent });
       writeFileSync(join(outDir, `run-${i}.json`), JSON.stringify(r, null, 2));
       results.push(r);
     }

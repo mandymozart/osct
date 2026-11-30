@@ -202,6 +202,31 @@ export const firstWindowContent = (records: readonly (RequestRecord & { kind: Ki
 export const stepsFoundLoaded = (records: readonly (RequestRecord & { kind: Kind })[], ranges: readonly [number, number][]): number =>
   ranges.filter(([from, to]) => !records.slice(from, to).some(r => CONTENT_KINDS.has(r.kind) && transferOf(r) > 0)).length;
 
+interface RawEntity { ref?: string; assets?: unknown[]; children?: RawEntity[] }
+interface RawConfig { entries?: { scene?: string; target?: { entity?: RawEntity } }[]; entities?: Record<string, RawEntity> }
+
+/**
+ * The scenes with content of their own (a `game.config.json` as served): a scene one of whose entries' target shows an
+ * entity with at least one asset (model, image, video, sound) anywhere in its node tree, shared entities resolved
+ */
+export const contentScenes = (config: RawConfig): string[] => {
+  const entities = config.entities ?? {};
+  const hasAssets = (entity: RawEntity | undefined, depth = 0): boolean => {
+    const node = entity && entity.assets === undefined && typeof entity.ref === "string" ? entities[entity.ref] : entity;
+    return !!node && depth < 32 && ((node.assets?.length ?? 0) > 0 || (node.children ?? []).some(c => hasAssets(c, depth + 1)));
+  };
+  return [...new Set((config.entries ?? []).filter(e => e.scene && hasAssets(e.target?.entity)).map(e => e.scene!))];
+};
+
+/**
+ * Steps with content and those of them found loaded (the target of #300, docs/performance.md): a step counts when its
+ * scene has content of its own; one without content would count as found loaded by definition and is left out
+ */
+export const contentSteps = (records: readonly (RequestRecord & { kind: Kind })[], steps: readonly StepRecord[], ranges: readonly [number, number][], withContent: ReadonlySet<string>) => {
+  const kept = ranges.filter((_, i) => withContent.has(steps[i].scene));
+  return { stepsWithContent: kept.length, stepsFoundLoaded: stepsFoundLoaded(records, kept) };
+};
+
 /** The median of the finite numbers (mean of the two middle ones for an even count); null when there are none */
 export const median = (values: readonly (number | null | undefined)[]): number | null => {
   const xs = values.filter((v): v is number => typeof v === "number" && Number.isFinite(v)).sort((a, b) => a - b);
