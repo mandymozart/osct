@@ -297,7 +297,7 @@ interface RunResult {
   xrJsStart?: number | null;
   /** #300: the window's first content request before the first scene step, ms after scan ready; null when none */
   firstWindowContent?: number | null;
-  /** #300: steps with content (their scene shows a model, image, video or sound) during which no such request moved bytes */
+  /** #300: steps with content (their scene shows a model, image, video or sound) whose own such downloads (started ≤ 300 ms after the step's start) moved no bytes */
   stepsFoundLoaded?: number | null;
   /** #300: steps whose scene has content of its own (`contentScenes`); null when the scenes with content are unknown */
   stepsWithContent?: number | null;
@@ -344,7 +344,7 @@ const score = (r: RunResult): RunResult => {
     firstWindowContent: firstWindowContent(requests, s, ranges[0]?.[0]),
     ...(r.contentScenes && ranges.length
       ? contentSteps(requests, r.steps, ranges, new Set(r.contentScenes))
-      : { stepsWithContent: null, stepsFoundLoaded: ranges.length ? stepsFoundLoaded(requests, ranges) : null }),
+      : { stepsWithContent: null, stepsFoundLoaded: ranges.length ? stepsFoundLoaded(requests, ranges, r.steps.map(step => step.start)) : null }),
   };
 };
 
