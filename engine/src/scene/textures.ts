@@ -15,10 +15,6 @@ import { playMedia } from "./media";
  * repeat once, never dispose it. A video plays muted in a loop while it is used (unless the editor holds the scene's
  * media, `media.ts`). A **procedural** texture is drawn per
  * use: the use owns it (its `update` runs every frame, it is disposed with the node).
- *
- * **Held file loads** (#300 step 4): while a hold is on (`holdFileLoads`, the reader's AR scene from its first scene until
- * the scan is ready), a file texture is made at once but its file is not fetched – an image's request starts, a video gets
- * its `src`, when the last hold is released. A texture disposed while held is never fetched.
  */
 
 /**
@@ -78,8 +74,10 @@ let holds = 0;
 const waiting = new Set<FileTexture>();
 
 /**
- * Hold the fetching of file textures (#300 step 4: the reader's first start fetches pictures and video textures only once
- * the scan is ready); the returned function releases this hold (once) – the files wait until every hold is released
+ * Hold the fetching of file textures (#300 step 4: the reader's AR scene holds from its first scene until the scan is
+ * ready). While held, a file texture is made at once but its file is not fetched – an image's request starts, a video
+ * gets its `src`, when the last hold is released; one disposed while held is never fetched. The returned function
+ * releases this hold (once).
  */
 export const holdFileLoads = (): (() => void) => {
   holds += 1;
