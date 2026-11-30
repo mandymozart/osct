@@ -33,8 +33,23 @@ try {
     Db::run("INSERT INTO entities (experience_id, ref, position, type, data_json) VALUES ('book', 'hum', 0, 'model', :data)", ['data' => $json($sampler)]);
     Db::run("INSERT INTO targets (experience_id, id, entry_id, image_src, entity_ref, data_json) VALUES ('book', 'shared', 'b', 'b.jpg', 'hum', :data)",
         ['data' => $json(['id' => 'shared', 'entity' => ['ref' => 'hum']])]);
+    // A sampler whose out has no wire (scene two: a graph without it; scene three: no graph at all) – silent in 6.x
+    $quietLinks = [['from' => ['at' => 'drone', 'item' => 'out'], 'to' => ['at' => 'page', 'item' => 'in']]];
+    Db::run("INSERT INTO scenes (experience_id, id, position, label, data_json) VALUES ('book', 'two', 1, 'Two', :data)", ['data' => $json(['logic' => ['sound' => [
+        'modules' => ['drone' => ['module' => 'osc']], 'links' => $quietLinks]]])]);
+    Db::run("INSERT INTO scenes (experience_id, id, position, label, data_json) VALUES ('book', 'three', 2, 'Three', '{}')");
+    foreach (['c' => ['quiet', 'two'], 'd' => ['bare', 'three']] as $entry => [$target, $scene]) {
+        Db::run("INSERT INTO entries (experience_id, id, scene_id, position, category, title, data_json) VALUES ('book', :id, :scene, 0, 'text', :id, '{}')", ['id' => $entry, 'scene' => $scene]);
+        Db::run("INSERT INTO targets (experience_id, id, entry_id, image_src, entity_ref, data_json) VALUES ('book', :target, :entry, 'c.jpg', NULL, :data)",
+            ['target' => $target, 'entry' => $entry, 'data' => $json(['id' => $target, 'entity' => $sampler])]);
+    }
 
-    check(Migration7::spatialInserts() === 2, 'two Spatial Sources became inserts (an inline tree, a shared entity)');
+    check(Migration7::spatialInserts() === 4, 'four Spatial Sources became inserts (an inline tree, a shared entity, two with an unwired out)');
+    check(json_decode((string) Db::value("SELECT data_json FROM scenes WHERE id = 'two'"), true)['logic']['sound']['links'] === $quietLinks
+        && Db::value("SELECT data_json FROM scenes WHERE id = 'three'") === '{}',
+        'an unwired sampler out stays unwired: its insert is placed unfed (6.x routed audio only along wires – it was silent, and stays so)');
+    $quiet = json_decode((string) Db::value("SELECT data_json FROM targets WHERE id = 'quiet'"), true)['entity'];
+    check(($quiet['children'][0]['components'][0]['module'] ?? null) === 'spatial', '… and the insert is still made on its node');
     $inline = json_decode((string) Db::value("SELECT data_json FROM targets WHERE id = 'claw'"), true)['entity']['children'][0];
     $insert = ['type' => 'sound', 'module' => 'spatial', 'providerRef' => ['kind' => 'factory', 'bundle' => 'osct', 'item' => 'spatial'], 'values' => ['width' => 0.4]];
     check($inline['children'][0] === ['type' => 'group', 'assets' => [], 'components' => [$insert]], 'the first group carries the Spatial insert with the same Width');

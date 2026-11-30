@@ -17,7 +17,10 @@ declare(strict_types=1);
  *   the same Width (`values.width` = `widthMetres`), and in each scene that places the target the module's audio wires
  *   go through it (`out` → Spatial `in`, Spatial `out` → where `out` went). Same renderer, same Width, same pose. Only the
  *   first Spatial Source of a node counted before; any further one loses its `spatialAudio`. The insert needs the
- *   factory bundle 1.4.0 installed in the experience (`FactoryInstaller`, an explicit update).
+ *   factory bundle 1.4.0 installed in the experience (`FactoryInstaller`, an explicit update). A module whose `out` had
+ *   no wire stays without one: 6.x routed audio only along authored wires (no default output) and its Spatial Source only
+ *   tapped wired outs, so that source was silent – its insert is placed unfed and is silent as well, as the editor's
+ *   `placeSpatial` leaves it; wiring the out now would make a 6.x draft sound that never did (#478 review).
  *
  * Idempotent (a second run finds no 6.x schema and no `spatialAudio`). `Db::migrate` runs it after `Migration6`.
  */
@@ -48,7 +51,7 @@ final class Migration7
     {
         if (!Db::hasTable('targets') || !Db::hasTable('entities') || !Db::hasTable('scenes') || !Db::hasTable('entries')) return 0;
         $made = 0;
-        $rows = Db::run("SELECT experience_id, ref, data_json FROM entities WHERE data_json LIKE '%spatialAudio%'")->fetchAll();
+        $rows = Db::run("SELECT experience_id, ref, data_json FROM entities WHERE data_json LIKE :marker ESCAPE '!'", ['marker' => Db::contains('spatialAudio')])->fetchAll();
         $targets = Db::run("SELECT t.experience_id, t.id, t.entity_ref, t.data_json, e.scene_id FROM targets t JOIN entries e ON e.experience_id = t.experience_id AND e.id = t.entry_id")->fetchAll();
         if (!$rows && !array_filter($targets, fn ($row) => str_contains((string) $row['data_json'], 'spatialAudio'))) return 0;
         Db::transaction(function () use ($rows, $targets, &$made) {
