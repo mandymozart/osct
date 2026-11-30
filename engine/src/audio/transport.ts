@@ -92,7 +92,7 @@ export class SoundTransport {
       this.subscriptions.delete(subscription);
       for (const entry of this.pending.values()) {
         // A recipient that leaves before the onset leaves the whole batch without a leaf (#475)
-        if (entry.batch && !entry.delivered && entry.eligible.has(subscription)) this.reject(entry, "stale");
+        if (entry.batch && !entry.delivered && subscription.prepare && entry.eligible.has(subscription)) this.reject(entry, "stale");
         entry.prepared.get(subscription)?.cancel(this.frame);
         entry.eligible.delete(subscription);
         entry.prepared.delete(subscription);
