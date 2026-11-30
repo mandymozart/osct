@@ -5,7 +5,7 @@ const processorName = "osct-master-limiter";
 const prepared = new WeakMap<AudioContext, Promise<MasterLimiterFactory | undefined>>();
 
 const createLimiter: MasterLimiterFactory = (context, ceiling) => {
-  const state = { ceiling, release: 50, bypass: false };
+  const state = { ceiling: Number(ceiling), release: 50, bypass: false };
   const node = new AudioWorkletNode(context, processorName, {
     numberOfInputs: 1,
     numberOfOutputs: 1,
@@ -17,7 +17,7 @@ const createLimiter: MasterLimiterFactory = (context, ceiling) => {
   return {
     input: node,
     output: node,
-    setCeiling(next) { node.port.postMessage({ ...state, ceiling: next }); },
+    setCeiling(next) { node.port.postMessage({ ...state, ceiling: Number(next) }); },
     dispose() {
       node.port.postMessage(null);
       node.port.close();

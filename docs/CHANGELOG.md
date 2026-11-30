@@ -58,6 +58,7 @@ Sections per version: *Added*, *Changed*, *Fixed*, *Removed* (only those that ap
 
 ### Fixed
 
+- The editor's scene sound graph no longer goes silent when an LFO drives a control natively (#373): the inlet worklet was built from the draft's live objects, which cannot be cloned (`DataCloneError`), so the whole graph was taken down. Every worklet and port message in the engine now gets plain copies (`plain`).
 - The reader's "no recipient plays it" diagnostic (#475) names the placement whose decline ended the batch (`tone2.trigger`).
 - A FLAC original whose frame header ends inside its block size or sample rate bytes is refused before anything past the end is read (#437).
 - The API checks a target's own find cue on every entity and target write, not only at publish, and counts it as the editor and the reader do (#439): `replaces` is "found" on a sound component only, a tree carries at most one, and only a node's first sound component is its find cue.

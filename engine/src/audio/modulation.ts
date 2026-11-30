@@ -1,6 +1,7 @@
 /// <reference path="./worklet-url.d.ts" />
 import processorUrl from "./modulation.worklet.js?worker&url";
 import { randomLfoValue } from "./random-lfo";
+import { plain } from "./plain";
 import type { InterfaceItem, SoundLink } from "@shared/types/sound";
 import type { SoundLive, Values } from "./runtime";
 
@@ -58,7 +59,7 @@ export function nativeLfo(context: AudioContext, settings: Values, live: SoundLi
   const clock = () => ({seed, anchor, cycles, held});
   const node = new AudioWorkletNode(context, "osct-sound-lfo", {
     numberOfInputs: 0, numberOfOutputs: 1 + shifts.length, outputChannelCount: [1, ...shifts.map(() => 1)],
-    processorOptions: {...current, origin, clock:clock(), shifts},
+    processorOptions: plain({...current, origin, clock:clock(), shifts}),
   });
   return {
     node, origin,
@@ -90,18 +91,20 @@ export function nativeLfo(context: AudioContext, settings: Values, live: SoundLi
           next.wave === current.wave && next.invert === current.invert && next.offset === current.offset) return;
       reanchor();
       current = next;
-      node.port.postMessage({...next,clock:clock()});
+      node.port.postMessage(plain({...next,clock:clock()}));
     },
     hold(next: boolean) { reanchor(); held = next; node.port.postMessage({held, clock:clock()}); },
     dispose() { node.disconnect(); node.port.close(); },
   };
 }
 
+/** The routes, target and base go to the worklet as plain copies: in the editor they come from the draft, whose objects
+ * are `$state` proxies that cannot be cloned (DataCloneError, which took the whole scene graph down). */
 export function nativeInlet(context: AudioContext, target: InterfaceItem, param: AudioParam, routes: NativeRoute[], base: number) {
   if (!ready.has(context) || routes.some(route => !route.node)) return;
   const node = new AudioWorkletNode(context, "osct-sound-inlet", {
     numberOfInputs: routes.length, outputChannelCount: [1],
-    processorOptions: { routes: routes.map(({link, source, bipolar}) => ({link, source, bipolar})), target, base },
+    processorOptions: plain({ routes: routes.map(({link, source, bipolar}) => ({link, source, bipolar: bipolar === true})), target, base: Number(base) }),
   });
   routes.forEach((route, i) => route.node!.connect(node, route.output ?? 0, i));
   param.cancelScheduledValues(context.currentTime);
@@ -109,7 +112,7 @@ export function nativeInlet(context: AudioContext, target: InterfaceItem, param:
   node.connect(param);
   let current = base;
   return {
-    tune(value: number) { if (value !== current) { current = value; node.port.postMessage(value); } },
+    tune(value: number) { if (value !== current) { current = value; node.port.postMessage(Number(value)); } },
     dispose() {
       routes.forEach((route, i) => route.node!.disconnect(node, route.output ?? 0, i));
       node.disconnect();
