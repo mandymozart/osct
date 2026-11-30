@@ -7,6 +7,11 @@ are the same for the app, the content build, the server and the MCP server. What
 Sections per version: *Added*, *Changed*, *Fixed*, *Removed* (only those that apply). Versions before
 1.1.2 are in the git history.
 
+## 6.29.1 – 2026-11-30
+
+### Changed
+- The spatial Claw measurement harness (`fixtures/sound-lab/measurement/`) finds the shared Master through the #442 worklet limiter (or the native fallback) and walks the #434 bus chain, so it measures the 6.29 graph again; a comparison script and a README are new. It reproduces the accepted #427 numbers (near-ear advantage at ±45° 7.656 dB speakers / 11.049 dB headphones, 25→50 cm 6.021 dB). The proof port is configurable (`OSCT_CLAW_PROOF_PORT`). (#427)
+
 ## 6.29.0 – 2026-11-30
 
 ### Added
