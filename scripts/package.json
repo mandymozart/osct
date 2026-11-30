@@ -23,6 +23,7 @@
     "layout": "python layout/extract-layout.py",
     "prepare-delivery": "python layout/prepare-delivery.py",
     "test": "vitest run",
+    "perf:baseline": "node --experimental-strip-types --no-warnings=ExperimentalWarning perf/baseline.ts",
     "sound-lab": "node tools-sound-lab.mjs",
     "sound-lab:assets": "node tools-sound-lab.mjs --assets"
   },
