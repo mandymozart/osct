@@ -117,8 +117,9 @@ def analyze(directory):
             and channel_count == voice["channels"] == expected
             and voice["frames"] == manifest["sourceFrames"]
             # Since #438/#450 the sampler can schedule at the trigger's audio-clock time, which may
-            # already be past when start() runs; the source then starts at the next render quantum.
-            and abs(aligned_frame - max(quantized_time, round(voice["time"] * rate))) <= 128
+            # already be past when start() runs; the source then starts at the next render quantum
+            # the audio thread reaches, up to two quanta after the main thread's currentTime.
+            and 0 <= aligned_frame - max(quantized_time, round(voice["time"] * rate)) <= 256
             and case["readinessFrame"] <= before["frame"] and settled
         )
         details = {
