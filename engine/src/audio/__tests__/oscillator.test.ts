@@ -1,5 +1,6 @@
-import { expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { applySound } from "../sound";
+import { SoundTransport } from "../transport";
 
 const node = () => ({ connect: vi.fn(), disconnect: vi.fn() });
 const param = (value = 0) => ({ value, setValueAtTime: vi.fn(), setTargetAtTime: vi.fn(), linearRampToValueAtTime: vi.fn(), cancelScheduledValues: vi.fn() });
@@ -74,4 +75,81 @@ it("schedules a prepared oscillator onset on its frame and takes a cancelled one
     audio.currentTime = .5;
     expect(prepare!(4800)).toBeUndefined();
   } finally { graph.dispose(); }
+});
+
+const lastStop = (tone: { stop: ReturnType<typeof vi.fn> }) => tone.stop.mock.calls.at(-1)?.[0] as number;
+
+describe("a prepared onset that is taken back leaves the playing note alone (#440, #475)", () => {
+  const setup = () => {
+    const { audio, tones } = mock();
+    const gains: Array<ReturnType<typeof param>> = [];
+    audio.createGain = () => { const gain = param(1); gains.push(gain); return { ...node(), gain }; };
+    let prepare: ((frame: number) => { cancel(frame: number): void } | undefined) | undefined;
+    const events = new Map<string, () => void>();
+    const graph = applySound({ modules: { a: { module: "osc", values: { length: .4, release: .06 } } },
+      links: [["hit", "trigger"], ["stop", "stop"]].map(([event, item]) => ({ from: { event }, to: { at: "a", item } })) },
+    { context: audio as unknown as AudioContext, sample: vi.fn(), listen(source, fire, prep) {
+      events.set(source.event, fire);
+      if (source.event === "hit") prepare = prep;
+      return () => {};
+    } });
+    // the voice that plays: onset 0, gate-off .4, silent at .46
+    events.get("hit")!();
+    // the last gain made is the voice's (the instance's output comes first)
+    const voiceGain = () => gains[gains.length - 1];
+    const first = voiceGain();
+    return { audio, tones, graph, events, prepare: (frame: number) => prepare!(frame), first, voiceGain };
+  };
+
+  it("a cancel before the onset restores the previous voice's tail, and `stop` still reaches the voice that sounds", () => {
+    const { audio, tones, graph, events, prepare, first } = setup();
+    try {
+      const handle = prepare(4800)!;
+      // the previous voice tapers at the prepared onset (.1 + 2 ms) …
+      expect(lastStop(tones[0])).toBeCloseTo(.102, 9);
+      audio.currentTime = .05;
+      // … but until that onset it is still the sounding voice
+      expect(graph.read("a", "level")).toBe(1);
+      handle.cancel(0);
+      // taken back: its note runs to its own end again
+      expect(lastStop(tones[0])).toBeCloseTo(.46, 9);
+      expect(first.linearRampToValueAtTime).toHaveBeenLastCalledWith(0, .46);
+      expect(first.setValueAtTime).toHaveBeenCalledWith(1, .4);
+      expect(lastStop(tones[1])).toBeCloseTo(.1, 9);
+      audio.currentTime = .2;
+      expect(graph.read("a", "level")).toBe(1);
+      events.get("stop")!();
+      // the stop releases the voice that sounds (from .2 over its .06 release), not the one that never did
+      expect(lastStop(tones[0])).toBeCloseTo(.26, 9);
+      expect(lastStop(tones[1])).toBeCloseTo(.1, 9);
+    } finally { graph.dispose(); }
+  });
+
+  it("an onset that was not taken back becomes the sounding voice at its frame", () => {
+    const { audio, tones, graph, events, prepare } = setup();
+    try {
+      prepare(4800);
+      audio.currentTime = .15;
+      events.get("stop")!();
+      expect(lastStop(tones[1])).toBeCloseTo(.21, 9);
+      expect(lastStop(tones[0])).toBeCloseTo(.102, 9);
+    } finally { graph.dispose(); }
+  });
+
+  it("a #475 batch that another recipient declines takes the onset back and keeps the previous note", () => {
+    const { audio, tones, graph, prepare } = setup();
+    const rejected = vi.fn();
+    const transport = new SoundTransport(audio, vi.fn(), { guardFrames: 512, clock: () => 0, rejected });
+    transport.subscribe({ matches: () => true, sounded: vi.fn(), prepare: ({ frame }) => prepare(frame) });
+    transport.subscribe({ matches: () => true, sounded: vi.fn(), prepare: () => undefined });
+    try {
+      transport.enqueue({ ordinal: 1, event: "beat", frame: 4800 });
+      expect(tones).toHaveLength(2);
+      // rolled back: the voice that never sounded stops at its onset, the playing note keeps its own end
+      expect(lastStop(tones[1])).toBeCloseTo(.1, 9);
+      expect(lastStop(tones[0])).toBeCloseTo(.46, 9);
+      audio.currentTime = .2;
+      expect(graph.read("a", "level")).toBe(1);
+    } finally { transport.dispose(); graph.dispose(); }
+  });
 });

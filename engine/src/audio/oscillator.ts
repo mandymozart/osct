@@ -50,7 +50,10 @@ export const oscillator: Factory = ({ context, live, settings }) => {
   fine.start();
   const driven = new Set<string>();
   const voices = new Set<Voice>();
+  /** The sounding voice: `stop`, the level and the detune act on it */
   let current: Voice | undefined;
+  /** Prepared voices whose onset is still ahead (#440, #475), by onset: each becomes `current` when it starts sounding */
+  let queued: Voice[] = [];
   let held = false;
   let disposed = false;
   const levelAt = (v: Voice, time: number) => time < v.gateOff
@@ -70,6 +73,27 @@ export const oscillator: Factory = ({ context, live, settings }) => {
     v.peak = amplitude;
     v.release = end - v.gateOff;
   }
+  /** Write a voice's whole tail again from `time` (its `onset`, `attack`, `gateOff`, `release`, `peak` as they are now) */
+  function reschedule(v: Voice, time: number) {
+    v.gain.gain.cancelScheduledValues(time);
+    v.gain.gain.setValueAtTime(time < v.onset ? 0 : levelAt(v, time), time);
+    if (time < v.gateOff) {
+      const top = Math.min(v.gateOff, v.onset + v.peak * v.attack);
+      if (time < top) v.gain.gain.linearRampToValueAtTime(v.peak, top);
+      v.gain.gain.setValueAtTime(v.peak, v.gateOff);
+    }
+    v.gain.gain.linearRampToValueAtTime(0, v.gateOff + v.release);
+    v.source.stop(v.gateOff + v.release);
+  }
+  /** The voice sounding now: prepared onsets that have come are promoted (the latest one is `current`) */
+  const sounding = () => {
+    const now = context.currentTime;
+    while (queued.length && queued[0].onset <= now) {
+      const next = queued.shift()!;
+      if (!next.ended) current = next;
+    }
+    return current;
+  };
   const retire = (v: Voice) => {
     if (v.ended) return;
     v.ended = true;
@@ -77,12 +101,18 @@ export const oscillator: Factory = ({ context, live, settings }) => {
     v.source.disconnect();
     v.gain.disconnect();
     voices.delete(v);
+    queued = queued.filter(q => q !== v);
     if (current === v) current = undefined;
   };
 
   function start(time: number): PreparedSound | undefined {
     if (held || disposed || context.state !== "running") return;
-    if (current) release(current, time, OSC_TAPER);
+    sounding();
+    // The voice this onset ends: the last prepared one before it, else the sounding one – its taper is undone on a cancel
+    const previous = [...queued].reverse().find(q => q.onset <= time && !q.ended) ?? current;
+    const before = previous && { gateOff: previous.gateOff, peak: previous.peak, release: previous.release };
+    if (previous) release(previous, time, OSC_TAPER);
+    const tapered = previous && { gateOff: previous.gateOff, peak: previous.peak, release: previous.release };
     const { length, attack, release: tail, semi } = live.values;
     let source: AudioScheduledSourceNode;
     if (settings.wave === "noise") source = noise(context);
@@ -108,7 +138,11 @@ export const oscillator: Factory = ({ context, live, settings }) => {
     v.gain.gain.setValueAtTime(v.peak, v.gateOff);
     v.gain.gain.linearRampToValueAtTime(0, v.gateOff + v.release);
     voices.add(v);
-    current = v;
+    // A future onset waits in `queued` (#440): until it sounds, `stop` and the level still act on the voice that plays
+    if (time > context.currentTime) {
+      queued.push(v);
+      queued.sort((a, b) => a.onset - b.onset);
+    } else current = v;
     source.onended = () => retire(v);
     source.start(time);
     source.stop(v.gateOff + v.release);
@@ -118,6 +152,14 @@ export const oscillator: Factory = ({ context, live, settings }) => {
         if (v.ended) return;
         const when = Math.max(context.currentTime, effectiveFrame / context.sampleRate);
         release(v, when, OSC_TAPER);
+        if (when > v.onset) return;
+        // Taken back before it sounded (a #475 batch rejection, an early cancel): it never becomes the sounding voice, and
+        // the voice it would have ended keeps its note – unless something else changed that voice's tail since
+        queued = queued.filter(q => q !== v);
+        if (!previous || !before || !tapered || previous.ended) return;
+        if (previous.gateOff !== tapered.gateOff || previous.peak !== tapered.peak || previous.release !== tapered.release) return;
+        Object.assign(previous, before);
+        reschedule(previous, time);
       },
     };
   }
@@ -136,19 +178,20 @@ export const oscillator: Factory = ({ context, live, settings }) => {
     fire(item) {
       const now = context.currentTime;
       if (item === "stop") {
-        if (current && now < current.gateOff) release(current, now, current.release);
+        const voice = sounding();
+        if (voice && now < voice.gateOff) release(voice, now, voice.release);
         return;
       }
       if (item === "trigger") start(now);
     },
     read(name) {
       if (name === "voices") return voices.size;
-      if (name === "level") return current ? levelAt(current, context.currentTime) : 0;
+      if (name === "level") { const voice = sounding(); return voice ? levelAt(voice, context.currentTime) : 0; }
     },
     tick() {
       if (!driven.has("pitch")) smooth(pitch.offset, live.values.pitch, context);
       if (!driven.has("fine")) smooth(fine.offset, live.values.fine, context);
-      const tone = current?.source as OscillatorNode | undefined;
+      const tone = sounding()?.source as OscillatorNode | undefined;
       if (tone && "detune" in tone) smooth(tone.detune, live.values.semi * 100, context);
     },
     hold() {
@@ -159,6 +202,7 @@ export const oscillator: Factory = ({ context, live, settings }) => {
         else release(voice, now, OSC_TAPER);
       }
       current = undefined;
+      queued = [];
     },
     resume() { held = false; },
     dispose() {
