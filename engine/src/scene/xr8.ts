@@ -1,8 +1,10 @@
 import { Matrix4, Quaternion, Vector3 } from "three";
 import type { TargetRecognitionData } from "@shared/types/game-config";
 import { LUMINANCE_HEIGHT, LUMINANCE_WIDTH, luma, targetFrame, type XrCrop } from "./target-frame";
+import { XR8_FILES } from "./xr8-files";
 
 export { targetFrame, type TargetFrame, type XrCrop } from "./target-frame";
+export { prefetchXr8, XR8_FILES, type Xr8Priority } from "./xr8-files";
 
 /**
  * The 8th Wall engine (`@8thwall/engine`, MIT, image targets only – no SLAM): loader, the few types the app
@@ -102,7 +104,6 @@ declare global {
   }
 }
 
-const ENGINE_FILES = ["xr.js", "xr-tracking.js"];
 
 let loading: Promise<XR8Tracking> | null = null;
 
@@ -117,7 +118,7 @@ export const loadXr8 = (base: string): Promise<XR8Tracking> => {
         { once: true },
       );
       const script = document.createElement("script");
-      script.src = `${base}xr.js`;
+      script.src = `${base}${XR8_FILES[0]}`;
       script.async = true;
       script.crossOrigin = "anonymous";
       script.onerror = () => {
@@ -127,7 +128,7 @@ export const loadXr8 = (base: string): Promise<XR8Tracking> => {
       document.head.appendChild(script);
     })
       .then(async XR8 => {
-        await XR8.loadChunk({ name: "slam", url: new URL(`${base}xr-tracking.js`, location.href).href });
+        await XR8.loadChunk({ name: "slam", url: new URL(`${base}${XR8_FILES[1]}`, location.href).href });
         if (!hasTracking(XR8)) throw new Error("The 8th Wall engine has no image tracking (XrController)");
         return XR8;
       })
@@ -139,12 +140,6 @@ export const loadXr8 = (base: string): Promise<XR8Tracking> => {
   return loading;
 };
 
-/** Fetch the engine's files from `base` into the HTTP cache (idle time; nothing is evaluated) */
-export const prefetchXr8 = (base: string): Promise<void> =>
-  Promise.all(ENGINE_FILES.map(file => fetch(`${base}${file}`).then(response => response.blob()))).then(
-    () => {},
-    error => console.warn("[8th Wall] Could not prefetch the engine:", error),
-  );
 
 /** A target image prepared for the engine, plus the factor its anchors need */
 export interface PreparedImageTarget {

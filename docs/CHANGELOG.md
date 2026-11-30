@@ -12,6 +12,9 @@ Sections per version: *Added*, *Changed*, *Fixed*, *Removed* (only those that ap
 ### Added
 - The performance baseline emits the loading policy's fields (#300 step 0): `xrJsStart` (first request of the tracking engine), `firstWindowContent` (the window's first content download before the first scene step, after scan ready) and `stepsFoundLoaded` (scene steps that moved no content bytes); each step keeps its start time and first request, and `--rescore` computes the fields for stored runs. Definitions: docs/performance.md "Loading-policy fields".
 
+### Changed
+- The tracking engine (`xr.js`, `xr-tracking.js`) downloads by trigger (#300 step 1): on a scan link (`/<experience>/scene…`) as soon as `main.js` runs, at default priority beside the configuration; on any other start at app ready at low priority, without the warm-up's 1.5 s delay. The engine's file list and prefetch moved into a three-free module (`engine/src/scene/xr8-files.ts`, client `ar-bridges/xr8-base.ts`), fetched once – the warm-up and the first scan hit the same download. A test walks `main.ts`' static imports and fails if they reach three.js or the AR chunk.
+
 ## 6.31.1 – 2026-11-30
 
 ### Added

@@ -1,7 +1,7 @@
 /**
  * The reader's AR scene: the engine's `ArScene` with the 8th Wall image tracker and the reader's graphics options.
  * Loaded lazily (`import("./ar")` in lazy-ar-scene.ts): three.js and the engine's scene form their own chunk; the
- * tracking engine's files load with the scene's first start (`prefetchXr8()` fetches them ahead into the HTTP cache).
+ * tracking engine's files are evaluated at the scene's first start – fetched ahead by trigger (`../xr8-base.ts`, #300).
  * The reader tells the engine what it knows from its build: where the tracking engine's files are served and whether
  * this is a development build (the scene's debug handles).
  */
@@ -11,15 +11,14 @@ import { readerVisits, readerProgress } from "@/services/reader-visits";
 import { ArScene } from "@engine/scene";
 import type { IArScene } from "@engine/types/scene";
 import type { SceneSound } from "@engine/scene/scene-sound";
-import { ImageTracker, prefetchXr8 as prefetchEngine } from "@engine/scene/xr8-tracker";
+import { ImageTracker } from "@engine/scene/xr8-tracker";
+import { prefetchTrackingEngine, XR8_BASE } from "../xr8-base";
 
 export * from "@engine/scene";
 
-/** Where the build serves the 8th Wall engine's files (vite.config.js copies them to `assets/xr8/`) */
-const XR8_BASE = `${import.meta.env.BASE_URL}assets/xr8/`;
+/** Fetch the tracking engine's files into the HTTP cache (the warm-up; shares a prefetch already started by trigger) */
+export const prefetchXr8 = (): Promise<void> => prefetchTrackingEngine();
 
-/** Fetch the tracking engine's files into the HTTP cache (idle time) */
-export const prefetchXr8 = (): Promise<void> => prefetchEngine(XR8_BASE);
 
 /**
  * `navigate`: a rule's `goto` (schema 5.0) – the bridge resolves the address through the router (`resolveAddress`).

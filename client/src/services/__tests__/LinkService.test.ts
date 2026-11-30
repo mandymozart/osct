@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GameStoreService } from "@/services/GameStoreService";
-import { LinkService, linkForState, parseLink, pathForRoute, resolveAddress, resolveLink } from "../LinkService";
+import { isScanLink, LinkService, linkForState, parseLink, pathForRoute, resolveAddress, resolveLink } from "../LinkService";
 import { GameMode, Pages } from "@/types";
 import { getEntries, getScenes } from "@/utils/game-config";
 
@@ -29,6 +29,16 @@ describe("links: parsing", () => {
 
   it("decodes path segments", () => {
     expect(parseLink("/entry/a%20b", "")).toMatchObject({ value: "a b" });
+  });
+
+  it("isScanLink: /scene and /scene/<id>, with or without the experience, open scan mode from the address alone (#300)", () => {
+    expect(isScanLink("/osct/scene")).toBe(true);
+    expect(isScanLink("/osct/scene/s4-5", "?osct=6.31.1")).toBe(true);
+    expect(isScanLink("/scene/")).toBe(true);
+    expect(isScanLink("/osct/")).toBe(false);
+    expect(isScanLink("/osct/about")).toBe(false);
+    expect(isScanLink(`/osct/entry/${entry}`)).toBe(false); // scan mode only for an entry not consulted – needs the progress
+    expect(isScanLink("/osct/scene/a/b")).toBe(false); // not found
   });
 });
 
