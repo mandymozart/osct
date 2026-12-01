@@ -7,6 +7,17 @@ are the same for the app, the content build, the server and the MCP server. What
 Sections per version: *Added*, *Changed*, *Fixed*, *Removed* (only those that apply). Versions before
 1.1.2 are in the git history.
 
+## 6.33.2 – 2026-12-01
+
+### Fixed
+- **An experience with nothing published says so** (#483, Tilman on the new production site: *"even if there is no
+  experience it sill wants to load somehting"*): when the experience's `latest.json` answers 404, the reader no longer
+  shows "The book content could not be loaded" with `network-error` – it shows "This book is not published here yet."
+  (no error code, a status rather than an alert), and the desktop landing page shows "This book is not published here
+  yet – come back soon." instead of a sentence with gaps ("The companion app to by .") and an empty cover; the shop and
+  the privacy link stay. A real network failure keeps its message. New error code `not-published`, texts in en, fr, nl
+  and de.
+
 ## 6.33.1 – 2026-12-01
 
 ### Fixed

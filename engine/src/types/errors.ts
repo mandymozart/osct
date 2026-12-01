@@ -9,6 +9,11 @@ export enum ErrorCode {
   GAME_CONFIGURATION_INVALID = "game-configuration-invalid",
   /** The content could not be loaded (offline, not there, not JSON) */
   NETWORK_ERROR = "network-error",
+  /**
+   * The experience has no published version on this instance (its `latest.json` answers 404, #483) – no failure: the
+   * reader and the landing say so calmly instead of showing an error
+   */
+  NOT_PUBLISHED = "not-published",
 
   /** Stored progress of an older format was converted: parts of it may be missing */
   PROGRESS_CONVERTED = "progress-converted",

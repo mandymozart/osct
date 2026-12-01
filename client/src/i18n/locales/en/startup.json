@@ -2,5 +2,6 @@
   "contentOlder": "The book content is older than this app. Please try again later.",
   "contentNewer": "The book content is newer than this app. Please update the app.",
   "contentNotLoaded": "The book content could not be loaded.",
+  "contentNotPublished": "This book is not published here yet.",
   "unknownError": "An unknown error occurred."
 }

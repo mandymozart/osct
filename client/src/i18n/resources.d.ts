@@ -249,6 +249,7 @@ export default interface Resources {
   "startup": {
     "contentNewer": "The book content is newer than this app. Please update the app.",
     "contentNotLoaded": "The book content could not be loaded.",
+    "contentNotPublished": "This book is not published here yet.",
     "contentOlder": "The book content is older than this app. Please try again later.",
     "unknownError": "An unknown error occurred."
   },
