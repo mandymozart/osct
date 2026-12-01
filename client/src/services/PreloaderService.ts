@@ -1,6 +1,8 @@
 import type { LoadOptions, LoadResult } from "@/types";
 import { contentUrl, getAssets, getContentSizes, getNeighbourScenes, getScene, getScenes, getSubtitleFiles, getTargets } from "@/utils/game-config";
-import { isPreloadableUrl, loadContentFiles } from "@engine/content/game-config";
+import { getEntry, getKtx2File, getVariantCount, isPreloadableUrl, loadContentFiles } from "@engine/content/game-config";
+import { ktx2Enabled } from "@engine/scene/ktx2-switch";
+import { bookCoverUrl } from "@/utils/book-cover";
 import { compressedUrl } from "@/utils/compressed";
 import { targetRecognition } from "@engine/utils/recognition-setting";
 import { deviceHints, wantedTextureSize } from "@engine/scene/texture-size";
@@ -8,6 +10,18 @@ import { textureSizeFor } from "@shared/types/textures";
 import { isLevelledKind } from "@shared/types/media-levels";
 import type { AssetData } from "@shared/types/game-config";
 import { GraphicsService } from "./GraphicsService";
+
+/** Where the build serves the KTX2 transcoder (vite.config.js `basisTranscoder`, #302) */
+const BASIS_BASE = `${import.meta.env.BASE_URL}assets/basis/`;
+const BASIS_FILES = ["basis_transcoder.js", "basis_transcoder.wasm"];
+
+/**
+ * The file a WebGL use loads (#302): its KTX2 variant at `wanted` px in the use's orientation when KTX2 is on and the
+ * configuration has one, else the file itself – the same choice the engine makes (`ktx2-switch.ts` `webglFile`), so the
+ * preloader never fetches the original while the scene loads the `.ktx2`, or the reverse
+ */
+const webglFileOf = (src: string, wanted: number, flipY: boolean): string =>
+  (ktx2Enabled() ? getKtx2File(src, wanted, flipY) : undefined) ?? src;
 
 const DEFAULT_TIMEOUT = 30000;
 /** Whole-experience download: timeout per file (large videos on slow connections) and parallel downloads */
@@ -45,17 +59,25 @@ const getTargetImages = (sceneId: string): LoadOptions[] =>
  * map at the size the reader's texture quality asks for – the one size the AR scene loads, not the whole set.
  * `window`: what the loading window takes (#300, decided 2026-12-01) – no videos (the scene's video element streams its
  * own) and no entry pictures (shown only when the reader opens the entry); an asset that is also an entry's picture stays.
+ * A picture and a map WebGL draws (image assets and their levels, texture-set sizes) come as the KTX2 variant the AR scene
+ * loads (#302); entry pictures and targets stay the originals the HTML and the tracker read.
  */
 const getSceneContent = (sceneId: string, { window = false } = {}): LoadOptions[] => {
   const graphics = GraphicsService.getInstance();
   const wanted = wantedTextureSize(graphics.getSettings().textureQuality, deviceHints());
   // A picture, video or sound with levels (#331): the level the media quality chooses – the one the AR scene loads
-  const file = (a: AssetData) => (isLevelledKind(a.assetType) ? graphics.mediaSrc(a.assetType, a.src, a.levels) : a.src);
+  const level = (a: AssetData) => (isLevelledKind(a.assetType) ? graphics.mediaSrc(a.assetType, a.src, a.levels) : a.src);
+  // An image asset as WebGL draws it (#302): the level's KTX2 variant (the level it is, else the Model detail size)
+  const file = (a: AssetData) => {
+    const src = level(a);
+    return a.assetType === "image" ? webglFileOf(src, a.levels?.find(l => l.src === src)?.level ?? wanted, true) : src;
+  };
   const assets: LoadOptions[] = getAssets(sceneId)
-    .filter(a => isPreloadableUrl(file(a)))
+    .filter(a => isPreloadableUrl(level(a)))
     .flatMap(a => [
       { src: compressedUrl(file(a)), type: a.assetType }, // the same URL the AR scene loads
-      ...(a.textures ?? []).map(set => textureSizeFor(set, wanted)?.src).filter(isPreloadableUrl).map(src => ({ src, type: "image" as const })),
+      ...(a.textures ?? []).map(set => textureSizeFor(set, wanted)).filter(size => size && isPreloadableUrl(size.src))
+        .map(size => ({ src: webglFileOf(size!.src, size!.size, false), type: "image" as const })),
     ]);
   const images: LoadOptions[] = window
     ? []
@@ -68,12 +90,37 @@ const getSceneContent = (sceneId: string, { window = false } = {}): LoadOptions[
   return [...assets.filter(o => !isVideo(o)), ...subtitles, ...images, ...(window ? [] : assets.filter(isVideo))];
 };
 
-/** Every content file of the experience – all scenes' target images, entity assets and entry images (Library files too) – each once */
-const getExperienceContent = (): LoadOptions[] => {
+/**
+ * The card's GPU files (#302): for every glossary target that flies a card (no entity of its own), the KTX2 variants of
+ * its front (the target image's WebGL copy), its reveal (the entry picture's chosen level) and the back (the layout's
+ * cover sheet) – what `ArScene.flyCard` loads at the Model detail size; none when KTX2 is off or there are none
+ */
+const getCardContent = async (): Promise<LoadOptions[]> => {
+  if (!ktx2Enabled() || !getVariantCount()) return [];
+  const graphics = GraphicsService.getInstance();
+  const wanted = wantedTextureSize(graphics.getSettings().textureQuality, deviceHints());
+  const variant = (src?: string | null) => (src ? getKtx2File(src, wanted, true) : undefined);
+  const back = variant(await bookCoverUrl().catch(() => null));
+  const cards = getScenes().flatMap(s => getTargets(s.id)).flatMap(target => {
+    const entry = target.entity ? undefined : getEntry(target.entryId);
+    if (!entry || entry.category !== "glossary" || !target.imageSrc) return [];
+    const reveal = entry.image ? graphics.mediaSrc("image", entry.image, entry.imageLevels) : undefined;
+    return [variant(target.imageSrc), variant(reveal)];
+  });
+  return [...cards, back].filter(isPreloadableUrl).map(src => ({ src, type: "image" as const }));
+};
+
+/**
+ * Every content file of the experience – all scenes' target images, entity assets and entry images (Library files too) –
+ * each once; with KTX2 variants (#302) the card's `.ktx2` files and, once, the transcoder, so a downloaded book works offline
+ */
+const getExperienceContent = async (): Promise<LoadOptions[]> => {
   const seen = new Set<string>();
-  return getScenes()
-    .flatMap(s => [...getTargetImages(s.id), ...getSceneContent(s.id)])
-    .filter(o => !seen.has(o.src) && !!seen.add(o.src));
+  const files = getScenes().flatMap(s => [...getTargetImages(s.id), ...getSceneContent(s.id)]);
+  const cards = await getCardContent();
+  const ktx2 = [...files, ...cards].some(o => /\.ktx2([?#].*)?$/i.test(o.src));
+  const transcoder: LoadOptions[] = ktx2 ? BASIS_FILES.map(name => ({ src: `${BASIS_BASE}${name}`, type: "image" as const })) : [];
+  return [...files, ...cards, ...transcoder].filter(o => !seen.has(o.src) && !!seen.add(o.src));
 };
 
 /**
@@ -202,7 +249,7 @@ export class PreloaderService {
    */
   async getExperienceDownload(): Promise<ExperienceDownload> {
     if (this.download.state === "running") return { ...this.download };
-    const [files, sizes] = [getExperienceContent(), await loadContentSizes()];
+    const [files, sizes] = [await getExperienceContent(), await loadContentSizes()];
     const stored = await Promise.all(files.map(f => this.isStored(f.src)));
     const total = files.reduce((sum, f) => sum + (sizes[f.src] ?? 0), 0);
     const loaded = files.reduce((sum, f, i) => sum + (stored[i] ? sizes[f.src] ?? 0 : 0), 0);
@@ -228,7 +275,7 @@ export class PreloaderService {
   }
 
   private async runExperienceDownload(): Promise<ExperienceDownload> {
-    const [files, sizes] = [getExperienceContent(), await loadContentSizes()];
+    const [files, sizes] = [await getExperienceContent(), await loadContentSizes()];
     const size = (src: string) => sizes[src] ?? 0;
     const total = files.reduce((sum, f) => sum + size(f.src), 0);
     void navigator.storage?.persist?.().catch(() => false);

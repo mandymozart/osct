@@ -3,7 +3,7 @@ import * as THREE from "three";
 import type { ReaderVisits } from "./reader-visits";
 import type { SceneSound, SceneSpatialAudio, SoundHost } from "./scene-sound";
 import { type SceneSoundModule, SilentSceneSound, sameVisualEntity } from "./scene-sound-api";
-import { Box3, Group, type Matrix4, type Object3D, SRGBColorSpace, type Texture, TextureLoader, Vector3 } from "three";
+import { Box3, Group, type Matrix4, type Object3D, type Texture, Vector3 } from "three";
 import {
   type ArError, ArSceneError, CameraStartCancelled, type ArSceneEvents, type ArStatus, type EntityData, ErrorCode, type GraphicsSettings, type GraphicsSource, type IArScene, type TextureQuality, type MediaQuality, type PassData, type SceneInspection, ArState, type Target,
 } from "../types/index";
@@ -31,7 +31,9 @@ import type { IImageTracker, ImageTrackerOptions, TrackerContext } from "./track
 import { LookAround } from "./look-around";
 import { Subtitles } from "./subtitles";
 import { endTap, holdMedia, releaseMedia, restoreSound, setMediaSound } from "./media";
-import { holdFileLoads, textureMedia } from "./textures";
+import { holdFileLoads, refreshTextureFiles, textureMedia } from "./textures";
+import { registerKtx2Renderer, setWebglTextureSize, webglTextureSize } from "./ktx2-switch";
+import { loadWebglTexture } from "./webgl-texture-file";
 import { holdFeedbacks } from "./feedback";
 import { onAppUi } from "./ui";
 import { ArView } from "./view";
@@ -107,6 +109,11 @@ export interface ArSceneOptions {
    * switches. The editor's stage never holds.
    */
   holdFirstTextures?: boolean;
+  /**
+   * WebGL textures take their KTX2 variant (#302): where the transcoder's files are served (`…/assets/basis/`). The
+   * scene registers its renderer for it (the first one on the page counts). None: every texture loads its original.
+   */
+  ktx2?: { transcoderPath: string };
 }
 
 /** A tap this close to an entity's on-screen bounds still hits it (small models) */
@@ -294,10 +301,9 @@ export class ArScene implements IArScene {
     if (!anchor || !view || !this.running || !this.found.has(targetId)) return Promise.resolve(false);
     this.endCard();
     return new Promise(resolve => {
-      const load = (src: string) => new TextureLoader().setCrossOrigin("anonymous").loadAsync(src).then(texture => {
-        texture.colorSpace = SRGBColorSpace;
-        return texture;
-      });
+      // Each picture as a GPU texture (#302): its KTX2 variant at the Model detail level, else the original – the front is
+      // a WebGL copy of the target image (the tracker keeps reading the original)
+      const load = (src: string) => loadWebglTexture(src, { flipY: true, wanted: webglTextureSize() });
       const optional = (src?: string) => (src ? load(src).catch(() => null) : Promise.resolve(null));
       void Promise.all([load(card.front), optional(card.back), optional(card.reveal)]).then(
         ([front, back, reveal]: [Texture, Texture | null, Texture | null]) => {
@@ -598,6 +604,10 @@ export class ArScene implements IArScene {
       view.setPostProcessing(this.postProcessing);
       if (this.shading) view.scene.userData.shading = this.shading;
       this.tracker =this.options.createTracker({ container: this.container, options: this.trackerOptions, scene: view.scene });
+      // KTX2 (#302): the transcoder asks this renderer for the GPU's formats; textures without levels of their own follow
+      // the reader's Model detail
+      if (this.options.ktx2) registerKtx2Renderer({ transcoderPath: this.options.ktx2.transcoderPath, renderer: view.renderer });
+      setWebglTextureSize(() => wantedTextureSize(this.textureQuality, deviceHints(this.view?.renderer.capabilities.maxTextureSize)));
       view.resize();
       this.lookAround = new LookAround(view.renderer, () => this.tracker?.cameraVideo ?? null, this.options.graphics, this.environment());
       this.lookAround.debugTools = this.options.debug ?? false;
@@ -613,6 +623,7 @@ export class ArScene implements IArScene {
         if (settings.textureQuality === this.textureQuality) return;
         this.textureQuality = settings.textureQuality;
         this.assets.refreshTextures();
+        refreshTextureFiles();
       }) ?? null;
       view.underlay = this.lookAround;
       // A simulated tracker's stage is drawn every frame (the page is always in view)

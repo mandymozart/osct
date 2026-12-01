@@ -199,7 +199,7 @@ unchanged, and you can mix both:
 | `p.string({ default? })` | `{ kind: "string" }` (default `""`) | `string` |
 | `p.choice(["loop", "once"], { default? })` | `{ kind: "choice", options }` (default the first) | `"loop" \| "once"` |
 | `p.color({ default? })` | `{ kind: "color" }` (default `#ffffff`) | `string` |
-| `p.texture({ default? })` | `{ kind: "texture" }` | a three.js `Texture` or `null` |
+| `p.texture({ default? })` | `{ kind: "texture" }` | a three.js `Texture` or `null` – a **GPU texture**: with a KTX2 variant (#302) a `CompressedTexture` whose `image` is only `{ width, height }`, so read its size, never its pixels (no canvas, no `getImageData`) |
 | `p.model({ default? })` | `{ kind: "model" }` | the file's address (`api.loadModel`) |
 | `p.file("image" \| "video" \| "model", { … })` | a `texture` (image, video) or a `model` parameter | as those |
 

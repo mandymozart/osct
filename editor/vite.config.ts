@@ -57,12 +57,31 @@ const readerPublicFiles = (): Plugin => ({
   },
 });
 
+/**
+ * Basis Universal's transcoder (#302) for the stage's KTX2 textures: a deployed instance serves the reader's copy at
+ * /assets/basis/ (one site); the dev server serves it from this app's three.
+ */
+const basisTranscoder = (): Plugin => ({
+  name: 'osct-basis-transcoder',
+  configureServer(server) {
+    const root = fileURLToPath(new URL('./node_modules/three/examples/jsm/libs/basis/', import.meta.url));
+    const types: Record<string, string> = { 'basis_transcoder.js': 'text/javascript', 'basis_transcoder.wasm': 'application/wasm' };
+    server.middlewares.use(async (req, res, next) => {
+      const name = (req.url ?? '').split('?')[0].replace(/^\/assets\/basis\//, '');
+      if (!(req.url ?? '').startsWith('/assets/basis/') || !(name in types)) return next();
+      res.setHeader('Content-Type', types[name]);
+      res.end(await readFile(root + name));
+    });
+  },
+});
+
 // Dev server on 5175 (the reader runs on 5174); /api goes to the PHP dev API (`npm run dev:api` in client/).
 export default defineConfig({
   worker: { format: "es" },
   plugins: [
     mcpDownload(),
     readerPublicFiles(),
+    basisTranscoder(),
     // SvelteKit 3 reads its configuration here. The editor is a single-page app served at
     // /editor next to the reader (Dockerfile, client/public/.htaccess): every route renders in the browser (the sign-in
     // gate, the instance's API), index.html is the fallback. src/lib is `#lib` (package.json "imports").

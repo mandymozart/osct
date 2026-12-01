@@ -489,7 +489,11 @@ export class ScanStage {
   private mouseAt = -Infinity;
   /** The target's entity as the engine builds it for a found target (its hooks: found, lost, the frame's update) */
   private entity: EntityInstance | null = null;
-  private readonly assets = new AssetStore(() => 1024);
+  /**
+   * The hero entity's files: originals only (#302) – the landing is the first page a reader sees and never loads the
+   * KTX2 transcoder; it registers no renderer for it either, so its texture parameters stay originals too
+   */
+  private readonly assets = new AssetStore(() => 1024, undefined, { gpuVariants: false });
   private celebration: Celebration | null = null;
   private inView = false;
   private revealed = false;

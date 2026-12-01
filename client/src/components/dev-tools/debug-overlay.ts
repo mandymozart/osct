@@ -5,6 +5,7 @@ import { GameStoreService } from "@/services";
 import {
   cyclePreparedSceneRange, getArError, getEngineState, getExperienceRecognitionMode, getRecognitionMode, getRecognitionOverride,
   getStoredWindowSetting, getWindowOverride, setRecognitionOverride, subscribeCamera, subscribeEngineState,
+  getKtx2Mode, ktx2Enabled, setKtx2Mode,
 } from "@/components/ar-bridges";
 import type { RecognitionMode } from "@shared/types/game-config";
 import { debugSwitch, SWITCH_CSS } from "./debug-sheet";
@@ -139,6 +140,14 @@ export class DebugOverlay extends HTMLElement {
       window.location.reload();
       return;
     }
+    if (control?.dataset.action?.startsWith("ktx2-")) {
+      // KTX2 for WebGL textures on this device (#302): the preloader and the scene chose their files – a reload applies it
+      const next = control.dataset.action === "ktx2-off" ? "off" : "auto";
+      if (next === getKtx2Mode()) return;
+      setKtx2Mode(next);
+      window.location.reload();
+      return;
+    }
     if (control?.dataset.action === "cycle-prepared") {
       // Scenes kept loaded around the current one – applies at once (the scene re-prepares its window)
       cyclePreparedSceneRange();
@@ -249,6 +258,7 @@ export class DebugOverlay extends HTMLElement {
         <button data-action="cycle-prepared">Change</button></div>
       <div>Layout: ${debugSwitch("Grid", isRowGridShown(), "toggle-grid", "Vertical grid: the six rows of the splash and onboarding")}</div>
       ${this.renderRecognition()}
+      ${this.renderKtx2()}
       ${this.renderEngine()}
     </div>`;
 
@@ -324,6 +334,18 @@ export class DebugOverlay extends HTMLElement {
         <button data-action="copy-progress">Copy</button>
       </div>
     `;
+  }
+
+  /**
+   * KTX2 (#302): auto – WebGL textures take their KTX2 variant where the content has one; off – the originals (a
+   * comparison on the same page). Stored on this device; a reload applies it. "inactive" when the page cannot use it.
+   */
+  private renderKtx2(): string {
+    const mode = getKtx2Mode();
+    const choice = (value: "auto" | "off", label: string, title: string) =>
+      `<button data-action="ktx2-${value}" class="${mode === value ? "active" : ""}" aria-pressed="${mode === value}" title="${escapeHtml(title)}">${label}</button>`;
+    const state = mode === "off" ? "off" : ktx2Enabled() ? "auto" : "auto (inactive: no WebAssembly or the transcoder failed)";
+    return `<div>KTX2: <b>${state}</b> ${choice("auto", "Auto", "WebGL textures take their KTX2 variant where the content has one")}${choice("off", "Off", "Every WebGL texture loads its original file")}</div>`;
   }
 
   /**

@@ -71,7 +71,7 @@ describe("a model's maps by texture quality (#260)", () => {
     await applyTextureSets(root, [set()], 2048, load);
 
     expect(load).toHaveBeenCalledTimes(1);
-    expect(load).toHaveBeenCalledWith("/m/all_2048.jpg");
+    expect(load).toHaveBeenCalledWith("/m/all_2048.jpg", 2048);
     materials.forEach(material => {
       expect((material.map!.image as { width: number }).width).toBe(2048);
       expect(material.map!.flipY).toBe(false);

@@ -375,7 +375,7 @@ the last column of two rows says where the measurement above disagrees with the 
 | **Camera** | the first RUNNING request, beside the scene's assets (before: after them) | – | – | – | one stream (RULES #12); `startCamera()` is one memoised start with a cancel path |
 | **Recognition targets**, current scene | the scene's load | default (`Image`) | – | *Original* (printed image) until *Prepared* passed the phone test (MEMORY 2026-11-20), then the 480×640 frames (#306) | the engine holds current + window; beyond it unloaded |
 | **Recognition targets**, window | scan ready: the tracker's `prepareTargets()` | default, all at once | – | as above | as above |
-| **Textures / images in WebGL** (model maps, texture parameters such as `flipCard.reveal`, image planes, video textures), current scene | first start: at scan ready (held while the engine and the current targets load, `holdFileLoads()` in `textures.ts`); a scene switch: at once | default | the first start's picture and video-texture downloads wait for scan ready | maps on *auto*: **1024 on a phone** (a touch screen under 600 CSS px, or the browser says mobile; any memory), 2048 on larger screens, 512 when slow or saving data; a size set by hand stays the reader's. A texture parameter has no levels yet (→ #302) | GPU: released on scene switch, ref-counted (`assets.ts`, `textures.ts`); HTTP + SW content cache |
+| **Textures / images in WebGL** (model maps, texture parameters such as `flipCard.reveal`, image planes, video textures, the sky, the card flight), current scene | first start: at scan ready (held while the engine and the current targets load, `holdFileLoads()` in `file-hold.ts` – texture parameters always, image planes and maps when they take a KTX2 variant, #302); a scene switch: at once | default | the first start's picture and video-texture downloads wait for scan ready; an image plane with a KTX2 variant no longer blocks the first scene (it fills on release) | maps on *auto*: **1024 on a phone** (a touch screen under 600 CSS px, or the browser says mobile; any memory), 2048 on larger screens, 512 when slow or saving data; a size set by hand stays the reader's. Texture parameters and the sky follow the same size through their KTX2 levels (#302a; none without a variant) | GPU: released on scene switch, ref-counted (`assets.ts`, `textures.ts`); HTTP + SW content cache |
 | **Images in the HTML interface** (entry pictures, landing, credits) | when shown; **not** by the window preload (decided 2026-12-01 – in 6.32.0 it fetched them: 16 pictures, 2.8 MB over the 20 steps, never opened in the harness, "Why the four misses" (c)); the whole-book download (Info) takes them | low | – | media levels (#331): covers the screen | HTTP + SW content cache |
 | **Scene content of the window** (models, images, subtitles – content and Library files, `isPreloadableUrl`; no videos, no entry pictures) | scan ready, per scene, nearest first, one scene at a time (`preloadScenes()`); again on every `ready` | `low` | a newer window stops the older run between scenes, and skips what is cached or still on its way – an older run's download is never awaited (6.32.0 awaited it, (b)); **stops at a byte cap of 6 MB per window** (not reached: 0.37 MB at the first window) | as the textures / media levels | HTTP + SW content cache |
 | **Video** | current scene: its element (`preload="auto"`), which streams what it plays; **not** by the window preload (decided 2026-12-01 – 6.32.0 fetched the scenes at distance 1 whole: 2.09 MB, 21 s on Slow 4G, where the element streamed a range, (c)); the whole-book download (Info) takes them | – | – | media levels (#331): ≤ 720p with ≤ 4 GB | the element is released on scene switch with its position (`assets.ts`) |
@@ -385,6 +385,47 @@ the last column of two rows says where the measurement above disagrees with the 
 What stays as it is: preloading into the browser cache only (RULES #4), the debug overlay's window settings (±n, grow,
 the load-test budget, the trial's ±1 override), the media-quality and model-detail settings (an explicit choice always
 wins over *auto*), the release of assets on scene switch.
+
+## KTX2 (#302a)
+
+Built in 6.33.0, dormant until content has variants (#302b encodes them; the staging measurement follows then – plan
+`agents/research/302-ktx2-plan.md` §5). What the reader does with a configuration's `variants` (schema 7.1): every
+WebGL texture – image planes and their levels, texture-set maps, texture parameters, the sky, the card flight's front,
+back and reveal, the editor stage's prints – loads its `.ktx2` at the wanted level where there is one (`ktx2-switch.ts`,
+`webgl-texture-file.ts`); the tracker and the HTML interface keep the originals; the desktop landing never loads the
+transcoder. The transcoder (`assets/basis/`, ≈ 260 KB gzip) and its loader chunk come at the first KTX2 texture, which
+the first start holds until scan ready. The debug overlay's *KTX2 Off* gives today's files.
+
+**Encoder settings** (step 0, 2026-12-01, `ktx2-encoder` 0.6.0 on one core, Node 24, staging's files; `KTX2_SETTINGS` in
+`shared/api/images.ts`): **ETC1S quality 128**, effort 2, mipmaps, sRGB. Every file gave the same bytes twice and
+transcodes with three 0.174's transcoder to ETC1, ETC2, BC1, BC3, BC7, ASTC 4×4 and RGBA32; alpha is kept (a 512² PNG
+icon: max alpha error 61 at edges).
+
+| Files | Source (WebP) | ETC1S q 96 | **q 128** | q 160 | Encoding, one core (q 128) |
+|---|---|---|---|---|---|
+| 8 texture-set maps at 1024 (the phone's size) | 925 KB | 1.10 MB (1.19 ×) | **1.19 MB (1.29 ×)** | 1.41 MB (1.52 ×) | 3.0–7.4 s each, 40 s |
+| the same 8 maps at 2048 | 2.71 MB | 3.62 MB (1.34 ×) | **3.85 MB (1.42 ×)** | 4.46 MB (1.65 ×) | 9.7–20 s each, 120 s |
+| flip-card picture (`p3-2`, WebP 2048, 836 KB) at 512 / 1024 / 2048 | – | 36 / 109 / 364 KB | **43 / 122 / 400 KB** | 52 / 148 / 492 KB | 1.3 / 4.9 / 20.6 s |
+| a 2048 × 1024 sky (no sky on staging: a stand-in), no mipmaps | – | – | 147 KB | – | 5.9 s |
+
+**Text-carrying pictures** (the card's front and back, the stage's prints): side by side at 4× (cover sheet title,
+two printed pages), ETC1S 128 keeps the letters; UASTC (RDO λ 1, Zstandard) is sharper only under the zoom and costs
+4–8× the bytes (cover 63 → 281 KB, a page 133 → 792 KB at 1024) and 5× the time. So ETC1S for them too; UASTC is not
+written. **GLB-embedded maps** of the 20 steps' models: 12, each a 512² base-colour map (no normal, roughness or
+emissive maps) – the texture sets replace them, so model files stay originals (decision 6).
+
+**Bytes against the target.** On the maps ETC1S 128 is **1.29 × the WebP at 1024** – above the plan's ≤ 1.10 × (the WebPs
+are already small, ≈ 115 KB per 1024 map); the flip card goes from 836 KB (WebP 2048) to 122 KB (KTX2 1024 on a phone).
+Both together, the bench's nine files: 1.72 MB → 1.29 MB. Whether the maps keep KTX2 at this cost (GPU an eighth / a
+quarter, upload ≈ 50× faster), drop to q 96, or stay WebP on the wire is for the #302b measurement.
+
+**Headless bench** (`npm run perf:textures -- --files <dir>`, Edge, ANGLE / D3D11 on the RTX 2070 SUPER, 4× CPU, median
+of 10): every `.ktx2` transcoded to **BC7** (Edge offers S3TC and BPTC; three's loader prefers BC7 there – 1 B per pixel);
+`renderer.initTexture()` took 1.4–1.9 ms per 1024 map against 77–118 ms for the decoded WebP, and 2.2 ms against
+499 ms for the flip card (2048 WebP vs 1024 KTX2); GPU bytes 12.0 of 64.0 MiB (18.8 %), 28.0 of 80.0 MiB (35 %) with the
+GLB-embedded maps. Direction only – the phone gets ETC2 / ASTC and its own driver (the S22 session). `--check` passes:
+the parameter's object stays while its KTX2 fills it and draws, a 1024 → 512 → 1024 swap keeps it, a corrupted `.ktx2`
+turns it into the original, no WebGL error.
 
 ## Compared with 2026-09-26 (Phase 9)
 

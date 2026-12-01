@@ -1,5 +1,38 @@
 import { describe, expect, it } from "vitest";
-import { blockingTime, classify, contentKey, formatBytes, isLocal, median, startedWithin, totalsUntil, transferOf, type RequestRecord } from "../perf/kinds.ts";
+import { blockingTime, classify, CONTENT_KINDS, contentKey, formatBytes, isLocal, median, startedWithin, totalsUntil, transferOf, type RequestRecord } from "../perf/kinds.ts";
+import { gpuBytes, mipLevels } from "../../client/perf/gl-bytes.ts";
+
+describe("KTX2 in the harness (#302 step 7)", () => {
+  const rec = (url: string, extra: Partial<RequestRecord> = {}): RequestRecord => ({
+    url, resourceType: "Other", mimeType: "", start: 0, end: 1, transfer: 100, decoded: 300, status: 200, cached: false, failed: false, ...extra,
+  });
+
+  it("a .ktx2 is a texture – content, so the window and 'found loaded' count it; the transcoder is code", () => {
+    expect(classify(rec("https://cdn/assets/osct/1e4c/v1.1024.ktx2"))).toBe("texture");
+    expect(classify(rec("https://cdn/a/x", { mimeType: "image/ktx2" }))).toBe("texture");
+    expect(CONTENT_KINDS.has("texture")).toBe(true);
+    expect(classify(rec("https://x/assets/basis/basis_transcoder.wasm"))).toBe("js");
+    expect(classify(rec("https://x/assets/basis/basis_transcoder.js"))).toBe("js");
+  });
+
+  it("GPU bytes per GL format: RGBA8 4 B per pixel, BC1 / ETC2 RGB 8 B and BC3 / BC7 / ETC2 RGBA / ASTC 4×4 16 B per 4×4 block", () => {
+    const RGBA8 = 0x8058;
+    expect(gpuBytes(RGBA8, 1024, 1024)).toBe(4 * 1024 * 1024);
+    expect(gpuBytes(0x83f0, 1024, 1024)).toBe(1024 * 1024 / 2); // BC1
+    expect(gpuBytes(0x9274, 1024, 1024)).toBe(1024 * 1024 / 2); // ETC2 RGB
+    expect(gpuBytes(0x9278, 1024, 1024)).toBe(1024 * 1024); // ETC2 RGBA
+    expect(gpuBytes(0x83f3, 1024, 1024)).toBe(1024 * 1024); // BC3
+    expect(gpuBytes(0x8e8c, 1024, 1024)).toBe(1024 * 1024); // BC7
+    expect(gpuBytes(0x93b0, 1024, 1024)).toBe(1024 * 1024); // ASTC 4×4
+    expect(gpuBytes(0x83f0, 862, 1200)).toBe(Math.ceil(862 / 4) * 300 * 8); // padded to whole blocks
+  });
+
+  it("mips: the whole chain adds about a third", () => {
+    expect(mipLevels(1024, 1024)).toBe(11);
+    expect(gpuBytes(0x8058, 1024, 1024, 11)).toBe(5592404);
+    expect(gpuBytes(0x83f0, 1024, 1024, 11)).toBe(699064);
+  });
+});
 
 const rec = (url: string, extra: Partial<RequestRecord> = {}): RequestRecord => ({
   url, resourceType: "Other", mimeType: "", start: 0, end: 1, transfer: 100, decoded: 300, status: 200, cached: false, failed: false, ...extra,
