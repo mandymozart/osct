@@ -350,3 +350,21 @@ Every finding was checked in the code at `5f342865`; the line numbers the review
 
 **Rejected:** none. One change goes further than the review asked: since the card and the stage's prints stay originals,
 UASTC has no role left in this stage, and the old decision 2 (ETC1S vs UASTC for printed pages) is gone.
+
+## Recheck (independent review 2: PASS, 2026-12-01)
+
+All 11 findings resolved, no new blocker. Checked against three 0.174 (`WebGLTextures.js`: cache key, `dispose()` before
+a refill at another size, `isCompressedTexture` as an own property). Four conditions go into the build brief:
+
+1. **Unfilled placeholder (§3b).** With a variant, `load()` resolves at once on every scene switch, so a found image
+   plane would draw black until the `.ktx2` arrives. Make it non-blocking only while held, or keep the mesh hidden
+   until `fillCompressed`.
+2. **Texture sets keep the old map until the fill (§3a.5).** `applyTextureSets` (`model-textures.ts:47-72`) must await
+   the fill, not the placeholder, or the model loses its embedded map while downloading.
+3. **Landing opt-out vs `ktx2Enabled()`.** "No renderer registered" means "use the original" and does not count as a
+   failed init; the shared file map in `textures.ts` is keyed by the variant choice, not only `src`. Otherwise a
+   desktop landing (or the editor's `LandingStage.svelte`) turns KTX2 off for the whole page.
+4. **#302a brings its own `.ktx2` fixtures**: one valid, one corrupted, from step 0's encoder, for step 7's `--check`
+   and bench (fixture variants otherwise only arrive with step 4 in #302b).
+
+Window row: the `import()`ed `ktx2.ts` chunk (~30 KB gzip) also lands in the loading window; margin ≈ 10 KB.
