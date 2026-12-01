@@ -1,14 +1,14 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "fs";
-import { join, relative, resolve } from "path";
+import { join, relative, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   getAssets,
-  getBook,
+  getExperience,
   getConfigVersion,
   getEntries,
-  getInitialSpreadId,
-  getSpread,
-  getSpreads,
+  getInitialSceneId,
+  getScene,
+  getScenes,
   getTarget,
 } from "@/utils/game-config";
 
@@ -30,27 +30,27 @@ const listSourceFiles = (dir: string): string[] =>
   });
 
 describe("game configuration", () => {
-  const spreads = getSpreads();
+  const scenes = getScenes();
   const entries = getEntries();
 
   it("carries the content build checksum and the book", () => {
     expect(getConfigVersion().hash).toMatch(/^[0-9a-f]{64}$/);
-    expect(getBook().id).toBe("osct");
+    expect(getExperience().id).toBe("osct");
   });
 
-  it("has an existing initial spread", () => {
-    expect(getSpread(getInitialSpreadId())).toBeDefined();
+  it("has an existing initial scene", () => {
+    expect(getScene(getInitialSceneId())).toBeDefined();
   });
 
-  it.each(spreads.map(s => [s.id, s] as const))(
+  it.each(scenes.map(s => [s.id, s] as const))(
     "%s stays within the target limit (RULES.md #3: 10)",
-    (_id, spread) => {
-      expect(spread.targets.length).toBeLessThanOrEqual(10);
+    (_id, scene) => {
+      expect(scene.targets.length).toBeLessThanOrEqual(10);
     },
   );
 
   it("gives every target its own id (the tracker and the scene key targets by it)", () => {
-    const ids = spreads.flatMap(s => s.targets.map(t => t.id));
+    const ids = scenes.flatMap(s => s.targets.map(t => t.id));
     expect(new Set(ids).size).toBe(ids.length);
   });
 
@@ -71,22 +71,22 @@ describe("game configuration", () => {
       expect(new Set(targetIds).size).toBe(targetIds.length);
     });
 
-    it("sit on a page of their spread", () => {
+    it("belong to the scene they name (schema 3.0) – no page anywhere", () => {
       for (const entry of entries) {
-        const spread = getSpread(entry.spreadId)!;
-        expect(entry.page, entry.id).toBeGreaterThanOrEqual(spread.firstPage);
-        expect(entry.page, entry.id).toBeLessThanOrEqual(spread.lastPage);
-        expect(spread.entries).toContain(entry);
+        const scene = getScene(entry.sceneId)!;
+        expect(entry.sceneId, entry.id).toBe(entry.scene);
+        expect(scene.entries).toContain(entry);
+        expect(entry).not.toHaveProperty("page");
       }
     });
 
     // Taxonomy (RULES.md #7): a target belongs to exactly one entry (nested, 1:1)
-    it("own their target, which points back to entry and spread", () => {
+    it("own their target, which points back to entry and scene", () => {
       for (const entry of entries.filter(e => e.target)) {
         const target = getTarget(entry.target!.id)!;
         expect(target.entryId).toBe(entry.id);
-        expect(target.spreadId).toBe(entry.spreadId);
-        expect(getSpread(entry.spreadId)!.targets).toContain(target);
+        expect(target.sceneId).toBe(entry.sceneId);
+        expect(getScene(entry.sceneId)!.targets).toContain(target);
       }
     });
 
@@ -102,12 +102,13 @@ describe("game configuration", () => {
     });
   });
 
-  // RULES.md #14 – single source of truth: one module reads the JSON (and runs the type guard)
-  it("is imported only by utils/game-config.ts", () => {
+  // RULES.md #14 – single source of truth: one module of the app reads the JSON (and runs the type guard); the landing's
+  // entry, which loads none of the app (#355), hands it to the engine's loader itself
+  it("is imported only by utils/game-config.ts and the landing's entry", () => {
     const importers = listSourceFiles(srcDir)
       // static or dynamic imports of the JSON or of the bundled-configuration module (vite.config.js)
       .filter(file => /(from\s*|import\(\s*|require\(\s*)['"]([^'"]*game\.config\.json|virtual:osct-game-config)['"]/.test(readFileSync(file, "utf8")))
       .map(file => relative(srcDir, file).split("\\").join("/"));
-    expect(importers).toEqual(["utils/game-config.ts"]);
+    expect(importers).toEqual(["landing/entry.ts", "utils/game-config.ts"]);
   });
 });

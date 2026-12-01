@@ -1,16 +1,18 @@
-import type { EntityData, EntityRefData, GameConfiguration, PassData } from "@engine/types";
+import type { ExperienceAppearance, EntityData, EntityRefData, GameConfiguration, PassData } from "@engine/types";
 import type { EnvironmentData } from "@shared/types/environment";
-import type { AssetType, PrintPlacement, SourceOfTruth, SpreadFormat } from "@shared/types/game-config";
+import type { ExperienceLanding } from "@shared/types/landing";
+import type { AssetType, ExperienceData, LogicData, RecognitionMode, SurfaceData, TargetPlace, TargetRecognitionData, VariableDeclaration } from "@shared/types/game-config";
+import type { PluginFile } from "@shared/types/plugins";
 import type {
   Asset,
+  Change,
+  AssetCreditsSaved,
+  AssetNamesPlan,
   AssetList,
+  AssetRenamed,
   AssetReplaced,
   AssetUploaded,
   AssetUsages,
-  BookList,
-  BookPassesSaved,
-  BookSaved,
-  BookTree,
   DraftManifest,
   EntitySaved,
   EntryAdded,
@@ -18,71 +20,97 @@ import type {
   EntrySaved,
   EnvironmentSaved,
   EnvironmentsInfo,
-  ImportPreview,
-  ImportResult,
+  GroupPlanned,
+  GroupSaved,
+  PluginFiles,
   PluginSource,
   PluginSummary,
   PluginUsages,
-  PublishResult,
   RemovalResult,
-  SpreadAdded,
-  SpreadSaved,
+  RevertResult,
+  SceneAdded,
+  SceneList,
+  ScenePreset,
+  SceneSaved,
+  ScenesMoved,
+  SurfaceReferenceRequest,
+  SurfaceReferenceSaved,
   TargetSaved,
+  Ungrouped,
+  EnvironmentUnreadable,
+  ExperienceSummary,
+  ExperienceList,
+  ExperienceTree,
+  PublishJob,
+  PublishResult,
+  PublishStarted,
+  ImportComparison,
+  ImportPreview,
+  ExperienceSaved,
+  ExperiencePassesSaved,
+  ExperienceAppearanceSaved,
+  ExperienceLogicSaved,
+  ExperienceVariablesSaved,
+  RemovalImpact,
+  IncomingBuild,
+  PublishedVersion,
+  VersionActivated,
+  RecentChange,
+  ExportDownload,
+  ImportResult,
 } from "@shared/api/editor";
+export type { EnvironmentUnreadable, ExperienceSummary, ExperienceList, ExperienceTree, PublishJob, PublishResult, PublishStarted, ImportComparison, ImportPreview, ExperienceSaved, PublishedVersion, VersionActivated, RecentChange, ExportDownload, ExperiencePassesSaved, ExperienceAppearanceSaved, RemovalImpact, ExperienceDeletionImpact } from "@shared/api/editor";
 import { apiErrorFields } from "@shared/api/errors";
-import { readStored, writeStored } from "#lib/storage.js";
+import { imageUseQuery, type ImageFit, type ImageUse } from "@shared/api/images";
+import type { PublishedPlugin } from "#lib/publish-plugins.js";
 
-export type { PrintPlacement };
+export type { TargetPlace };
 // The editor API's answers, typed once for the editor and the MCP server (shared/api/editor.ts)
 export type {
   Asset,
-  BookSummary,
-  BookTree,
+  AssetNamesPlan,
+  AssetRename,
+  LibraryPlace,
   Confirmation,
   EditorEntry,
   EntryFields,
   EntrySaved,
   EnvironmentInfo,
-  EnvironmentServing,
   EnvironmentsInfo,
-  ImportComparison,
   ImportedBuild,
-  ImportPreview,
   LiveIn,
-  MovedRows,
-  OtherBook,
   PluginSource,
   PluginSummary,
-  PublishResult,
   RemovalFile,
-  RemovalImpact,
   RemovalResult,
+  SceneList,
+  SceneSummary,
+  SurfaceReference,
+  SurfaceReferenceFit,
+  SurfaceReferenceRequest,
+  SurfaceReferenceSaved,
+  SurfaceSummary,
   TreeEntry,
-  TreeSpread,
+  TreeScene,
   Usage,
 } from "@shared/api/editor";
 
+
 /**
  * The instance's API (server/api, docs/server.md): the accounts endpoints the sign-in uses and the editor's own
- * `/editor/*`. `VITE_API_URL` names it (default `/api`, next to the app on the same origin – the dev server proxies it
- * to the PHP dev API). The session is the API's HttpOnly cookie (#207, docs/server.md "Sessions, cookies and CSRF"): no
+ * `/editor/*`, always at `/api` next to the app on the same origin (#33 – the dev server proxies it to the PHP dev
+ * API). The session is the API's HttpOnly cookie (#207, docs/server.md "Sessions, cookies and CSRF"): no
  * script on the page can read it, and nothing about it is in `localStorage`. What the editor holds is the session's
  * CSRF token, in memory only, sent with every write. `authFetch` is the `fetch` the engine's content loader uses for
  * the draft – the cookie goes with it. Every call goes through `request`: the cookie and the CSRF token, the end of a
- * session on a 401, a stale CSRF token renewed once, the API's errors as `ApiError`, and the book's tree read again
- * after a write to the book.
+ * session on a 401, a stale CSRF token renewed once, the API's errors as `ApiError`, and the experience's tree read again
+ * after a write to the experience.
  */
 
-export const API_URL = ((import.meta.env.VITE_API_URL as string | undefined) ?? "/api").replace(/\/+$/, "");
-
-/**
- * Where the editor kept the session token before the cookie (#207). TEMPORARY: read once at startup, exchanged for the
- * cookie (`exchangeStoredToken`) and removed – drop with the exchange endpoint (MEMORY open item).
- */
-const LEGACY_TOKEN_KEY = "osct-editor-session";
+export const API_URL = "/api";
 
 export class ApiError extends Error {
-  /** `details` = the rest of the server's error object (e.g. `current` of a 409 other-book) */
+  /** `details` = the rest of the server's error object (e.g. `comparison` of a 409 confirm-import) */
   constructor(public readonly status: number, public readonly code: string, message: string, public readonly details: Record<string, unknown> = {}) {
     super(message);
   }
@@ -95,11 +123,11 @@ export const errorText = (error: unknown, { code = false }: { code?: boolean } =
 };
 
 /**
- * The books' trees as read since the last write to each (the workspace's stage, environment and top bar share one
- * read): `getBook` answers from here, every write to a book (`POST` / `PUT` / `DELETE /editor/books/{id}/…`) drops the
- * book's – the next read asks the API again –, as does a failed read and a new session
+ * The experiences' trees as read since the last write to each (the workspace's stage, environment and top bar share one
+ * read): `getExperience` answers from here, every write to an experience (`POST` / `PUT` / `DELETE /editor/experiences/{id}/…`) drops the
+ * experience's – the next read asks the API again –, as does a failed read and a new session
  */
-const trees = new Map<string, Promise<BookTree>>();
+const trees = new Map<string, Promise<ExperienceTree>>();
 
 /**
  * The signed-in session as the editor knows it – never the session token, which only the cookie holds: the CSRF token
@@ -139,12 +167,12 @@ export const authFetch: typeof fetch = (input, init = {}) => {
 /** Called when the session ended under the page (a 401 while signed in) – the session store registers it */
 let sessionEnded: (() => void) | null = null;
 
-/** Who hears that the session ended (`session.svelte.ts`); null: nobody */
+/** Who listens for the end of the session (`session.svelte.ts`); null: nobody */
 export const onSessionEnd = (handler: (() => void) | null): void => {
   sessionEnded = handler;
 };
 
-/** The session ended under the page: forgotten here, and the session store hears it */
+/** The session ended under the page: forgotten here, and the session store listens to it */
 const endSession = (): void => {
   setSession(null);
   sessionEnded?.();
@@ -152,7 +180,7 @@ const endSession = (): void => {
 
 /**
  * A 401 to a call sent while signed in means the session is gone (expired, signed out elsewhere – the reader shares the
- * cookie –, the account's roles revoked): the session store hears it. Not when another sign-in happened meanwhile, nor
+ * cookie –, the account's roles revoked): the session store listens to it. Not when another sign-in happened meanwhile, nor
  * when the call was sent signed out – then a 401 is only "not signed in".
  */
 const checkSession = (response: Response, sent: SessionKey | null): void => {
@@ -186,9 +214,9 @@ const errorOf = async (response: Response): Promise<ApiError> => {
   return new ApiError(response.status, code, message, details);
 };
 
-/** The book a path of the editor API is about, or null */
-const bookOfPath = (path: string): string | null => {
-  const match = /^\/editor\/books\/([^/?]+)/.exec(path);
+/** The experience a path of the editor API is about, or null */
+const experienceOfPath = (path: string): string | null => {
+  const match = /^\/editor\/experiences\/([^/?]+)/.exec(path);
   return match ? decodeURIComponent(match[1]) : null;
 };
 
@@ -202,7 +230,7 @@ const isCsrfRefusal = async (response: Response): Promise<boolean> => {
 /**
  * One call to the API: the cookie and, on a write, the CSRF token; a 403 `csrf` renews the token and sends the write
  * once more; a 401 that ends the session (unless `unauthorizedIsAnswer`), an error answer as `ApiError`; after a write
- * to a book (answered or not) its tree is read again
+ * to an experience (answered or not) its tree is read again
  */
 const request = async (method: string, path: string, init: RequestInit, { unauthorizedIsAnswer = false } = {}): Promise<Response> => {
   const sent = current;
@@ -215,8 +243,8 @@ const request = async (method: string, path: string, init: RequestInit, { unauth
     if (!response.ok) throw await errorOf(response);
     return response;
   } finally {
-    const book = method === "GET" ? null : bookOfPath(path);
-    if (book !== null) trees.delete(book);
+    const experience = method === "GET" ? null : experienceOfPath(path);
+    if (experience !== null) trees.delete(experience);
   }
 };
 
@@ -273,31 +301,6 @@ export const signInWithPassword = (email: string, password: string) =>
 export const me = () => api<{ user: User; csrfToken?: string }>("GET", "/user", undefined, signIn);
 
 export const logout = () => api<void>("POST", "/auth/logout", undefined, signIn);
-
-/**
- * TEMPORARY (#207 – remove with `POST /auth/cookie`, MEMORY open item): a session token the editor kept in
- * `localStorage` before the cookie is sent once to the exchange endpoint, which sets the cookie; the stored token is
- * removed once the API took it or refused it (401 / 403). Null when nothing was stored or the token no longer holds
- * (sign in as usual); a network failure or a server error keeps it for the next start.
- */
-export const exchangeStoredToken = async (): Promise<SignedIn | null> => {
-  const token = readStored(LEGACY_TOKEN_KEY);
-  if (token === null) return null;
-  if (token === "") {
-    writeStored(LEGACY_TOKEN_KEY, null);
-    return null;
-  }
-  let response: Response;
-  try {
-    response = await fetch(`${API_URL}/auth/cookie`, { method: "POST", credentials: "same-origin", headers: { Authorization: `Bearer ${token}` } });
-  } catch {
-    return null;
-  }
-  if (response.ok || response.status === 401 || response.status === 403) writeStored(LEGACY_TOKEN_KEY, null);
-  if (!response.ok) return null;
-  const body = (await response.json().catch(() => null)) as Partial<SignedIn> | null;
-  return body && typeof body.csrfToken === "string" && body.user ? { csrfToken: body.csrfToken, user: body.user } : null;
-};
 
 // ── AI connections (docs/server.md "AI connections"): personal access tokens for the MCP server ──
 
@@ -373,6 +376,22 @@ const usersParams = (query: UsersQuery): string => {
 
 export const listRoles = () => api<{ roles: Role[] }>("GET", "/admin/roles");
 
+/** One source's arrivals (#324, `GET /admin/arrivals`): a printed QR code's or a link's `?s=` */
+export interface ArrivalSource {
+  source: string;
+  arrivals: number;
+  /** Arrivals of browsers that had never arrived before */
+  firstArrivals: number;
+  devices: { phone: number; tablet: number; desktop: number };
+  firstDay: string;
+  lastDay: string;
+  /** The last `days` days with arrivals, oldest first */
+  recent: Array<{ day: string; arrivals: number }>;
+}
+
+export const listArrivals = (days = 30) =>
+  api<{ days: number; from: string; to: string; sources: ArrivalSource[] }>("GET", `/admin/arrivals?days=${encodeURIComponent(String(days))}`);
+
 export const listUsers = (query: UsersQuery = {}) => api<{ users: AdminUser[]; total: number }>("GET", `/admin/users${usersParams(query)}`);
 
 export const grantRole = (userId: string, role: string) =>
@@ -398,64 +417,134 @@ export const downloadUsersCsv = async (newsletter: boolean): Promise<void> => {
 
 // ── Editor ──────────────────────────────────────────────────────────────────────────────────────
 
-export const listBooks = () => api<BookList>("GET", "/editor/books");
+export const listExperiences = () => api<ExperienceList>("GET", "/editor/experiences");
 
 /**
- * The book's tree, read once and shared until a write to the book (`trees`); `fresh` asks the API in any case – a page
- * that shows the whole tree when it opens (the book page) sees what others changed meanwhile
+ * The experience's tree, read once and shared until a write to the experience (`trees`); `fresh` asks the API in any case – a page
+ * that shows the whole tree when it opens (the experience page) sees what others changed meanwhile
  */
-export const getBook = (bookId: string, { fresh = false }: { fresh?: boolean } = {}): Promise<BookTree> => {
-  const cached = fresh ? undefined : trees.get(bookId);
+export const getExperience = (experienceId: string, { fresh = false }: { fresh?: boolean } = {}): Promise<ExperienceTree> => {
+  const cached = fresh ? undefined : trees.get(experienceId);
   if (cached) return cached;
-  const read = api<BookTree>("GET", `/editor/books/${encodeURIComponent(bookId)}`);
-  trees.set(bookId, read);
+  const read = api<ExperienceTree>("GET", `/editor/experiences/${encodeURIComponent(experienceId)}`);
+  trees.set(experienceId, read);
   read.catch(() => {
-    if (trees.get(bookId) === read) trees.delete(bookId);
+    if (trees.get(experienceId) === read) trees.delete(experienceId);
   });
   return read;
 };
 
 /** What an import sends: a configuration, or the instance CDN's current version – `confirm` = the second step */
-export type ImportSource = { configuration: GameConfiguration; files?: unknown; assetsBase?: string } | { source: "cdn" };
-export type ImportBody = ImportSource & { confirm?: string };
-
-/** What the import of this body would bring in and replace – read-only; 502 content-fetch-failed names the `url` */
-export const previewImport = (body: ImportSource) => api<ImportPreview>("POST", "/editor/import/preview", body);
+export type ImportSource =
+  | { configuration: GameConfiguration; files?: unknown; assetsBase?: string; sources?: PluginFiles[]; library?: unknown }
+  | { source: "cdn"; experience?: string };
+/**
+ * `rename` (#348): the configuration becomes the path experience's (another experience's export or published version);
+ * `title` replaces its title; `create`: a new experience only (the slug rule of `POST /editor/experiences`, 409 duplicate-id)
+ */
+export type ImportBody = ImportSource & { confirm?: string; rename?: boolean; title?: string; create?: boolean };
 
 /**
- * Imports into the book. Over a book that exists the API answers 409 `confirm-import` (or `confirmation-void`) with
+ * What the import of this body would bring in and replace – read-only; 502 content-fetch-failed names the `url`. `into`
+ * (#348): the experience it goes to with `rename` – the comparison is that one's
+ */
+export const previewImport = (body: ImportSource & { into?: string }) => api<ImportPreview>("POST", "/editor/import/preview", body);
+
+/**
+ * Imports into the experience. Over an experience that exists the API answers 409 `confirm-import` (or `confirmation-void`) with
  * `details.comparison` (an `ImportComparison`) and `details.confirmation` – `confirmationStep(error, "import")` reads
  * them; the same call with `confirm` then imports.
  */
-export const importBook = (bookId: string, body: ImportBody) => api<ImportResult>("POST", `/editor/books/${encodeURIComponent(bookId)}/import`, body);
+/** A new, empty experience (#343, `POST /editor/experiences`): its id is its slug – its reader path `/<id>/` */
+export const createExperience = (body: { id: string; title: string }) => api<{ experience: ExperienceSummary }>("POST", "/editor/experiences", body);
+
+export const importExperience = (experienceId: string, body: ImportBody) => api<ImportResult>("POST", `/editor/experiences/${encodeURIComponent(experienceId)}/import`, body);
+
+/** The publish log, newest first */
+export const listVersions = (experienceId: string) => api<{ versions: PublishedVersion[] }>("GET", `/editor/experiences/${encodeURIComponent(experienceId)}/versions`);
+
+/** An older build of this instance's environment live again (#348) – readers get it on their next start, the draft stays */
+export const activateVersion = (experienceId: string, build: string) =>
+  api<VersionActivated>("POST", `/editor/experiences/${encodeURIComponent(experienceId)}/versions/${encodeURIComponent(build)}/activate`);
+
+/** The newest changes across the instance's experiences, each with its scene (#348: Last worked on) */
+export const recentChanges = (limit = 40) => api<{ changes: RecentChange[] }>("GET", `/editor/recent?limit=${limit}`);
+
+/** The export file's address (#348) – a plain link downloads it (the session's cookie goes with a GET) */
+export const exportFileUrl = (experienceId: string, build?: string): string =>
+  `${API_URL}/editor/experiences/${encodeURIComponent(experienceId)}/export/file${build ? `?build=${encodeURIComponent(build)}` : ""}`;
 
 /** This instance's environments (`GET /editor/environments`): the one it publishes to, each one's backend */
 export const listEnvironments = () => api<EnvironmentsInfo>("GET", "/editor/environments");
 
 /** The draft's manifest: its build now (what a publish would write) */
-export const getDraftManifest = (bookId: string) => api<DraftManifest>("GET", `/editor/books/${encodeURIComponent(bookId)}/draft/latest.json`);
+export const getDraftManifest = (experienceId: string) => api<DraftManifest>("GET", `/editor/experiences/${encodeURIComponent(experienceId)}/draft/latest.json`);
 
-export const putEntity = (bookId: string, ref: string, entity: EntityData) =>
-  api<EntitySaved>("PUT", `/editor/books/${encodeURIComponent(bookId)}/entities/${encodeURIComponent(ref)}`, entity);
+/** A file of the draft's version (`game.config.json`, `files.json`) – every content path in it below the import's assets base */
+export const getDraftFile = <T>(experienceId: string, build: string, file: "game.config.json" | "files.json") =>
+  api<T>("GET", `/editor/experiences/${encodeURIComponent(experienceId)}/draft/${encodeURIComponent(build)}/${file}`);
 
-export const putTargetEntity = (bookId: string, targetId: string, entity: EntityData | EntityRefData | null) =>
-  api<TargetSaved>("PUT", `/editor/books/${encodeURIComponent(bookId)}/targets/${encodeURIComponent(targetId)}`, { entity });
+export const putEntity = (experienceId: string, ref: string, entity: EntityData) =>
+  api<EntitySaved>("PUT", `/editor/experiences/${encodeURIComponent(experienceId)}/entities/${encodeURIComponent(ref)}`, entity);
 
-/** `replace` = publish although the environment serves another book (else 409 other-book) */
-export const publishBook = (bookId: string, env: string, options: { note?: string; replace?: boolean } = {}) =>
-  api<PublishResult>("POST", `/editor/books/${encodeURIComponent(bookId)}/publish`, { env, ...options });
+export const putTargetEntity = (experienceId: string, targetId: string, entity: EntityData | EntityRefData | null) =>
+  api<TargetSaved>("PUT", `/editor/experiences/${encodeURIComponent(experienceId)}/targets/${encodeURIComponent(targetId)}`, { entity });
+
+/** One Library document a publish carries (#432): its pin, its name and the saved paths that refer to it */
+export interface PublishClosureDocument {
+  kind: "instrument" | "preset";
+  ref: { kind: "project"; id: string } | { kind: "factory"; bundle: string; item: string };
+  version: number;
+  name: string;
+  paths: string[];
+}
+
+/** `GET …/publish/prepare` (#432): the frozen inputs of the next publish – its receipt, the sources to compile, the closure */
+export interface PublishPrepared {
+  receipt: string;
+  sources: (PluginFiles & { sourceRevision?: string })[];
+  closure: {
+    managed: boolean;
+    documents: PublishClosureDocument[];
+    providers: Record<string, { path: string; owner: unknown; sourceRevision: string }>;
+  };
+}
+
+/** The receipt a publish names: one locked read of the saved draft, its Library closure and provider sources */
+export const preparePublish = (experienceId: string) =>
+  api<PublishPrepared>("GET", `/editor/experiences/${encodeURIComponent(experienceId)}/publish/prepare`);
+
+/**
+ * Into the experience's own store in `env` (#87); `receipt` = `preparePublish`'s (#432); `plugins` = the prepared
+ * sources as the browser transpiled them (`publish-plugins.ts`, #78) – the API puts them into the version
+ */
+export const publishExperience = (experienceId: string, env: string, options: { receipt: string; note?: string; plugins?: PublishedPlugin[] }) =>
+  api<PublishStarted>("POST", `/editor/experiences/${encodeURIComponent(experienceId)}/publish`, { env, ...options });
+
+/** A publish job (#345): its progress, outcome or error – a poll may write its next part on the server */
+export const getPublishJob = (experienceId: string, jobId: string) =>
+  api<{ job: PublishJob }>("GET", `/editor/experiences/${encodeURIComponent(experienceId)}/publish/${encodeURIComponent(jobId)}`);
+
+/** The experience's newest publish job (null: none kept) – a running one runs on like a poll */
+export const latestPublishJob = (experienceId: string) =>
+  api<{ job: PublishJob | null }>("GET", `/editor/experiences/${encodeURIComponent(experienceId)}/publish`);
 
 /** The draft as a content version – the engine's `loadGameConfiguration({ baseUrl, fetch: authFetch })` reads it */
-export const draftBaseUrl = (bookId: string): string => `${API_URL}/editor/books/${encodeURIComponent(bookId)}/draft`;
+export const draftBaseUrl = (experienceId: string): string => `${API_URL}/editor/experiences/${encodeURIComponent(experienceId)}/draft`;
 
 // ── Assets (docs/server.md "Assets") ─────────────────────────────────────────────────────────────
 
-/** The kinds a node's or a target's file can be (the content contract's asset types): every asset kind but `shader` */
+/** The kinds a node's or a target's file can be (the content contract's asset types): every asset kind but `shader` and `subtitles` */
 export type MediaKind = AssetType;
-export const isMediaAsset = (asset: Asset): asset is Asset & { kind: MediaKind } => asset.kind !== "shader";
+export const isMediaAsset = (asset: Asset): asset is Asset & { kind: MediaKind } =>
+  asset.kind !== "shader" && asset.kind !== "subtitles" && asset.kind !== "instrument" && asset.kind !== "preset";
 
-export const listAssets = (bookId: string, kind?: string) =>
-  api<AssetList>("GET", `/editor/books/${encodeURIComponent(bookId)}/assets${kind ? `?kind=${encodeURIComponent(kind)}` : ""}`);
+export const listAssets = (experienceId: string, kind?: string) =>
+  api<AssetList>("GET", `/editor/experiences/${encodeURIComponent(experienceId)}/assets${kind ? `?kind=${encodeURIComponent(kind)}` : ""}`);
+
+export const getInstrument = (experienceId: string, assetId: string, version?: number) =>
+  api<{ id: string; version: number; sha256: string; definition: import("@shared/api/instruments").InstrumentDefinition }>("GET",
+    `/editor/experiences/${encodeURIComponent(experienceId)}/assets/${encodeURIComponent(assetId)}/instrument${version === undefined ? "" : `?version=${version}`}`);
 
 /** A code file's name: the browser's type for it says nothing true – Windows calls a `.ts` an MPEG stream */
 const CODE_FILE = /\.(ts|js|glsl|frag|vert|wgsl)$/i;
@@ -467,96 +556,266 @@ const sendFile = async <T>(method: string, path: string, file: File): Promise<T>
   return (await response.json().catch(() => null)) as T;
 };
 
-export const uploadAsset = async (bookId: string, file: File): Promise<Asset> =>
-  (await sendFile<AssetUploaded>("POST", `/editor/books/${encodeURIComponent(bookId)}/assets`, file)).asset;
+/**
+ * `?fit=<use>` where the use of a picture is known (#298): a target's printed image is cut to 1200 px, the rest to 2048;
+ * with its entry or page the file is named by it (`p118-1_target.webp`, `page-118.webp` – phase 3)
+ */
+export const fitQuery = (use: ImageFit | ImageUse | undefined): string => imageUseQuery(use);
 
-export const replaceAsset = (bookId: string, assetId: string, file: File) =>
-  sendFile<AssetReplaced>("PUT", `/editor/books/${encodeURIComponent(bookId)}/assets/${encodeURIComponent(assetId)}/file`, file);
+/** The uploaded asset, and whether the image rule converted it (a picture stored as WebP) */
+export const sendSamplePart = (path: string, bytes: Blob, signal?: AbortSignal) =>
+  request("PUT", path, { body: bytes, signal, headers: { "Content-Type": "application/octet-stream" } });
 
-export const assetUsages = (bookId: string, assetId: string) =>
-  api<AssetUsages>("GET", `/editor/books/${encodeURIComponent(bookId)}/assets/${encodeURIComponent(assetId)}/usages`);
+export async function encodeSampleOnServer(path: string, pcm: Blob, rate: number, channels: number, signal?: AbortSignal) {
+  const response = await request("POST", path + "?rate=" + rate + "&channels=" + channels, {
+    body: pcm, signal, headers: { "Content-Type": "application/octet-stream" },
+  });
+  const { levels } = await response.json() as { levels: { level: number; bytes: string }[] };
+  return levels.map(({ level, bytes }) => ({
+    level, file: new Blob([Uint8Array.from(atob(bytes), c => c.charCodeAt(0))], { type: "audio/mpeg" }),
+  }));
+}
 
-export const deleteAsset = (bookId: string, assetId: string, force = false) =>
-  api<void>("DELETE", `/editor/books/${encodeURIComponent(bookId)}/assets/${encodeURIComponent(assetId)}${force ? "?force=1" : ""}`);
+export async function getSampleOriginal(experience: string, asset: Asset): Promise<File> {
+  const path = `/editor/experiences/${encodeURIComponent(experience)}/assets/${encodeURIComponent(asset.id)}/versions/${asset.version}/original`;
+  const response = await request("GET", path, { cache: "no-store" });
+  const encoded = response.headers.get("Content-Disposition")?.match(/filename\*=UTF-8''([^;]+)/i)?.[1];
+  if (!encoded) throw new Error("The original filename is missing. Retry the download.");
+  return new File([await response.blob()], decodeURIComponent(encoded));
+}
+
+export const uploadAsset = (experienceId: string, file: File, use?: ImageFit | ImageUse): Promise<AssetUploaded> =>
+  sendFile<AssetUploaded>("POST", `/editor/experiences/${encodeURIComponent(experienceId)}/assets${fitQuery(use)}`, file);
+
+export const listProjectPresets = (experienceId: string) =>
+  api<{ documents: import("@shared/types/sound-presets").SoundPresetDocument[] }>(
+    "GET", `/editor/experiences/${encodeURIComponent(experienceId)}/assets/presets`,
+  );
+
+export const getProjectPreset = (experienceId: string, presetId: string, version: number) =>
+  api<import("@shared/types/sound-presets").SoundPresetDocument>("GET",
+    `/editor/experiences/${encodeURIComponent(experienceId)}/assets/${encodeURIComponent(presetId)}/preset?version=${version}`);
+
+export const uploadProjectPreset = (experienceId: string, file: File, instrumentVersion: number) =>
+  sendFile<AssetUploaded>("POST", `/editor/experiences/${encodeURIComponent(experienceId)}/assets?instrumentVersion=${instrumentVersion}`, file);
+
+export const listFactoryPresets = async (experienceId: string, bundle: string) => {
+  const path = `/editor/experiences/${encodeURIComponent(experienceId)}/factory/${encodeURIComponent(bundle)}/documents`;
+  type Document = import("@shared/types/sound-presets").SoundPresetDocument;
+  const { documents } = await api<{ documents: Array<Pick<Document, "ref" | "version"> & { kind: string }> }>("GET", path);
+  return Promise.all(documents.flatMap(doc => doc.kind === "preset" && doc.ref.kind === "factory" ?
+    [api<Document>("GET", `${path}/${encodeURIComponent(doc.ref.item)}?version=${doc.version}`)] : []));
+};
+
+export const replaceAsset = (experienceId: string, assetId: string, file: File, use?: ImageFit | ImageUse) =>
+  sendFile<AssetReplaced>("PUT", `/editor/experiences/${encodeURIComponent(experienceId)}/assets/${encodeURIComponent(assetId)}/file${fitQuery(use)}`, file);
+
+export const replaceInstrument = (experienceId: string, assetId: string, version: number, file: File) =>
+  sendFile<AssetReplaced>("PUT", `/editor/experiences/${encodeURIComponent(experienceId)}/assets/${encodeURIComponent(assetId)}/file?version=${version}`, file);
+
+/** The Library's files named by their use (#298 phase 3): the plan, or – `apply` – the plan written */
+export const planAssetNames = (experienceId: string, apply = false) =>
+  api<AssetNamesPlan>("POST", `/editor/experiences/${encodeURIComponent(experienceId)}/assets/names`, { apply });
+
+/** One file's name by hand (#330) – an upload's or an imported one's (`import-…`); the URL stays */
+export const renameAsset = (experienceId: string, assetId: string, name: string) =>
+  api<AssetRenamed>("PUT", `/editor/experiences/${encodeURIComponent(experienceId)}/assets/${encodeURIComponent(assetId)}`, { name });
+
+export const assetUsages =(experienceId: string, assetId: string) =>
+  api<AssetUsages>("GET", `/editor/experiences/${encodeURIComponent(experienceId)}/assets/${encodeURIComponent(assetId)}/usages`);
+
+/** Files' credits lines by URL (#277); empty or null removes one */
+export const setAssetCredits = (experienceId: string, items: { url: string; credits: string | null }[]) =>
+  api<AssetCreditsSaved>("PUT", `/editor/experiences/${encodeURIComponent(experienceId)}/assets/credits`, { items });
+
+export const deleteAsset = (experienceId: string, assetId: string, force = false) =>
+  api<void>("DELETE", `/editor/experiences/${encodeURIComponent(experienceId)}/assets/${encodeURIComponent(assetId)}${force ? "?force=1" : ""}`);
 
 // ── Targets and entries made in the editor ───────────────────────────────────────────────────────
 
-/** The target's printed image and / or where it is printed */
-export const putTarget = (bookId: string, targetId: string, body: { imageSrc?: string; print?: PrintPlacement | null }) =>
-  api<TargetSaved>("PUT", `/editor/books/${encodeURIComponent(bookId)}/targets/${encodeURIComponent(targetId)}`, body);
-
-/** A new entry – with its target, or without one: an entry read only in the list (the Entries page, #223) */
-export const addEntry = (bookId: string, body: { id?: string; title: string; page: number; category?: string; body?: string; target?: { id?: string; imageSrc: string; print?: PrintPlacement; entity?: EntityData | EntityRefData } }) =>
-  api<EntryAdded>("POST", `/editor/books/${encodeURIComponent(bookId)}/entries`, body);
-
-// ── The book's texts (#223, docs/server.md "Texts") ──────────────────────────────────────────────
-
-/** Every entry with its fields as the content holds them (an image's path unresolved), its spread and its target */
-export const getEntries = (bookId: string) => api<EntryList>("GET", `/editor/books/${encodeURIComponent(bookId)}/entries`);
-
-/** An entry's fields – only those sent change; `null` removes author, image or media. A new page can move it to another spread */
-export const putEntry = (bookId: string, entryId: string, changes: Record<string, unknown>) =>
-  api<EntrySaved>("PUT", `/editor/books/${encodeURIComponent(bookId)}/entries/${encodeURIComponent(entryId)}`, changes);
-
-/** The book's title, author and publisher (`publisher: null` removes it), and its source of truth (#238) */
-export const putBookTexts = (bookId: string, changes: { title?: string; author?: string; publisher?: string | null; sourceOfTruth?: SourceOfTruth }) =>
-  api<BookSaved>("PUT", `/editor/books/${encodeURIComponent(bookId)}`, changes);
-
-/** The book's world and onion sky; `null` removes them – the default applies */
-export const putEnvironment = (bookId: string, environment: EnvironmentData | null) =>
-  api<EnvironmentSaved>("PUT", `/editor/books/${encodeURIComponent(bookId)}/environment`, { environment });
-
-/** The book's post-processing – the master of every spread without a list of its own; `null` removes it */
-export const putBookPasses = (bookId: string, passes: PassData[] | null) =>
-  api<BookPassesSaved>("PUT", `/editor/books/${encodeURIComponent(bookId)}/passes`, { passes });
-
-/** `passes`: the spread's post-processing; `null` removes the list (the book's applies), `[]` turns it off */
-export const putSpread = (bookId: string, spreadId: string, body: { title?: string; format?: SpreadFormat; passes?: PassData[] | null }) =>
-  api<SpreadSaved>("PUT", `/editor/books/${encodeURIComponent(bookId)}/spreads/${encodeURIComponent(spreadId)}`, body);
-
 /**
- * A double page (`format: "spread"`, after the spread `after` – default: the last one before the back cover; the later
- * pages are numbered on by two) or a cover (`cover` / `back`)
+ * The target's printed image and / or where it lies on its scene's surface (`place`), whether it is in the experience, its
+ * recognition frame made ahead (#306: `recognition` with `madeFrom` – the image it was made from, 409 stale-image when
+ * the target has another one by now) and `recognitionOff` (always its printed image)
  */
-export const addSpread = (bookId: string, body: { format: Exclude<SpreadFormat, "spread">; title?: string } | { format: "spread"; after?: string; id?: string; title?: string }) =>
-  api<SpreadAdded>("POST", `/editor/books/${encodeURIComponent(bookId)}/spreads`, body);
+export const putTarget = (experienceId: string, targetId: string, body: {
+  imageSrc?: string; place?: TargetPlace | null; enabled?: boolean; recognition?: TargetRecognitionData | null; madeFrom?: string; recognitionOff?: boolean;
+}) =>
+  api<TargetSaved>("PUT", `/editor/experiences/${encodeURIComponent(experienceId)}/targets/${encodeURIComponent(targetId)}`, body);
 
 /**
- * Removes a spread with everything on it, in two steps: without `confirm` the API answers 409 `confirm-delete` with
+ * A new entry on a scene (`surface` only when the scene has several) – with its target, or without one: an entry read
+ * only in the list (the Entries page, #223)
+ */
+export const addEntry = (experienceId: string, body: { id?: string; title: string; scene: string; surface?: string; category?: string; body?: string; target?: { id?: string; imageSrc: string; place?: TargetPlace; entity?: EntityData | EntityRefData } }) =>
+  api<EntryAdded>("POST", `/editor/experiences/${encodeURIComponent(experienceId)}/entries`, body);
+
+// ── The experience's texts (#223, docs/server.md "Texts") ──────────────────────────────────────────────
+
+/** Every entry with its fields as the content holds them (an image's path unresolved), its scene and its target */
+export const getEntries = (experienceId: string) => api<EntryList>("GET", `/editor/experiences/${encodeURIComponent(experienceId)}/entries`);
+
+/** An entry's fields – only those sent change; `null` removes author, image or media. `scene` (and `surface`) moves it */
+export const putEntry = (experienceId: string, entryId: string, changes: Record<string, unknown>) =>
+  api<EntrySaved>("PUT", `/editor/experiences/${encodeURIComponent(experienceId)}/entries/${encodeURIComponent(entryId)}`, changes);
+
+/**
+ * The experience's title and its printed book (#320): `book` sets the book's author and publisher (`publisher: null`
+ * removes it; a new book needs its author), `book: null` removes the printed book – the experience is no book then
+ */
+export const putExperience = (experienceId: string, changes: { title?: string; book?: { author?: string; publisher?: string | null } | null; recognition?: RecognitionMode | null; landing?: ExperienceLanding | null }) =>
+  api<ExperienceSaved>("PUT", `/editor/experiences/${encodeURIComponent(experienceId)}`, changes);
+
+// ── The change log and its reverts (#312, docs/server.md "Reverting saved changes") ──────────────────
+
+/** The experience's saved changes, newest first (at most 500) */
+export const getChanges = (experienceId: string, limit = 500) => api<{ changes: Change[] }>("GET", `/editor/experiences/${encodeURIComponent(experienceId)}/changes?limit=${limit}`);
+
+/** What reverting `ids` does (`apply` false: nothing written), or – with `apply` – does it: later changes of the same things too */
+export const revertChanges = (experienceId: string, ids: string[], apply = false) =>
+  api<RevertResult>("POST", `/editor/experiences/${encodeURIComponent(experienceId)}/changes/revert`, { ids, ...(apply ? { apply: true } : {}) });
+
+/** Every change after `after` reverted, newest first – the plan, or with `apply` written */
+export const revertTo = (experienceId: string, after: string, apply = false) =>
+  api<RevertResult>("POST", `/editor/experiences/${encodeURIComponent(experienceId)}/changes/revert-to`, { after, ...(apply ? { apply: true } : {}) });
+
+/** The experience's world and onion sky; `null` removes them – the default applies */
+export const putEnvironment = (experienceId: string, environment: EnvironmentData | null) =>
+  api<EnvironmentSaved>("PUT", `/editor/experiences/${encodeURIComponent(experienceId)}/environment`, { environment });
+
+/** The experience's post-processing – the master of every scene without a list of its own; `null` removes it */
+export const putExperiencePasses = (experienceId: string, passes: PassData[] | null) =>
+  api<ExperiencePassesSaved>("PUT", `/editor/experiences/${encodeURIComponent(experienceId)}/passes`, { passes });
+
+/** How the experience's entities appear: a look per moment (#265); `null` removes it – the default look plays everywhere */
+export const putExperienceAppearance = (experienceId: string, appearance: ExperienceAppearance | null) =>
+  api<ExperienceAppearanceSaved>("PUT", `/editor/experiences/${encodeURIComponent(experienceId)}/appearance`, { appearance });
+
+/** The experience's rules with their canvas (content schema 5.0, #334); `null` removes them */
+export const putExperienceLogic = (experienceId: string, logic: LogicData | null) =>
+  api<ExperienceLogicSaved>("PUT", `/editor/experiences/${encodeURIComponent(experienceId)}/logic`, { logic });
+
+/** The rules' declared variables (content schema 5.0, B7); `null` removes them – every variable takes the type of its first set */
+export const putExperienceVariables = (experienceId: string, variables: Record<string, VariableDeclaration> | null) =>
+  api<ExperienceVariablesSaved>("PUT", `/editor/experiences/${encodeURIComponent(experienceId)}/variables`, { variables });
+
+// ── Scenes (#307, docs/server.md "Scenes"): the Scenes panel and the experience page ──────────────────────
+
+/** Where a scene goes: after or before a scene, or at a position (0 = first) */
+export type ScenePlace = { after: string } | { before: string } | { position: number };
+
+/** A scene from a preset (double / single / wall), placed anywhere (none: after the last) */
+export const addScene = (experienceId: string, body: { preset: ScenePreset; label?: string; group?: string } & Partial<ScenePlace>) =>
+  api<SceneAdded>("POST", `/editor/experiences/${encodeURIComponent(experienceId)}/scenes`, body);
+
+/**
+ * Moves scenes as a block (in their order) – placed after / before a scene or at a position; `group` puts them into a
+ * group (`null`: out of theirs), left out they keep it. `apply: true` writes; without it the answer is the plan only.
+ */
+export const moveScenes = (experienceId: string, body: { scenes: string[]; group?: string | null; apply?: boolean } & Partial<ScenePlace>) =>
+  api<ScenesMoved>("POST", `/editor/experiences/${encodeURIComponent(experienceId)}/scenes/move`, body);
+
+/**
+ * A scene's label, group, surfaces (the whole list, places included) or post-processing (`passes`: `null` removes the list
+ * – the experience's applies –, `[]` turns it off); `apply` lets surfaces go that entries lie on
+ */
+export const putScene = (experienceId: string, sceneId: string, body: { surfaces?: SurfaceData[]; label?: string; group?: string | null; passes?: PassData[] | null; logic?: LogicData | null; apply?: boolean }) =>
+  api<SceneSaved>("PUT", `/editor/experiences/${encodeURIComponent(experienceId)}/scenes/${encodeURIComponent(sceneId)}`, body);
+
+/** The experience's scenes in order and the groups – every surface with its reference image (#314) */
+export const listScenes = (experienceId: string) => api<SceneList>("GET", `/editor/experiences/${encodeURIComponent(experienceId)}/scenes`);
+
+/**
+ * A surface's reference image (#314, editor-only – never in the content): `{ url }` sets or replaces it (a Library image's
+ * URL), `{ url: null }` removes it, `{ fit }` / `{ name }` alone change the present one. A change in the experience's log.
+ */
+export const putSurfaceReference = (experienceId: string, sceneId: string, surfaceId: string, body: SurfaceReferenceRequest) =>
+  api<SurfaceReferenceSaved>(
+    "PUT",
+    `/editor/experiences/${encodeURIComponent(experienceId)}/scenes/${encodeURIComponent(sceneId)}/surfaces/${encodeURIComponent(surfaceId)}/reference`,
+    body,
+  );
+
+/** A group of the picked scenes (they come together where the first of them is) */
+export const addGroup = (experienceId: string, body: { label: string; scenes: string[]; id?: string; apply?: boolean }) =>
+  api<GroupPlanned>("POST", `/editor/experiences/${encodeURIComponent(experienceId)}/groups`, body);
+
+/** A group's label */
+export const putGroup = (experienceId: string, groupId: string, label: string) =>
+  api<GroupSaved>("PUT", `/editor/experiences/${encodeURIComponent(experienceId)}/groups/${encodeURIComponent(groupId)}`, { label });
+
+/** Ungroup: the group goes, its scenes stay in place and in order */
+export const deleteGroup = (experienceId: string, groupId: string) =>
+  api<Ungrouped>("DELETE", `/editor/experiences/${encodeURIComponent(experienceId)}/groups/${encodeURIComponent(groupId)}`);
+
+/**
+ * Removes a scene with everything on it, in two steps: without `confirm` the API answers 409 `confirm-delete` with
  * `details.impact` (a `RemovalImpact`) and `details.confirmation` (`removalStep` reads them); the same call with
- * `confirm` (and `deleteFiles` when the person chose it) removes exactly that. 409 `initial-spread` for the opening spread.
+ * `confirm` (and `deleteFiles` when the person chose it) removes exactly that. 409 for the scene the experience opens on.
  */
-export const deleteSpread = (bookId: string, spreadId: string, confirm?: string, deleteFiles = false) =>
-  api<RemovalResult>("DELETE", `/editor/books/${encodeURIComponent(bookId)}/spreads/${encodeURIComponent(spreadId)}`, removalBody(confirm, deleteFiles));
+export const deleteScene = (experienceId: string, sceneId: string, confirm?: string, deleteFiles = false) =>
+  api<RemovalResult>("DELETE", `/editor/experiences/${encodeURIComponent(experienceId)}/scenes/${encodeURIComponent(sceneId)}`, removalBody(confirm, deleteFiles));
 
 /** Removes an entry with its target, its entity and (with `deleteFiles`) the files used only there – the same two steps */
-export const deleteEntry = (bookId: string, entryId: string, confirm?: string, deleteFiles = false) =>
-  api<RemovalResult>("DELETE", `/editor/books/${encodeURIComponent(bookId)}/entries/${encodeURIComponent(entryId)}`, removalBody(confirm, deleteFiles));
+export const deleteEntry = (experienceId: string, entryId: string, confirm?: string, deleteFiles = false) =>
+  api<RemovalResult>("DELETE", `/editor/experiences/${encodeURIComponent(experienceId)}/entries/${encodeURIComponent(entryId)}`, removalBody(confirm, deleteFiles));
+
+/**
+ * Deletes a whole experience (#348), in two steps: without `confirm` 409 `confirm-delete` with `details.impact` (an
+ * `ExperienceDeletionImpact`) and `details.confirmation`; with `confirm` it goes. The content store's builds and files stay.
+ */
+export const deleteExperience = (experienceId: string, confirm?: string) =>
+  api<{ deleted: { experience: string } }>("DELETE", `/editor/experiences/${encodeURIComponent(experienceId)}`, confirm ? { confirm } : undefined);
 
 const removalBody = (confirm: string | undefined, deleteFiles: boolean) => (confirm ? { confirm, ...(deleteFiles ? { deleteFiles: true } : {}) } : undefined);
 
 // ── Plugin sources (docs/server.md "Plugin sources") – the Code tab ─────────────────────────────
 
-export const listPlugins = (bookId: string) => api<{ plugins: PluginSummary[] }>("GET", `/editor/books/${encodeURIComponent(bookId)}/plugins`);
+export const listPlugins = (experienceId: string) => api<{ plugins: PluginSummary[] }>("GET", `/editor/experiences/${encodeURIComponent(experienceId)}/plugins`);
 
-export const getPlugin = (bookId: string, pluginId: string) =>
-  api<{ plugin: PluginSource }>("GET", `/editor/books/${encodeURIComponent(bookId)}/plugins/${encodeURIComponent(pluginId)}`);
+export const cloneFactoryPlugin = (experienceId: string, pluginId: string) =>
+  api<{ id: string }>("POST", `/editor/experiences/${encodeURIComponent(experienceId)}/plugins/${encodeURIComponent(pluginId)}/clone`);
 
-export const putPlugin = (bookId: string, pluginId: string, source: string) =>
-  api<{ plugin: PluginSource }>("PUT", `/editor/books/${encodeURIComponent(bookId)}/plugins/${encodeURIComponent(pluginId)}`, { source });
+export const listFactoryDocuments = (experienceId: string) =>
+  api<{ documents: import("@shared/api/editor").FactoryDocumentSummary[] }>("GET", factoryDocumentsPath(experienceId));
+
+export const getFactoryDocument = <T>(experienceId: string, item: string, version?: number) =>
+  api<import("@shared/api/editor").FactoryDocument<T>>("GET",
+    `${factoryDocumentsPath(experienceId)}/${encodeURIComponent(item)}${version === undefined ? "" : `?version=${version}`}`);
+
+export const cloneFactoryInstrument = (experienceId: string, item: string, version: number) =>
+  api<{ asset: Asset; version: number }>("POST",
+    `${factoryDocumentsPath(experienceId)}/${encodeURIComponent(item)}/clone`, { version });
+
+const factoryDocumentsPath = (experienceId: string) =>
+  `/editor/experiences/${encodeURIComponent(experienceId)}/factory/osct/documents`;
+
+export const getPlugin = (experienceId: string, pluginId: string) =>
+  api<{ plugin: PluginSource }>("GET", `/editor/experiences/${encodeURIComponent(experienceId)}/plugins/${encodeURIComponent(pluginId)}`);
+
+/**
+ * Every file of a plugin (#352): one left out is gone. `origin` { folder } links it (the CLI's push), null unlinks, without
+ * it the link stays
+ */
+export const putPlugin = (experienceId: string, pluginId: string, files: readonly PluginFile[], origin?: { folder: string } | null) =>
+  api<{ plugin: PluginSource }>("PUT", `/editor/experiences/${encodeURIComponent(experienceId)}/plugins/${encodeURIComponent(pluginId)}`, { files, ...(origin !== undefined ? { origin } : {}) });
+
+/** Record the sound Interface of a successful run against the exact files and compiled bytes. */
+export const recordPluginSound = (experienceId: string, id: string, sourceRevision: string, codeHash: string, soundModules: object) =>
+  api<{ usages: number }>("PUT", `/editor/experiences/${encodeURIComponent(experienceId)}/plugins/${encodeURIComponent(id)}/registration`, { sourceRevision, codeHash, soundModules });
 
 /** Refused while the draft uses a type it registers (409 plugin-in-use with the usages) unless forced */
-export const deletePlugin = (bookId: string, pluginId: string, force = false) =>
-  api<void>("DELETE", `/editor/books/${encodeURIComponent(bookId)}/plugins/${encodeURIComponent(pluginId)}${force ? "?force=1" : ""}`);
+export const deletePlugin = (experienceId: string, pluginId: string, force = false) =>
+  api<void>("DELETE", `/editor/experiences/${encodeURIComponent(experienceId)}/plugins/${encodeURIComponent(pluginId)}${force ? "?force=1" : ""}`);
 
 /** A script file becomes a new plugin source, its id from the file's name (409 plugin-exists when taken) */
-export const uploadPlugin = async (bookId: string, file: File): Promise<PluginSource> =>
-  (await sendFile<{ plugin: PluginSource }>("POST", `/editor/books/${encodeURIComponent(bookId)}/plugins`, file)).plugin;
+export const uploadPlugin = async (experienceId: string, file: File): Promise<PluginSource> =>
+  (await sendFile<{ plugin: PluginSource }>("POST", `/editor/experiences/${encodeURIComponent(experienceId)}/plugins`, file)).plugin;
 
 /** A script file replaces a plugin's source */
-export const replacePluginFile = async (bookId: string, pluginId: string, file: File): Promise<PluginSource> =>
-  (await sendFile<{ plugin: PluginSource }>("PUT", `/editor/books/${encodeURIComponent(bookId)}/plugins/${encodeURIComponent(pluginId)}/file`, file)).plugin;
+export const replacePluginFile = async (experienceId: string, pluginId: string, file: File): Promise<PluginSource> =>
+  (await sendFile<{ plugin: PluginSource }>("PUT", `/editor/experiences/${encodeURIComponent(experienceId)}/plugins/${encodeURIComponent(pluginId)}/file`, file)).plugin;
 
 /** Where the draft uses what a plugin registers, and what that is (read from its source) */
-export const pluginUsages = (bookId: string, pluginId: string) =>
-  api<PluginUsages>("GET", `/editor/books/${encodeURIComponent(bookId)}/plugins/${encodeURIComponent(pluginId)}/usages`);
+export const pluginUsages = (experienceId: string, pluginId: string) =>
+  api<PluginUsages>("GET", `/editor/experiences/${encodeURIComponent(experienceId)}/plugins/${encodeURIComponent(pluginId)}/usages`);

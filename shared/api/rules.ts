@@ -6,17 +6,14 @@
  */
 import { ASSET_TYPES } from "../types/game-config";
 
-/** An id or reference in the editor API's paths and bodies – books, spreads, entries, targets, entities (`Editor::ID`) */
-export const ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
+export { ENV_NAME, ID_PATTERN } from "./names";
 
 /**
- * An environment's name (`ContentStore::ENV`): the instance's ENV, a publish's `env`, the content route and the CDN's
- * `<env>/latest.json` – lower-case letters, digits and -, a letter first, at most 32
+ * The kinds of a Library file (`Assets::KINDS`): the content contract's asset types, `shader` (a source file a plugin
+ * loads), `subtitles` (a video's WebVTT file, `<video name>.<language>.vtt` – shared/types/subtitles.ts) and `hdri` (an
+ * equirectangular Radiance `.hdr` – the editor stage's own sky and light, #371; never content, readers never load it)
  */
-export const ENV_NAME = /^[a-z][a-z0-9-]{0,31}$/;
-
-/** The kinds of a Library file (`Assets::KINDS`): the content contract's asset types and `shader`, a source file a plugin loads */
-export const ASSET_KINDS = [...ASSET_TYPES, "shader"] as const;
+export const ASSET_KINDS = [...ASSET_TYPES, "shader", "subtitles", "hdri", "instrument", "preset"] as const;
 export type AssetKind = (typeof ASSET_KINDS)[number];
 
 /** The file extensions of each kind, with the dot (`Assets::KINDS`, extension → kind) */
@@ -27,6 +24,10 @@ export const ASSET_KIND_EXTENSIONS: Record<AssetKind, readonly string[]> = {
   image: [".jpg", ".jpeg", ".png", ".webp"],
   audio: [".mp3", ".m4a", ".ogg", ".wav"],
   shader: [".glsl", ".frag", ".vert", ".wgsl"],
+  subtitles: [".vtt"],
+  hdri: [".hdr"],
+  instrument: [".instrument"],
+  preset: [".preset"],
 };
 
 /** What a plugin source registers, by kind → the plugin API's function (`Plugins::REGISTERS`) */
@@ -37,6 +38,9 @@ export const PLUGIN_REGISTER_FUNCTIONS = {
   passes: "registerPass",
   materials: "registerMaterial",
   textures: "registerTexture",
+  appearances: "registerAppearance",
+  cardLooks: "registerCardLook",
+  soundModules: "registerSoundModule",
 } as const;
 
 /** The types a plugin source registers, by kind, each once in the order of the source */
@@ -52,16 +56,22 @@ export function pluginTypes(source: string): SourceTypes {
   return Object.fromEntries(kinds.map(kind => [kind, scan(PLUGIN_REGISTER_FUNCTIONS[kind])])) as SourceTypes;
 }
 
-// ── The book's texts (`BookTexts`): entries and the book ──
+/**
+ * At most this many targets switched on per scene – the engine tracks 4 at once (RULES #3; `Deliveries::MAX_TARGETS_PER_SCENE`,
+ * the content build's `MAX_TARGETS_PER_SCENE` in scripts/src/config.ts)
+ */
+export const MAX_TARGETS_PER_SCENE = 10;
 
-/** A text field's limit in characters – a title, an author, a tag's line (`BookTexts::TEXT_MAX_LENGTH`) */
+// ── The experience's texts (`ExperienceTexts`): entries and the experience ──
+
+/** A text field's limit in characters – a title, an author, a tag's line (`ExperienceTexts::TEXT_MAX_LENGTH`) */
 export const TEXT_MAX_LENGTH = 500;
-/** An entry's body, in characters (`BookTexts::BODY_MAX_LENGTH`) */
+/** An entry's body, in characters (`ExperienceTexts::BODY_MAX_LENGTH`) */
 export const BODY_MAX_LENGTH = 100000;
-/** An entry's tags: at most `max`, each at most `length` characters (`BookTexts::TAGS_MAX`, `TAG_MAX_LENGTH`) */
+/** An entry's tags: at most `max`, each at most `length` characters (`ExperienceTexts::TAGS_MAX`, `TAG_MAX_LENGTH`) */
 export const ENTRY_TAGS = { max: 32, length: 64 } as const;
 
-/** A link an entry may point to (`media`): http(s) with a host and no spaces (`BookTexts::isLinkUrl`) */
+/** A link an entry may point to (`media`): http(s) with a host and no spaces (`ExperienceTexts::isLinkUrl`) */
 export function isLinkUrl(url: string): boolean {
   if (/[\u0000- \u007f]/.test(url)) return false;
   try {

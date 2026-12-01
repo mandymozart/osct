@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Knob from "./faces/Knob.svelte";
   import Icon from "./Icon.svelte";
   import { parseNumber } from "#lib/values.js";
 
@@ -11,9 +12,12 @@
    */
   interface Props {
     value: number;
+    ui?: "scrub" | "knob" | "slider";
     min?: number;
     max?: number;
     step?: number;
+    /** Show the authored value at rest, including decimals finer than the drag step. */
+    precise?: boolean;
     /** The reset value (the content's default) */
     fallback?: number;
     unit?: string;
@@ -24,11 +28,18 @@
     strict?: boolean;
     /** Must be > 0 (scale) */
     positive?: boolean;
+    /** Whole numbers only: a typed fraction is refused, a scrub rounds */
+    integer?: boolean;
+    /** Additional numeric constraints for the scrub field; an error leaves the last valid value in place. */
+    validate?: (value: number) => string | null;
     disabled?: boolean;
+    /** How the value reads and is typed, when not a plain number (the Mix's dB: `-inf` for silence, #435) */
+    format?: (value: number) => string;
+    parse?: (text: string) => number | null;
     oninput?: (value: number) => void;
     onchange?: (value: number) => void;
   }
-  let { value, min, max, step = 1, fallback, unit = "", prefix = "", label, strict = false, positive = false, disabled = false, oninput, onchange }: Props = $props();
+  let { value, ui, min, max, step = 1, precise = false, fallback, unit = "", prefix = "", label, strict = false, positive = false, integer = false, validate, disabled = false, format, parse, oninput, onchange }: Props = $props();
 
   const SCRUB_START_PX = 4;
   const PX_PER_STEP = 2;
@@ -42,7 +53,8 @@
   let press: { pointerId: number; x: number; y: number; start: number; scrubbing: boolean } | null = null;
 
   const decimals = $derived(String(step).split(".")[1]?.length ?? 0);
-  const shown = $derived((+value.toFixed(Math.max(decimals, 0))).toString());
+  const shown = $derived(format ? format(value) : precise ? String(value) : (+value.toFixed(Math.max(decimals, 0))).toString());
+  const read = (t: string) => (parse ?? parseNumber)(t);
   const canReset = $derived(fallback !== undefined && Math.abs(fallback - value) > 1e-9);
 
   $effect(() => {
@@ -55,7 +67,8 @@
   const problemOf = (v: number): string | null => {
     if (strict && ((min !== undefined && v < min) || (max !== undefined && v > max))) return `${min ?? "…"} … ${max ?? "…"}`;
     if (positive && v <= 0) return "must be > 0";
-    return null;
+    if (integer && !Number.isInteger(v)) return "a whole number";
+    return validate?.(v) ?? null;
   };
   const clamp = (v: number): number => {
     if (strict) {
@@ -63,9 +76,11 @@
       if (max !== undefined) v = Math.min(max, v);
     }
     if (positive && v <= 0) v = step;
+    if (integer) v = Math.round(v);
     return +v.toFixed(6);
   };
   const apply = (v: number, final: boolean) => {
+    if (validate?.(v)) return;
     value = v;
     oninput?.(v);
     if (final) onchange?.(v);
@@ -74,7 +89,8 @@
 
   const onPointerDown = (event: PointerEvent) => {
     if (event.button !== 0 || disabled) return;
-    press = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, start: value, scrubbing: false };
+    // A scrub from an endless value (`-inf` dB) starts at the lower bound
+    press = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, start: Number.isFinite(value) ? value : min ?? 0, scrubbing: false };
   };
   const onPointerMove = (event: PointerEvent) => {
     if (!press || press.pointerId !== event.pointerId) return;
@@ -105,20 +121,25 @@
       onchange?.(value);
       return;
     }
-    typing = true;
-    typingStart = value;
-    text = shown;
+    beginTyping();
     requestAnimationFrame(() => {
       input?.focus();
       input?.select();
     });
   };
+  const beginTyping = () => {
+    if (typing) return;
+    typingStart = value;
+    text = format ? format(value) : String(value);
+    typing = true;
+  };
   const onKey = (event: KeyboardEvent) => {
     if (event.key === "ArrowUp" || event.key === "ArrowDown") {
       event.preventDefault();
       const factor = event.shiftKey ? 10 : event.altKey ? 0.1 : 1;
-      commit(value + (event.key === "ArrowUp" ? 1 : -1) * step * factor);
-      text = shown;
+      commit((Number.isFinite(value) ? value : min ?? 0) + (event.key === "ArrowUp" ? 1 : -1) * step * factor);
+      typingStart = value;
+      text = format ? format(value) : String(value);
       input?.select();
     } else if (event.key === "Enter") {
       event.preventDefault();
@@ -132,7 +153,9 @@
   };
   /** While typing: a valid number is applied live (no change yet) */
   const onTyped = () => {
-    const v = parseNumber(text);
+    // A keyboard user can Tab straight into the field without a pointer gesture.
+    if (!typing) { typing = true; typingStart = value; }
+    const v = read(text);
     if (v === null) {
       problem = text.trim() ? "not a number" : "";
       return;
@@ -144,10 +167,11 @@
   };
   const commitTyped = () => {
     if (!typing) return;
-    const v = parseNumber(text);
+    const v = read(text);
     if (v === null || problemOf(v)) return revertTyped();
     typing = false;
-    commit(v);
+    // Only pointer/keyboard steps need rounding. Typed values already passed validation.
+    if (v !== typingStart) apply(v, true);
   };
   const revertTyped = () => {
     typing = false;
@@ -157,12 +181,18 @@
     if (changed) oninput?.(value);
   };
 </script>
+{#if ui === "knob" && min !== undefined && max !== undefined && !disabled}
+  <Knob compact {value} {min} {max} {label} {step} {integer} {unit} reset={fallback} onchange={v=>{oninput?.(v);onchange?.(v);}}/>
+{:else if ui === "slider" && min !== undefined && max !== undefined}
+  <input type="range" {min} {max} {step} {disabled} {value} aria-label={label} oninput={e=>oninput?.(e.currentTarget.valueAsNumber)} onchange={e=>onchange?.(e.currentTarget.valueAsNumber)} />
+{:else}
+
 
 <span class="scrub" class:disabled>
   <span class="frame" role="group" aria-label={label} class:scrubbing class:typing onpointerdown={onPointerDown} onpointermove={onPointerMove} onpointerup={onPointerUp} onpointercancel={onPointerUp}>
     {#if prefix}<span class="prefix">{prefix}</span>{/if}
     <input bind:this={input} type="text" inputmode="decimal" enterkeyhint="done" spellcheck="false" autocomplete="off"
-      aria-label={label} bind:value={text} oninput={onTyped} onkeydown={onKey} onblur={commitTyped} {disabled} />
+      aria-label={label} bind:value={text} onfocus={beginTyping} oninput={onTyped} onkeydown={onKey} onblur={commitTyped} {disabled} />
     <span class="unit">{unit}</span>
     {#if canReset}
       <button type="button" class="reset" title="Reset" aria-label="Reset {label}" onpointerdown={e => e.stopPropagation()} onclick={() => commit(fallback ?? 0)}>
@@ -172,6 +202,8 @@
   </span>
   {#if problem}<span class="problem">{problem}</span>{/if}
 </span>
+
+{/if}
 
 <style>
   .scrub { display: inline-flex; flex-direction: column; min-width: 0; }

@@ -1,0 +1,9 @@
+label: 7–8
+order: 5
+surfaces:
+  - id: surface
+    widthMm: 460
+    heightMm: 320
+passes:
+  - type: filmGrain
+    amount: 0.14

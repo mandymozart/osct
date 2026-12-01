@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Landing per experience – concept 2 (#355)</title>
+<style>
+  :root { --font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; --text: #fff; --muted: #a3a3a3; --line: #444;
+          --surface: #2c2c2c; --control: #383838; --stage: #0c0c0c;
+          --gold: linear-gradient(90deg,#f5e7c8,#7f6032 30%,#d2ae5a 57%,#f3cc94 74%); }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 28px; font: 13px/1.45 var(--font); color: var(--text); background: #111; width: 1300px; }
+  h1 { font-size: 19px; margin: 0 0 4px; } .lead { color: var(--muted); margin: 0 0 22px; font-size: 14px; max-width: 1150px; }
+  .cap { display: flex; gap: 12px; align-items: baseline; margin: 0 0 8px; } .cap b { font-size: 15px; } .cap span { color: var(--muted); }
+  .cols { display: grid; grid-template-columns: 330px 1fr; gap: 28px; margin-bottom: 30px; }
+  .panel { background: var(--surface); border: 1px solid var(--line); }
+  .head { padding: 7px 10px; border-bottom: 1px solid var(--line); text-transform: uppercase; letter-spacing: .06em; color: var(--muted); font-size: 11px;
+          display: flex; justify-content: space-between; }
+  .sec { padding: 8px 10px; border-bottom: 1px solid var(--line); } .sec:last-child { border: 0; }
+  .sec.dim { opacity: .4; }
+  .sec h4 { margin: 0 0 6px; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); font-weight: 400; }
+  .row { display: grid; grid-template-columns: 76px 1fr; gap: 8px; align-items: center; margin: 5px 0; } .row .l { color: var(--muted); }
+  .field { background: var(--control); border: 1px solid #4a4a4a; padding: 4px 7px; display: flex; justify-content: space-between; }
+  .muted { color: var(--muted); } .small { font-size: 11.5px; }
+  .link { text-decoration: underline; text-underline-offset: 3px; }
+  .new { outline: 2px dashed #d0d0d0; outline-offset: 3px; }
+  .lp { background: #000; border: 1px solid #333; height: 400px; display: grid; grid-template-columns: 1fr 1fr; align-items: center; position: relative; }
+  .lp .t { padding-left: 56px; } .lp .k { color: #8b8d8c; font-size: 12px; margin-bottom: 10px; }
+  .lp .title { font-size: 40px; line-height: 1.05; background: var(--gold); -webkit-background-clip: text; color: transparent; display: inline-block; }
+  .lp .by { margin-top: 12px; background: var(--gold); -webkit-background-clip: text; color: transparent; display: inline-block; }
+  .lp footer { position: absolute; left: 0; right: 0; bottom: 0; padding: 9px 56px; display: flex; justify-content: space-between; color: #8b8d8c; font-size: 11px; border-top: .5px solid #555; }
+  .scene { justify-self: center; width: 330px; height: 230px; perspective: 900px; position: relative; }
+  .page { position: absolute; inset: 0; transform: rotateX(48deg) rotateZ(-14deg); background: linear-gradient(135deg,#efe9dc,#cfc6b4); box-shadow: 0 40px 60px #000a; }
+  .page i { position: absolute; background: linear-gradient(135deg,#8a7a5e,#3b4638); }
+  .ent { position: absolute; border: 1px solid #d2ae5a; background: #d2ae5a22; color: #f3cc94; font-size: 10px; padding: 2px 5px; }
+  .tag { position: absolute; right: 14px; top: 12px; color: #8b8d8c; font-size: 11px; }
+  pre { background: #000; border: 1px solid #333; padding: 12px 16px; margin: 0; font-size: 12.5px; line-height: 1.55; color: #ddd; }
+  .three { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 28px; margin-bottom: 30px; }
+  .box { background: #1a1a1a; border: 1px solid #333; padding: 12px 16px; } .box ul { margin: 0; padding-left: 18px; } .box li { margin: 5px 0; }
+  .box em { font-style: normal; text-decoration: underline; text-underline-offset: 3px; }
+</style>
+</head>
+<body>
+<h1>#355 concept 2 – the landing needs two choices: a scene and a surface</h1>
+<p class="lead">No landing page editor, no route of its own, no slots to fill by hand. The experience's settings (⚙ in the top bar) get one
+small section. The landing plays the chosen surface as its hero – its picture, its targets and their AR content – and takes
+everything else from what the experience already has.</p>
+
+<div class="cols">
+  <div>
+    <div class="cap"><b>1 · In the editor</b><span>Inspector, experience selected</span></div>
+    <div class="panel">
+      <div class="head"><span>Experience</span><span>⚙</span></div>
+      <div class="sec dim"><h4>Texts</h4><div class="row"><span class="l">Title</span><span class="field">Onion Skin &amp; Crocodile Tears</span></div>
+        <div class="row"><span class="l">Author</span><span class="field">Kévin Bray</span></div><div class="row"><span class="l">Publisher</span><span class="field">Building Fictions</span></div></div>
+      <div class="sec new"><h4>Landing page</h4>
+        <div class="row"><span class="l">Scene</span><span class="field"><span>28–29</span><span>▾</span></span></div>
+        <div class="row"><span class="l">Surface</span><span class="field"><span>Left page · 28</span><span>▾</span></span></div>
+        <div class="small muted" style="margin-top:6px">The page visitors on a computer see first plays this surface. <span class="link" style="color:#fff">Open the landing ↗</span></div>
+      </div>
+      <div class="sec dim"><h4>Recognition · Post-processing · Appearance · Rules</h4><span class="muted small">as today</span></div>
+    </div>
+    <p class="muted small" style="margin-top:10px">Two selects, saved by themselves like every edit. Scene lists the experience's scenes by label; Surface lists that
+      scene's surfaces (one surface: chosen for you, the row shows it greyed). Nothing chosen: the first scene's first surface.</p>
+  </div>
+
+  <div>
+    <div class="cap"><b>2 · What the landing does with it</b><span>the reader's desktop landing, hero as #354 lays it out</span></div>
+    <div class="lp">
+      <div class="t"><div class="k">An augmented reality companion</div><div class="title">Onion Skin<br>&amp;<br>Crocodile Tears</div><br><span class="by">Kévin Bray</span></div>
+      <div class="scene new">
+        <div class="page"><i style="left:8%;top:10%;width:34%;height:44%"></i><i style="left:54%;top:16%;width:36%;height:30%"></i><i style="left:14%;top:64%;width:60%;height:24%"></i></div>
+        <span class="ent" style="left:36px;top:6px">▶ video</span><span class="ent" style="left:196px;top:26px">◆ model</span><span class="ent" style="left:120px;top:128px">T text</span>
+      </div>
+      <span class="tag">scene 28–29 · left page – loaded and played by the engine, as on a phone that found every target</span>
+      <footer><span>Onion Skin &amp; Crocodile Tears · Kévin Bray</span><span>Building Fictions · Privacy &amp; terms</span></footer>
+    </div>
+    <p class="muted small" style="margin-top:10px">The same engine the editor's stage uses renders the surface: its reference picture as the paper, every target on it shown
+      as found, entities playing in a loop, the camera drifting slowly. Reduced motion or no WebGL: the surface's picture, still.</p>
+  </div>
+</div>
+
+<div class="three">
+  <div>
+    <div class="cap"><b>3 · In the content</b></div>
+<pre># experience.yaml – optional
+landing:
+  scene: studio-a
+  surface: surface</pre>
+    <p class="muted small" style="margin-top:8px">Two ids. A minor content-schema step; older apps ignore it. A deleted scene or surface: the default again, and the
+      editor says so in the section.</p>
+  </div>
+  <div class="box">
+    <div class="cap"><b>Comes from the experience – nothing to set</b></div>
+    <ul>
+      <li>Title, author, publisher → the Texts above</li>
+      <li>Hero → the chosen surface</li>
+      <li>Texts ("Get the app", the three steps) → the app's, in the visitor's language</li>
+      <li>QR code and address → the experience's own path</li>
+      <li>Footer link → Privacy &amp; terms (#353)</li>
+    </ul>
+  </div>
+  <div class="box">
+    <div class="cap"><b>Left out on purpose</b></div>
+    <ul>
+      <li>Picked images, own landing texts – gone from concept 1</li>
+      <li>Shop items: stay in the app's configuration for OSCT → <em>own small issue when a second experience needs a shop</em></li>
+      <li>Publisher address / privacy additions per experience → <em>with the white label (#347)</em>; the page keeps Building Fictions until then</li>
+      <li>Before the app has loaded, the static landing shows the surface's picture; the animation starts once the engine is there</li>
+    </ul>
+  </div>
+</div>
+</body>
+</html>

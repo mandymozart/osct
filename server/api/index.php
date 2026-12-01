@@ -5,6 +5,9 @@ declare(strict_types=1);
  * OSCT users API (docs/server.md) – every request under /api/ comes here (.htaccess).
  *
  *   GET    /health                   { status, version, env, db }
+ *   POST   /arrivals                 { source, device, first } → 204: an arrival from a QR code or link with `?s=` (#324,
+ *                                    counts only, no cookie)
+ *   GET    /experiences/{id}/manifest.webmanifest   the web app manifest of the experience at /{id}/ (#343, ReaderManifest)
  *   POST   /auth/request             send the confirmation email (link + code)
  *   POST   /auth/verify              link token or request id + code → session token, or with `session: "cookie"` (a
  *                                    browser) the session cookie and its CSRF token
@@ -18,8 +21,8 @@ declare(strict_types=1);
  *   GET    /user/tokens              the AI connections' tokens (docs/server.md "AI connections"; a session only, never a token)
  *   POST   /user/tokens              { name } → 201 { token, apiToken } – the token once (editors and admins, for themselves)
  *   POST   /user/tokens/{id}/renew   expires 182 days from now · DELETE /user/tokens/{id} revoke it
- *   GET    /progress/{bookId}        stored progress record
- *   PUT    /progress/{bookId}        store the progress record
+ *   GET    /progress/{experienceId}  stored progress record
+ *   PUT    /progress/{experienceId}  store the progress record
  *   POST   /admin/migrate            create missing tables (header X-Admin-Secret: SECRET) – after a deploy
  *
  *   The admin API (docs/server.md "Admin API"; a signed-in user with role admin, or the header X-Admin-Secret: SECRET):
@@ -28,54 +31,102 @@ declare(strict_types=1);
  *   GET    /admin/users.csv?newsletter=1        the same as CSV – the newsletter list
  *   PUT    /admin/users/{id}/roles/{role}       grant the role · DELETE … revoke it
  *   POST   /admin/editors                       { email } → make the user an editor, creating it if new
+ *   GET    /admin/arrivals?days=30              arrivals by source (#324): the QR codes' and links' `?s=` counts
  *
  *   The editor (docs/server.md "Editor data"; a signed-in user with role editor, else 403):
- *   GET    /editor/books                        the books: id, title, author, spreads, updatedAt, lastPublish
+ *   GET    /editor/experiences                  the experiences: id, title, experience, initialScene, scenes, updatedAt, lastPublish
+ *   POST   /editor/experiences                  { id, title } → 201 a new, empty experience; id = its slug (#343: lower-case,
+ *                                               not one of the site's own paths – 400 invalid-slug / reserved-slug, 409 duplicate-id)
  *   GET    /editor/environments                 the environments: which one this instance publishes to, CDN or this server
- *   POST   /editor/import/preview               the import's body → what it would bring in (book, build, counts) and the
+ *   POST   /editor/import/preview               the import's body → what it would bring in (experience, build, counts) and the
  *                                               draft of that id it would replace – read-only, nothing imported
- *   POST   /editor/books/{id}/import            { configuration, files?, assetsBase? } or { source: "cdn" }, then again with
- *                                               { confirm } → replace the book's rows (409 confirm-import: the comparison)
- *   GET    /editor/books/{id}                   the tree: book, spreads with entries, each entry's target
- *   GET    /editor/books/{id}/entities          the shared entities { ref: EntityData }
- *   PUT    /editor/books/{id}/entities/{ref}    body EntityData → saves it, records a change
- *   PUT    /editor/books/{id}/targets/{id}      { entity } | { ref } | { imageSrc } | { print } → the target, records a change
- *   POST   /editor/books/{id}/entries           { title, page, category?, target?: { imageSrc, print?, entity? } } → 201 a new entry, with its target or without
- *   PUT    /editor/books/{id}/entries/{id}      { title?, body?, author?, image?, media?, tags?, category?, page? } → an entry's fields; a new page can move it to
- *                                               another spread · GET /editor/books/{id}/entries: every entry with its fields as written
- *   PUT    /editor/books/{id}                   { title?, author?, publisher?, sourceOfTruth? } → the book's texts and its source of truth
- *   PUT    /editor/books/{id}/spreads/{id}      { title?, format?, passes? } → a spread's title, format (spread | cover | back) and own passes
- *   POST   /editor/books/{id}/spreads           { format: spread, after?, id?, title? } → 201 a double page after `after` (default: before
- *                                               the back cover), later pages numbered on by two · { format: cover | back, title? } → 201 a cover
- *   DELETE /editor/books/{id}/spreads/{id}      { confirm?, deleteFiles? } the spread with everything on it, in two steps: 409 confirm-delete
- *                                               (the impact, a confirmation id), then again with { confirm } → removed, later pages
- *                                               numbered back (409 confirmation-void, initial-spread) · both only for a digital-first
- *                                               book: a print-first one answers 409 print-first (#238)
- *   PUT    /editor/books/{id}/environment       { environment: { world, onionSky } | null } → the book's world and onion sky
- *   PUT    /editor/books/{id}/passes            { passes: [{ type, … }] | null } → the book's post-processing (every spread without its own)
- *   DELETE /editor/books/{id}/entries/{id}      { confirm?, deleteFiles? } the entry with its target and entity, the same two steps
- *   GET    /editor/books/{id}/draft/latest.json · …/draft/{build}/game.config.json · …/draft/{build}/files.json
+ *   POST   /editor/experiences/{id}/import      { configuration, files?, assetsBase? } or { source: "cdn" }, then again with
+ *                                               { confirm } → replace the experience's rows (409 confirm-import: the comparison)
+ *   GET    /editor/experiences/{id}             the tree: experience, scenes with their entries, each entry's target, the groups
+ *   GET    /editor/experiences/{id}/entities    the shared entities { ref: EntityData }
+ *   PUT    /editor/experiences/{id}/entities/{ref}    body EntityData → saves it, records a change
+ *   PUT    /editor/experiences/{id}/targets/{id}      { entity } | { ref } | { imageSrc } | { place } | { enabled } → the target, records a change
+ *   POST   /editor/experiences/{id}/entries     { title, scene, surface?, category?, target?: { imageSrc, place?, entity? } } → 201 a new
+ *                                               entry, with its target or without
+ *   PUT    /editor/experiences/{id}/entries/{id}      { title?, body?, author?, image?, media?, tags?, category?, scene?, surface? } → an entry's
+ *                                               fields; a scene moves it · GET /editor/experiences/{id}/entries: every entry with its fields as written
+ *   PUT    /editor/experiences/{id}             { title?, book?: { author?, publisher? } | null } → the title and the printed book
+ *   DELETE /editor/experiences/{id}             { confirm? } the whole experience from the editor, in two steps (409 confirm-delete with
+ *                                               the impact) – the content store's builds and files stay (#348)
+ *   Scenes (content schema 3.0, docs/server.md "Scenes" – its order is its position, nothing renumbers):
+ *   GET    /editor/experiences/{id}/scenes      the scenes in order (label, group, surfaces with their reference images, counts) and the groups
+ *   POST   /editor/experiences/{id}/scenes      { preset?, after? | before? | position?, id?, label?, group?, surfaces? } → 201 a
+ *                                               scene anywhere (double, single, wall)
+ *   POST   /editor/experiences/{id}/scenes/move { scenes, after? | before? | position?, group?, apply? } → the plan, written with apply
+ *   PUT    /editor/experiences/{id}/scenes/{id} { label?, group?, surfaces?, passes?, logic?, apply? } → the scene's fields
+ *   PUT    /editor/experiences/{id}/scenes/{id}/surfaces/{sid}/reference  { url | null, fit?, name? } → the surface's reference image (#314)
+ *   DELETE /editor/experiences/{id}/scenes/{id} { confirm?, deleteFiles? } the scene with everything on it, in two steps: 409 confirm-delete
+ *                                               (the impact, a confirmation id), then again with { confirm } → removed (409
+ *                                               confirmation-void, initial-scene)
+ *   POST   /editor/experiences/{id}/groups      { label, scenes, id?, apply? } → a group of the picked scenes: the plan, written with apply
+ *   PUT    /editor/experiences/{id}/groups/{gid}      { label } → renamed · DELETE …/groups/{gid} → ungrouped (the scenes stay in place)
+ *   PUT    /editor/experiences/{id}/environment { environment: { world, onionSky } | null } → the experience's world and onion sky
+ *   PUT    /editor/experiences/{id}/passes      { passes: [{ type, … }] | null } → the experience's post-processing (every scene without its own)
+ *   PUT    /editor/experiences/{id}/appearance  { appearance: { reveal?, found?, lost? } | null } → how the experience's entities appear: a look
+ *   PUT    /editor/experiences/{id}/logic       { logic: { rules, canvas? } | null } → the experience's rules (content schema 5.0)
+ *   PUT    /editor/experiences/{id}/variables   { variables: { name: { type, scope?, default? } } | null } → the rules' typed variables (5.0)
+ *                                               { type, … } for the first find, every later find and the lost page
+ *   DELETE /editor/experiences/{id}/entries/{id}      { confirm?, deleteFiles? } the entry with its target and entity, the same two steps
+ *   GET    /editor/experiences/{id}/draft/latest.json · …/draft/{build}/game.config.json · …/draft/{build}/files.json
  *                                               the draft as a content version (the engine's loader reads it like the CDN)
- *   POST   /editor/books/{id}/publish           { env, note?, replace? } → writes the version to the content store (env = this
- *                                               instance's own environment, else 403 other-environment)
- *   GET    /editor/books/{id}/versions          the publish log
- *   GET    /editor/books/{id}/changes?limit=    the change log, newest first
- *   GET    /editor/books/{id}/assets[?kind=]    the uploaded files (docs/server.md "Assets"), with their number of uses
- *   POST   /editor/books/{id}/assets            the file as the body, X-File-Name → 201 { asset } (200 when these bytes exist)
- *   PUT    /editor/books/{id}/assets/{aid}/file the new file as the body → a new version, every use relinked
- *   GET    /editor/books/{id}/assets/{aid}/usages · DELETE /editor/books/{id}/assets/{aid}[?force=1]
- *   GET    /editor/books/{id}/plugins · GET | PUT { source } | DELETE[?force=1] /editor/books/{id}/plugins/{pid}
- *   POST   /editor/books/{id}/plugins[?id=]     a script file as the body, X-File-Name → 201 { plugin } (the Library, #186)
- *   PUT    /editor/books/{id}/plugins/{pid}/file a script file as the body → { plugin } · GET …/plugins/{pid}/usages
+ *   GET    /editor/experiences/{id}/publish/prepare  { receipt, sources, closure } – the frozen inputs of the next publish
+ *                                               (#432, LibraryPublication): the receipt every publish names, the provider
+ *                                               sources to compile, the Library documents the edition will carry with their
+ *                                               referring paths; 409 invalid-library-closure names a missing reference's path
+ *   POST   /editor/experiences/{id}/publish     { env, receipt, note?, replace?, plugins? } → writes the version to the content store (env =
+ *                                               this instance's own environment, else 403 other-environment); `receipt` from
+ *                                               …/publish/prepare (400 missing-publish-receipt, 409 stale-publish-inputs); `plugins` = the
+ *                                               Code tab's sources as the editor transpiled them [{ id, code, api, registered? }]
+ *                                               → 200 with the outcome when it is written within PUBLISH_STEP_SECONDS, else
+ *                                               202 { job } – the publish runs on as a job (#345, PublishJob)
+ *   GET    /editor/experiences/{id}/publish/{job}  the job: status, phase, done / total, result or error (a poll also
+ *                                               writes the next part where nothing runs on after the answer)
+ *   GET    /editor/experiences/{id}/publish     { job } the newest publish of the experience (null: none)
+ *   GET    /editor/experiences/{id}/versions    the publish log
+ *   GET    /editor/experiences/{id}/export[?build=]  everything an export needs (#322, Export): the draft's configuration or a
+ *                                               published version's, the files it names (url, size, sha256 where known), the
+ *                                               print layout, the Code tab's sources, the Library's credit lines
+ *   GET    /editor/experiences/{id}/export/file[?build=]  the draft (or a published build) as one JSON file to download – an
+ *                                               import body as it is (#348, Export::file); the draft's carries `library`, the
+ *                                               frozen Library closure (#432) an import into another project recreates
+ *   POST   /editor/experiences/{id}/versions/{build}/activate  make an older published build of this instance's environment
+ *                                               live again (#348, Versions): versions.json, latest.json, a publish log row
+ *   GET    /editor/recent?limit=                the newest changes across the instance's experiences with their scene (#348:
+ *                                               the experiences page's Last worked on)
+ *   GET    /editor/experiences/{id}/changes?limit=    the change log, newest first
+ *   POST   /editor/experiences/{id}/changes/{cid}/revert { apply? } → one change taken back with the later changes of the same thing:
+ *                                               the plan, written with apply as new changes (#312, Reverts)
+ *   POST   /editor/experiences/{id}/changes/revert    { ids, apply? } → these changes taken back (the editor's undo and redo)
+ *   POST   /editor/experiences/{id}/changes/revert-to { after, apply? } → every change after `after` taken back, newest first
+ *   GET    /editor/experiences/{id}/deliveries?limit=  the applied deliveries, newest first (#322)
+ *   POST   /editor/experiences/{id}/deliveries  { name, source?, scenes?, entries, apply?, overwrite? } → a publisher's delivery
+ *                                               compared with the draft (new / changed / same / conflict), written with apply (#322)
+ *   GET    /editor/experiences/{id}/assets[?kind=]    the uploaded files (docs/server.md "Assets"), with their number of uses
+ *   GET    /editor/experiences/{id}/assets/{aid}/instrument[?version=N]    the named instrument and pinned version
+ *   POST   /editor/experiences/{id}/assets      the file as the body, X-File-Name → 201 { asset } (200 when these bytes exist)
+ *   PUT    /editor/experiences/{id}/assets/credits    { items: [{ url, credits }] } → the files' picture credits (#277)
+ *   POST   /editor/experiences/{id}/assets/names      { apply? } → the files' names by their use (#298): the plan, then applied
+ *   PUT    /editor/experiences/{id}/assets/{aid}/file the new file as the body → a new version, every use relinked
+ *   PUT    /editor/experiences/{id}/assets/{aid}      { name } → the file's name by hand (#330; an imported file's too – the URL stays)
+ *   GET    /editor/experiences/{id}/assets/{aid}/usages · DELETE /editor/experiences/{id}/assets/{aid}[?force=1]
+ *   GET    /editor/experiences/{id}/plugins · GET | PUT { source } | DELETE[?force=1] /editor/experiences/{id}/plugins/{pid}
+ *   POST   /editor/experiences/{id}/plugins[?id=]     a script file as the body, X-File-Name → 201 { plugin } (the Library, #186)
+ *   PUT    /editor/experiences/{id}/plugins/{pid}/file a script file as the body → { plugin } · GET …/plugins/{pid}/usages
  *                                               the Code tab's plugin sources (docs/server.md "Plugin sources")
- *   GET    /content/{env}/{path}                the local content store (json files, and the assets' files; public)
+ *   GET    /content/{env}/{experience}/{path}   an experience's local content store (json files, plugins – #87) and the
+ *                                               Library's files (/content/assets/{experience}/…; public)
  *
  * Signed-in requests from a browser send the session cookie `osct_session` and, with every write, its CSRF token in
  * `X-CSRF-Token`; other clients send `Authorization: Bearer <session token>` – or an AI connection's token `osct_…`
  * (ApiTokens). docs/server.md "Sessions, cookies and CSRF".
  */
 
-foreach (['Version', 'Config', 'Paths', 'Db', 'Http', 'Mailer', 'Smtp', 'LoginMail', 'Auth', 'ApiTokens', 'Passwords', 'Users', 'Progress', 'Roles', 'Admin', 'Editor', 'Confirmation', 'Removal', 'Books', 'BookTexts', 'ContentVersion', 'ContentStore', 'Assets', 'VideoInfo', 'Plugins'] as $class) {
+foreach (['Version', 'Config', 'Paths', 'Db', 'Http', 'Mailer', 'Smtp', 'LoginMail', 'Auth', 'ApiTokens', 'Passwords', 'Users', 'Progress', 'Roles', 'Admin', 'Editor', 'Migration4', 'Migration5', 'Migration6', 'Migration7', 'Haptics', 'SoundAuthoring', 'Logic', 'Confirmation', 'Removal', 'Experiences', 'ExperienceTexts', 'Landing', 'ContentVersion', 'ContentStore', 'Assets', 'SampleOriginals', 'FlacStrict', 'SampleDelivery', 'SampleEncoder', 'SampleImports', 'Subtitles', 'VideoInfo', 'Images', 'Plugins', 'FactoryInstaller', 'FactoryPlugins', 'FactoryDocuments', 'Scenes', 'AssetNames', 'Reverts', 'SurfaceReferences', 'Arrivals', 'Export', 'ExportArchive', 'PublishJob', 'Deliveries', 'ReaderManifest', 'Versions', 'LibraryClosure', 'LibraryPublication', 'LibraryRelease', 'LibraryTransfer'] as $class) {
     require __DIR__ . "/src/$class.php";
 }
 
@@ -103,7 +154,7 @@ $GLOBALS['osctApiBase'] = $base !== '' ? $base : '/api';
 $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 // Uuids in paths: users, AI connections' tokens, assets
 $uuid = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
-// Ids in the editor's paths (books, spreads, entries, entities, targets, plugins)
+// Ids in the editor's paths (experiences, scenes, entries, entities, targets, plugins)
 $id = Editor::ID;
 
 /** POST /admin/migrate needs the SECRET in X-Admin-Secret, else 403 (the other admin endpoints: Admin::actor()) */
@@ -128,6 +179,8 @@ try {
         $route === 'GET /health' => Http::json(200, ['status' => 'ok', 'version' => Version::APP, 'env' => Config::env(), 'db' => Db::value('SELECT 1') == 1 ? 'ok' : 'error']),
         $route === 'POST /admin/migrate' => migrate(),
         $route === 'POST /admin/editors' => Admin::makeEditor(Http::body()),
+        $route === 'GET /admin/arrivals' => Arrivals::admin(),
+        $route === 'POST /arrivals' => Arrivals::record(Http::body()),
         $route === 'GET /admin/roles' => Admin::roles(),
         $route === 'GET /admin/users' => Admin::users(),
         $route === 'GET /admin/users.csv' => Admin::usersCsv(),
@@ -147,42 +200,88 @@ try {
         (bool) preg_match("#^DELETE /user/tokens/($uuid)$#", $route, $match) => ApiTokens::revoke($match[1]),
         (bool) preg_match('#^(GET|PUT) /progress/([A-Za-z0-9_-]{1,64})$#', $route, $match) =>
             $match[1] === 'GET' ? Progress::get($match[2]) : Progress::put($match[2], Http::body()),
-        $route === 'GET /editor/books' => Books::list(),
-        $route === 'GET /editor/environments' => Books::environments(),
-        $route === 'POST /editor/import/preview' => Books::preview(),
-        (bool) preg_match("#^POST /editor/books/($id)/import$#", $route, $match) => Books::import($match[1]),
-        (bool) preg_match("#^GET /editor/books/($id)$#", $route, $match) => Books::tree($match[1]),
-        (bool) preg_match("#^GET /editor/books/($id)/entities$#", $route, $match) => Books::entities($match[1]),
-        (bool) preg_match("#^PUT /editor/books/($id)/entities/($id)$#", $route, $match) => Books::putEntity($match[1], $match[2]),
-        (bool) preg_match("#^PUT /editor/books/($id)/targets/($id)$#", $route, $match) => Books::putTarget($match[1], $match[2]),
-        (bool) preg_match("#^POST /editor/books/($id)/entries$#", $route, $match) => Books::addEntry($match[1]),
-        (bool) preg_match("#^GET /editor/books/($id)/entries$#", $route, $match) => BookTexts::entries($match[1]),
-        (bool) preg_match("#^PUT /editor/books/($id)/entries/($id)$#", $route, $match) => BookTexts::putEntry($match[1], $match[2]),
-        (bool) preg_match("#^PUT /editor/books/($id)$#", $route, $match) => BookTexts::putBook($match[1]),
-        (bool) preg_match("#^PUT /editor/books/($id)/spreads/($id)$#", $route, $match) => Books::putSpread($match[1], $match[2]),
-        (bool) preg_match("#^POST /editor/books/($id)/spreads$#", $route, $match) => Books::addSpread($match[1]),
-        (bool) preg_match("#^DELETE /editor/books/($id)/spreads/($id)$#", $route, $match) => Books::deleteSpread($match[1], $match[2]),
-        (bool) preg_match("#^PUT /editor/books/($id)/environment$#", $route, $match) => Books::putEnvironment($match[1]),
-        (bool) preg_match("#^PUT /editor/books/($id)/passes$#", $route, $match) => Books::putPasses($match[1]),
-        (bool) preg_match("#^DELETE /editor/books/($id)/entries/($id)$#", $route, $match) => Books::deleteEntry($match[1], $match[2]),
-        (bool) preg_match("#^GET /editor/books/($id)/draft/latest\\.json$#", $route, $match) => ContentVersion::draftManifest($match[1]),
-        (bool) preg_match("#^GET /editor/books/($id)/draft/[0-9a-f]{12}/(game\\.config|files)\\.json$#", $route, $match) => ContentVersion::draftFile($match[1], $match[2]),
-        (bool) preg_match("#^POST /editor/books/($id)/publish$#", $route, $match) => Books::publish($match[1], Http::body()),
-        (bool) preg_match("#^GET /editor/books/($id)/versions$#", $route, $match) => Books::versions($match[1]),
-        (bool) preg_match("#^GET /editor/books/($id)/changes$#", $route, $match) => Books::changes($match[1]),
-        (bool) preg_match("#^GET /editor/books/($id)/assets$#", $route, $match) => Assets::list($match[1]),
-        (bool) preg_match("#^POST /editor/books/($id)/assets$#", $route, $match) => Assets::upload($match[1]),
-        (bool) preg_match("#^PUT /editor/books/($id)/assets/($uuid)/file$#", $route, $match) => Assets::replace($match[1], $match[2]),
-        (bool) preg_match("#^GET /editor/books/($id)/assets/($uuid)/usages$#", $route, $match) => Assets::usages($match[1], $match[2]),
-        (bool) preg_match("#^DELETE /editor/books/($id)/assets/($uuid)$#", $route, $match) => Assets::delete($match[1], $match[2]),
-        (bool) preg_match("#^GET /editor/books/($id)/plugins$#", $route, $match) => Plugins::list($match[1]),
-        (bool) preg_match("#^POST /editor/books/($id)/plugins$#", $route, $match) => Plugins::upload($match[1]),
-        (bool) preg_match("#^PUT /editor/books/($id)/plugins/($id)/file$#", $route, $match) => Plugins::replaceFile($match[1], $match[2]),
-        (bool) preg_match("#^GET /editor/books/($id)/plugins/($id)/usages$#", $route, $match) => Plugins::usages($match[1], $match[2]),
-        (bool) preg_match("#^GET /editor/books/($id)/plugins/($id)$#", $route, $match) => Plugins::get($match[1], $match[2]),
-        (bool) preg_match("#^PUT /editor/books/($id)/plugins/($id)$#", $route, $match) => Plugins::put($match[1], $match[2]),
-        (bool) preg_match("#^DELETE /editor/books/($id)/plugins/($id)$#", $route, $match) => Plugins::delete($match[1], $match[2]),
-        // The local content store, public like the CDN (an environment name, ContentStore::ENV)
+        $route === 'GET /editor/experiences' => Experiences::list(),
+        $route === 'POST /editor/experiences' => Experiences::create(),
+        (bool) preg_match("#^GET /experiences/($id)/manifest\.webmanifest$#", $route, $match) => ReaderManifest::get($match[1]),
+        $route === 'GET /editor/environments' => Experiences::environments(),
+        $route === 'POST /editor/import/preview' => Experiences::preview(),
+        (bool) preg_match("#^POST /editor/experiences/($id)/import$#", $route, $match) => Experiences::import($match[1]),
+        (bool) preg_match("#^GET /editor/experiences/($id)$#", $route, $match) => Experiences::tree($match[1]),
+        (bool) preg_match("#^DELETE /editor/experiences/($id)$#", $route, $match) => Experiences::delete($match[1]),
+        (bool) preg_match("#^GET /editor/experiences/($id)/entities$#", $route, $match) => Experiences::entities($match[1]),
+        (bool) preg_match("#^PUT /editor/experiences/($id)/entities/($id)$#", $route, $match) => Experiences::putEntity($match[1], $match[2]),
+        (bool) preg_match("#^PUT /editor/experiences/($id)/targets/($id)$#", $route, $match) => Experiences::putTarget($match[1], $match[2]),
+        (bool) preg_match("#^POST /editor/experiences/($id)/entries$#", $route, $match) => Experiences::addEntry($match[1]),
+        (bool) preg_match("#^GET /editor/experiences/($id)/entries$#", $route, $match) => ExperienceTexts::entries($match[1]),
+        (bool) preg_match("#^PUT /editor/experiences/($id)/entries/($id)$#", $route, $match) => ExperienceTexts::putEntry($match[1], $match[2]),
+        (bool) preg_match("#^PUT /editor/experiences/($id)$#", $route, $match) => ExperienceTexts::putExperience($match[1]),
+        (bool) preg_match("#^GET /editor/experiences/($id)/scenes$#", $route, $match) => Scenes::list($match[1]),
+        (bool) preg_match("#^POST /editor/experiences/($id)/scenes$#", $route, $match) => Scenes::add($match[1]),
+        (bool) preg_match("#^POST /editor/experiences/($id)/scenes/move$#", $route, $match) => Scenes::move($match[1]),
+        (bool) preg_match("#^PUT /editor/experiences/($id)/scenes/($id)/surfaces/($id)/reference$#", $route, $match) => SurfaceReferences::put($match[1], $match[2], $match[3]),
+        (bool) preg_match("#^PUT /editor/experiences/($id)/scenes/($id)$#", $route, $match) => Scenes::put($match[1], $match[2]),
+        (bool) preg_match("#^DELETE /editor/experiences/($id)/scenes/($id)$#", $route, $match) => Experiences::deleteScene($match[1], $match[2]),
+        (bool) preg_match("#^POST /editor/experiences/($id)/groups$#", $route, $match) => Scenes::addGroup($match[1]),
+        (bool) preg_match("#^PUT /editor/experiences/($id)/groups/($id)$#", $route, $match) => Scenes::putGroup($match[1], $match[2]),
+        (bool) preg_match("#^DELETE /editor/experiences/($id)/groups/($id)$#", $route, $match) => Scenes::deleteGroup($match[1], $match[2]),
+        (bool) preg_match("#^PUT /editor/experiences/($id)/environment$#", $route, $match) => Experiences::putEnvironment($match[1]),
+        (bool) preg_match("#^PUT /editor/experiences/($id)/passes$#", $route, $match) => Experiences::putPasses($match[1]),
+        (bool) preg_match("#^PUT /editor/experiences/($id)/appearance$#", $route, $match) => Experiences::putAppearance($match[1]),
+        (bool) preg_match("#^GET /editor/experiences/($id)/logic/sound$#", $route, $match) => Experiences::getSound($match[1]),
+        (bool) preg_match("#^GET /editor/experiences/($id)/scenes/($id)/logic/sound$#", $route, $match) => Experiences::getSound($match[1], $match[2]),
+        (bool) preg_match("#^PUT /editor/experiences/($id)/logic$#", $route, $match) => Experiences::putLogic($match[1]),
+        (bool) preg_match("#^PUT /editor/experiences/($id)/variables$#", $route, $match) => Experiences::putVariables($match[1]),
+        (bool) preg_match("#^DELETE /editor/experiences/($id)/entries/($id)$#", $route, $match) => Experiences::deleteEntry($match[1], $match[2]),
+        (bool) preg_match("#^GET /editor/experiences/($id)/draft/latest\\.json$#", $route, $match) => ContentVersion::draftManifest($match[1]),
+        (bool) preg_match("#^GET /editor/experiences/($id)/draft/[0-9a-f]{12}/(game\\.config|files)\\.json$#", $route, $match) => ContentVersion::draftFile($match[1], $match[2]),
+        (bool) preg_match("#^POST /editor/experiences/($id)/publish$#", $route, $match) => Experiences::publish($match[1], Editor::body()),
+        (bool) preg_match("#^GET /editor/experiences/($id)/publish$#", $route, $match) => PublishJob::latest($match[1]),
+        (bool) preg_match("#^GET /editor/experiences/($id)/publish/prepare$#", $route, $match) => LibraryPublication::prepare($match[1]),
+        (bool) preg_match("#^GET /editor/experiences/($id)/publish/($uuid)$#", $route, $match) => PublishJob::poll($match[1], $match[2]),
+        (bool) preg_match("#^GET /editor/experiences/($id)/versions$#", $route, $match) => Experiences::versions($match[1]),
+        (bool) preg_match("#^GET /editor/experiences/($id)/export$#", $route, $match) => Export::read($match[1]),
+        (bool) preg_match("#^GET /editor/experiences/($id)/export/file$#", $route, $match) => Export::file($match[1]),
+        (bool) preg_match("#^POST /editor/experiences/($id)/versions/([0-9a-f]{12})/activate$#", $route, $match) => Versions::activate($match[1], $match[2]),
+        $route === 'GET /editor/recent' => Versions::recent(),
+        (bool) preg_match("#^GET /editor/experiences/($id)/changes$#", $route, $match) => Experiences::changes($match[1]),
+        (bool) preg_match("#^POST /editor/experiences/($id)/changes/revert$#", $route, $match) => Reverts::many($match[1]),
+        (bool) preg_match("#^POST /editor/experiences/($id)/changes/revert-to$#", $route, $match) => Reverts::to($match[1]),
+        (bool) preg_match("#^POST /editor/experiences/($id)/changes/($uuid)/revert$#", $route, $match) => Reverts::one($match[1], $match[2]),
+        // Deliveries (#322)
+        (bool) preg_match("#^GET /editor/experiences/($id)/deliveries$#", $route, $match) => Deliveries::list($match[1]),
+        (bool) preg_match("#^POST /editor/experiences/($id)/deliveries$#", $route, $match) => Deliveries::post($match[1]),
+        (bool) preg_match("#^GET /editor/experiences/($id)/assets$#", $route, $match) => Assets::list($match[1]),
+        (bool) preg_match("#^GET /editor/experiences/($id)/assets/($uuid)/instrument$#", $route, $match) => Assets::instrument($match[1], $match[2]),
+        (bool) preg_match("#^GET /editor/experiences/($id)/assets/($uuid)/preset$#", $route, $match) => Assets::preset($match[1], $match[2]),
+        (bool) preg_match("#^GET /editor/experiences/($id)/assets/presets$#", $route, $match) => Assets::presets($match[1]),
+        (bool) preg_match("#^POST /editor/experiences/($id)/assets$#", $route, $match) => Assets::upload($match[1]),
+        (bool) preg_match("#^PUT /editor/experiences/($id)/assets/credits$#", $route, $match) => Assets::setCredits($match[1]),
+        (bool) preg_match("#^POST /editor/experiences/($id)/assets/names$#", $route, $match) => AssetNames::plan($match[1]),
+        (bool) preg_match("#^PUT /editor/experiences/($id)/assets/($uuid)/file$#", $route, $match) => Assets::replace($match[1], $match[2]),
+        (bool) preg_match("#^PUT /editor/experiences/($id)/assets/($uuid|import-[0-9a-f]{16})$#", $route, $match) => AssetNames::rename($match[1], $match[2]),
+        (bool) preg_match("#^(GET|POST) /editor/experiences/($id)/sample-encoder$#", $route, $match) => SampleEncoder::handle($match[2], $match[1] === 'POST'),
+        (bool) preg_match("#^POST /editor/experiences/($id)/sample-imports$#", $route, $match) => SampleImports::begin($match[1]),
+        (bool) preg_match("#^PUT /editor/experiences/($id)/sample-imports/($uuid)/(original|64|128|192)$#", $route, $match) => SampleImports::part($match[1], $match[2], $match[3]),
+        (bool) preg_match("#^POST /editor/experiences/($id)/sample-imports/($uuid)/finish$#", $route, $match) => SampleImports::finish($match[1], $match[2]),
+        (bool) preg_match("#^DELETE /editor/experiences/($id)/sample-imports/($uuid)$#", $route, $match) => SampleImports::cancel($match[1], $match[2]),
+        (bool) preg_match("#^GET /editor/experiences/($id)/assets/($uuid)/versions/([1-9][0-9]*)/original$#", $route, $match) => SampleOriginals::download($match[1], $match[2], (int) $match[3]),
+        (bool) preg_match("#^GET /editor/experiences/($id)/assets/($uuid)/usages$#", $route, $match) => Assets::usages($match[1], $match[2]),
+        (bool) preg_match("#^DELETE /editor/experiences/($id)/assets/($uuid)$#", $route, $match) => Assets::delete($match[1], $match[2]),
+        (bool) preg_match("#^GET /editor/experiences/($id)/plugins$#", $route, $match) => Plugins::list($match[1]),
+        (bool) preg_match("#^GET /editor/experiences/($id)/factory/(osct)/documents$#", $route, $match) => FactoryDocuments::list($match[1], $match[2]),
+        (bool) preg_match("#^GET /editor/experiences/($id)/factory/(osct)/documents/($id)$#", $route, $match) => FactoryDocuments::get($match[1], $match[2], $match[3]),
+        (bool) preg_match("#^POST /editor/experiences/($id)/factory/(osct)/documents/($id)/clone$#", $route, $match) => FactoryDocuments::cloneInstrument($match[1], $match[2], $match[3]),
+        (bool) preg_match("#^GET /editor/experiences/($id)/factory/osct/install$#", $route, $match) => FactoryInstaller::status($match[1]),
+        (bool) preg_match("#^POST /editor/experiences/($id)/factory/osct/install$#", $route, $match) => FactoryInstaller::route($match[1]),
+        (bool) preg_match("#^POST /editor/experiences/($id)/plugins$#", $route, $match) => Plugins::upload($match[1]),
+        (bool) preg_match("#^POST /editor/experiences/($id)/plugins/($id)/clone$#", $route, $match) => FactoryPlugins::makeClone($match[1], $match[2]),
+        (bool) preg_match("#^PUT /editor/experiences/($id)/plugins/($id)/file$#", $route, $match) => Plugins::replaceFile($match[1], $match[2]),
+        (bool) preg_match("#^PUT /editor/experiences/($id)/plugins/($id)/registration$#", $route, $match) => Plugins::recordSound($match[1], $match[2]),
+        (bool) preg_match("#^GET /editor/experiences/($id)/plugins/($id)/usages$#", $route, $match) => Plugins::usages($match[1], $match[2]),
+        (bool) preg_match("#^GET /editor/experiences/($id)/plugins/($id)$#", $route, $match) => Plugins::get($match[1], $match[2]),
+        (bool) preg_match("#^PUT /editor/experiences/($id)/plugins/($id)$#", $route, $match) => Plugins::put($match[1], $match[2]),
+        (bool) preg_match("#^DELETE /editor/experiences/($id)/plugins/($id)$#", $route, $match) => Plugins::delete($match[1], $match[2]),
+        // The local content store, public like the CDN: an environment name (ContentStore::ENV), then the experience
         (bool) preg_match('#^GET /content/(' . ContentStore::ENV . ')/(.+)$#', $route, $match) => ContentStore::serve($match[1], $match[2]),
         default => throw new ApiError(404, 'not-found', 'Unknown endpoint.'),
     };

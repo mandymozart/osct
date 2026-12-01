@@ -21,6 +21,14 @@ describe("GraphicsService", () => {
     expect(listener).toHaveBeenCalledTimes(1);
   });
 
+  it("Headphones (#446): the listener's output, kept on this device once turned on; anything but true reads as speakers", () => {
+    const graphics = new GraphicsService();
+    graphics.setSettings({ headphones: true });
+    expect(new GraphicsService().getSettings()).toEqual({ onionSky: false, surroundings: false, headphones: true });
+    localStorage.setItem(GRAPHICS_STORAGE_KEY, JSON.stringify({ onionSky: false, surroundings: false, headphones: "yes" }));
+    expect(new GraphicsService().getSettings().headphones).toBeUndefined();
+  });
+
   it("hands out copies: changing one does not change the settings", () => {
     const graphics = new GraphicsService();
     graphics.getSettings().onionSky = true;
@@ -34,6 +42,17 @@ describe("GraphicsService", () => {
       localStorage.setItem(GRAPHICS_STORAGE_KEY, stored);
       expect(new GraphicsService().getSettings()).toEqual({ onionSky: false, surroundings: false });
     }
+  });
+
+  it("texture quality: auto until the reader chooses, the choice kept on this device, anything else ignored (#260)", () => {
+    const graphics = new GraphicsService();
+    expect(graphics.getSettings().textureQuality).toBeUndefined();
+    graphics.setSettings({ textureQuality: 2048 });
+    expect(new GraphicsService().getSettings()).toEqual({ onionSky: false, surroundings: false, textureQuality: 2048 });
+    graphics.setSettings({ textureQuality: "auto" });
+    expect(new GraphicsService().getSettings().textureQuality).toBe("auto");
+    localStorage.setItem(GRAPHICS_STORAGE_KEY, JSON.stringify({ onionSky: true, surroundings: true, textureQuality: 800 }));
+    expect(new GraphicsService().getSettings()).toEqual({ onionSky: true, surroundings: true });
   });
 
   it("keeps a change for the session when the storage refuses it", () => {

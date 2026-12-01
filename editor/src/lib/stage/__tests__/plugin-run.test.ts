@@ -3,7 +3,7 @@ import { componentSpec } from "@engine/types";
 import { installedPlugins, uninstallPlugin } from "@engine/scene/plugins";
 import { runPluginCode } from "../plugin-run";
 
-/** The stage frame's half of Run (#234): the transpiled module imported and installed there, the answer as data */
+/** The stage's half of Run: the transpiled module imported and installed in the stage's registry, the answer as data */
 
 const blobs = new Map<string, Blob>();
 const importer = async (url: string): Promise<unknown> => {
@@ -24,6 +24,23 @@ describe("runPluginCode", () => {
     vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
     expect(await runPluginCode("fx", SPIN, importer)).toEqual({ ok: true, types: ["spin"] });
     expect(componentSpec("spin")?.description).toBe("Spins.");
+  });
+
+  it("records the resolved Interface after a source-only ZIP transfer", async () => {
+    const { zipFiles, unzipTexts } = await import("../../plugins/code-editor");
+    const { pluginFromZip } = await import("../../plugins/plugin-files");
+    const text = `// api.registerSoundModule("oldSampler", spec, create)
+export const register = api => {
+  const name = "clawSample";
+  api.registerSoundModule(name, { description: "Transferred", interface: {} }, () => ({}));
+};`;
+    const zip = zipFiles([{ name: "sample/index.ts", text }]);
+    const plugin = pluginFromZip(await unzipTexts(zip), "sample.zip", []);
+    vi.spyOn(URL, "createObjectURL").mockImplementation(blob => { blobs.set("blob:sample", blob as Blob); return "blob:sample"; });
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
+    expect(await runPluginCode(plugin.id, plugin.files[0].text, importer)).toMatchObject({
+      ok: true, soundModules: { clawSample: { description: "Transferred", interface: {} } },
+    });
   });
 
   it("answers why it did not run: the module did not load, register refused or threw", async () => {

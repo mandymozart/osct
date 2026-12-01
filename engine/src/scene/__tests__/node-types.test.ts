@@ -20,7 +20,7 @@ const SPARKLE: NodeTypeSpec = {
 const POSTER: NodeTypeSpec = { description: "A picture.", src: "image", params: {} };
 const SPIN: ComponentSpec = { description: "Spins.", params: {} };
 
-const target = (entity: EntityData): Target => ({ id: "t", entryId: "t", spreadId: "s", imageSrc: "/t.jpg", entity });
+const target = (entity: EntityData): Target => ({ id: "t", entryId: "t", sceneId: "s", imageSrc: "/t.jpg", entity });
 const noAssets = () => undefined;
 
 afterEach(() => {
@@ -69,8 +69,9 @@ describe("registerNodeType", () => {
   it("checks the spec: its name, src, the placement's names, every parameter", () => {
     expect(nodeTypeSpecProblems("sparkle", SPARKLE)).toEqual([]);
     expect(nodeTypeSpecProblems("a".repeat(33), SPARKLE)).toEqual([`"${"a".repeat(33)}" is not a node type (camelCase letters and digits, e.g. sparkle)`]);
-    expect(nodeTypeSpecProblems("x", { description: "d", src: "audio", params: { scale: { kind: "number", default: 5, min: 0, max: 1, description: "s" } } })).toEqual([
-      "x: src must be one of none, glb, video, image",
+    expect(nodeTypeSpecProblems("instrument", { description: "Sample player", src: "audio", params: {} })).toEqual([]);
+    expect(nodeTypeSpecProblems("x", { description: "d", src: "document", params: { scale: { kind: "number", default: 5, min: 0, max: 1, description: "s" } } })).toEqual([
+      "x: src must be one of none, glb, video, image, audio",
       "x.scale: the placement's name – a node type's parameter needs another",
       "x.scale: a number needs min ≤ default ≤ max",
     ]);
@@ -169,13 +170,12 @@ describe("a node of a plugin's type", () => {
 
 describe("the guard and a plugin's node type", () => {
   const config = (entity: unknown, plugins?: unknown[]) => ({
-    version: { version: "1.31.0", timestamp: "2026-10-30T00:00:00.000Z", schema: "2.13" },
-    book: { id: "b", title: "B", author: "A" },
-    initialSpreadId: "s1",
-    spreads: [{ id: "s1", title: "1–2", firstPage: 1, lastPage: 2 }],
-    entries: [{ id: "e1", category: "glossary", title: "E", page: 1, body: "", tags: [], target: { id: "e1", imageSrc: "/t.jpg", entity } }],
+    version: { version: "1.31.0", timestamp: "2026-10-30T00:00:00.000Z", schema: "5.13" },
+    experience: { id: "b", title: "B", book: { author: "A" } },
+    initialScene: "s1",
+    scenes: [{ id: "s1", label: "1–2", surfaces: [{ id: 'surface', widthMm: 460, heightMm: 320, place: { x: 0, y: 0, z: 0, rx: 0, ry: 0, rz: 0 } }] }],
+    entries: [{ id: "e1", category: "glossary", title: "E", scene: "s1", body: "", tags: [], target: { id: "e1", imageSrc: "/t.jpg", entity } }],
     entities: {},
-    tutorial: [],
     ...(plugins ? { plugins } : {}),
   });
   const problemsOf = (raw: unknown): string[] => {

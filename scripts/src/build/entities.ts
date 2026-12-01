@@ -4,8 +4,12 @@ import { type FilterData, filterProblems } from '../../../shared/types/filters';
 import { componentProblems, componentSpec, paramProblems, textureSource, type ComponentData, type ComponentParamSpec } from '../../../shared/types/components';
 import { materialProblems, materialSpec, textureSpec, type MaterialData } from '../../../shared/types/materials';
 import { lightProblems, type LightData } from '../../../shared/types/lights';
+import { textureSetProblems, type TextureSetData, type TextureSize } from '../../../shared/types/textures';
+import { mediaLevelProblems, type MediaLevelData } from '../../../shared/types/media-levels';
 import { placementProblems } from '../../../shared/types/placement';
 import { isObject, MAX_NODE_DEPTH } from '../../../shared/guards/game-config';
+import { soundModuleProblems, type SoundComponentData } from '../../../shared/types/sound';
+import { readGltfJson } from './zero-plane';
 import fs from 'fs';
 import path from 'path';
 import { CONTENT_DIR } from '../config';
@@ -16,6 +20,53 @@ import { assetType, contentFile, readSection, validate } from '../lib/content';
 type RawNode = Record<string, unknown>;
 
 const isMapping: (value: unknown) => value is RawNode = isObject;
+
+/**
+ * A model's `textures` as authored: one map as a mapping of size to file (`512: face_512.jpg`), or a list of
+ * `{ material, sizes: { 512: … } }` for a model with a map per material. The files are checked like every file of
+ * the node; sizes come out smallest first. The values are checked by `textureSetProblems` on the built asset.
+ */
+function textureSets(raw: unknown, label: string, file: (src: string) => string): TextureSetData[] | undefined {
+  if (raw === undefined) return undefined;
+  const sizes = (map: unknown, where: string): TextureSetData['sizes'] => {
+    if (!isMapping(map)) {
+      buildErrors.push(`${where}: expected sizes and their files (512: map_512.jpg)`);
+      return [];
+    }
+    return Object.entries(map)
+      .map(([size, src]) => ({ size: Number(size) as TextureSize, src: typeof src === 'string' ? file(src) : '' }))
+      .sort((a, b) => a.size - b.size);
+  };
+  if (isMapping(raw)) return [{ sizes: sizes(raw, `${label}: textures`) }];
+  if (!Array.isArray(raw)) {
+    buildErrors.push(`${label}: textures must be sizes and their files, or a list of { material, sizes }`);
+    return undefined;
+  }
+  return raw.map((set: unknown, i): TextureSetData => {
+    const where = `${label}: textures[${i}]`;
+    if (!isMapping(set)) {
+      buildErrors.push(`${where}: expected { material, sizes }`);
+      return { sizes: [] };
+    }
+    return { ...(typeof set.material === 'string' ? { material: set.material } : {}), sizes: sizes(set.sizes, where) };
+  });
+}
+
+/**
+ * A medium's `levels` as authored (content schema 4.3, #331): a mapping of level to file – an image's longest side
+ * (`1024: sky_1024.webp`), a video's height (`720: film_720.mp4`), a sound's kbps (`128: voice_128.mp3`). The files are
+ * checked like every file of the node; levels come out smallest first, their values checked by `mediaLevelProblems`.
+ */
+export function mediaLevels(raw: unknown, label: string, file: (src: string) => string): MediaLevelData[] | undefined {
+  if (raw === undefined) return undefined;
+  if (!isMapping(raw)) {
+    buildErrors.push(`${label}: levels must be levels and their files (720: film_720.mp4)`);
+    return undefined;
+  }
+  return Object.entries(raw)
+    .map(([level, src]) => ({ level: Number(level), src: typeof src === 'string' ? file(src) : '' }))
+    .sort((a, b) => a.level - b.level);
+}
 
 export function buildEntities(): Record<string, EntityData> {
   const entities: Record<string, EntityData> = {};
@@ -67,7 +118,9 @@ export function buildNode(
         buildErrors.push(`${label}: assets[${i}] needs a src`);
         return null;
       }
-      return { id: `${idBase}-${asset.id ?? i}`, assetType: assetType(asset.src, label), src: file(asset.src) };
+      const textures = textureSets(asset.textures, `${label}: assets[${i}]`, file);
+      const levels = mediaLevels(asset.levels, `${label}: assets[${i}]`, file);
+      return { id: `${idBase}-${asset.id ?? i}`, assetType: assetType(asset.src, label), src: file(asset.src), ...(textures ? { textures } : {}), ...(levels ? { levels } : {}) };
     }).filter((asset): asset is AssetData => asset !== null);
   } else if (typeof raw.src === 'string') {
     // Entry videos may be missing from a checkout (they reach the CDN by the content sync): a build without
@@ -76,8 +129,18 @@ export function buildNode(
       buildWarnings.push(`${label}: video "${raw.src}" is not on this machine (videos are not in git) – built without its AR video`);
       return null;
     }
-    assets = [{ id: depth === 0 && kind === 'entries' ? `${idBase}-media` : idBase, assetType: assetType(raw.src, label), src: file(raw.src) }];
+    const textures = textureSets(raw.textures, label, file);
+    const levels = mediaLevels(raw.levels, label, file);
+    assets = [{ id: depth === 0 && kind === 'entries' ? `${idBase}-media` : idBase, assetType: assetType(raw.src, label), src: file(raw.src), ...(textures ? { textures } : {}), ...(levels ? { levels } : {}) }];
+  } else if (raw.textures !== undefined) {
+    buildErrors.push(`${label}: textures belong to a model file – the node has no src`);
+  } else if (raw.levels !== undefined) {
+    buildErrors.push(`${label}: levels belong to an image, video or audio file – the node has no src`);
   }
+  assets.forEach(asset => {
+    if (asset.textures) textureSetProblems(asset.textures, asset.assetType).forEach(problem => buildErrors.push(`${label}: textures${problem.startsWith('[') ? '' : ': '}${problem}`));
+    if (asset.levels) mediaLevelProblems(asset.levels, asset.assetType).forEach(problem => buildErrors.push(`${label}: levels${problem.startsWith('[') ? '' : ': '}${problem}`));
+  });
   // The files a type takes: none (group, text, light, a plugin's type without src), else at least one of its kind
   const takes = nodeAssetTypes(type) ?? [];
   if (!assets.length && takes.length) {
@@ -107,8 +170,35 @@ export function buildNode(
     problems.forEach(problem => buildErrors.push(`${label}: ${problem}`));
     if (!problems.length) {
       components = (raw.components as ComponentData[]).map((component, i) => {
+        if (component.type === 'sound') {
+          const sound = component as unknown as SoundComponentData;
+          const at = `${label}: components[${i}]`;
+          if (sound.body?.pores.some(pore => pore.meshes?.length)) {
+            const models = assets.filter(asset => (asset.assetType === 'glb' || asset.assetType === 'gltf') && asset.src.startsWith('/assets/content/'))
+              .flatMap(asset => {
+                const model = path.join(CONTENT_DIR, asset.src.slice('/assets/content/'.length));
+                if (!fs.existsSync(model)) return [];
+                const gltf = readGltfJson(fs.readFileSync(model));
+                return gltf ? [gltf] : [];
+              });
+            if (models.length) {
+              const meshes = new Set(models.flatMap(model => [
+                ...(model.nodes ?? []).flatMap(node => node.mesh !== undefined && node.name ? [node.name] : []),
+                ...(model.meshes ?? []).flatMap(mesh => mesh.name ? [mesh.name] : []),
+              ]));
+              buildErrors.push(...soundModuleProblems(sound, at, meshes));
+            }
+          }
+          const local = (src: string) => /^(?:https?:\/\/|\/assets\/content\/)/.test(src) ? src : file(src);
+          const sample = sound.values?.sample;
+          return { ...component,
+            ...(sound.src ? { src: local(sound.src) } : {}),
+            ...(typeof sample === 'string' ? { values: { ...sound.values, sample: local(sample) } } : {}),
+            ...(sound.levels ? { levels: sound.levels.map(({ level, src }) => ({ level, src: local(src) })) } : {}),
+          };
+        }
         const spec = componentSpec(component.type);
-        return spec ? { ...component, ...resolveTextureParams(spec.params, component, `${label}: components[${i}]`, file) } as ComponentData : component;
+        return spec ? { ...component, ...resolveFileParams(spec.params, component, `${label}: components[${i}]`, file) } as ComponentData : component;
       });
     }
   }
@@ -119,10 +209,10 @@ export function buildNode(
     if (!problems.length) {
       const data = raw.material as MaterialData;
       const spec = materialSpec(data.type)!;
-      material = { type: data.type, ...(data.params ? { params: resolveTextureParams(spec.params, data.params, `${label}: material`, file) } : {}) };
+      material = { type: data.type, ...(data.params ? { params: resolveFileParams(spec.params, data.params, `${label}: material`, file) } : {}) };
     }
   }
-  const params = isMapping(raw.params) && pluginSpec ? resolveTextureParams(pluginSpec.params, raw.params, `${label}: params`, file) : raw.params;
+  const params = isMapping(raw.params) && pluginSpec ? resolveFileParams(pluginSpec.params, raw.params, `${label}: params`, file) : raw.params;
   let children: EntityData[] | undefined;
   if (raw.children !== undefined) {
     if (!Array.isArray(raw.children)) buildErrors.push(`${label}: children must be a list`);
@@ -150,13 +240,19 @@ export function buildNode(
 
 /** A texture file of the content: an image or a video */
 const TEXTURE_ASSET_TYPES = ['image', 'video'];
+/** A model file of the content */
+const MODEL_ASSET_TYPES = ['glb', 'gltf'];
+
+/** A file named as a URL or a path of its own (`/assets/content/…`) – not one next to the node */
+const isAddress = (src: string): boolean => /^[a-z]+:\/\//i.test(src) || src.startsWith('/');
 
 /**
- * The `texture` parameters of a spec in `values` (schema 2.17): a file next to the node (`sand.jpg`) becomes its content
- * path (an image or a video); a URL or a `/assets/content/…` path stays as it is; a procedural texture must be one a
- * plugin of the book registers, its own parameters checked. Every other value is returned as it is.
+ * The parameters of a spec in `values` that name a file. A `texture` (schema 2.17): a file next to the node (`sand.jpg`)
+ * becomes its content path (an image or a video); a procedural texture must be one a plugin of the experience registers, its
+ * own parameters checked. A `model` (schema 2.27): a file next to the node (`sheet.glb`) becomes its content path (a
+ * `.glb` or `.gltf`). A URL or a `/assets/content/…` path stays as it is; every other value is returned as it is.
  */
-export function resolveTextureParams(
+export function resolveFileParams(
   specParams: Record<string, ComponentParamSpec>,
   values: Record<string, unknown>,
   label: string,
@@ -164,10 +260,21 @@ export function resolveTextureParams(
 ): Record<string, unknown> {
   const resolved = { ...values };
   for (const [name, param] of Object.entries(specParams)) {
-    if (param.kind !== 'texture' || values[name] === undefined) continue;
+    if (values[name] === undefined) continue;
+    if (param.kind === 'model') {
+      const src = values[name];
+      if (typeof src !== 'string' || !src.trim() || isAddress(src)) continue;
+      if (!MODEL_ASSET_TYPES.includes(assetType(src, `${label}.${name}`))) {
+        buildErrors.push(`${label}.${name}: a model is a .glb or .gltf file, not "${src}"`);
+        continue;
+      }
+      resolved[name] = file(src);
+      continue;
+    }
+    if (param.kind !== 'texture') continue;
     const source = textureSource(values[name]);
     if (source.kind === 'file') {
-      if (/^[a-z]+:\/\//i.test(source.src) || source.src.startsWith('/')) continue;
+      if (isAddress(source.src)) continue;
       if (!TEXTURE_ASSET_TYPES.includes(assetType(source.src, `${label}.${name}`))) {
         buildErrors.push(`${label}.${name}: a texture is an image or a video, not "${source.src}"`);
         continue;
@@ -175,7 +282,7 @@ export function resolveTextureParams(
       resolved[name] = file(source.src);
     } else if (source.kind === 'procedural') {
       const spec = textureSpec(source.type);
-      if (!spec) buildErrors.push(`${label}.${name}: "${source.type}" is no texture a plugin of the book registers (nor a file – a file has its extension)`);
+      if (!spec) buildErrors.push(`${label}.${name}: "${source.type}" is no texture a plugin of the experience registers (nor a file – a file has its extension)`);
       else paramProblems(spec.params, source.params, `${label}.${name}`, source.type).forEach(problem => buildErrors.push(problem));
     }
   }

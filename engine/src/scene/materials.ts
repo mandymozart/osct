@@ -15,36 +15,46 @@ import { collectFeedbacks, type OwnedFeedbacks } from "./feedback";
  * it directly (`uniforms: { time }`).
  */
 
-/** What a material's `build` gets */
-export interface MaterialContext {
+/** What a material's `build` gets @since 1.4 */
+export interface MaterialContext<P = Record<string, unknown>> {
+  /** @since 1.4 */
   node: EntityData;
-  /** The material's parameters with the spec's defaults filled in – a `texture` parameter as a three.js `Texture` (or null) */
-  params: Record<string, unknown>;
-  /** Seconds since the material was built, as a uniform the engine advances every frame (`uniforms: { time }`) */
+  /**
+   * The material's parameters with the spec's defaults filled in – a `texture` parameter as a three.js `Texture` (or null)
+   * @since 1.4
+   */
+  params: P;
+  /**
+   * Seconds since the material was built, as a uniform the engine advances every frame (`uniforms: { time }`)
+   * @since 1.4
+   */
   time: { value: number };
   /**
    * The picture of the material it replaces – an image's or video's texture, a model's base colour map – or null: a
    * material that keeps the node's own picture reads it here
+   * @since 1.4
    */
   map: Texture | null;
+  /** @since 1.4 */
   target: Target;
-  /** The app's three.js (one instance – plugins never import three themselves) */
+  /** The app's three.js (one instance – plugins never import three themselves) @since 1.4 */
   three: typeof THREE;
 }
 
-/** What `build` returns when it needs more than the material: hooks, as a node type's */
+/** What `build` returns when it needs more than the material: hooks, as a node type's @since 1.4 */
 export interface MaterialInstance {
+  /** @since 1.4 */
   material: Material;
-  /** Every frame (seconds since the last one) – `time` advances by itself */
+  /** Every frame (seconds since the last one) – `time` advances by itself @since 1.4 */
   update?(delta: number): void;
-  /** Other parameter values in place (the editor's live edit); false = the material is built anew */
+  /** Other parameter values in place (the editor's live edit); false = the material is built anew @since 1.4 */
   tune?(params: Record<string, unknown>): boolean;
-  /** Free what the build made beside the material (the engine disposes the material) */
+  /** Free what the build made beside the material (the engine disposes the material) @since 1.4 */
   dispose?(): void;
 }
 
 /** Builds the material: a three.js material, or a `MaterialInstance` with hooks */
-export type MaterialBuild = (context: MaterialContext) => Material | MaterialInstance | null | void;
+export type MaterialBuild<P = Record<string, unknown>> = (context: MaterialContext<P>) => Material | MaterialInstance | null | void;
 
 export interface MaterialRegistration { plugin: string; spec: MaterialSpec; build: MaterialBuild }
 

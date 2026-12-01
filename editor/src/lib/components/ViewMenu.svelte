@@ -3,30 +3,31 @@
   import Segmented from "./Segmented.svelte";
   import ScrubNumber from "./ScrubNumber.svelte";
   import ToolMenu from "./ToolMenu.svelte";
-  import { getPreview, HDRIS, isHdriId, subscribePreview, TOPS, updatePreview, viewSummary, type PreviewState } from "#lib/stage/preview.js";
-  import { isOriginId, ORIGIN_SPOTS, ORIGINS, originHelp, originLabel, type OriginFrame } from "#lib/stage/origin.js";
-  import { stageEnvironment } from "#lib/environment.svelte.js";
+  import Toggle from "./Toggle.svelte";
+  import { getPreview, hdriName, HDRIS, isStageHdri, isTextureQuality, subscribePreview, TEXTURE_QUALITIES, TOPS, updatePreview, viewSummary, type PreviewState } from "#lib/stage/preview.js";
+  import { isOriginId, ORIGIN_SPOTS, ORIGINS, originHelp, originLabel } from "#lib/stage/origin.js";
+  import { content } from "#lib/content.svelte.js";
   import { library } from "#lib/library.svelte.js";
-  import { environmentSkyLabel } from "#lib/stage/sky.js";
 
   /**
    * The stage toolbar's **view** group (#229 – the Stage tab's *stage* section until then), next to *grid & snap*: one
-   * button (`ToolMenu`, the gear) opening a panel with how the editor shows the spread – the hand shake, the origin
-   * every x / y is counted from (a 3 × 3 alignment square), the desk's top and the sky (the studio HDRI; with the book's
-   * environment its world is the sky and the HDRI waits for a book without one, #185). Stored in this browser, not in
+   * button (`ToolMenu`, the gear) opening a panel with how the editor shows the scene – the hand shake, the origin
+   * every x / y is counted from (a 3 × 3 alignment square), the desk's top and the sky – a studio HDRI, or one of the
+   * experience's own (#371: an HDRI of its Library). Stored in this browser, not in
    * the content (`stage/preview.ts`); the button's tooltip is `viewSummary`. `open()` opens it from the stage's menu.
    */
-  let { format = "spread" }: {
-    /** The spread's format: a cover's centre is the page's, not the book's */
-    format?: OriginFrame["format"];
-  } = $props();
-
   let preview = $state<PreviewState>(getPreview());
   onMount(() => subscribePreview(state => (preview = state)));
 
-  /** The book's environment replaces the HDRI as the sky (#185): the picker says so and stays for books without one */
-  const environment = $derived(stageEnvironment.current);
-  const summary = $derived(viewSummary(preview, { format, environment: !!environment }));
+  const summary = $derived(viewSummary(preview));
+  /** The experience's own HDRIs (#371): its Library's `.hdr` files – loaded with the Library */
+  const ownHdris = $derived(library.experienceId === content.experienceId ? library.assets.filter(asset => asset.kind === "hdri") : []);
+  /** The chosen one is another experience's (picked there, kept on this device): listed by its name so the picker shows it */
+  const foreign = $derived(isStageHdri(preview.hdri) && !HDRIS.some(h => h.id === preview.hdri) && !ownHdris.some(a => a.url === preview.hdri));
+  $effect(() => {
+    const id = content.experienceId;
+    if (id && library.experienceId !== id) void library.load(id);
+  });
 
   let menu = $state<{ open: () => Promise<void> }>();
   /** Open the panel (the stage's menu: *View settings…*) */
@@ -39,42 +40,60 @@
     <span class="controls"><span class="w"><ScrubNumber value={preview.wobble} min={0} max={1} step={0.05} fallback={0} strict label="Hand shake" oninput={wobble => updatePreview({ wobble })} /></span></span>
   </div>
 
-  <div class="row" data-help="Where the grid and every x / y in the editor count from – a point of the alignment square: a corner or an edge's centre of the page a position lies on, or the centre (the book's centre, the spine's middle, on the open book; the page's centre on a cover). x runs to the right, y downwards; left of or above the origin is negative. Saved positions stay mm from the page's top left. Now: {originHelp(preview.origin, format)}">
+  <div class="row" data-help="Where the grid and every x / y in the editor count from – a point of the alignment square: a corner or an edge's centre of the surface a position lies on, or the centre (the scene's origin – a double page's spine). x runs to the right, y downwards; left of or above the origin is negative. Saved positions stay mm from the surface's top left. Now: {originHelp(preview.origin)}">
     <span class="label">origin</span>
     <span class="controls">
       <span class="origin" role="radiogroup" aria-label="Origin">
         {#each ORIGINS as origin (origin)}
-          <button type="button" role="radio" class="spot" class:on={preview.origin === origin} aria-checked={preview.origin === origin} aria-label={originLabel(origin, format)}
-            data-help={originHelp(origin, format)} style:grid-column={ORIGIN_SPOTS[origin].col + 1} style:grid-row={ORIGIN_SPOTS[origin].row + 1}
+          <button type="button" role="radio" class="spot" class:on={preview.origin === origin} aria-checked={preview.origin === origin} aria-label={originLabel(origin)}
+            data-help={originHelp(origin)} style:grid-column={ORIGIN_SPOTS[origin].col + 1} style:grid-row={ORIGIN_SPOTS[origin].row + 1}
             onclick={() => { if (isOriginId(origin)) updatePreview({ origin }); }}></button>
         {/each}
       </span>
-      <span class="small">{originLabel(preview.origin, format)}</span>
+      <span class="small">{originLabel(preview.origin)}</span>
     </span>
   </div>
 
-  <div class="row rule" data-help="The top of the desk the book lies on (Eiermann's steel frame): its screen-printed plywood, or blue-grey linoleum on oak plywood. Only the top changes – the book, the targets and the camera stay where they are.">
-    <span class="label">top</span>
+  <div class="row rule" data-help="The desk the scene lies on (Eiermann's steel frame) and its top: screen-printed plywood, or blue-grey linoleum on oak plywood. The switch takes the desk away for work that lies on no table – a wall, a poster, a room; the scene, the grids and the camera stay where they are.">
+    <span class="label">desk</span>
     <span class="controls">
-      <Segmented options={TOPS.map(t => t.id)} value={preview.top} label="Desk top" onchange={top => updatePreview({ top })} />
+      <Toggle on={preview.desk} label="Desk on or off" title={preview.desk ? "Take the desk away – the scene without a table" : "Show the desk under the scene"} onchange={desk => updatePreview({ desk })} />
+      {#if preview.desk}<Segmented options={TOPS.map(t => t.id)} value={preview.top} label="Desk top" onchange={top => updatePreview({ top })} />{/if}
     </span>
   </div>
 
-  {#if environment}
-    <div class="row" data-help="The sky: the book's environment (the Environment tab) – while rendered its world replaces the HDRI, and the scene's own lights light the stage, as in the reader.">
-      <span class="label">sky</span>
-      <span class="controls"><span class="small sky">{environmentSkyLabel(environment, url => library.byUrl(url)?.name)}</span></span>
-    </div>
-  {/if}
-  <div class="row" data-help={environment
-    ? "The studio HDRI – overridden by the book's environment, used again for a book without one (Environment tab → Use the default)."
-    : "The sky and its light: a studio HDRI, shown while the shading is rendered. A book's environment replaces it (the Environment tab)."}>
-    <span class="label">{environment ? "HDRI" : "sky"}</span>
+  <div class="row" data-help="The selected model's mesh – its triangles as faint lines in the selection's colour, Blender's Wireframe overlay. Off, a selection shows only the line around its shape; the Wire shading shows the mesh either way.">
+    <span class="label">wire</span>
     <span class="controls">
-      <select class="field" class:overridden={!!environment} aria-label="HDRI" value={preview.hdri} onchange={e => { const id = (e.currentTarget as HTMLSelectElement).value; if (isHdriId(id)) updatePreview({ hdri: id }); }}>
-        {#each HDRIS as hdri (hdri.id)}<option value={hdri.id}>{hdri.name}</option>{/each}
+      <Toggle on={preview.meshLines} label="Mesh lines on the selection" title={preview.meshLines ? "Show only the outline around the selection" : "Show the selected model's mesh lines in every shading"} onchange={meshLines => updatePreview({ meshLines })} />
+      <span class="small">{preview.meshLines ? "on the selection" : "in Wire only"}</span>
+    </span>
+  </div>
+
+  <div class="row" data-help="The sky and its light while the shading is rendered: a studio HDRI, or one of this experience's own – add an .hdr file to the Library and it is listed here (the choice is this browser's, the files are the experience's, so everyone editing it can pick them). The switch turns it off: no sky, the scene's own lights. Readers never see it.">
+    <span class="label">sky</span>
+    <span class="controls">
+      <Toggle on={preview.hdriOn} label="HDRI on or off" title={preview.hdriOn ? "Switch the HDRI off – the scene's own lights only" : "Switch the HDRI on"} onchange={hdriOn => updatePreview({ hdriOn })} />
+      <select class="field" aria-label="HDRI" disabled={!preview.hdriOn} value={preview.hdri} onchange={e => { const id = (e.currentTarget as HTMLSelectElement).value; if (isStageHdri(id)) updatePreview({ hdri: id }); }}>
+        <optgroup label="Studio">
+          {#each HDRIS as hdri (hdri.id)}<option value={hdri.id}>{hdri.name}</option>{/each}
+        </optgroup>
+        {#if ownHdris.length || foreign}
+          <optgroup label="This experience's">
+            {#each ownHdris as asset (asset.id)}<option value={asset.url}>{asset.name}</option>{/each}
+            {#if foreign}<option value={preview.hdri}>{hdriName(preview.hdri)} (another experience's)</option>{/if}
+          </optgroup>
+        {/if}
       </select>
-      {#if environment}<span class="small muted">without an environment</span>{/if}
+    </span>
+  </div>
+  <div class="row" data-help="Texture quality: the size models with a texture set show their map at – auto as a reader's device would choose, or one size to see what readers on that quality see. Only models with a texture set change (Inspector → textures).">
+    <span class="label">textures</span>
+    <span class="controls">
+      <select class="field" aria-label="Texture quality" value={String(preview.textureQuality)}
+        onchange={e => { const raw = (e.currentTarget as HTMLSelectElement).value; const quality = raw === "auto" ? raw : Number(raw); if (isTextureQuality(quality)) updatePreview({ textureQuality: quality }); }}>
+        {#each TEXTURE_QUALITIES as quality (quality)}<option value={String(quality)}>{quality === "auto" ? "auto" : `${quality} px`}</option>{/each}
+      </select>
     </span>
   </div>
 </ToolMenu>
@@ -82,8 +101,6 @@
 <style>
   .w { width: 5rem; display: inline-flex; }
   .w :global(.scrub) { width: 100%; }
-  .overridden { opacity: .6; }
-  .sky { max-width: 14rem; overflow-wrap: anywhere; }
   .origin { display: inline-grid; grid-template-columns: repeat(3, .75rem); grid-template-rows: repeat(3, .75rem); gap: .125rem; padding: .125rem;
     border: 1px solid var(--line); border-radius: var(--control-radius); background: var(--control-background); }
   .spot { width: .75rem; height: .75rem; padding: 0; border: 1px solid var(--muted); border-radius: 50%; background: none; cursor: pointer; }

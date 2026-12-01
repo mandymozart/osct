@@ -1,0 +1,517 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mix face – second design round (#435)</title>
+<style>
+  /*
+   * #435, second design round (Tilman, 2026-11-29): the fader as Ableton's triangle, the balance bar as RME TotalMix's,
+   * every designed feature compressed into one strip, the tray, and a map of the spatial mix. A drawing, not running code.
+   * Decisions M13–M15: agents/design/mix-rethink.md. The editor's tokens from editor/src/app.css (day is what is built;
+   * ?night shows the night scheme). Colour is D4 only (meter zones, head tint, selection, the driven green);
+   * the bus colours of the map are a proposed extension of D4 – ?mono shows the picture without them.
+   * Views: #fader #panner #strip #tray #narrow #map. ?shot hides the draft bar, ?plain hides the built / not-built tags.
+   */
+  :root {
+    --font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --text: #1e1e1e; --muted: #6b6b6b; --line: #e6e6e6; --surface: #ffffff; --surface-head: #f5f5f5;
+    --control-background: #f5f5f5; --pressed-background: #e0e0e0; --hover-background: #ebebeb;
+    --selected-background: #d2d2d2; --within-background: #efefef; --danger: #c0392b; --stage: #dcdcdc;
+    --signal-control: #2f9e4a; --signal-audio: #0089a8; --signal-vote: #b07800; --signal-accent: #00728d;
+    --mix-ok: var(--signal-control); --mix-hot: var(--signal-vote); --mix-clip: var(--danger);
+    --mix-head: var(--signal-audio); --mix-select: var(--signal-accent); --mix-live: var(--signal-control);
+    /* M15, proposed: one colour per bus, none of them a meter zone's (provisional values) */
+    --bus-1: #0089a8; --bus-2: #3a63c9; --bus-3: #8a4fd0; --bus-4: #b0449f; --bus-5: #6b7461; --bus-0: var(--text);
+    color-scheme: light;
+  }
+  html.night {
+    --text: #ffffff; --muted: #a3a3a3; --line: #444444; --surface: #2c2c2c; --surface-head: #1e1e1e;
+    --control-background: #383838; --pressed-background: #4f4f4f; --hover-background: #3f3f3f;
+    --selected-background: #5e5e5e; --within-background: #363636; --danger: #ff6b5b; --stage: #0c0c0c;
+    --signal-control: #46d36a; --signal-audio: #19b8d8; --signal-vote: #ffb020; --signal-accent: #00d1ff;
+    --bus-1: #19b8d8; --bus-2: #6f9bff; --bus-3: #b46bff; --bus-4: #e07ad6; --bus-5: #a7af9b;
+    color-scheme: dark;
+  }
+  html.mono { --mix-ok: var(--muted); --mix-hot: var(--muted); --mix-clip: var(--danger); --mix-head: var(--muted); --mix-select: var(--text); --mix-live: var(--text);
+    --bus-1: var(--text); --bus-2: var(--text); --bus-3: var(--text); --bus-4: var(--text); --bus-5: var(--text); }
+  * { box-sizing: border-box; }
+  html { font-size: 16px; }
+  body { margin: 0; font: .75rem/1.3 var(--font); color: var(--text); background: var(--stage); }
+  .draftbar { position: sticky; top: 0; z-index: 50; display: flex; gap: 4px; align-items: center; padding: 6px 12px; flex-wrap: wrap;
+              background: #ffe9a8; color: #1e1e1e; font-size: 11px; border-bottom: 1px solid #e6cf85; }
+  .draftbar a { color: inherit; padding: 2px 8px; text-decoration: none; }
+  .draftbar a.on { background: #1e1e1e; color: #ffe9a8; }
+  html.shot .draftbar { display: none; }
+  .page { padding: 8px; display: flex; flex-direction: column; gap: 8px; }
+  .title { display: flex; align-items: baseline; gap: 12px; padding: 4px 4px 0; }
+  .title h1 { margin: 0; font-size: 14px; font-weight: 600; }
+  .title span { color: var(--muted); }
+  .notes { background: #fff7da; color: #1e1e1e; border: 1px solid #e6cf85; padding: 8px 12px; font-size: 11px; line-height: 1.45;
+           display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px 24px; }
+  .notes p { margin: 0; } .notes b { font-weight: 600; }
+  .notes table { grid-column: 1 / -1; border-collapse: collapse; width: 100%; }
+  .notes td, .notes th { text-align: left; vertical-align: top; padding: 3px 12px 3px 0; border-top: 1px solid #e6cf85; font-weight: 400; }
+  .notes th { font-weight: 600; border-top: 0; }
+  .sp { flex: 1; }
+
+  /* --- the editor's pieces --- */
+  .panel { border: 1px solid var(--line); background: var(--surface); display: flex; flex-direction: column; min-width: 0; }
+  .top { height: 2.5rem; display: flex; align-items: center; gap: 8px; padding: 0 12px; background: var(--surface-head); border-bottom: 1px solid var(--line); }
+  .top .crumb { color: var(--muted); } .top .crumb b { color: var(--text); font-weight: 600; }
+  .btn { height: 1.75rem; padding: 0 10px; display: inline-flex; align-items: center; gap: 6px; background: var(--control-background); color: var(--text); white-space: nowrap; }
+  .btn.quiet { background: transparent; color: var(--muted); }
+  .head { height: 1.75rem; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 8px; background: var(--surface-head); border-bottom: 1px solid var(--line); white-space: nowrap; }
+  .head .t { font-weight: 600; } .head .m { color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
+  .head .lv { height: 1.25rem; padding: 0 6px; display: inline-flex; align-items: center; color: var(--muted); }
+  .head .lv.on { color: var(--text); background: var(--pressed-background); }
+  .lab { display: inline-flex; align-items: center; gap: 6px; }
+  .seg { display: inline-flex; } .seg span { height: 1.25rem; padding: 0 8px; display: inline-flex; align-items: center; background: var(--control-background); color: var(--muted); }
+  .seg span.on { background: var(--pressed-background); color: var(--text); }
+  /* the editor's switch (DESIGN §9) and its proposed small size: the same track and knob, .75 as large */
+  .tog { position: relative; flex: none; display: inline-block; width: 1.875rem; height: 1.125rem; border-radius: 999px; border: 1px solid var(--line); background: var(--control-background); }
+  .tog::after { content: ""; position: absolute; top: calc(.125rem + .0625rem - 1px); left: .125rem; width: .75rem; height: .75rem; border-radius: 50%; background: var(--muted); }
+  .tog.on { background: var(--text); border-color: var(--text); } .tog.on::after { background: var(--surface); left: calc(.125rem + .75rem); }
+  .tog.s { width: 1.25rem; height: .75rem; } .tog.s::after { width: .5rem; height: .5rem; top: 1px; left: 1px; } .tog.s.on::after { left: calc(1px + .5rem); }
+  .tog { border-color: var(--selected-background); } html.night .tog { border-color: var(--muted); }
+  .tag { flex: none; font: 600 8px/1 var(--font); font-style: normal; padding: 2px 3px; border-radius: 2px; letter-spacing: .02em; white-space: nowrap; background: #1e1e1e; color: #fff; }
+  .tag.b { background: #ffe9a8; color: #1e1e1e; } .tag.c { background: #ffd0c2; color: #1e1e1e; } .tag.n { background: #c9e8ff; color: #1e1e1e; }
+  .sec[data-s] { box-shadow: inset 3px 0 0 var(--s); }
+  .sec[data-s=s1], .sec[data-s=s2] { --s: #1e1e1e; } html.night .sec[data-s=s1], html.night .sec[data-s=s2] { --s: #ffffff; }
+  .sec[data-s=b] { --s: #e0b400; } .sec[data-s=c], .sec[data-s=o] { --s: #e8684a; } .sec[data-s=m13], .sec[data-s=m14], .sec[data-s=n] { --s: #3d9be0; }
+  html.plain .sec[data-s] { box-shadow: none; }
+
+  /* --- the strip: a stack of sections --- */
+  .strips { display: flex; align-items: stretch; overflow: hidden; }
+  .strip { position: relative; flex: none; width: 6.5rem; display: flex; flex-direction: column; border-right: 1px solid var(--line); background: var(--surface); }
+  .strip.master { width: 7rem; border-right: 0; border-left: 2px solid var(--selected-background); }
+  .strip.sel { background: var(--within-background); outline: 2px solid var(--mix-select); outline-offset: -2px; z-index: 1; }
+  .strip.dim .sh b, .strip.dim .v, .strip.dim .nm { color: var(--muted); } .strip.dim .fill, .strip.dim .hold { opacity: .25; }
+  .sec { position: relative; flex: none; padding: 0 6px; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; justify-content: center; overflow: hidden; }
+  .sec.open { border-bottom: 0; }
+  .sec > .tag { position: absolute; right: 2px; top: 2px; z-index: 4; }
+  .sh { height: 24px; flex-direction: row; align-items: center; justify-content: flex-start; gap: 4px; border-bottom-color: color-mix(in srgb, var(--mix-head) 22%, var(--line));
+        background: color-mix(in srgb, var(--mix-head) 9%, var(--surface-head)); }
+  .master .sh { --mix-head: var(--muted); }
+  .sh b { font-weight: 600; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sh small { color: var(--muted); font-size: .625rem; }
+  .sw { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--c); }
+  .sw.num { width: 13px; height: 13px; font: 600 9px/13px var(--font); text-align: center; color: var(--surface); }
+  html.mono .sw.num { background: var(--surface) !important; color: var(--text); box-shadow: inset 0 0 0 1px var(--text); }
+  .s3d { flex: none; font: 600 .5625rem/1 var(--font); font-style: normal; padding: 2px 3px; border: 1px solid var(--muted); color: var(--text); letter-spacing: .02em; }
+  .cap { height: 14px; flex: none; display: flex; align-items: center; justify-content: space-between; font-size: .625rem; color: var(--muted); }
+  .row { height: 16px; flex: none; display: flex; align-items: center; gap: 4px; font-size: .6875rem; white-space: nowrap; }
+  .row .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .row .k { color: var(--muted); font-size: .625rem; }
+  .row .v { margin-left: auto; font-variant-numeric: tabular-nums; }
+  .row.off .nm { color: var(--muted); }
+  .row.field { height: 18px; background: var(--control-background); padding: 0 4px; margin: 1px 0; }
+  .row.field.edit { outline: 2px solid var(--text); outline-offset: -1px; background: var(--surface); }
+  .row.field.busy { background: var(--pressed-background); }
+  .caret { display: inline-block; width: 1px; height: 11px; background: var(--text); vertical-align: -2px; }
+  .live, .live .k { color: var(--mix-live); }
+  .clip { color: var(--mix-clip); font-weight: 600; }
+  .send { position: relative; } .send::before, .send::after { content: ""; position: absolute; left: 0; bottom: 0; height: 2px; }
+  .send::before { right: 0; background: var(--pressed-background); } .send::after { width: var(--a); background: var(--text); }
+  .strip.sel .send::before, .strip.sel .mt .bar, .strip.sel .mt .lamp, .strip.sel .pan .rail { background: var(--control-background); }
+  html:not(.night) .strip.sel .send::before, html:not(.night) .strip.sel .mt .bar, html:not(.night) .strip.sel .mt .lamp, html:not(.night) .strip.sel .pan .rail { background: var(--pressed-background); }
+  .out { height: 20px; display: flex; align-items: center; gap: 4px; padding: 0 4px; background: var(--control-background); font-size: .6875rem; white-space: nowrap; }
+  .out span { flex: 1; overflow: hidden; text-overflow: ellipsis; } .out i { font-style: normal; color: var(--muted); }
+  .out.fixed { background: none; padding: 0; color: var(--muted); }
+  .ms { flex-direction: row; align-items: center; justify-content: space-between; gap: 4px; font-size: .6875rem; }
+  .ms label { display: inline-flex; align-items: center; gap: 3px; }
+
+  /* --- M14: the balance bar (RME TotalMix) --- */
+  .pan { position: relative; height: 10px; flex: none; margin-bottom: 3px; }
+  .pan .rail { position: absolute; left: 0; right: 0; top: 3px; height: 4px; background: var(--within-background); }
+  .pan .notch { position: absolute; left: calc(50% - .5px); top: 0; width: 1px; height: 10px; background: var(--muted); }
+  .pan .amt { position: absolute; top: 3px; height: 4px; background: var(--text); }
+  .pan .hd { position: absolute; top: 0; width: 3px; height: 10px; margin-left: -1.5px; background: var(--text); }
+  .pan.hover .rail { background: var(--hover-background); box-shadow: 0 0 0 3px var(--hover-background); }
+  .pan.drag .hd, .pan.drag .amt { background: var(--mix-select); }
+  .pan.lock .rail { background: none; border-top: 1px dashed var(--muted); top: 5px; height: 0; }
+  .pan.lock .hd { background: var(--muted); }
+  .pan.focus { outline: 2px solid var(--mix-select); outline-offset: 1px; }
+
+  /* --- M13: the meter and the fader (Ableton's triangle) on one dB scale --- */
+  .fm { position: relative; width: 60px; margin: 0 auto; flex: none; }
+  .fm .zero { position: absolute; left: 20px; right: 0; border-top: 1px solid color-mix(in srgb, var(--text) 70%, transparent); z-index: 2; }
+  .fm .sc { position: absolute; left: 0; width: 19px; top: 0; bottom: 0; font-size: .5625rem; color: var(--muted); }
+  .fm .sc span { position: absolute; right: 0; line-height: 10px; margin-top: -5px; }
+  .fm .sc span.u { color: var(--text); font-weight: 600; }
+  .mt { position: absolute; top: 0; bottom: 0; }
+  .mt .lamp { position: absolute; left: 0; right: 0; top: 0; height: 3px; background: var(--within-background); }
+  .mt .lamp.on { background: var(--mix-clip); }
+  .mt .bar { position: absolute; left: 0; right: 0; top: 5px; bottom: 10px; background: var(--within-background); }
+  .mt .fill { position: absolute; inset: 0; background: linear-gradient(0deg, var(--mix-ok) 0 70.59%, var(--mix-hot) 70.59% 88.24%, var(--mix-clip) 88.24% 100%); }
+  .mt .hold { position: absolute; left: 0; right: 0; height: 2px; margin-top: -1px; background: var(--mix-ok); }
+  .mt .hold.hot { background: var(--mix-hot); } .mt .hold.clip { background: var(--mix-clip); }
+  .mt .lr { position: absolute; bottom: 0; left: -2px; right: -2px; text-align: center; font-size: .5rem; line-height: 9px; color: var(--muted); font-style: normal; }
+  .fm .ceil { position: absolute; border-top: 1px dashed var(--text); z-index: 3; }
+  .fm .red { position: absolute; width: 4px; background: repeating-linear-gradient(0deg, var(--text) 0 2px, transparent 2px 4px); }
+  .fd { position: absolute; top: 0; bottom: 0; left: 37px; width: 22px; }
+  .fd.hover, .fd.drag { background: var(--hover-background); }
+  .fd .track { position: absolute; left: 3px; width: 2px; background: var(--muted); }
+  .fd .tick { position: absolute; left: 0; width: 8px; border-top: 1px solid var(--text); }
+  .fd .range { position: absolute; left: 2px; width: 4px; background: var(--mix-live); opacity: .6; }
+  .fd .guide { position: absolute; right: 100%; width: 17px; border-top: 1px solid var(--mix-select); z-index: 3; }
+  .tri { position: absolute; left: 6px; margin-top: -6px; z-index: 3; overflow: visible; }
+  .tri path { fill: var(--text); stroke: var(--text); stroke-width: 1; stroke-linejoin: round; }
+  .tri.now { z-index: 2; } .tri.now path { fill: var(--surface); stroke: var(--mix-live); stroke-width: 1.5; }
+  .strip.sel .tri.now path { fill: var(--within-background); }
+  .fd.hover .tri:not(.now), .fd.drag .tri:not(.now) { transform: scale(1.25); transform-origin: 0 50%; }
+  .fd.drag .tri:not(.now) path { fill: var(--mix-select); stroke: var(--mix-select); }
+  .fd.focus .tri:not(.now) { outline: 2px solid var(--mix-select); outline-offset: 2px; }
+  .fd.dis .tri path { fill: var(--muted); stroke: var(--muted); } .fd.dis .track { background: var(--line); }
+  /* today's cap, for the comparison */
+  .fd .block { position: absolute; left: 2px; right: 2px; height: 10px; margin-top: -5px; background: var(--text); z-index: 3; }
+  .fd .block::after { content: ""; position: absolute; left: 3px; right: 3px; top: 4px; height: 2px; background: var(--surface); }
+  .fd.old .track { left: 10px; background: var(--line); }
+
+  /* --- boards of states --- */
+  .board { border: 1px solid var(--line); background: var(--surface); padding: 12px; display: flex; flex-wrap: wrap; gap: 16px 20px; align-items: flex-start; }
+  .board h2 { flex-basis: 100%; margin: 0; font-size: 12px; font-weight: 600; } .board h2 span { color: var(--muted); font-weight: 400; margin-left: 8px; }
+  .st { display: flex; flex-direction: column; gap: 6px; width: 104px; }
+  .st.w { width: 150px; }
+  .st .box { border: 1px solid var(--line); padding: 6px; display: flex; flex-direction: column; background: var(--surface); }
+  .st p { margin: 0; font-size: 11px; color: var(--muted); line-height: 1.35; } .st p b { color: var(--text); font-weight: 600; display: block; }
+  .zoom { zoom: 3; } .zoomwrap { border: 1px solid var(--line); padding: 10px 14px; background: var(--surface); }
+  .legend { flex: none; display: flex; flex-direction: column; border: 1px solid var(--line); border-right: 0; background: var(--surface-head); }
+  .legend { width: 19rem; } .legend .sec { padding: 0 8px; align-items: flex-start; gap: 2px; }
+  .legend b { font-weight: 600; } .legend span { color: var(--muted); font-size: .6875rem; line-height: 1.25; }
+  .legend .tags { display: flex; gap: 4px; align-items: center; white-space: nowrap; } .legend .tags span { overflow: hidden; text-overflow: ellipsis; }
+  .pop { position: absolute; z-index: 9; padding: 4px 0; background: var(--surface); border: 1px solid var(--muted); box-shadow: 0 2px 8px rgba(0,0,0,.25); min-width: 9rem; }
+  .pop div { height: 1.5rem; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 8px; }
+  .tip { position: absolute; z-index: 9; padding: 4px 6px; background: var(--surface-head); border: 1px solid var(--muted); font-size: .6875rem; line-height: 1.3; width: 8.5rem; box-shadow: 0 2px 6px rgba(0,0,0,.25); }
+
+  /* --- the tray in the editor --- */
+  .editor { border: 1px solid var(--line); background: var(--surface); display: flex; flex-direction: column; }
+  .cols { display: flex; min-height: 0; }
+  .tree { width: 13rem; flex: none; border-right: 1px solid var(--line); display: flex; flex-direction: column; }
+  .tree .r { height: 1.5rem; display: flex; align-items: center; gap: 6px; padding: 0 8px; white-space: nowrap; overflow: hidden; }
+  .tree .r.on { background: var(--selected-background); }
+  .canvas { position: relative; flex: 1; min-height: 150px; background: radial-gradient(circle, color-mix(in srgb, var(--text) 12%, transparent) 1px, transparent 1.25px) 0 0/16px 16px, var(--surface); border-bottom: 1px solid var(--line); overflow: hidden; }
+  .card { position: absolute; width: 7rem; height: 2.25rem; border-radius: .4rem; border: 1px solid color-mix(in srgb, var(--signal-audio) 55%, transparent); background: var(--control-background); font-size: .625rem; padding: 3px 6px; display: flex; align-items: center; gap: 4px; }
+  .card.sel { outline: 2px solid var(--signal-accent); outline-offset: 1px; }
+  .mix { display: flex; flex-direction: column; background: var(--surface); min-width: 0; }
+  .gap { flex: 1; min-width: 4px; }
+  .scroll { display: flex; flex: 1; min-width: 0; overflow: hidden; }
+  .mappane { flex: none; display: flex; flex-direction: column; border-left: 1px solid var(--line); border-right: 0; min-width: 0; }
+  .mappane .mh { height: 24px; flex: none; display: flex; align-items: center; gap: 6px; padding: 0 8px; background: var(--surface-head); border-bottom: 1px solid var(--line); white-space: nowrap; }
+  .mappane .mh b { font-weight: 600; } .mappane .mh span { color: var(--muted); font-size: .6875rem; }
+  .direct { padding: 4px 8px 6px; display: flex; flex-direction: column; border-top: 1px solid var(--line); }
+  .direct .cap { height: 16px; }
+  .direct .row { height: 15px; } .direct .row .v { color: var(--muted); font-size: .625rem; }
+  .mapside { display: flex; gap: 0; align-items: stretch; }
+  .mapside .direct { border-top: 0; border-left: 1px solid var(--line); width: 13rem; }
+  svg.map { display: block; }
+  svg.map text { font: 9px var(--font); fill: var(--muted); }
+  svg.map text.nm { font-size: 10px; fill: var(--text); font-weight: 600; paint-order: stroke; stroke: var(--surface); stroke-width: 3px; }
+  svg.map text.sub { paint-order: stroke; stroke: var(--surface); stroke-width: 3px; }
+  svg.map .ring { fill: none; stroke: var(--line); } html:not(.night) svg.map .ring { stroke: #d0d0d0; }
+  svg.map .axis { stroke: var(--line); stroke-dasharray: 2 3; }
+  svg.map .fov { fill: color-mix(in srgb, var(--text) 6%, transparent); }
+  svg.map .me { fill: var(--text); }
+  svg.map .num { font: 600 8px var(--font); fill: var(--surface); text-anchor: middle; stroke: none; }
+  html.mono svg.map .dot { fill: var(--surface); stroke: var(--text); stroke-width: 1.5; } html.mono svg.map .num { fill: var(--text); }
+  svg.map .back { fill: color-mix(in srgb, var(--muted) 14%, transparent); }
+  svg.map .page { fill: none; stroke: var(--muted); stroke-dasharray: 3 2; }
+  .narrow { width: 25rem; }
+  @media (max-width: 440px) { .page { padding: 0; } .narrows > :not(:first-child), .notes, .title { display: none; } .narrow { width: 100%; border: 0; } }
+</style>
+</head>
+<body>
+<div class="draftbar"><b>#435 Mix face – round 2</b>
+  <a href="#fader">Fader (M13)</a><a href="#panner">Balance bar (M14)</a><a href="#strip">The full strip</a><a href="#tray">The tray · 1280</a><a href="#narrow">Narrow panel</a><a href="#map">Spatial map (M15)</a>
+  <span class="sp"></span><a id="l-night">night</a><a id="l-mono">without colour</a><a id="l-plain">without tags</a></div>
+<main class="page" id="app"></main>
+<script>
+"use strict";
+const query = new URLSearchParams(location.search), root = document.documentElement;
+for (const key of ["shot", "night", "mono", "plain"]) {
+  root.classList.toggle(key, query.has(key));
+  const link = document.getElementById("l-" + key);
+  if (link) { const q = new URLSearchParams(query); q.has(key) ? q.delete(key) : q.set(key, ""); link.classList.toggle("on", query.has(key)); link.dataset.q = q.toString().replace(/=(&|$)/g, "$1"); }
+}
+const setLinks = () => { for (const l of document.querySelectorAll(".draftbar a[data-q]")) l.href = location.pathname + (l.dataset.q ? "?" + l.dataset.q : "") + location.hash; };
+
+/* The deck's meter model (engine/src/audio/meters.ts): −48 … +3 dB, linear in dB; ok below −12, hot to −3, clip above. */
+const FLOOR = -48, TOP = 3, SPAN = TOP - FLOOR;
+const pct = db => db == null ? 100 : (TOP - Math.min(TOP, Math.max(db, FLOOR))) / SPAN * 100;
+const zone = db => db >= -3 ? "clip" : db >= -12 ? "hot" : "ok";
+const dB = db => db == null ? "-inf" : (db < 0 ? "−" : db > 0 ? "+" : "") + Math.abs(db).toFixed(1);
+const tog = (on, small) => `<i class="tog${small ? " s" : ""}${on ? " on" : ""}"></i>`;
+const tag = kind => ({ s1: `<i class="tag">built · slice 1</i>`, s2: `<i class="tag">built · slice 2</i>`, b: `<i class="tag b">B · not yet</i>`, c: `<i class="tag c">C · not yet</i>`,
+  m13: `<i class="tag n">new shape · M13</i>`, m14: `<i class="tag n">M14</i>`, n: `<i class="tag n">new</i>`, o: `<i class="tag c">#446</i>` })[kind] || "";
+const tri = (y, now) => `<svg class="tri${now ? " now" : ""}" style="top:${y}px" width="11" height="12" viewBox="0 0 11 12"><path d="M.75 6 10 1v10z"/></svg>`;
+
+const SCENE = "5–6 The switch";
+const buses = [
+  { id: "sama", n: 1, name: "Sama", gain: -6, driven: -12, level: -21, hold: -17, max: -9.1, ins: ["Chime", "Thud"], fx: [["Sama Filter", 1], ["Sama Drive", 0]], sends: [["Space", 20]], pan: -20, out: "Scene" },
+  { id: "claw", n: 2, name: "Claw", gain: -3, level: -18, hold: -15, max: -11.4, spatial: ["claw"], ins: ["claw"], fx: [], sends: [["Space", 35]], pan: 0, out: "Scene" },
+  { id: "screen", n: 3, name: "Screen", gain: 0, level: -9, hold: -5, max: .4, ins: ["screen"], fx: [["Sama Filter", 1]], sends: [], pan: 35, out: "Scene" },
+  { id: "room", n: 4, name: "Room", gain: -12, level: -30, hold: -26, max: -20.2, spatial: ["drip", "hum"], ins: ["drip", "hum", "bell"], fx: [], sends: [["Space", 50]], pan: 0, out: "Scene", mute: true },
+  { id: "space", n: 5, name: "Space", word: "group", gain: -9, level: -27, hold: -24, max: -19.5, ins: ["Sama 20 %", "Claw 35 %", "Room 50 %"], fx: [["Sama Reverb", 1], ["Sama Delay", 1]], sends: [], pan: 0, out: "Scene", group: true },
+  { id: "page", n: 0, name: "Scene", word: "bus", level: -6, hold: -2.5, max: 1.2, ins: ["Sama", "Claw", "Screen", "Room", "Space"], fx: [], sends: [], out: "Master", fixed: true },
+];
+const master = { id: "master", name: "Master", master: true, mode: "Headphones", level: [-7, -8.5], hold: [-3.5, -4.5], max: -1, ceiling: -1, reduction: 2.3, ins: [SCENE, "Tick", "Rise"] };
+const panText = v => v == null ? "&lt;C&gt;" : v === 0 ? "&lt;C&gt;" : (v < 0 ? "L" : "R") + Math.abs(v);
+
+/* Section heights: every strip uses the same, so the sections line up across the tray. */
+const HEIGHTS = { in: 20, fx: 48, sends: 48, bal: 30, fm: 140, max: 16, gain: 20, now: 16, ms: 26, out: 28 };
+
+function pan(value, state = "") {
+  const locked = state === "lock", x = 50 + (locked ? 0 : value) / 2;
+  return `<div class="pan ${state}"><i class="rail"></i>${locked || !value ? "" : `<i class="amt" style="left:${Math.min(50, x)}%;width:${Math.abs(x - 50)}%"></i>`}<i class="notch"></i><i class="hd" style="left:${x}%"></i></div>`;
+}
+
+/** The meter with the fader beside it: one dB scale, the 0 dB line across both. */
+function fm(bus, o = {}) {
+  const H = o.h || 130, bar = H - 15, y = db => 5 + pct(db) / 100 * bar;
+  const silent = o.silent, wide = !!bus.master, w = wide ? 7 : 5;
+  const levels = wide ? bus.level : [bus.level, bus.level - 1.5], holds = wide ? bus.hold : [bus.hold, bus.hold - 1];
+  const meter = (i, x) => `<div class="mt" style="left:${x}px;width:${w}px"><i class="lamp${!silent && bus.max > 0 ? " on" : ""}"></i><div class="bar"><i class="fill" style="clip-path:inset(${pct(silent ? null : levels[i])}% 0 0 0)"></i>${silent ? "" : `<i class="hold ${zone(holds[i])}" style="top:${pct(holds[i])}%"></i>`}</div>${wide ? `<i class="lr">${i ? "R" : "L"}</i>` : ""}</div>`;
+  let html = `<div class="fm" style="height:${H}px"><i class="zero" style="top:${y(0)}px"></i><div class="sc">${[0, -6, -12, -24, -36, -48].map(v => `<span class="${v ? "" : "u"}" style="top:${y(v)}px">${v ? "−" + -v : "0"}</span>`).join("")}</div>`;
+  html += meter(0, 23) + meter(1, 23 + w + 1);
+  if (wide) {
+    html += `<i class="ceil" style="top:${y(bus.ceiling)}px;left:20px;width:${2 * w + 7}px"></i>`;
+    if (o.full) html += `<i class="red" style="left:44px;top:${y(bus.ceiling)}px;height:${y(bus.ceiling - bus.reduction) - y(bus.ceiling)}px"></i>`;
+  } else if (bus.gain !== undefined) {
+    const s = o.state || "", g = o.gain ?? bus.gain;
+    html += `<div class="fd ${s}">`;
+    if (o.variant === "old") {
+      html += `<i class="track" style="top:${y(0)}px;bottom:10px"></i>${bus.driven != null && o.driven !== false ? `<i class="range" style="left:9px;top:${y(g)}px;height:${y(bus.driven) - y(g)}px"></i>` : ""}<i class="block" style="top:${y(g)}px"></i>`;
+    } else {
+      if (o.variant !== "onmeter") html += `<i class="track" style="top:${y(0)}px;bottom:10px"></i><i class="tick" style="top:${y(0)}px"></i>`;
+      if (o.driven) html += `<i class="range" style="top:${y(g)}px;height:${y(o.driven) - y(g)}px"></i>${tri(y(o.driven), true)}`;
+      if (s === "drag") html += `<i class="guide" style="top:${y(g)}px"></i>`;
+      html += tri(y(g));
+    }
+    html += `</div>`;
+  }
+  return html + `</div>`;
+}
+
+function strip(bus, o = {}) {
+  const isMaster = !!bus.master, full = o.full !== false, narrow = !!o.narrow, sel = o.sel === bus.id;
+  const dim = bus.mute || (o.heard && !o.heard.includes(bus.id)), driven = bus.driven != null;
+  const sec = (key, body, cls = "", t = "") => `<div class="sec ${cls}"${t ? ` data-s="${t}"` : ""} style="height:${HEIGHTS[key]}px">${body}</div>`;
+  let html = `<div class="strip${isMaster ? " master" : ""}${sel ? " sel" : ""}${dim ? " dim" : ""}">`;
+  html += `<div class="sec sh"${o.tags ? ` data-s="s1"` : ""}>${bus.n ? `<i class="sw num" style="--c:var(--bus-${bus.n});background:var(--c)">${bus.n}</i>` : ""}<b>${bus.name}</b>${bus.word ? `<small>${bus.word}</small>` : ""}${bus.spatial ? `<i class="s3d">3D</i>` : ""}${bus.group ? `<small>›</small>` : ""}</div>`;
+  if (narrow) {
+    const parts = [bus.ins.length + " in", bus.fx && bus.fx.length ? bus.fx.length + " fx" : "", bus.sends && bus.sends.length ? bus.sends.length + " send" + (bus.sends.length > 1 ? "s" : "") : ""].filter(Boolean);
+    html += sec("in", `<div class="row"><span class="nm" style="color:var(--muted)">${isMaster ? "limiter on" : parts.join(" · ")}</span><span class="k">›</span></div>`);
+  } else if (full) {
+    html += sec("in", `<div class="row"><span class="k">in</span><span class="nm">${bus.ins.slice(0, 2).join(", ")}</span>${bus.ins.length > 2 ? `<span class="k">+${bus.ins.length - 2}</span>` : ""}</div>`, "", o.tags ? "b" : "");
+    html += sec("fx", isMaster ? `<div class="cap"><span>effects</span></div><div class="row">${tog(1, 1)}<span class="nm">Limiter</span></div><div class="row"></div>`
+      : bus.fixed ? "" : `<div class="cap"><span>effects</span><span>+</span></div>${[0, 1].map(i => bus.fx[i] ? `<div class="row${bus.fx[i][1] ? "" : " off"}">${tog(bus.fx[i][1], 1)}<span class="nm">${bus.fx[i][0]}</span></div>` : `<div class="row"></div>`).join("")}`, "", o.tags ? "c" : "");
+    html += sec("sends", isMaster || bus.fixed ? "" : `<div class="cap"><span>sends</span><span>+</span></div>${[0, 1].map(i => bus.sends[i] ? `<div class="row send" style="--a:${bus.sends[i][1]}%"><span class="nm">${bus.sends[i][0]}</span><span class="v">${bus.sends[i][1]} %</span></div>` : `<div class="row"></div>`).join("")}`, "", o.tags && !isMaster && !bus.fixed ? "b" : "");
+  }
+  if (full) html += sec("bal", isMaster || bus.fixed ? "" : bus.spatial
+    ? `${pan(0, "lock")}<div class="row" style="height:14px"><span class="k">balance</span><span class="v" style="color:var(--muted)">&lt;C&gt; <i class="s3d" style="padding:1px 2px">3D</i></span></div>`
+    : `${pan(bus.pan)}<div class="row" style="height:14px"><span class="k">balance</span><span class="v">${panText(bus.pan)}</span></div>`, "", o.tags && !isMaster && !bus.fixed ? "c" : "");
+  html += sec("fm", fm(bus, { h: HEIGHTS.fm - 8, silent: dim, state: dim ? "dis" : "", driven: driven ? bus.driven : null, full }), "open", o.tags ? (isMaster ? "s1" : "m13") : "");
+  html += sec("max", `<div class="row"><span class="k">max</span><span class="v${!dim && bus.max > 0 ? " clip" : ""}">${dB(bus.max)}</span></div>`, "open");
+  html += sec("gain", isMaster ? (full ? `<div class="row field"><span class="k">ceiling</span><span class="v">${dB(bus.ceiling)} dB</span></div>` : "") : bus.fixed ? "" : `<div class="row field"><span class="k">gain</span><span class="v">${dB(bus.gain)} dB</span></div>`, "open", o.tags && isMaster ? "c" : "");
+  html += sec("now", isMaster ? (full ? `<div class="row"><span class="k">limiter</span><span class="v">↓ ${bus.reduction.toFixed(1)}</span></div>` : "")
+    : driven ? `<div class="row live"><span class="k">now</span><span class="v">${dB(bus.driven)}</span>${full ? `<span class="v" style="margin-left:6px" title="duck">↓ ${(bus.gain - bus.driven).toFixed(1)}</span>` : ""}</div>` : "", "", o.tags && (isMaster || driven) ? "c" : "");
+  html += sec("ms", isMaster || bus.fixed ? "" : `<label>Mute ${tog(bus.mute, 1)}</label><label>Solo ${tog(o.solo === bus.id, 1)}</label>`, "ms", o.tags && !isMaster && !bus.fixed ? "s2" : "");
+  html += sec("out", isMaster ? `<div class="out fixed"><span>${bus.mode}</span><span style="flex:none">Output ›</span></div>` : bus.fixed ? `<div class="out fixed"><span>→ ${bus.out}</span></div>` : `<div class="out"><span>→ ${bus.out}</span><i>▾</i></div>`, "open", o.tags ? (isMaster ? "o" : "s2") : "");
+  return html + `</div>`;
+}
+
+/* --- the spatial map --- */
+/* bearing: degrees from the listener's facing, clockwise (right is +90); d: metres; width: metres along the source's own
+ * X axis; axis: where that axis points in the listener's frame (0 = to the listener's right). */
+const spatial = [
+  { name: "claw", bus: 2, to: "Claw", bearing: 32, d: .46, width: .30, axis: 12, stereo: true },
+  { name: "drip", bus: 4, to: "Room", bearing: -68, d: .78, width: 0, axis: 0, stereo: false },
+  { name: "hum", bus: 4, to: "Room", bearing: 152, d: .62, width: .50, axis: -20, stereo: true },
+];
+const unplaced = [{ name: "bell", bus: 4, to: "Room", why: "target not in view" }];
+const direct = [["Chime", 1, "Sama", "pan C"], ["Thud", 1, "Sama", "pan L10"], ["screen", 3, "Screen", "video"], ["Tick", 0, "Master", ""], ["Rise", 0, "Master", ""]];
+const REF = .25; /* claw-spatial-audio.ts: inverse distance model, refDistance .25 m, rolloff 1 */
+const fall = d => Math.min(0, 20 * Math.log10(REF / d));
+
+function map(size, o = {}) {
+  const c = size / 2, S = (c - 26) / 1, rad = a => a * Math.PI / 180;
+  const at = (bearing, d) => [c + Math.sin(rad(bearing)) * d * S, c - Math.cos(rad(bearing)) * d * S];
+  let svg = `<svg class="map" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">`;
+  if (o.mode === "speaker") svg += `<path class="back" d="M${c - S},${c} A${S},${S} 0 0 0 ${c + S},${c} Z"/>`;
+  svg += `<line class="axis" x1="${c - S - 8}" y1="${c}" x2="${c + S + 8}" y2="${c}"/><line class="axis" x1="${c}" y1="${c - S - 8}" x2="${c}" y2="${c + S + 8}"/>`;
+  for (const [r, word] of [[.25, "0.25 m · 0 dB"], [.5, "0.5 m · −6"], [1, "1 m · −12"]]) svg += `<circle class="ring" cx="${c}" cy="${c}" r="${r * S}"/>${o.small && r < 1 ? "" : `<text class="sub" x="${c - r * S * .643 - 3}" y="${c + r * S * .766 + (r < 1 ? 9 : -4)}" text-anchor="${r < 1 ? "end" : "start"}">${word}</text>`}`;
+  svg += `<text x="${c}" y="10" text-anchor="middle">front</text><text x="${c}" y="${size - 3}" text-anchor="middle">${o.mode === "speaker" ? "behind · sounds as in front" : "behind"}</text><text x="3" y="${c - 4}">L</text><text x="${size - 3}" y="${c - 4}" text-anchor="end">R</text>`;
+  if (o.authored) svg += `<rect class="page" x="${c - .15 * S}" y="${c - .105 * S}" width="${.3 * S}" height="${.21 * S}"/><text class="sub" x="${c}" y="${c + 3}" text-anchor="middle">target</text>`;
+  else svg += `<path class="fov" d="M${c},${c} L${c - .42 * S},${c - .9 * S} A${S},${S} 0 0 1 ${c + .42 * S},${c - .9 * S} Z"/><path class="me" d="M${c},${c - 9} l6,13 h-12 z"/>`;
+  for (const s of spatial) {
+    const [x, y] = at(s.bearing, s.d), colour = `var(--bus-${s.bus})`, r = s.d * S;
+    if (s.width) {
+      const hx = Math.cos(rad(s.axis)) * s.width / 2 * S, hy = -Math.sin(rad(s.axis)) * s.width / 2 * S;
+      const ends = [[x - hx, y - hy], [x + hx, y + hy]];
+      const angs = ends.map(([ex, ey]) => Math.atan2(ex - c, -(ey - c)));
+      let [a1, a2] = angs; if (a2 < a1) [a1, a2] = [a2, a1]; if (a2 - a1 > Math.PI) [a1, a2] = [a2, a1 + 2 * Math.PI];
+      const p = a => [c + Math.sin(a) * r, c - Math.cos(a) * r];
+      if (!o.authored) svg += `<path d="M${p(a1)} A${r},${r} 0 0 1 ${p(a2)}" fill="none" stroke="${colour}" stroke-width="4" stroke-opacity=".45" stroke-linecap="round"/>`;
+      svg += `<line x1="${ends[0][0]}" y1="${ends[0][1]}" x2="${ends[1][0]}" y2="${ends[1][1]}" stroke="${colour}" stroke-width="1.5"/>` + ends.map(([ex, ey], i) => `<circle cx="${ex}" cy="${ey}" r="2" fill="${colour}"/>${o.small ? "" : `<text x="${ex + (i ? 4 : -9)}" y="${ey - 3}">${i ? "R" : "L"}</text>`}`).join("");
+    }
+    if (!o.authored) svg += `<line x1="${c}" y1="${c}" x2="${x}" y2="${y}" stroke="${colour}" stroke-opacity=".35" stroke-dasharray="1 3"/>`;
+    const left = x < c && x > 90, lx = x + (left ? -10 : 10), anchor = left ? "end" : "start";
+    svg += `<circle class="dot" cx="${x}" cy="${y}" r="6.5" fill="${colour}"${o.sel === s.name ? ` stroke="var(--mix-select)" stroke-width="2.5"` : ""}/><text class="num" x="${x}" y="${y + 3}">${s.bus}</text>`;
+    svg += `<text class="nm" x="${lx}" y="${y + (s.width ? 15 : 0)}" text-anchor="${anchor}">${s.name}</text><text class="sub" x="${lx}" y="${y + (s.width ? 26 : 11)}" text-anchor="${anchor}">${o.authored ? (s.width ? `width ${s.width.toFixed(2)} m` : "mono") : `${s.d.toFixed(2)} m · ${fall(s.d).toFixed(0).replace("-", "−")} dB`}</text>`;
+  }
+  return svg + `</svg>`;
+}
+const sw = n => `<i class="sw num" style="background:var(--bus-${n})">${n || "M"}</i>`;
+const directList = (extra = "") => `<div class="direct">${extra}<div class="cap"><span>direct · not placed in the room</span></div>${direct.map(([n, b, to, word]) => `<div class="row">${sw(b)}<span class="nm">${n}</span><span class="v">${word ? word + " · " : ""}→ ${to}</span></div>`).join("")}
+  <div class="cap" style="margin-top:4px"><span>spatial · no place right now</span></div>${unplaced.map(u => `<div class="row">${sw(u.bus)}<span class="nm">${u.name}</span><span class="v">${u.why}</span></div>`).join("")}</div>`;
+const mapPane = (size, o = {}) => `<div class="mappane" style="width:${size}px"><div class="mh"><b>Map</b><span>${o.mode === "speaker" ? "Speaker" : "Headphones"} · live</span></div>${map(size, { small: true, ...o })}${directList()}</div>`;
+
+const notes = list => `<div class="notes">${list.map(n => n.startsWith("<table") ? n : `<p>${n}</p>`).join("")}</div>`;
+const title = (name, sub) => `<div class="title"><h1>${name}</h1><span>${sub}</span></div>`;
+const one = (bus, o, cap, cls = "") => `<div class="st ${cls}"><div class="box">${o.html || fm(bus, o)}${o.rows || ""}</div><p>${cap}</p></div>`;
+const rows = (max, gain, extra = "", cls = "") => `<div class="row" style="margin-top:2px"><span class="k">max</span><span class="v">${max}</span></div><div class="row field ${cls}"><span class="k">gain</span><span class="v">${gain}</span></div>${extra || `<div class="row"></div>`}`;
+
+function fader() {
+  const b = buses[0], plain = { ...b, driven: null };
+  return title("M13 · The fader as Ableton's triangle", "a thin track from the 0 dB line down, a triangle pointing at the value, the meter beside it on the same dB scale (−48 … +3)") +
+    `<div class="board"><h2>States<span>the triangle is the authored gain; the hollow one is where a wire has it now (M12)</span></h2>
+      ${one(plain, { h: 132, rows: rows("−9.1", "−6.0 dB") }, "<b>Rest</b>Filled triangle at −6.0. The track ends at the 0 dB line; the meter goes on to +3.")}
+      ${one(plain, { h: 132, state: "hover", rows: rows("−9.1", "−6.0 dB") }, "<b>Hover</b>The column lights, the triangle grows. The whole column is the handle, not just the tip.")}
+      ${one(plain, { h: 132, state: "drag", gain: -10.5, rows: rows("−9.1", "−10.5 dB", "", "busy") }, "<b>Drag</b>Accent triangle, a hairline across the meter, gain follows live. Moves from where it is (Shift: fine).")}
+      ${one(plain, { h: 132, rows: rows("−9.1", `−9<i class="caret"></i>`, "", "edit") }, "<b>Typed value</b>The gain field is in edit. Enter moves the triangle, Esc leaves it. <code>-inf</code> is silence.")}
+      ${one(b, { h: 132, driven: -12, rows: rows("−9.1", "−6.0 dB", `<div class="row live"><span class="k">now</span><span class="v">−12.0</span></div>`) }, "<b>Driven by a wire</b>Filled stays the authored −6.0. Hollow green triangle and bar: now −12.0.")}
+      ${one(plain, { h: 132, state: "focus", gain: 0, rows: rows("−3.2", "0.0 dB") }, "<b>Keyboard, at the top</b>Focus ring on the triangle. Arrows 0.5 dB, Page 6 dB, Home 0 dB, End silence.")}
+      ${one({ ...plain, mute: 1 }, { h: 132, silent: true, state: "dis", gain: -6, rows: rows("−9.1", "−6.0 dB") }, "<b>Not heard / read-only</b>Muted or outside the solo: the meter is empty, the triangle greys, the value stays.")}
+      <div class="st w"><div class="zoomwrap"><div class="zoom" style="height:34px;width:40px;overflow:hidden;position:relative"><div style="position:absolute;top:-22px;left:-22px">${fm(b, { h: 132, driven: -12 })}</div></div></div><p><b>3× detail</b>11 × 12 px triangle, tip on a 2 px track; the driven bar is 4 px between both tips.</p></div>
+    </div>
+    <div class="board"><h2>Options<span>same values in each: gain −6.0, a wire has it at −12.0</span></h2>
+      ${one(b, { h: 132, driven: -12 }, "<b>a · Triangle on a thin track</b>Recommended. The track shows the fader's range (it stops at 0 dB) and gives the driven bar a place.")}
+      ${one(b, { h: 132, driven: -12, variant: "onmeter" }, "<b>b · Triangle on the meter</b>Ableton's exact form: no track, the meter is the slider. Narrowest, but the 0 dB stop and the driven bar have nowhere to sit.")}
+      ${one(b, { h: 132, variant: "old" }, "<b>c · Today's block cap</b>Built in slice 2. Reads as hardware; hides the scale behind it and is 24 px wide.")}
+    </div>` +
+    notes(["<b>What changes against the build:</b> only the shape. Value, range (−48 … 0 dB, −inf below), relative drag, double click = 0 dB, keys, the gain field and <i>now</i> stay exactly as slice 2 has them.",
+      "<b>Why a track at all:</b> a bus cannot boost, so the fader ends at 0 dB while the meter runs to +3. The 2 px track makes that visible; on the meter alone the triangle would simply stop for no visible reason.",
+      "<b>Touch:</b> with a finger the column is 44 px wide and the triangle 16 × 18 px; the track and the scale do not change."]);
+}
+
+function panner() {
+  const p = (v, state, word, cap, extra = "") => `<div class="st"><div class="box" style="padding:10px 8px 6px">${pan(v, state)}<div class="row" style="height:14px"><span class="k">balance</span><span class="v"${state === "lock" ? ` style="color:var(--muted)"` : ""}>${word}</span></div>${extra}</div><p>${cap}</p></div>`;
+  return title("M14 · The balance bar as RME TotalMix's pan", "a small horizontal bar above the fader with a centre notch and a readout: L20 · &lt;C&gt; · R35") +
+    `<div class="board"><h2>States<span>it is balance on a bus (M10): it turns one side down, it does not move the sound</span></h2>
+      ${p(0, "", "&lt;C&gt;", "<b>Centre</b>The handle sits on the notch, no fill. Reads &lt;C&gt; as TotalMix does.")}
+      ${p(-20, "", "L20", "<b>L20</b>The bar fills from the centre to the handle, so the side and the amount read without the number.")}
+      ${p(35, "", "R35", "<b>R35</b>Whole steps from L100 to R100; the value is the bus's <code>pan</code> (−1 … 1).")}
+      ${p(-20, "hover", "L20", "<b>Hover</b>The rail lights. The hit area is the whole section, 30 px high.")}
+      ${p(62, "drag", "R62", "<b>Drag sideways</b>Accent handle; moves from where it is, Shift is fine. A double click centres it.")}
+      ${p(35, "", `R3<i class="caret"></i>`, "<b>Typed</b>A click on the readout edits it: <code>L20</code>, <code>R35</code>, <code>C</code> or −20 / 35.")}
+      ${p(35, "focus", "R35", "<b>Keyboard</b>Left / Right 1, Page 10, Home centre.")}
+      ${p(0, "lock", `&lt;C&gt; <i class="s3d" style="padding:1px 2px">3D</i>`, "<b>Locked · 3D</b>A bus that carries spatial sources: dashed, at centre, with the hint <i>Spatial sources are placed by the scene</i>.")}
+      <div class="st w"><div class="zoomwrap"><div class="zoom" style="width:40px">${pan(-20)}</div></div><p><b>3× detail</b>4 px rail, 10 px notch, 3 px handle, fill from the centre.</p></div>
+    </div>
+    <div class="board"><h2>Options</h2>
+      ${p(-20, "", "L20", "<b>a · Bar with a notch</b>Recommended. One glance across the tray shows which buses lean and which are locked.")}
+      <div class="st"><div class="box" style="padding:10px 8px 6px"><div class="row field"><span class="k">balance</span><span class="v">L20</span></div></div><p><b>b · A number field</b>The editor's ScrubNumber alone: no new control, but nothing to see at a glance.</p></div>
+      <div class="st"><div class="box" style="padding:6px 8px;align-items:center;flex-direction:row;gap:8px"><svg width="26" height="26" viewBox="0 0 20 20"><circle cx="10" cy="10" r="7.5" fill="none" stroke="var(--within-background)" stroke-width="2.5" stroke-dasharray="35.3 47.1" transform="rotate(135 10 10)"/><path d="M10 2.5 A7.5 7.5 0 0 0 5.6 3.9" fill="none" stroke="var(--text)" stroke-width="2.5"/></svg><div class="row" style="flex:1"><span class="k">balance</span><span class="v">L20</span></div></div><p><b>c · A knob</b>The Logic card's Knob.svelte: familiar, but 26 px high and harder to read small.</p></div>
+    </div>` +
+    notes(["<b>Where:</b> its own section directly above the meter and fader, as in TotalMix. On the Scene strip and on Master the section stays empty, so the meters line up across the tray.",
+      "<b>The word is balance,</b> written under the bar. The readout uses TotalMix's letters because they are shorter than any word and every mixer reads them.",
+      "<b>Locked:</b> computed from what is built – <code>spatialBuses()</code> already says which strips carry spatial sources. A locked bar ignores drags and keys and keeps the stored <code>pan</code> untouched."]);
+}
+
+function legend() {
+  const item = (key, name, text, tags, h, long) => `<div class="sec${["fm", "max", "gain"].includes(key) ? " open" : ""}" style="height:${h || HEIGHTS[key]}px"><div class="tags"><b>${name}</b>${tags.map(tag).join("")}${text && !long ? `<span>${text}</span>` : ""}</div>${text && long ? `<span>${text}</span>` : ""}</div>`;
+  return `<div class="legend">${item("sh", "Head", "", ["s1"], 24)}${item("in", "in", "what is wired in", ["b"])}${item("fx", "effects", "in order, the small switch is bypass, + opens the Library", ["c"], 0, 1)}
+    ${item("sends", "sends", "name and amount; drag sideways on a row", ["b"], 0, 1)}${item("bal", "balance", "locked on 3D", ["c", "m14"])}
+    ${item("fm", "meter · fader", "scale, L R, peak line, clip lamp, 0 dB line: built. Triangle on a track: new shape. Hollow triangle: the wire's value (built as a cap). Master: ceiling line built, the hatched limiter reduction not yet.", ["s1", "s2", "m13"], 0, 1)}
+    ${item("max", "max", "click clears", ["s1"])}${item("gain", "gain", "Master: ceiling", ["s2", "c"])}${item("now", "now", "duck ↓, limiter ↓", ["s2", "c"])}
+    ${item("ms", "Mute · Solo", "one row: small switch", ["s2", "n"])}${item("out", "out", "Master: mode, Output ›", ["s2", "o"], 28)}</div>`;
+}
+
+function stripView() {
+  const o = { sel: "sama", tags: true };
+  return title("The full strip, compressed", "every designed feature in one 6.5 rem strip, 422 px high: a stack of sections, each of them optional") +
+    `<div style="display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap">
+      <div style="display:flex">${legend()}<div class="panel" style="flex-direction:row;position:relative">${strip(buses[0], o)}${strip(buses[1], o)}${strip(buses[5], o)}${strip(master, o)}
+        <div class="tip" style="left:110px;top:92px">Spatial sources are placed by the scene</div></div></div>
+      <div class="panel" style="flex-direction:row;position:relative">${strip(buses[0], { sel: "sama", full: false, narrow: false })}${strip(master, { full: false })}
+        <div class="pop" style="position:static;align-self:flex-start;margin:6px;box-shadow:none"><div style="color:var(--muted);height:1.25rem;font-size:.625rem">Sections</div><div>in ${tog(0)}</div><div>effects ${tog(0)}</div><div>sends ${tog(0)}</div><div>balance ${tog(0)}</div><div>Map ${tog(0)}</div></div></div>
+      <div style="flex:1;min-width:16rem">${notes(["<b>Left:</b> Sama (selected, a wire ducks it by 6 dB), Claw (carries a 3D source, balance locked), Scene (the level's own bus: meter and route only), Master.",
+        "<b>Right:</b> the same strip with the four upper sections switched off in the tray's <i>Sections</i> menu – that is the strip built today, with the new fader. A section is one component; a strip is the list of those that are on.",
+        "<b>Left edge of a section:</b> black = built (slices 1–2), yellow = B, red = C or #446, blue = new in this round."]).replace("repeat(3, 1fr)", "1fr")}</div>
+    </div>` +
+    notes(["<b>in</b> is one line: the first two names and a count; a click lists them all with their 3D markers. <b>effects</b> and <b>sends</b> show two rows each and scroll beyond that, so every strip keeps the same height.",
+      "<b>A send row is its own amount control:</b> the line under it is the amount, a sideways drag changes the wire's depth, a click on the name selects the wire on the canvas. No knob – a knob costs a row's width for a value a line shows.",
+      "<b>Readouts:</b> <i>max</i> (measured, click clears), <i>gain</i> (authored, typed), then one reserved line: <i>now</i> with the reduction ↓ 6.0 while a wire owns the gain (the duck), on Master the limiter's reduction. The line is always there, so nothing jumps.",
+      "<b>Mute and Solo side by side</b> need the switch in a small size (1.25 × .75 rem, the same track and knob). That is an addition to DESIGN §9, not an exception to it. The same small switch is the effects' bypass.",
+      "<b>Master:</b> in (what runs straight into it), the Limiter as its one effect, the ceiling as a typed field and the dashed line, the reduction as a hatched bar hanging from the ceiling (full at 12 dB) and as a number, the output mode, <i>Output ›</i> (#446). No fader: the build has none and no decision asks for one.",
+      "<b>Height:</b> 422 px against 356 px today. With in, effects, sends and balance off it is 276 px – lower than today, because Mute and Solo share a row and the readouts are 16 px."]);
+}
+
+function canvasBit(h) {
+  const cards = [[16, 14, "Chime"], [16, 58, "Thud"], [16, 102, "claw · 3D"], [176, 14, "Sama", 1], [176, 80, "Claw"], [336, 14, "Space ›"], [336, 80, "Screen"], [496, 46, "Room"], [656, 46, SCENE]];
+  return `<div class="canvas" style="height:${h}px">${cards.map(([x, y, n, s]) => `<div class="card${s ? " sel" : ""}" style="left:${x}px;top:${y}px">${n}</div>`).join("")}</div>`;
+}
+const mixHead = (mapOn, extra = "") => `<div class="head"><span class="t">Mix</span><span class="lv">Sound lab</span><span class="lv on">${SCENE}</span><span class="sp"></span>${extra}<span class="lab">Map ${tog(mapOn)}</span><span class="btn quiet" style="height:1.25rem">Sections ▾</span><span class="btn quiet" style="height:1.25rem">+ Bus</span></div>`;
+
+function tray() {
+  const o = { sel: "sama", tags: !root.classList.contains("plain") && query.has("tags") };
+  return `<div class="editor"><div class="top"><span class="crumb">Experiences › Sound lab › <b>${SCENE}</b></span><span class="sp"></span><span style="color:var(--muted)">saved</span><span class="btn">Publish</span></div>
+    <div class="cols"><div class="tree"><div class="head"><span class="t">Tree</span></div><div class="r on">▤ ${SCENE}</div><div class="r" style="padding-left:20px">Surfaces</div><div class="r" style="padding-left:32px">screen</div><div class="r" style="padding-left:44px">claw</div><div class="r" style="padding-left:56px">Spatial Source</div><div class="r" style="padding-left:32px">drip</div><div class="r" style="padding-left:32px">hum</div></div>
+    <div style="flex:1;display:flex;flex-direction:column;min-width:0"><div class="head"><span class="t">Logic</span><span class="m">▲ Sound lab › ${SCENE}</span><span class="sp"></span><span class="btn quiet">Group</span><span class="btn quiet">Tidy</span><span class="lab">${tog(1)} Mix</span></div>
+      ${canvasBit(150)}
+      <div class="mix">${mixHead(1)}<div class="strips"><div class="scroll">${buses.map(b => strip(b, o)).join("")}</div>${mapPane(224, { sel: "claw" })}${strip(master, o)}</div></div></div></div></div>` +
+    notes(["<b>The tray at 1280:</b> five buses, Scene and Master, each 6.5 rem (Master 7), with the Map between the strips and Master. With more buses, or a narrower panel, the strips scroll sideways under the Map; the Map and Master stay pinned.",
+      "<b>Reading across:</b> Sama is selected and ducked (hollow triangle, <i>now</i>). Claw and Room carry 3D sources: balance locked. Screen leans R35 and has clipped (lamp, red max). Room is muted: empty meter, grey triangle, values kept; its third source (bell) has no place right now. Space is a group (›) fed by three sends.",
+      "<b>The Mix head:</b> the level tabs, <i>Map</i> (a switch), <i>Sections</i> (a menu of switches: in, effects, sends, balance) and + Bus. Both settings are kept per person, like the Mix switch itself.",
+      "<b>Numbers on the heads</b> are the strips' order and the map's key: dot 2 is something on Claw. The colour is the proposed extension of D4; <code>?mono</code> shows the tray with the numbers alone."]);
+}
+
+function narrow() {
+  const o = { narrow: true, full: false };
+  const panel = (head, body) => `<div class="panel narrow"><div class="head"><span class="t">Logic</span><span class="m">▲ ${SCENE}</span><span class="sp"></span><span class="lab">${tog(1)} Mix</span></div>${head}${body}</div>`;
+  const head = which => `<div class="head"><span class="t">Mix</span><span class="seg"><span class="${which === 0 ? "on" : ""}">Strips</span><span class="${which === 1 ? "on" : ""}">Map</span></span><span class="lv on" style="overflow:hidden;text-overflow:ellipsis">${SCENE}</span><span class="sp"></span><span class="btn quiet" style="height:1.25rem;padding:0 4px">+ Bus</span></div>`;
+  return title("Narrow panel · 32 rem and below", "the Mix takes the Logic panel (as built); strips keep their width and scroll, Master stays pinned") +
+    `<div class="narrows" style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-start">
+      ${panel(head(0), `<div class="strips"><div class="scroll">${[buses[0], buses[1], buses[2]].map(b => strip({ ...b }, { ...o, sel: "sama" })).join("")}</div>${strip(master, o)}</div>`)}
+      ${panel(head(0), `<div class="strips"><div class="scroll">${strip(buses[0], { sel: "sama" })}${[buses[1], buses[2]].map(b => strip(b, o)).join("").replace(/class="strip/g, 'style="opacity:.45" class="strip')}</div>${strip(master, o)}</div>`)}
+      ${panel(head(1), `<div class="mappane" style="border:0;width:100%"><div class="mh"><b>Map</b><span>Headphones · live, from the stage's camera</span></div><div style="display:flex;justify-content:center">${map(300, { sel: "claw" })}</div>${directList()}</div>`)}
+    </div>` +
+    notes(["<b>1 · Strips:</b> the routing sections fold into one line per strip (<i>2 in · 2 fx · 1 send ›</i>). Meter, fader, readouts, Mute, Solo and out stay – what you touch while listening. Balance folds with them and comes back in the opened strip.",
+      "<b>2 · A strip opened:</b> a click on that line opens the one strip to its full stack; the others stay folded. One strip open at a time, so the row never grows wider than the panel.",
+      "<b>3 · Map</b> is the second tab of the Mix head in a narrow panel (a choice of two, so it is the Segmented, not a switch). With a finger every row here takes the 44 px touch height; the triangle's column is 44 px wide."]);
+}
+
+function mapView() {
+  return title("M15 · The spatial map", "top-down: the listener in the middle facing up, each spatial source at its bearing and distance, its Width as an arc; everything else listed as direct") +
+    `<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-start">
+      <div class="panel"><div class="head"><span class="t">Map</span><span class="m">Headphones · live, from the stage's camera</span></div><div class="mapside">${map(400, { sel: "claw" })}${directList()}</div></div>
+      <div class="panel"><div class="head"><span class="t">Speaker</span><span class="m">left–right only</span></div>${map(230, { small: true, mode: "speaker" })}</div>
+      <div class="panel"><div class="head"><span class="t">No live pose</span><span class="m">from the draft, around the target</span></div>${map(230, { small: true, authored: true })}</div>
+    </div>` +
+    notes(["<b>Reading it:</b> the triangle in the middle is the listener (the camera), facing up; the wedge is what it sees. A dot is a source, numbered and coloured by the bus it reaches first (2 = Claw, 4 = Room). Its place is bearing and ground distance from the listener.",
+      "<b>Width:</b> the short line through a dot is the source's Width in metres along its own axis, with its L and R ends where the renderer puts the two emitters. The thick arc on the dot's ring is the angle that width takes up for the listener: how wide it sounds. A mono source (drip) has neither.",
+      "<b>Rings</b> are the renderer's distance law (inverse, full level inside 0.25 m, −6 dB per doubling): 0.25 m, 0.5 m, 1 m. The figure under a name is its distance and that loss. Height is not drawn.",
+      "<b>direct</b> lists what is not placed: instruments, the video, sounds wired straight to Master, each with its bus and its own pan. <b>no place right now</b> lists spatial sources without a pose (their target is not in view), so nothing silently drops off the map.",
+      "<b>Speaker:</b> the renderer pans left to right by angle; behind sounds as in front, so the back half is greyed. <b>No live pose</b> (preview stopped, nothing found): the map falls back to the draft's positions around the target, without listener, arcs or distances.",
+      "<b>Where it lives (recommended):</b> a pane of the Mix tray, shown by the <i>Map</i> switch in the Mix head, between the strips and Master; in a narrow panel it is the second tab. It is read-only: a click on a dot selects that Spatial Source (Tree, stage, Inspector), hovering a strip lights its dots. Position and Width are edited where they already are – on the stage and in the Inspector.",
+      `<table><tr><th style="width:22%">For the map</th><th style="width:39%">What the engine has today</th><th>What is missing</th></tr>
+        <tr><td>Which sources are spatial, and their bus</td><td><code>SceneSound.spatialSources()</code> → addresses (<code>soundSpatialSources</code>); <code>spatialBuses()</code> in <code>editor/src/lib/logic/mix.ts</code> walks them to buses.</td><td>On this branch no host supplies spatial routes (slice 1 stubbed them); the real source is #458's Spatial Source, not merged here. <code>spatialBuses</code> returns the set of buses, not source → bus.</td></tr>
+        <tr><td>Poses (source, listener)</td><td>Computed every frame in <code>SceneSound.spatialRoutes().readPoses</code>: world position and orientation of the source object and of <code>view.camera</code>; null while the target is not found.</td><td>They go to the renderer only. No inspection read reaches the editor. In the editor the listener is the stage's orbit camera, not a reader's phone; a nominal reader position is defined nowhere.</td></tr>
+        <tr><td>Width</td><td>#458 only: <code>spatialAudio.widthMetres</code> on the Spatial Source (a group inside a sampler), metres along its local X; the renderer places an L and an R emitter at ± half of it.</td><td>Not on this branch. Whether a cue is mono or stereo (<code>channelCount</code>) is known only once it is decoded, inside the tap.</td></tr>
+        <tr><td>Distance</td><td>#458 only, fixed in <code>claw-spatial-audio.ts</code>: inverse model, <code>refDistance</code> 0.25 m, rolloff 1. Distance itself follows from the poses.</td><td>There is no distance control: nothing authored, the constants are not exported. The rings can only be drawn once they are.</td></tr>
+        <tr><td>Output mode</td><td>This branch: one host-wide <code>soundOutputMode()</code> (always Speaker here). #458: <code>mode</code> per Spatial Source.</td><td>The two disagree; the map's head needs one answer (#446).</td></tr>
+        <tr><td>Level per source</td><td>Meters exist per bus and for the output.</td><td>None per source, so a dot cannot show how loud it is; the map shows place, the strips show level.</td></tr></table>`]);
+}
+
+const views = { fader, panner, strip: stripView, tray, narrow, map: mapView };
+function show() {
+  const name = views[location.hash.slice(1)] ? location.hash.slice(1) : "strip", app = document.getElementById("app");
+  app.innerHTML = views[name]();
+  for (const link of document.querySelectorAll(".draftbar a[href^='#']")) link.classList.toggle("on", link.hash === "#" + name);
+  setLinks();
+}
+addEventListener("hashchange", show);
+show();
+</script>
+</body>
+</html>

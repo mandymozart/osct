@@ -1,3 +1,4 @@
+import { pluginSoundSpecs, type SoundModuleSpec } from "@shared/types/sound";
 import {
   componentSpec,
   materialSpec,
@@ -20,7 +21,7 @@ import {
 } from "@engine/types";
 
 /**
- * The specs the book's declared plugins recorded (`PluginData.registered` – written by the content
+ * The specs the experience's declared plugins recorded (`PluginData.registered` – written by the content
  * build, #90) in the shared registry, so the Inspector shows a plugin component's, node type's or material's rows,
  * **+ node** lists its node types and a texture row its procedural textures (#188), before the plugin loaded on the stage
  * or ran in the Code tab. A type something registered already keeps its spec; a plugin that loads or a Run replaces a
@@ -31,12 +32,13 @@ interface Adopted {
   components: Map<string, ComponentSpec>;
   nodeTypes: Map<string, NodeTypeSpec>;
   materials: Map<string, MaterialSpec>;
+  soundModules: Map<string, SoundModuleSpec>;
   textures: Map<string, TextureSpec>;
 }
 
-const empty = (): Adopted => ({ components: new Map(), nodeTypes: new Map(), materials: new Map(), textures: new Map() });
+const empty = (): Adopted => ({ soundModules: new Map(), components: new Map(), nodeTypes: new Map(), materials: new Map(), textures: new Map() });
 
-/** What the last adoption added, to take it back when the next book (or the next draft) loads */
+/** What the last adoption added, to take it back when the next experience (or the next draft) loads */
 let adopted: Adopted = empty();
 
 /** Per kind: how the registry reads, adds and drops a spec */
@@ -44,6 +46,7 @@ const REGISTRIES = {
   components: { get: componentSpec, add: registerComponentSpec, drop: unregisterComponentSpec },
   nodeTypes: { get: nodeTypeSpec, add: registerNodeTypeSpec, drop: unregisterNodeTypeSpec },
   materials: { get: materialSpec, add: registerMaterialSpec, drop: unregisterMaterialSpec },
+  soundModules: { get: (type: string) => pluginSoundSpecs.get(type), add: (type: string, spec: SoundModuleSpec) => pluginSoundSpecs.set(type, spec), drop: (type: string) => pluginSoundSpecs.delete(type) },
   textures: { get: textureSpec, add: registerTextureSpec, drop: unregisterTextureSpec },
 } as const;
 

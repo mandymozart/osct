@@ -1,4 +1,4 @@
-# Links like /entry/<id> or /spread/<id> (services/LinkService.ts): every path that is not a file or
+# Links like /entry/<id> or /scene/<id> (services/LinkService.ts): every path that is not a file or
 # folder is answered with index.html, the app then routes by the URL. The editor (editor/, docs/editor.md) lives
 # under /editor with its own index.html and routes the same way.
 <IfModule mod_rewrite.c>
@@ -9,19 +9,34 @@
   RewriteRule ^ - [L]
   # The admin page lives in the editor app (docs/admin.md): /admin is the short address for it
   RewriteRule ^admin(/.*)?$ /editor/admin/ [R=302,L]
+  # A missing build file (a hashed chunk – mid-deploy, or from an older build) is a 404, never the app's index.html:
+  # served as HTML, a module script fails and the page stays black (2.0.2 on staging)
+  RewriteRule ^(editor/)?(_app|assets)/ - [R=404,L]
+  # Privacy & terms is a static page beside the app (privacy.html, #355): /privacy and /<experience>/privacy
+  RewriteCond %{REQUEST_URI} !^/(editor|api)(/|$)
+  RewriteRule ^([^/]+/)?privacy/?$ privacy.html [NC,L]
   # The accounts API (server/) has its own .htaccess – never answer it with the app
   RewriteCond %{REQUEST_URI} !^/api(/|$)
-  # The editor's routes (/editor/<book>/<spread>) → its index.html
+  # The editor's routes (/editor/<experience>/<scene>) → its index.html
   RewriteCond %{REQUEST_URI} ^/editor(/|$)
   RewriteRule ^ editor/index.html [L]
   RewriteRule ^ index.html [L]
 </IfModule>
 
-# The editor's stage frame (docs/editor.md "The stage frame") is a sandbox with an opaque origin: it fetches the editor's
-# scripts and static files, the content served with the app and the trigger infos (`/trigger-protocol.json`, #240) with
-# `Origin: null`. These public files may be read by any origin (no credentials – the API answers for itself).
+# The pages themselves (the app's and the editor's index.html, also when a route is rewritten to them) are asked for
+# again on every load: a cached one names the hashed chunks of an older build, and the editor ran a build behind after a
+# deploy (3.3.0 on staging). The chunks keep their own long cache – their names change with every build
 <IfModule mod_headers.c>
-  <If "%{REQUEST_URI} =~ m#^/((editor|assets/content)/|trigger-protocol\.json$)#">
-    Header set Access-Control-Allow-Origin "*"
+  <FilesMatch "\.html$">
+    Header set Cache-Control "no-cache"
+  </FilesMatch>
+</IfModule>
+
+# The MCP server as one file (#272, docs/mcp.md): /mcp/osct-mcp.mjs is a download, always the deployed version
+AddType text/javascript .mjs
+<IfModule mod_headers.c>
+  <If "%{REQUEST_URI} =~ m#^/mcp/osct-mcp\.mjs$#">
+    Header set Cache-Control "no-cache"
+    Header set Content-Disposition "attachment; filename=\"osct-mcp.mjs\""
   </If>
 </IfModule>

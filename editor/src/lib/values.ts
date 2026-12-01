@@ -11,6 +11,7 @@ import {
   type FilterData,
   FILTERS,
   type FilterType,
+  isMoment,
   keyMode,
   LIGHT_PARAMS,
   type LightData,
@@ -26,6 +27,8 @@ import {
   type Vector3Data,
 } from "@engine/types";
 import { passSpecOf } from "#lib/plugin-passes.js";
+import { cardLookSpecOf, liveLookChoices, lookSpecOf } from "#lib/plugin-appearances.js";
+import type { AppearanceData, AppearanceSpec } from "@engine/types";
 
 /**
  * The Inspector's values: one row per adjustable value of an entity, generated from the content contract's
@@ -40,15 +43,21 @@ export type RowValue = number | string;
 
 export interface ValueRow {
   id: string;
-  /** `texture` (#188): a file (a Library image or video by its URL) or a procedural texture's type – a string; "" = none */
-  kind: "number" | "color" | "choice" | "boolean" | "string" | "texture";
+  /**
+   * `texture` (#188): a file (a Library image or video by its URL) or a procedural texture's type – a string; "" = none.
+   * `model` (#263): a model file (a Library model by its URL) – a string; "" = none
+   */
+  kind: "number" | "color" | "choice" | "boolean" | "string" | "texture" | "model";
   default: RowValue;
   /** Scrub range (number rows) */
   min?: number;
   max?: number;
   step?: number;
-  /** A typed number outside min…max is refused (filters); placement takes any finite number (scale > 0) */
+  /** A typed number outside min…max is refused (filters, a spec's hard limits); placement takes any finite number (scale > 0) */
   strict?: boolean;
+  /** Whole numbers only (a spec's `integer`, schema 5.1) */
+  integer?: boolean;
+  ui?: "scrub" | "knob" | "slider";
   options?: readonly string[];
   unit?: string;
   /** The row's words (#173): the spec's `label`, else the parameter's name split into words (`paramLabel`) */
@@ -108,10 +117,21 @@ export const filterRows = (filter: FilterData, index: number): ValueRow[] => {
   });
 };
 
-/** The rows of a component (`components.{i}.{name}`), from its spec */
+/**
+ * The rows of a component (`components.{i}.{name}`), from its spec. A moment's component (`reveal`, `found`, `lost` – the
+ * entity's own look, #268) has its `look` row – a choice of the built-in looks and the experience's plugins', "" = the experience's –
+ * and then the rows of the look it names, from the look's spec, like the experience's appearance panel
+ */
 export const componentRows = (component: ComponentData, index: number): ValueRow[] => {
   const spec = componentSpec(component.type);
-  return spec ? specRows(`components.${index}`, spec.params) : [];
+  if (!spec) return [];
+  const rows = specRows(`components.${index}`, spec.params);
+  if (!isMoment(component.type)) return rows;
+  const look = typeof component.look === "string" ? component.look : "";
+  return [
+    ...rows.map(row => (row.id.endsWith(".look") ? { ...row, kind: "choice" as const, options: ["", ...liveLookChoices().map(choice => choice.type)] } : row)),
+    ...(look ? lookRows({ type: look }, component.type).map(row => ({ ...row, id: `components.${index}.${row.id.split(".")[2]}` })) : []),
+  ];
 };
 
 /** The rows of a light node (`light.{name}`), from `LIGHT_PARAMS` */
@@ -140,10 +160,15 @@ const specRows = (prefix: string, params: Record<string, ComponentParamSpec>): V
       case "boolean": return { id, kind: "boolean", default: param.default ? "true" : "false", label, description: param.description };
       case "string": return { id, kind: "string", default: param.default, label, description: param.description };
       case "texture": return { id, kind: "texture", default: param.default, label, description: param.description };
-      default: return {
-        id, kind: "number", default: param.default, min: param.min, max: param.max, step: param.step ?? (param.max - param.min <= 1 ? 0.001 : 0.01),
-        unit: param.unit, strict: true, label, description: param.description,
-      };
+      case "model": return { id, kind: "model", default: param.default, label, description: param.description };
+      default: {
+        // min … max are the hard limits (strict); the soft range (`slider`) only sets the step the control moves by
+        const span = param.slider ? param.slider[1] - param.slider[0] : param.max - param.min;
+        return { ...(param.ui && { ui:param.ui }),
+          id, kind: "number", default: param.default, min: param.min, max: param.max, step: param.step ?? (param.integer ? 1 : span <= 1 ? 0.001 : 0.01),
+          unit: param.unit, strict: true, ...(param.integer ? { integer: true } : {}), label, description: param.description,
+        };
+      }
     }
   });
 
@@ -154,6 +179,23 @@ const specRows = (prefix: string, params: Record<string, ComponentParamSpec>): V
 export const passRows = (pass: PassData, index: number, specOf: (type: string) => PassSpec | undefined = passSpecOf): ValueRow[] => {
   const spec = specOf(pass.type);
   return spec ? specRows(`passes.${index}`, spec.params) : [];
+};
+
+/**
+ * The rows of a moment's look (`appearance.{moment}.{name}` – #265), from its spec – a built-in look's or a plugin's; a
+ * type the editor does not know has none. Read and written like a pass's (`passValue`, `setPassValue`).
+ */
+export const lookRows = (look: AppearanceData, moment: string, specOf: (type: string) => AppearanceSpec | undefined = lookSpecOf): ValueRow[] => {
+  const spec = specOf(look.type);
+  return spec ? specRows(`appearance.${moment}`, spec.params) : [];
+};
+
+/**
+ * The rows of the card look (`appearance.card.{name}` – #361), from its spec – the built-in `cardFlight`'s or a plugin's
+ */
+export const cardLookRows = (look: AppearanceData, specOf: (type: string) => AppearanceSpec | undefined = cardLookSpecOf): ValueRow[] => {
+  const spec = specOf(look.type);
+  return spec ? specRows("appearance.card", spec.params) : [];
 };
 
 /** The words a pass's choice row shows for its options (`{type}.{name}`); an option without one shows its value */
@@ -263,8 +305,12 @@ export const setValue = (entity: EntityData, row: ValueRow, value: RowValue): En
     return { ...entity, filters };
   }
   if (head === "components") {
-    const components = (entity.components ?? []).map((component, i) =>
-      i === Number(second) ? { ...component, [third]: row.kind === "boolean" ? value === "true" : value } : component);
+    const components = (entity.components ?? []).map((component, i) => {
+      if (i !== Number(second)) return component;
+      // Another look: its parameters are not the old look's – the moment starts with the look alone
+      if (isMoment(component.type) && third === "look") return { type: component.type, look: value };
+      return { ...component, [third]: row.kind === "boolean" ? value === "true" : value };
+    });
     return { ...entity, components };
   }
   if (head === "light") return { ...entity, light: { ...entity.light, [second]: value } };
@@ -346,6 +392,8 @@ export const contentEntity = (entity: EntityData, uniformScale: boolean): Entity
   else delete result.params;
   if (entity.components) {
     result.components = entity.components.map((component, i) => {
+      // Sound owns a structured module, values and body outside the generic Inspector rows.
+      if (component.type === "sound") return component;
       // A behaviour's rules are no rows: written in the content's shortest form (#88)
       if (component.type === BEHAVIOUR_TYPE) return behaviourData(behaviourRules(component)) as ComponentData;
       const keep: Record<string, unknown> = { type: component.type };

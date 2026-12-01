@@ -1,8 +1,8 @@
 {
   "name": "osct-mcp",
   "private": true,
-  "version": "1.62.1",
-  "description": "OSCT MCP server (stdio): an AI agent as a signed-in editor over the instance's API – the book's draft, assets and plugin sources; the API decides, readers are reached only by a person",
+  "version": "6.32.3",
+  "description": "OSCT MCP server (stdio): an AI agent as a signed-in editor over the instance's API – the experience's draft, assets and plugin sources; the API decides, readers are reached only by a person",
   "type": "module",
   "engines": {
     "node": ">=22"
@@ -12,6 +12,8 @@
   },
   "scripts": {
     "start": "node bin/osct-mcp.mjs",
+    "bundle": "node scripts/bundle.mjs",
+    "docs-reference": "node scripts/docs-reference.mjs",
     "check": "tsc --noEmit && vitest run",
     "test": "vitest run"
   },

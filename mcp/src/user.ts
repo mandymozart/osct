@@ -1,6 +1,6 @@
 // The OSCT MCP server for one user: their roles pick the service – the editor's tools for the role `editor` – and only
 // that service's tools, prompts and rules are listed. The API stays the only authority: every call carries the user's
-// token. With `OSCT_EDITOR_TOKEN` – an AI connection's token `osct_…` made on the editor's books page, or a session
+// token. With `OSCT_EDITOR_TOKEN` – an AI connection's token `osct_…` made on the editor's experiences page, or a session
 // token – the mail sign-in is skipped and whoami names the token. Without a token the server starts with `whoami` and
 // the sign-in pair; a sign-in with the editor role then opens the tools (the client is told the list changed).
 import { McpServer } from "@modelcontextprotocol/server";
@@ -9,20 +9,34 @@ import type { OsctApi } from "./api.ts";
 import { registerCodeTools } from "./code.ts";
 import type { Config } from "./config.ts";
 import { registerContentTools } from "./content.ts";
+import { registerDeliveryTools } from "./deliveries.ts";
 import { instructions, registerPrompts } from "./prompts.ts";
+import { registerRenderTool } from "./render-tool.ts";
 import { registerResources } from "./resources.ts";
 import { fail, failure, text } from "./result.ts";
 import { appLinks, fetchUser, servicesOf, type Services, type User } from "./services.ts";
+import { Versions } from "./update.ts";
 
 /** = mcp/package.json version (RULES #10: one version with the app) */
-export const VERSION = "1.62.1";
+export const VERSION = "6.32.3";
 
-export function createUserServer(config: Config, api: OsctApi, user: User | null): McpServer {
+/**
+ * `versions` compares this server with its instance (#367): `main` checks it before, so an outdated server says so in
+ * its instructions; every call that fails like an outdated client's carries the next step (OsctApi.staleCheck).
+ */
+export function createUserServer(config: Config, api: OsctApi, user: User | null, versions: Versions = new Versions(api, VERSION)): McpServer {
   let services: Services | null = user ? servicesOf(user.roles) : null;
+  api.staleCheck = async () => {
+    const status = await versions.describe();
+    return status.outdated || status.updatedTo ? { ...status } : null;
+  };
+  const stale = versions.last?.outdated
+    ? `\nThis MCP server (${versions.current}) is older than its instance (${versions.last.instance}) – ${versions.self.kind === "bundle" ? "call update_server first" : "the checkout needs a git pull"}, then the person reconnects it.`
+    : "";
   // every capability is declared now: a sign-in later registers the editor's tools, prompts and rules on a connected server
   const server = new McpServer(
     { name: "osct", version: VERSION },
-    { instructions: instructions(services, config.api, config.local), capabilities: { tools: { listChanged: true }, prompts: { listChanged: true }, resources: { listChanged: true } } },
+    { instructions: instructions(services, config.api, config.local) + stale, capabilities: { tools: { listChanged: true }, prompts: { listChanged: true }, resources: { listChanged: true } } },
   );
   const links = appLinks(config);
   let opened = false;
@@ -33,6 +47,8 @@ export function createUserServer(config: Config, api: OsctApi, user: User | null
     opened = true;
     registerContentTools(server, api, links);
     registerCodeTools(server, api, links);
+    registerDeliveryTools(server, api, links);
+    registerRenderTool(server, api, config, links);
     registerPrompts(server, services);
     registerResources(server);
   };
@@ -66,19 +82,34 @@ export function createUserServer(config: Config, api: OsctApi, user: User | null
         services: services ?? { editor: false, admin: false },
         api: config.local ? `${config.api} (local dev)` : config.api,
         editor: links.editor,
+        version: await versions.describe(),
         ...(user
           ? services?.editor
-            ? { confirm: "Saves change the book's draft. Give the person the link from each result: they check it on the stage and publish to readers in the editor." }
+            ? { confirm: "Saves change the experience's draft. Give the person the link from each result: they check it on the stage and publish to readers in the editor." }
             : { hint: "No editor role – an admin grants it on the admin page (/editor/admin); this server lists the editor's tools once the role is there." }
-          : { hint: "Not signed in: start the server with OSCT_EDITOR_TOKEN set to a token made on the editor's books page (AI connections) – or sign_in_request { email } (the code arrives by mail), then sign_in_verify { requestId, code }." }),
+          : { hint: "Not signed in: start the server with OSCT_EDITOR_TOKEN set to a token made on the editor's experiences page (AI connections) – or sign_in_request { email } (the code arrives by mail), then sign_in_verify { requestId, code }." }),
       });
+    },
+  );
+
+  server.registerTool(
+    "update_server",
+    {
+      description:
+        "Updates this MCP server to its instance's version (#367): when whoami's `version.outdated` is true, or a call's error says so, it downloads the server file the instance serves (/mcp/osct-mcp.mjs) and replaces its own file – then the person reconnects the server (the client loads tools at start). A server run from a checkout is never replaced: it says to git pull. `force` fetches the file even when the versions match (a damaged file).",
+      inputSchema: z.object({ force: z.boolean().optional().describe("replace even when the versions match – only when the person asks for it") }),
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+    },
+    async ({ force }) => {
+      const result = await versions.update(force ?? false);
+      return result.failed ? fail(result) : text(result);
     },
   );
 
   server.registerTool(
     "sign_in_request",
     {
-      description: "Starts a sign-in by e-mail, for people without a token: the API mails a 6-digit code to the address (locally with MAIL_TRANSPORT=log it lands in the mail log). Ask the person for the code, then sign_in_verify. Not needed when OSCT_EDITOR_TOKEN is set (a token made on the editor's books page, AI connections).",
+      description: "Starts a sign-in by e-mail, for people without a token: the API mails a 6-digit code to the address (locally with MAIL_TRANSPORT=log it lands in the mail log). Ask the person for the code, then sign_in_verify. Not needed when OSCT_EDITOR_TOKEN is set (a token made on the editor's experiences page, AI connections).",
       inputSchema: z.object({ email: z.string().email() }),
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
     },

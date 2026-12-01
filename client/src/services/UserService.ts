@@ -12,13 +12,14 @@ import type {
 } from "@/types";
 import { isObject } from "@shared/guards/game-config";
 import { ApiError, ApiService } from "./ApiService";
+import { activeExperience } from "@/utils/experience-path";
 
 /** Query parameter of the link in the confirmation email: `/about?login=<token>` (server: Auth.php) */
 export const LOGIN_PARAM = "login";
 
 const SESSION_KEY = "osct-user";
 const PENDING_KEY = "osct-user-pending";
-const syncKey = (bookId: string) => `osct-user-sync:${bookId}`;
+const syncKey = (experienceId: string) => `osct-user-sync:${experienceId}`;
 
 /**
  * How long after an email sign-in the password can be changed without the current one – the server's
@@ -78,8 +79,7 @@ const isString = (value: unknown): value is string => typeof value === "string";
 const isTime = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
 
 const isUserOptions = (value: unknown): value is UserOptions =>
-  isObject(value) && typeof value.bookUpdates === "boolean" && typeof value.artistUpdates === "boolean" &&
-  typeof value.publisherUpdates === "boolean";
+  isObject(value) && typeof value.buildingfictions === "boolean";
 
 const isUserData = (value: unknown): value is UserData =>
   isObject(value) && isString(value.email) && isString(value.language) && isUserOptions(value.options) &&
@@ -111,9 +111,7 @@ const storedUser = (value: unknown): UserData | null => {
     email: value.email,
     language: isString(value.language) ? value.language : "en",
     options: {
-      bookUpdates: options.bookUpdates === true,
-      artistUpdates: options.artistUpdates === true,
-      publisherUpdates: options.publisherUpdates === true,
+      buildingfictions: options.buildingfictions === true,
     },
     hasPassword: value.hasPassword === true,
     createdAt: isString(value.createdAt) ? value.createdAt : "",
@@ -238,7 +236,8 @@ export class UserService implements IUserService {
   async requestLogin(email: string, options: UserOptions): Promise<boolean> {
     return this.run(async () => {
       const result = await this.api.requestAs(isPendingResponse, "POST", "/auth/request", {
-        body: { email: email.trim(), options, language: i18next.resolvedLanguage },
+        // The email's link opens this experience (#343: every experience at its own path)
+        body: { email: email.trim(), options, language: i18next.resolvedLanguage, experience: activeExperience() ?? undefined },
       });
       this.setPending({ requestId: result.requestId, email: email.trim(), expiresAt: result.expiresAt });
       return true;
@@ -338,7 +337,7 @@ export class UserService implements IUserService {
     const state = link ? this.freshSyncState() : this.syncState();
     this.update({ sync: "syncing" });
     try {
-      const remote = await this.api.requestAs(isProgressResponse, "GET", `/progress/${encodeURIComponent(game.state.progress.bookId)}`);
+      const remote = await this.api.requestAs(isProgressResponse, "GET", `/progress/${encodeURIComponent(game.state.progress.experienceId)}`);
       if (remote.record !== null && remote.updatedAt !== state.updatedAt) {
         const mode = link || state.dirty ? "merge" : "replace";
         const applied = this.apply(remote.record, mode);
@@ -395,7 +394,7 @@ export class UserService implements IUserService {
       const state = this.syncState();
       this.update({ sync: "syncing" });
       try {
-        const result = await this.api.requestAs(isSavedResponse, "PUT", `/progress/${encodeURIComponent(record.bookId)}`, {
+        const result = await this.api.requestAs(isSavedResponse, "PUT", `/progress/${encodeURIComponent(record.experienceId)}`, {
           body: { record: game.state.progress, baseUpdatedAt: state.updatedAt },
         });
         this.setSyncState({ ...state, updatedAt: result.updatedAt, dirty: this.changedDuringPush });
@@ -529,14 +528,14 @@ export class UserService implements IUserService {
   }
 
   private syncState(): SyncState {
-    const bookId = this.game?.state.progress.bookId ?? "";
-    const stored = read(syncKey(bookId), readSyncState);
+    const experienceId = this.game?.state.progress.experienceId ?? "";
+    const stored = read(syncKey(experienceId), readSyncState);
     return stored && stored.email === this.stored?.user.email ? stored : this.freshSyncState();
   }
 
   private setSyncState(state: SyncState | null): void {
-    const bookId = this.game?.state.progress.bookId;
-    if (bookId) write(syncKey(bookId), state);
+    const experienceId = this.game?.state.progress.experienceId;
+    if (experienceId) write(syncKey(experienceId), state);
   }
 
   private setSession(stored: StoredSession | null): void {

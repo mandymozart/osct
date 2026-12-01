@@ -3,20 +3,31 @@ export default interface Resources {
   "about": {
     "account": "Account",
     "android": "Android: Chrome",
-    "appBy": "App by Tilman Porschuetz",
+    "appDevelopment": "App development: Tilman Porschütz",
     "author": "Author: {{author}}",
     "colophon": "Colophon",
+    "copyright": "© Building Fictions, {{author}}, 2027",
+    "creditsText": "Find the credits of photographs and reference images displayed in the margins of the book {{- here}}.",
+    "design": "Design, editing: Virginie Gauthier, Rudy Guedj",
     "desktop": "Desktop: Chrome, Firefox, Safari",
+    "font": "Font: Areal, Dinamo + Are.na",
+    "glossaryEditing": "Editing glossary: Alexandra Martens Serrano",
+    "here": "here",
+    "imageCredits": "Image credits",
     "info": "Info",
-    "infoText": "{{title}} is a publication by {{author}}. Scan the pages of the book to unlock entries – glossary terms, videos, texts and links – and read them here in consultation mode.",
+    "infoText": "<em>{{title}}</em> is the first publication by visual artist {{author}}. This online platform functions as a companion to the printed book. It explores the digital potential offered by augmented reality to unpack the artist's work – his vocabulary, references and obsessions – in an experimental publishing and storytelling attempt.",
     "ios": "iOS: Safari, Chrome",
-    "publishedBy": "Published by buildingfictions © 2027",
+    "isbn": "ISBN: 978-90-833756-7-0",
+    "noCredits": "No image credits yet.",
+    "privacyLink": "Privacy & terms",
+    "privacyText": "How the app handles your data and its terms of use: {{- link}}.",
+    "publisher": "Publisher: Building Fictions, Amsterdam",
     "requirements": "Requires a WebXR compatible browser and a copy of the book.",
+    "scanText": "Scan the pages of the printed book to unlock video content and marginalia entries (glossary terms, texts, links).",
     "settings": "Settings"
   },
   "account": {
-    "artistUpdates": "Receive updates from {{author}}",
-    "bookUpdates": "Receive updates on {{title}}",
+    "buildingfictions": "Receive updates from Building Fictions",
     "cancel": "Cancel",
     "changePassword": "Change password",
     "codeLabel": "Code from the email",
@@ -59,7 +70,6 @@ export default interface Resources {
     "passwordPlaceholder": "Password",
     "passwordSaved": "Your password is saved.",
     "pendingDescription": "We sent an email to {{email}}. Open the link in it, or enter the code here:",
-    "publisherUpdates": "Receive updates from Building Fictions",
     "savePassword": "Save password",
     "send": "Send sign-in link",
     "sendAgain": "Send again",
@@ -78,7 +88,7 @@ export default interface Resources {
     "allow": "Please allow the camera to scan the book.",
     "continueWithout": "Continue without camera",
     "denied": "Camera access was denied.",
-    "enable": "Allow the camera for this site in your browser settings, then reload the page.",
+    "enable": "Please, allow the camera access for this site in your settings, then reload the page.",
     "illustration": "Camera",
     "notResponding": "The camera is not responding.",
     "notRespondingHelp": "Reload the page. If that doesn't help, close your browser completely and open it again – another app may still be using the camera.",
@@ -93,50 +103,100 @@ export default interface Resources {
     "dismiss": "Dismiss",
     "goToStart": "Go to start",
     "loading": "Loading",
-    "loadingBook": "Loading book",
+    "loadingExperience": "Loading book",
     "markAlt": "Mark the Page"
   },
   "entries": {
     "categories": {
-      "glossary": "Glossary",
+      "all": "All",
+      "glossary": "Marginalia",
       "link": "Links",
       "text": "Texts",
       "video": "Videos"
     },
-    "countAria": "{{consulted}} of {{total}} consulted",
-    "empty": "No entries consulted yet.",
-    "locked": "locked"
+    "consulted": {
+      "glossary": "Marginalia consulted",
+      "link": "Links consulted",
+      "text": "Texts consulted"
+    },
+    "countAria": "{{consulted}} of {{total}} {{noun}}",
+    "empty": "No entries here yet.",
+    "locked": "locked",
+    "marginalia": "Marginalia",
+    "name": "Name",
+    "place": "Place",
+    "title": "Title",
+    "videosHint": "Go to its place in scan mode to play the video."
   },
   "entry": {
-    "accessPage": "Access page",
     "author": "Author",
     "category": "Category",
-    "entryName": "Entry name",
-    "goToPage": "Go to access page {{page}} in scan mode to see the video.",
+    "embedAlways": "Always for {{provider}}",
+    "embedOurPolicy": "Our privacy notice",
+    "embedPageFrom": "Page on {{provider}}",
+    "embedPageNotice": "Showing it loads the page from {{provider}}, which may set cookies and track what you do there.",
+    "embedPlay": "Play video",
+    "embedPolicy": "Privacy policy of {{provider}}",
+    "embedShow": "Show page",
+    "embedVideoFrom": "Video on {{provider}}",
+    "embedVideoNotice": "Playing loads the player from {{provider}}, which may set cookies and record what you watch.",
+    "goToPlace": "Go to {{place}} in scan mode to see the video.",
     "missing": "This entry is not part of the book (anymore).",
+    "name": "Name",
     "openInNewTab": "Open in a new tab",
-    "preview": "Preview (the AR version is shown on the page):"
+    "place": "Place",
+    "preview": "Preview (the AR version is shown on the page):",
+    "title": "Title"
   },
   "header": {
     "backToScan": "Back to scan mode",
-    "counterAria": "{{consulted}} of {{total}} entries consulted",
-    "entries": "Entries",
-    "entriesConsulted": "Entries consulted",
+    "close": "Close",
+    "counterAria": "{{consulted}} of {{total}} marginalia consulted",
+    "entries": "Marginalia",
+    "entriesConsulted": "Marginalia consulted",
     "info": "Info",
     "openConsultation": "Open consultation mode"
   },
   "notFound": {
     "text": "This page doesn't exist (anymore)."
   },
+  "privacy": {
+    "account": "We keep your email address, your language, your progress and – only if you said yes – your wish to receive updates. We use them to sign you in and to keep your progress across your devices (GDPR Art. 6(1)(b)); the updates only with your consent (Art. 6(1)(a)), which you can withdraw at any time under Info → Account.",
+    "accountTitle": "With an account",
+    "changed": "Last changed: {{date}}",
+    "device": "Your progress and settings are kept only on this device, in your browser's storage, together with the content the app has downloaded. Our server receives only the usual requests for the app and its content.",
+    "deviceTitle": "Without an account",
+    "intro": "This app is the companion to the book <em>{{- title}}</em>. Building Fictions publishes it and is responsible for the data it handles.",
+    "law": "Dutch law applies; the courts of Amsterdam are competent. If you are a consumer living in another EU country, you keep the protection of the mandatory rules of your country's law.",
+    "lawTitle": "Applicable law",
+    "locale": "en-GB",
+    "privacyTitle": "Privacy",
+    "processors": "Hetzner Online GmbH (Germany) runs our server; bunny.net (BunnyWay d.o.o., Slovenia) delivers the app's content; Amazon Web Services (Ireland) sends the sign-in emails. They process data only on our behalf.",
+    "processorsTitle": "Who processes data for us",
+    "retention": "Account data until you delete your account (Info → Account). Server logs only as long as we need them to run the server securely.",
+    "retentionTitle": "How long we keep it",
+    "rights": "You can ask us for access to your data, to correct or delete it, to object to its use or to receive it in a portable form – write to {{- email}}. You can also complain to the Dutch Data Protection Authority (Autoriteit Persoonsgegevens).",
+    "rightsTitle": "Your rights",
+    "terms1": "The app is free to use with the book. Its texts, images, videos and models are protected by copyright – of {{- author}}, Building Fictions and the credited authors. You may use them for yourself; you may not copy, publish or sell them.",
+    "terms2": "We keep the app running as well as we can, but cannot promise that it always works, on every device and without interruption. We are liable only as far as Dutch law requires.",
+    "terms3": "Please don't misuse the app or its server – no automated mass access and no attempts to get around its protection.",
+    "terms4": "We may change these terms; the date below shows the version in force.",
+    "termsTitle": "Terms of use",
+    "tracking": "The app has no analytics, no advertising and no social media trackers. Recognising the pages of the book happens on your device; the camera image never leaves it.",
+    "trackingTitle": "No tracking",
+    "videos": "Some entries show videos from YouTube or Vimeo or pages from other sites. They load only after you tap to play or show them; from then on that site may set cookies and record what you watch, under its own privacy policy. Info → Settings shows what you have allowed and lets you take it back.",
+    "videosTitle": "Videos and pages from other sites",
+    "whoTitle": "Who we are"
+  },
   "progress": {
     "converted": "Your saved progress was converted for this app version. Parts of it may be missing.",
     "reset": "Your saved progress could not be read by this app version and was reset."
   },
   "scan": {
-    "newEntryUnlocked": "New entry unlocked",
+    "newEntryUnlocked": "New marginalia unlocked",
     "openEntry": "Open entry {{title}}",
-    "pagesActivated": "Pages activated:",
-    "pagesAria": "Pages {{pages}}"
+    "sceneAria": "Scene {{scene}}",
+    "scrollToActivate": "Scroll to spread to activate content"
   },
   "settings": {
     "downloadButton": "Download all content",
@@ -145,9 +205,16 @@ export default interface Resources {
     "downloadFailed": "Some files could not be downloaded ({{size}} in total). Check your connection and try again.",
     "downloadProgress": "{{loaded}} of {{total}} downloaded",
     "downloadStored": "{{loaded}} of {{total}} on this device",
+    "embedsAllowed": "Loads without asking",
+    "embedsAsk": "Asks first",
+    "embedsAskAgain": "Ask again",
+    "embedsDescription": "Some entries show videos from YouTube or Vimeo or pages from other sites. They load only after you agree, because these sites may set cookies and track what you watch.",
+    "embedsLabel": "Videos and pages from other sites",
     "feedbackDescription": "Short sounds and vibrations when you scroll through the pages, tap a button or find a page.",
     "graphicsDescription": "Onion sky swaps the real sky for another one when you look up. The scene around the book surrounds you while you scan. Turn them off if your phone gets slow or warm.",
     "hapticsLabel": "Vibration",
+    "headphonesDescription": "With headphones on, sounds placed in the book come from where they are. Without, they are mixed for the phone's speakers.",
+    "headphonesLabel": "Headphones",
     "historyButton": "Reset progress",
     "historyConfirm": "Delete all saved progress for this book on this device?",
     "historyConfirmAccount": "Delete all saved progress for this book – on this device and in your account?",
@@ -163,9 +230,21 @@ export default interface Resources {
     "installManual": "Open your browser's menu and choose \"Add to Home Screen\" or \"Install app\", if your browser offers it.",
     "languageChange": "Change language",
     "languageLabel": "Language:",
+    "mediaQualityDescription": "Pictures, videos and sounds can come in several qualities. Automatic chooses by your screen, phone and connection. Higher quality takes longer to load; a playing video goes on at the same spot in the new quality.",
+    "mediaQualityLabel": "Picture and video quality:",
     "onionSkyLabel": "Onion sky",
     "soundLabel": "Sounds",
-    "surroundingsLabel": "Scene around the book"
+    "subtitlesDescription": "Shows what a video says as text while it plays.",
+    "subtitlesLabel": "Subtitles",
+    "surroundingsLabel": "Scene around the book",
+    "textureQualityAuto": "Automatic",
+    "textureQualityBest": "Best",
+    "textureQualityChange": "Change",
+    "textureQualityDescription": "Models can load their surfaces in more or less detail. Automatic chooses by your phone and connection – on a phone it loads Medium. More detail takes longer to load; choose less if your phone gets slow or warm.",
+    "textureQualityHigh": "High",
+    "textureQualityLabel": "Model detail:",
+    "textureQualityLow": "Low",
+    "textureQualityMedium": "Medium"
   },
   "startup": {
     "contentNewer": "The book content is newer than this app. Please update the app.",
@@ -176,7 +255,18 @@ export default interface Resources {
   "tutorial": {
     "camera": {
       "button": "Grant access",
-      "text": "To scan the book and display interactive content, this application requires access to your camera.\n\nPlease, grant access to proceed."
+      "text": "This application requires access to your camera.\n\nPlease, grant access to proceed."
+    },
+    "coach": {
+      "dialog": "How to scan",
+      "icon": {
+        "button": "Ok, I get it",
+        "text": "Scan the pages of the book with your camera. Tap on AR marginalia to access an entry.\n\nUnlocked marginalia are saved as you browse. Tap the icon located at the top of your screen to consult them and access general menu."
+      },
+      "scroller": {
+        "button": "Continue",
+        "text": "To activate content in the printed publication, use the horizontal scroll located at the bottom of your screen.\n\nMatch page numbers in the app and in the book."
+      }
     },
     "done": {
       "button": "Access scan",
@@ -184,7 +274,11 @@ export default interface Resources {
     },
     "intro": {
       "button": "Continue",
-      "text": "This application allows you to reveal videos, texts and key references hidden in the printed publication *{{title}}*."
+      "text": "This application allows you to reveal entries (videos, texts and key references) hidden in the printed publication *{{title}}*."
+    },
+    "marginalia": {
+      "button": "Continue",
+      "text": "In the context of this publication, these entries are called ‘marginalia’."
     },
     "skip": "Skip"
   },

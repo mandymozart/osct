@@ -1,0 +1,44 @@
+category: video
+title: The screen
+scene: the-switch
+body: The screen, two LFO crosses and a playable claw.
+tags: []
+target:
+  image: target.jpg
+  place: { x: 300, y: 100, width: 90 }
+  entity:
+    type: video
+    src: v1.mp4
+    params:
+      rotation: [90, 0, 0]
+      position: [0, 0, 0.2535]
+      scale: 0.9
+    components:
+      - { type: sound, module: video }
+    children:
+      - type: model
+        name: Cross 1
+        src: lfo.glb
+        params: { position: [-1.7, -0.2817, 0.28], rotation: [0, 0, 0], scale: 0.55 }
+        components:
+          - { type: sound, module: libraryLfo, values: { freq: 0.6, amp: 0.6 }, body: { pores: [{ item: out, point: [0.052, 0.099, -0.226], radius: 0.05 }, { item: freq, meshes: [tripo_part_30], gesture: turn, range: [0.1, 4], spring: true }] } }
+      - type: model
+        name: Cross 2
+        src: lfo.glb
+        params: { position: [-1.65, -0.2817, 1.14], rotation: [0, 0, 0], scale: 0.55 }
+        components:
+          - { type: sound, module: libraryLfo, values: { freq: 2.1, amp: 0.6, phase: 0.25 }, body: { pores: [{ item: out, point: [0.052, 0.099, -0.226], radius: 0.05 }, { item: freq, meshes: [tripo_part_30], gesture: turn, range: [0.1, 4], spring: true }] } }
+      - type: model
+        name: Claw
+        src: claw.glb
+        params: { position: [-0.55, -0.2817, 0.90], rotation: [0, -20, 0], scale: 1.05 }
+        components:
+          - type: sound
+            module: librarySampler
+            src: tide.wav
+            values: { length: 3.5, volume: 0.7 }
+            body:
+              pores:
+                - { item: trigger, meshes: [tripo_part_2] }
+                - { item: pitch, point: [0.358, 0.296, 0.040], radius: 0.05 }
+                - { item: pan, point: [-0.052, 0.334, -0.005], radius: 0.05 }

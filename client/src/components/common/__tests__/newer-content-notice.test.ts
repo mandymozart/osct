@@ -21,7 +21,7 @@ describe("the notice's message", () => {
     expect(state(true, true)).toBe("newer-content");
     expect(state(false, true)).toBe("update");
     expect(state(false, false)).toBeNull();
-    expect(state(true, true, Pages.SPREAD, "running")).toBeNull();
+    expect(state(true, true, Pages.SCENE, "running")).toBeNull();
     expect(state(true, false, Pages.TUTORIAL, "idle")).toBeNull();
   });
 });
@@ -58,7 +58,7 @@ describe("<new-version-notice> with a book of newer features", () => {
 
   it("never during AR, back at a calm moment", () => {
     open();
-    game.router.navigate("/spread");
+    game.router.navigate("/scene");
     game.setArStatus("running");
     expect(shown()).toBe(false);
     game.router.navigate("/about");

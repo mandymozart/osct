@@ -1,19 +1,22 @@
 # The deploy itself, shared by deploy-staging.yml (develop → staging) and deploy-production.yml (main →
-# production): API tests, then `kamal deploy -d <destination>` – the image is built here from the commit
+# production): API tests, then `kamal setup -d <destination>` – the image is built here from the commit
 # (content build included), pushed to ghcr.io and started on the server (config/deploy.yml, docs/deploy.md).
 # While the GitHub environment has no SSH_HOST, the deploy is skipped with a warning (staging until its VM exists).
 #
 # GitHub → Settings → Environments → "staging" / "production":
 #   variables: SSH_HOST (the server), SSH_USER (default root), SSH_KNOWN_HOSTS (the server's host key line),
-#              CONTENT_BASE_URL (the environment's content CDN –
-#              empty builds the commit's content into the image), ALLOWED_ORIGINS, MAIL_TRANSPORT (default smtp),
+#              OSCT_CONTENT_BASE_URL (the environment's content CDN, `<pull zone>/<title>/<env>` – empty builds the
+#              commit's content into the image), OSCT_EXPERIENCE (the default experience, default osct), OSCT_TITLE
+#              (the title in the storage zone, default osct – #87), ALLOWED_ORIGINS, MAIL_TRANSPORT (default smtp),
 #              MAIL_FROM (default no-reply@buildingfictions.com), SMTP_HOST (default: AWS SES eu-west-1),
 #              SMTP_PORT (default 587), SMTP_SECURE (default tls), SMTP_USER (SES SMTP user name),
 #              CONTENT_STORE (local, default, or bunny: where the editor publishes – docs/server.md "Editor data"),
-#              BUNNY_STORAGE_ZONE, BUNNY_STORAGE_ENDPOINT (default storage.bunnycdn.com), EDITORS, ADMINS (addresses
+#              OSCT_BUNNY_STORAGE_ZONE, OSCT_BUNNY_STORAGE_ENDPOINT (default storage.bunnycdn.com), EDITORS, ADMINS (addresses
 #              that get the role editor / admin when they sign in – docs/server.md "Roles")
-#   secrets:   SSH_PRIVATE_KEY (its public key on the server), DB_PASS, DB_ROOT_PASS, SECRET (32+ characters),
-#              SMTP_PASS (SES SMTP password), BUNNY_STORAGE_PASSWORD (the zone's access key, with CONTENT_STORE=bunny)
+#   secrets:   SSH_PRIVATE_KEY (its public key on the server; else the repository secret SSH_PRIVATE_KEY_PRODUCTION /
+#              SSH_PRIVATE_KEY_STAGING), DB_PASS, DB_ROOT_PASS, SECRET (32+ characters),
+#              SMTP_PASS (SES SMTP password), OSCT_BUNNY_STORAGE_PASSWORD (the zone's access key, with CONTENT_STORE=bunny)
+# (#33: the names without OSCT_ are still read as a fallback until the environment is renamed – then drop the `|| …`)
 # With MAIL_TRANSPORT=smtp the deploy stops before Kamal when SMTP_USER or SMTP_PASS is missing – a site whose
 # sign-in mails fail is worse than no deploy (docs/deploy.md "Mail").
 name: Deploy
@@ -32,14 +35,14 @@ jobs:
     runs-on: ubuntu-latest
     environment:
       name: ${{ inputs.destination }}
-      url: ${{ inputs.destination == 'production' && 'https://osct.buildingfictions.com' || 'https://osct.porschuetz.de' }}
+      url: ${{ inputs.destination == 'production' && 'https://osct.buildingfictions.com' || 'https://staging-osct.buildingfictions.com' }}
     permissions:
       contents: read
       packages: write
     env:
       SSH_HOST: ${{ vars.SSH_HOST }}
       SSH_USER: ${{ vars.SSH_USER || 'root' }}
-      APP_URL: ${{ inputs.destination == 'production' && 'https://osct.buildingfictions.com' || 'https://osct.porschuetz.de' }}
+      APP_URL: ${{ inputs.destination == 'production' && 'https://osct.buildingfictions.com' || 'https://staging-osct.buildingfictions.com' }}
     steps:
       - name: Server configured?
         id: configured
@@ -81,12 +84,17 @@ jobs:
           ruby-version: "3.4"
       - name: Install Kamal
         if: steps.configured.outputs.ok == 'true'
-        run: gem install kamal -v "~> 2.0" --no-document
+        # Pinned: the server's kamal-proxy (v0.9.0) is shared with Building Fictions and is asger's – Kamal 2.11+ needs
+        # v0.9.2 and refuses to deploy until `kamal proxy reboot`, which osct never runs there (agents/RULES.md #28).
+        # Raise the pin only after asger has upgraded the proxy.
+        run: gem install kamal -v "2.10.1" --no-document
 
+      # The environment's SSH_PRIVATE_KEY, else the repository's key of this destination (SSH_PRIVATE_KEY_PRODUCTION /
+      # SSH_PRIVATE_KEY_STAGING – how the server's keys were handed over, #7)
       - uses: webfactory/ssh-agent@v0.9.1
         if: steps.configured.outputs.ok == 'true'
         with:
-          ssh-private-key: ${{ secrets.SSH_PRIVATE_KEY }}
+          ssh-private-key: ${{ secrets.SSH_PRIVATE_KEY || (inputs.destination == 'production' && secrets.SSH_PRIVATE_KEY_PRODUCTION || secrets.SSH_PRIVATE_KEY_STAGING) }}
       # The pinned key, not one fetched at deploy time: a server that answers with another key gets no deploy
       - name: Trust the server's host key
         if: steps.configured.outputs.ok == 'true'
@@ -108,7 +116,9 @@ jobs:
           DB_ROOT_PASS: ${{ secrets.DB_ROOT_PASS }}
           SECRET: ${{ secrets.SECRET }}
           SMTP_PASS: ${{ secrets.SMTP_PASS }}
-          CONTENT_BASE_URL: ${{ vars.CONTENT_BASE_URL }}
+          OSCT_CONTENT_BASE_URL: ${{ vars.OSCT_CONTENT_BASE_URL }}
+          OSCT_EXPERIENCE: ${{ vars.OSCT_EXPERIENCE || 'osct' }}
+          OSCT_TITLE: ${{ vars.OSCT_TITLE || 'osct' }}
           ALLOWED_ORIGINS: ${{ vars.ALLOWED_ORIGINS }}
           MAIL_TRANSPORT: ${{ vars.MAIL_TRANSPORT || 'smtp' }}
           MAIL_FROM: ${{ vars.MAIL_FROM }}
@@ -116,13 +126,15 @@ jobs:
           SMTP_PORT: ${{ vars.SMTP_PORT || '587' }}
           SMTP_SECURE: ${{ vars.SMTP_SECURE || 'tls' }}
           SMTP_USER: ${{ vars.SMTP_USER }}
-          CONTENT_STORE: ${{ vars.CONTENT_STORE || (secrets.BUNNY_STORAGE_PASSWORD && 'bunny') || 'local' }}
-          BUNNY_STORAGE_ZONE: ${{ vars.BUNNY_STORAGE_ZONE }}
-          BUNNY_STORAGE_ENDPOINT: ${{ vars.BUNNY_STORAGE_ENDPOINT || vars.BUNNY_STORAGE_ZONE_ENDPOINT || 'storage.bunnycdn.com' }}
-          BUNNY_STORAGE_PASSWORD: ${{ secrets.BUNNY_STORAGE_PASSWORD }}
+          CONTENT_STORE: ${{ vars.CONTENT_STORE || (secrets.OSCT_BUNNY_STORAGE_PASSWORD && 'bunny') || 'local' }}
+          OSCT_BUNNY_STORAGE_ZONE: ${{ vars.OSCT_BUNNY_STORAGE_ZONE }}
+          OSCT_BUNNY_STORAGE_ENDPOINT: ${{ vars.OSCT_BUNNY_STORAGE_ENDPOINT || vars.BUNNY_STORAGE_ENDPOINT || vars.BUNNY_STORAGE_ZONE_ENDPOINT || 'storage.bunnycdn.com' }}
+          OSCT_BUNNY_STORAGE_PASSWORD: ${{ secrets.OSCT_BUNNY_STORAGE_PASSWORD }}
           EDITORS: ${{ vars.EDITORS }}
           ADMINS: ${{ vars.ADMINS }}
-        run: kamal deploy -d "${{ inputs.destination }}"
+        # `setup`, not `deploy`: the first run boots the database accessory (Kamal skips one whose container exists);
+        # Docker is already on the server, so its bootstrap step changes nothing
+        run: kamal setup -d "${{ inputs.destination }}"
 
       # The container ran the migration before Apache started; this confirms the site answers through the proxy
       - name: Check the API

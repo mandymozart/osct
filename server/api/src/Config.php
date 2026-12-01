@@ -23,6 +23,12 @@ final class Config
         // Which environment this instance is (local, staging, production): GET /health names it, the editor publishes to
         // it and no other, and the editor's AI agent guide names the MCP server after it (osct-staging …)
         'ENV' => 'local',
+        // The title (white-label instance) – the first segment of every path in the CDN's storage zone,
+        // `<title>/<env>/<experience>/…` (docs/content-cdn.md, #50/#87); the osct CLI reads the same OSCT_TITLE
+        'TITLE' => 'osct',
+        // The instance's default experience: the one the reader opens without /x/<experience>/ (its build's VITE_EXPERIENCE),
+        // and the one `{ "source": "cdn" }` previews when the request names none
+        'EXPERIENCE' => '',
         // Other origins that may call the API (comma separated, * wildcard), e.g. the staging site
         'ALLOWED_ORIGINS' => '',
         // Roles (docs/server.md "Roles"): e-mail addresses that get the role editor when they sign in – the first editors of
@@ -60,7 +66,7 @@ final class Config
         // Editor (docs/server.md "Editor data"): largest request body (the import of a game configuration)
         'EDITOR_MAX_BYTES' => '8388608',
         // Assets uploaded in the editor (docs/server.md "Assets"): the largest file; where their URLs point
-        // (empty = the CDN's CONTENT_BASE_URL + /assets for the bunny store, this API's /content/assets for the local one)
+        // (empty = /assets next to the environment's CONTENT_BASE_URL for the bunny store, this API's /content/assets for the local one)
         'ASSET_MAX_BYTES' => '67108864',
         'ASSET_BASE_URL' => '',
         // Where published content versions go: local = the content store's folder (served by GET /content/{env}/…), bunny =
@@ -69,12 +75,16 @@ final class Config
         // The content store's folder (OSCT_CONTENT_STORE_DIR); empty = content-store/ at the top level of a development
         // checkout, api/content-store in a deployed layout (Paths)
         'CONTENT_STORE_DIR' => '',
-        // The reader's content CDN of this instance – `{ "source": "cdn" }` imports its current version
+        // The reader's content CDN of this instance: the environment's URL `<pull zone>/<title>/<env>` – an experience's
+        // store is below it (`…/<experience>/latest.json`); `{ "source": "cdn" }` imports an experience's current version
         'CONTENT_BASE_URL' => '',
         'BUNNY_STORAGE_ZONE' => '',
         // Host name; a full http(s) origin only for a local test double
         'BUNNY_STORAGE_ENDPOINT' => 'storage.bunnycdn.com',
         'BUNNY_STORAGE_PASSWORD' => '',
+        // A publish job's run per request (#345, PublishJob): seconds of writing in the POST and in each poll before it
+        // answers – below any gateway's timeout; 0 = one slice of files per request (tests)
+        'PUBLISH_STEP_SECONDS' => '15',
         // Error log of the API; unset = var/log/error.log (Paths), set to an empty value in config.local.php = the host's log
         'LOG_PATH' => '',
     ];
@@ -118,6 +128,13 @@ final class Config
     {
         $env = strtolower(trim(self::get('ENV')));
         return preg_match(ContentStore::ENV_NAME, $env) ? $env : 'local';
+    }
+
+    /** The title (`TITLE`): a name like an environment's (`ContentStore::ENV_NAME`), else the default `osct` */
+    public static function title(): string
+    {
+        $title = strtolower(trim(self::get('TITLE')));
+        return preg_match(ContentStore::ENV_NAME, $title) ? $title : self::DEFAULTS['TITLE'];
     }
 
     /** @return string[] */

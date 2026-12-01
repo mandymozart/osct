@@ -1,0 +1,21 @@
+{
+  "name": "Chime",
+  "instrument": {
+    "kind": "factory",
+    "bundle": "osct",
+    "item": "sama-instrument"
+  },
+  "values": {
+    "synth": 3,
+    "pitch": 1320,
+    "len": 0.9,
+    "vol": 0.022,
+    "tone": 0.25,
+    "cut": 9000,
+    "dtime": 0.33,
+    "dfb": 0.35,
+    "dmix": 0.3,
+    "rsize": 2,
+    "rmix": 1
+  }
+}

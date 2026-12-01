@@ -11,6 +11,12 @@ final class Db
     /** Whether `transaction()` has one open (PDO does not know about SQLite's hand-written BEGIN IMMEDIATE) */
     private static bool $inTransaction = false;
 
+    public static function reconnect(): void
+    {
+        if (self::$inTransaction) throw new LogicException('Cannot reconnect during a transaction.');
+        self::$pdo = null;
+    }
+
     public static function pdo(): PDO
     {
         if (self::$pdo) return self::$pdo;
@@ -40,7 +46,12 @@ final class Db
     /**
      * Creates the missing tables and columns – safe to run again: the schema files use CREATE TABLE IF NOT EXISTS,
      * an `ALTER TABLE … ADD COLUMN` is skipped when the column exists and an `ALTER TABLE … DROP COLUMN` (a removed
-     * feature's column, RULES #25) when it does not.
+     * feature's column, RULES #25) when it does not; a rename (`ALTER TABLE a RENAME TO b`, `ALTER TABLE t RENAME COLUMN
+     * a TO b`, #319) is skipped when the old name is gone – so a new database, which the CREATE TABLEs make with the new
+     * names, and one renamed already pass it. Each form is also skipped when its table is missing: on MariaDB a column
+     * check of a missing table throws (`SHOW COLUMNS`). After the statements, the data steps (`Migration4`, #320;
+     * `Migration5`, #334 – every rule's condition an expression; `Migration6`, #341 – a spec's `uses.listens`; `Migration7`, #435 – 6.x experiences marked 7.0, nothing rewritten) rewrite the JSON the renames left in the old shape – again
+     * only what still has it.
      * @return int statements in the schema
      */
     public static function migrate(): int
@@ -48,15 +59,49 @@ final class Db
         $file = __DIR__ . '/../db/' . (self::isSqlite() ? 'schema.sqlite.sql' : 'schema.mysql.sql');
         $sql = preg_replace('/^\s*--.*$/m', '', (string) file_get_contents($file));
         $statements = array_filter(array_map('trim', preg_split('/;\s*(\n|$)/', (string) $sql)));
+        self::mergeUpdateOptions();
         foreach ($statements as $statement) {
+            if (preg_match('/^ALTER\s+TABLE\s+`?(\w+)`?\s+RENAME\s+TO\s+`?(\w+)`?/i', $statement, $match)
+                && (!self::hasTable($match[1]) || self::hasTable($match[2]))) continue;
+            if (preg_match('/^ALTER\s+TABLE\s+`?(\w+)`?\s+RENAME\s+COLUMN\s+`?(\w+)`?\s+TO\s+`?(\w+)`?/i', $statement, $match)
+                && (!self::hasTable($match[1]) || !self::hasColumn($match[1], $match[2]))) continue;
             if (preg_match('/^ALTER\s+TABLE\s+`?(\w+)`?\s+ADD\s+COLUMN\s+`?(\w+)`?/i', $statement, $match)
-                && self::hasColumn($match[1], $match[2])) continue;
+                && (!self::hasTable($match[1]) || self::hasColumn($match[1], $match[2]))) continue;
             // A removed feature's column (RULES #25): removed once, skipped while it is gone
             if (preg_match('/^ALTER\s+TABLE\s+`?(\w+)`?\s+DROP\s+COLUMN\s+`?(\w+)`?/i', $statement, $match)
-                && !self::hasColumn($match[1], $match[2])) continue;
+                && (!self::hasTable($match[1]) || !self::hasColumn($match[1], $match[2]))) continue;
             self::pdo()->exec($statement);
         }
+        // The JSON half of a schema change, which SQL cannot write for both dialects (#320)
+        Migration4::run();
+        Migration5::$last = Migration5::run();
+        Migration6::$last = Migration6::run();
+        Migration7::$last = Migration7::run();
         return count($statements);
+    }
+
+    /**
+     * One update option (#325): before the schema renames `publisher_updates` and drops the other two, a person who
+     * chose any of the three old options keeps getting updates – from Building Fictions. Skipped once the old columns
+     * are gone (and on a new database).
+     */
+    private static function mergeUpdateOptions(): void
+    {
+        foreach (['users', 'login_requests'] as $table) {
+            if (!self::hasTable($table) || !self::hasColumn($table, 'publisher_updates')) continue;
+            $others = array_filter(['book_updates', 'experience_updates', 'artist_updates'],
+                static fn(string $column) => self::hasColumn($table, $column));
+            if (!$others) continue;
+            $any = implode(' = 1 OR ', $others) . ' = 1';
+            self::pdo()->exec("UPDATE $table SET publisher_updates = 1 WHERE publisher_updates = 0 AND ($any)");
+        }
+    }
+
+    public static function hasTable(string $table): bool
+    {
+        return (bool) (self::isSqlite()
+            ? self::value("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = :name", ['name' => $table])
+            : self::value('SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = :name', ['name' => $table]));
     }
 
     public static function hasColumn(string $table, string $column): bool

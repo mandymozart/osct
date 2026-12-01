@@ -1,19 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Group } from "three";
-import type { ComponentSpec, EntityData, Spread, Target } from "../../types/index";
+import type { ComponentSpec, EntityData, Scene, Target } from "../../types/index";
 import { buildEntity } from "../entities";
 import { installedPlugins, installPlugin, type PluginApi, uninstallPlugin } from "../plugins";
 import {
   allVars, CORE_EVENTS, emitCoreEvent, observeEvents, PluginRuntimeError, type ProgressReader, resetVars, type runtimeApi, setProgressReader,
-  setSpreadSource, spreadChanged, stageEnded, type VarValue,
+  setSceneSource, sceneChanged, stageEnded, type VarValue,
 } from "../plugin-runtime";
 
-/** Events, variables in scopes, the reader's progress and the current spread – what crosses nodes and pages */
+/** Events, variables in scopes, the reader's progress and the current scene – what crosses nodes and pages */
 
-const target = (id: string, entity?: EntityData): Target => ({ id, entryId: id, spreadId: "a", imageSrc: `/${id}.jpg`, entity });
-const SPREADS: Spread[] = [
-  { id: "a", title: "A", firstPage: 1, lastPage: 2, entries: [], targets: [target("key"), target("tally")] },
-  { id: "b", title: "B", firstPage: 3, lastPage: 4, format: "spread", entries: [], targets: [target("door")] },
+const target = (id: string, entity?: EntityData): Target => ({ id, entryId: id, sceneId: "a", imageSrc: `/${id}.jpg`, entity });
+const SCENES: Scene[] = [
+  { id: "a", label: "A", surfaces: [{ id: 'surface', widthMm: 460, heightMm: 320, place: { x: 0, y: 0, z: 0, rx: 0, ry: 0, rz: 0 } }], entries: [], targets: [target("key"), target("tally")] },
+  { id: "b", label: "B", surfaces: [{ id: 'surface', widthMm: 460, heightMm: 320, place: { x: 0, y: 0, z: 0, rx: 0, ry: 0, rz: 0 } }], entries: [], targets: [target("door")] },
 ];
 const NOTHING: ComponentSpec = { description: "x", params: {} };
 
@@ -24,7 +24,7 @@ const apiOf = (id: string): PluginApi => {
 };
 
 beforeEach(() => {
-  setSpreadSource(id => SPREADS.find(s => s.id === id), () => SPREADS);
+  setSceneSource(id => SCENES.find(s => s.id === id), () => SCENES);
   setProgressReader(undefined);
 });
 
@@ -39,16 +39,16 @@ describe("api.events", () => {
   it("delivers a scene event to every plugin on the stage; a core event is the engine's to emit", () => {
     const a = apiOf("a");
     const b = apiOf("b");
-    const heard: unknown[] = [];
-    b.events.on("doorOpened", payload => heard.push(payload));
+    const received: unknown[] = [];
+    b.events.on("doorOpened", payload => received.push(payload));
     a.events.emit("doorOpened", { by: "key" });
-    expect(heard).toEqual([{ by: "key" }]);
+    expect(received).toEqual([{ by: "key" }]);
     expect(() => a.events.emit("targetFound", { targetId: "x" })).toThrow(PluginRuntimeError);
     expect(() => a.events.emit("Door Opened")).toThrow(/not an event name/);
-    expect(CORE_EVENTS).toContain("spreadChanged");
+    expect(CORE_EVENTS).toContain("sceneChanged");
   });
 
-  it("hears the core events the scene emits, typed by name", () => {
+  it("listens to the core events the scene emits, typed by name", () => {
     const api = apiOf("fx");
     const found: string[] = [];
     api.events.on("targetFound", ({ targetId }) => found.push(targetId));
@@ -56,69 +56,69 @@ describe("api.events", () => {
     expect(found).toEqual(["key"]);
   });
 
-  it("a listener that throws is logged and the others still hear the event; the unsubscribe stops it", () => {
+  it("a listener that throws is logged and the others still listen to the event; the unsubscribe stops it", () => {
     const api = apiOf("fx");
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
-    const heard: string[] = [];
+    const received: string[] = [];
     api.events.on("ping", () => { throw new Error("boom"); });
-    const off = api.events.on("ping", () => heard.push("second"));
+    const off = api.events.on("ping", () => received.push("second"));
     api.events.emit("ping");
-    expect(heard).toEqual(["second"]);
+    expect(received).toEqual(["second"]);
     expect(error).toHaveBeenCalledWith(expect.stringContaining('fx: the listener for "ping" failed'), expect.any(Error));
     off();
     api.events.emit("ping");
-    expect(heard).toEqual(["second"]);
+    expect(received).toEqual(["second"]);
   });
 
   it("a plugin's listeners go when it is installed again or uninstalled", () => {
-    const heard: string[] = [];
-    installPlugin("fx", { register: api => api.events.on("ping", () => heard.push("first run")) });
-    installPlugin("fx", { register: api => api.events.on("ping", () => heard.push("second run")) });
+    const received: string[] = [];
+    installPlugin("fx", { register: api => api.events.on("ping", () => received.push("first run")) });
+    installPlugin("fx", { register: api => api.events.on("ping", () => received.push("second run")) });
     const other = apiOf("other");
     other.events.emit("ping");
-    expect(heard).toEqual(["second run"]);
+    expect(received).toEqual(["second run"]);
     uninstallPlugin("fx");
     other.events.emit("ping");
-    expect(heard).toEqual(["second run"]);
+    expect(received).toEqual(["second run"]);
   });
 
   it("an observer (the editor's log) sees every event without being a plugin", () => {
     const seen: string[] = [];
     const stop = observeEvents(event => seen.push(event));
     apiOf("fx").events.emit("ping");
-    emitCoreEvent("sceneState", { state: "running" });
+    emitCoreEvent("arState", { state: "running" });
     stop();
-    emitCoreEvent("sceneState", { state: "paused" });
-    expect(seen).toEqual(["ping", "sceneState"]);
+    emitCoreEvent("arState", { state: "paused" });
+    expect(seen).toEqual(["ping", "arState"]);
   });
 });
 
 describe("api.vars", () => {
-  it("sets in the spread scope by default, reads outward with the innermost definition winning", () => {
+  it("sets in the scene scope by default, reads outward with the innermost definition winning", () => {
     const api = apiOf("fx");
     api.vars.set("doorOpen", true);
-    api.vars.set("hasKey", true, "book");
+    api.vars.set("hasKey", true, "experience");
     api.vars.set("hasKey", false, "stage");
     expect(api.vars.get("doorOpen")).toBe(true);
-    expect(api.vars.get("doorOpen", "spread")).toBe(true);
-    expect(api.vars.get("doorOpen", "book")).toBeUndefined();
+    expect(api.vars.get("doorOpen", "scene")).toBe(true);
+    expect(api.vars.get("doorOpen", "experience")).toBeUndefined();
     expect(api.vars.get("hasKey")).toBe(false);
-    expect(api.vars.get("hasKey", "book")).toBe(true);
+    expect(api.vars.get("hasKey", "experience")).toBe(true);
     expect(api.vars.all("stage")).toEqual({ hasKey: false });
     expect(allVars()).toEqual([
-      { scope: "spread", name: "doorOpen", value: true },
+      { scope: "scene", name: "doorOpen", value: true },
       { scope: "stage", name: "hasKey", value: false },
-      { scope: "book", name: "hasKey", value: true },
+      { scope: "experience", name: "hasKey", value: true },
     ]);
   });
 
-  it("the spread scope ends with the spread, the stage scope with the scene, session and book stay", () => {
+  it("the scene scope ends with the scene, the stage scope with the scene, session and experience stay", () => {
     const api = apiOf("fx");
-    api.vars.set("s", 1, "spread");
+    api.vars.set("s", 1, "scene");
     api.vars.set("st", 2, "stage");
     api.vars.set("se", 3, "session");
-    api.vars.set("b", 4, "book");
-    spreadChanged("b");
+    api.vars.set("b", 4, "experience");
+    sceneChanged("b");
     expect(api.vars.get("s")).toBeUndefined();
     expect(api.vars.get("st")).toBe(2);
     stageEnded();
@@ -133,17 +133,17 @@ describe("api.vars", () => {
     const named: unknown[] = [];
     api.events.on("varChanged", change => changes.push(change));
     api.vars.on("hasKey", (value, previous, scope) => named.push([value, previous, scope]));
-    api.vars.set("hasKey", true, "book");
-    api.vars.set("hasKey", true, "book");
+    api.vars.set("hasKey", true, "experience");
+    api.vars.set("hasKey", true, "experience");
     api.vars.set("other", 1);
-    api.vars.set("hasKey", null, "book");
+    api.vars.set("hasKey", null, "experience");
     expect(changes).toEqual([
-      { name: "hasKey", scope: "book", value: true, previous: undefined },
-      { name: "other", scope: "spread", value: 1, previous: undefined },
-      { name: "hasKey", scope: "book", value: undefined, previous: true },
+      { name: "hasKey", scope: "experience", value: true, previous: undefined },
+      { name: "other", scope: "scene", value: 1, previous: undefined },
+      { name: "hasKey", scope: "experience", value: undefined, previous: true },
     ]);
-    expect(named).toEqual([[true, undefined, "book"], [undefined, true, "book"]]);
-    expect(api.vars.all("book")).toEqual({});
+    expect(named).toEqual([[true, undefined, "experience"], [undefined, true, "experience"]]);
+    expect(api.vars.all("experience")).toEqual({});
   });
 
   it("refuses a bad name, scope or value", () => {
@@ -154,7 +154,7 @@ describe("api.vars", () => {
     expect(() => api.events.on("ping", "nope" as never)).toThrow(/needs a listener/);
   });
 
-  it("the book scope goes through the app's progress when it offers variables", () => {
+  it("the experience scope goes through the app's progress when it offers variables", () => {
     const stored = new Map<string, VarValue>([["hasKey", true]]);
     const reader: ProgressReader = {
       variables: {
@@ -166,16 +166,16 @@ describe("api.vars", () => {
     setProgressReader(reader);
     const api = apiOf("fx");
     expect(api.vars.get("hasKey")).toBe(true);
-    api.vars.set("chapter", 2, "book");
+    api.vars.set("chapter", 2, "experience");
     expect(stored.get("chapter")).toBe(2);
-    expect(api.vars.all("book")).toEqual({ hasKey: true, chapter: 2 });
+    expect(api.vars.all("experience")).toEqual({ hasKey: true, chapter: 2 });
     resetVars();
     expect(stored.size).toBe(0);
   });
 });
 
-describe("api.progress and api.spread", () => {
-  it("reads the app's progress: unlocked, consulted, counts and completion per spread or for the book", () => {
+describe("api.progress and api.scene", () => {
+  it("reads the app's progress: unlocked, consulted, counts and completion per scene or for the experience", () => {
     setProgressReader({ unlocked: id => id === "key", consulted: id => id === "key" });
     const api = apiOf("fx");
     expect(api.progress.unlocked("key")).toBe(true);
@@ -194,19 +194,19 @@ describe("api.progress and api.spread", () => {
     expect(api.progress.completion()).toBe(0);
   });
 
-  it("knows the current spread after the scene changed it", () => {
+  it("knows the current scene after the scene changed it", () => {
     const api = apiOf("fx");
-    expect(api.spread.current).toBeNull();
+    expect(api.scene.current).toBeNull();
     const seen: unknown[] = [];
-    api.events.on("spreadChanged", change => seen.push(change));
-    spreadChanged("a");
-    expect(api.spread.current?.id).toBe("a");
-    expect(api.spread.current?.targets.map(t => t.id)).toEqual(["key", "tally"]);
-    spreadChanged("b");
-    expect(seen).toEqual([{ spreadId: "a", previous: null }, { spreadId: "b", previous: "a" }]);
-    expect(api.spread.get("a")?.title).toBe("A");
+    api.events.on("sceneChanged", change => seen.push(change));
+    sceneChanged("a");
+    expect(api.scene.current?.id).toBe("a");
+    expect(api.scene.current?.targets.map(t => t.id)).toEqual(["key", "tally"]);
+    sceneChanged("b");
+    expect(seen).toEqual([{ sceneId: "a", previous: null }, { sceneId: "b", previous: "a" }]);
+    expect(api.scene.get("a")?.label).toBe("A");
     stageEnded();
-    expect(api.spread.current).toBeNull();
+    expect(api.scene.current).toBeNull();
   });
 });
 

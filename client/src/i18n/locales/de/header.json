@@ -1,8 +1,9 @@
 {
-  "entries": "Einträge",
+  "entries": "Marginalien",
   "info": "Info",
-  "entriesConsulted": "Einträge gelesen",
-  "counterAria": "{{consulted}} von {{total}} Einträgen gelesen",
+  "entriesConsulted": "Marginalien gelesen",
+  "counterAria": "{{consulted}} von {{total}} Marginalien gelesen",
   "openConsultation": "Lesemodus öffnen",
-  "backToScan": "Zurück zum Scanmodus"
+  "backToScan": "Zurück zum Scanmodus",
+  "close": "Schließen"
 }

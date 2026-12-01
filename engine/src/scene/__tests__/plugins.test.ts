@@ -2,12 +2,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { Group, type Mesh, type MeshBasicMaterial, PerspectiveCamera, Scene, type ShaderMaterial, Vector2 } from "three";
 import { componentProblems, componentSpec, componentTypes, type ComponentSpec, type EntityData, type PassSpec, PLUGIN_API_VERSION, type Target } from "../../types/index";
 import { buildEntity } from "../entities";
-import { installedPlugins, installPlugin, loadPlugins, type PluginApi, PluginError, pluginTypes, uninstallPlugin } from "../plugins";
+import { installedPlugins, installPlugin, keepPlugin, loadPlugins, type PluginApi, PluginError, pluginTypes, uninstallPlugin } from "../plugins";
 import { PostChain } from "../post/chain";
 import { passRegistration, registeredPassTypes } from "../post/registry";
 import "../post/index";
 
-/** The plugin API: components and material layers a book's own code registers, kept per plugin */
+/** The plugin API: components and material layers an experience's own code registers, kept per plugin */
 
 const SPIN: ComponentSpec = {
   description: "Turns the node around its y axis.",
@@ -22,7 +22,7 @@ const TINT: ComponentSpec = {
   },
 };
 
-const target = (entity: EntityData): Target => ({ id: "t", entryId: "t", spreadId: "s", imageSrc: "/t.jpg", entity });
+const target = (entity: EntityData): Target => ({ id: "t", entryId: "t", sceneId: "s", imageSrc: "/t.jpg", entity });
 const noAssets = () => undefined;
 
 afterEach(() => {
@@ -34,7 +34,7 @@ describe("installPlugin", () => {
   it("registers a component whose spec the panel, the build and the guard read", () => {
     installPlugin("fx", { register: api => api.registerComponent("spin", SPIN, () => ({})) });
     expect(componentSpec("spin")).toBe(SPIN);
-    expect(componentTypes()).toEqual(["animation", "behaviour", "spin"]);
+    expect(componentTypes()).toEqual(["sound", "animation", "reveal", "found", "lost", "behaviour", "spin"]);
     expect(pluginTypes("fx")).toEqual(["spin"]);
     expect(componentProblems([{ type: "spin", degreesPerSecond: 30 }], "components", "group")).toEqual([]);
     expect(componentProblems([{ type: "spin", degreesPerSecond: 999 }], "components")).toEqual(["components[0].degreesPerSecond: expected a number from 0 to 360, got 999"]);
@@ -53,7 +53,7 @@ describe("installPlugin", () => {
     expect(componentSpec("spin")).toBeUndefined();
     expect(componentSpec("float")).toBe(SPIN);
     uninstallPlugin("fx");
-    expect(componentTypes()).toEqual(["animation", "behaviour"]);
+    expect(componentTypes()).toEqual(["sound", "animation", "reveal", "found", "lost", "behaviour"]);
     expect(installedPlugins()).toEqual([]);
   });
 
@@ -114,7 +114,9 @@ describe("a plugin's component on a node", () => {
     expect(instance.tune!({ ...entity, components: [{ type: "spin", degreesPerSecond: 0 }] })).toBe(false);
     expect(instance.tune!({ ...entity, components: [] })).toBe(false);
     expect(instance.tune!({ ...entity, components: [{ type: "spin" }, { type: "spin" }] })).toBe(false);
-    expect(tuned).toEqual([60, 0]);
+    instance.parameters![""]({ "spin.degreesPerSecond": 45 });
+    expect(tuned).toEqual([60, 0, 45]);
+    expect(entity.components![0].degreesPerSecond).toBe(30);
   });
 
   it("without a tune, equal parameters tune and changed ones rebuild; an unknown type is ignored with a warning", () => {
@@ -145,6 +147,8 @@ describe("a plugin's material layer on a node", () => {
     const mesh = instance.nodes![""].children[0] as Mesh;
     const material = mesh.material as ShaderMaterial;
     expect(material.uniforms.osctL0_opacity.value).toBe(0.5);
+    instance.parameters![""]({ "tint.opacity": 0.25 });
+    expect(material.uniforms.osctL0_opacity.value).toBe(0.25);
     expect(material.uniforms.osctL0_color.value.getHexString()).toBe("f3cc94");
     expect(material.fragmentShader).toContain("vec4 osctLayer0(vec4 rgba, vec2 uv, float time, vec3 color, float opacity) {\nreturn mix(rgba, vec4(color, rgba.a), opacity);\n}");
     expect(material.fragmentShader).toContain("gl_FragColor = osctLayer0(gl_FragColor, osctUv, osctTime, osctL0_color, osctL0_opacity);\n  #include <colorspace_fragment>");
@@ -183,7 +187,7 @@ describe("a plugin's pass", () => {
   /** The chain reads the renderer's size and pixel ratio when it is built; no WebGL context is needed */
   const fakeRenderer = { getSize: () => new Vector2(300, 200), getPixelRatio: () => 1, capabilities: { maxSamples: 0 } };
 
-  it("is registered with the plugin as its owner, runs in a spread's chain, and leaves with the plugin", () => {
+  it("is registered with the plugin as its owner, runs in a scene's chain, and leaves with the plugin", () => {
     const factory = vi.fn(() => fakePass() as never);
     installPlugin("fx", { register: api => api.registerPass("halo", HALO, factory) });
     expect(passRegistration("halo")?.owner).toBe("fx");
@@ -230,12 +234,32 @@ describe("loadPlugins", () => {
       if (url.includes("broken")) throw new Error("404");
       return { register: (api: PluginApi) => api.registerComponent("spin", SPIN, () => ({})) };
     };
-    const plugins = [{ id: "fx", src: "/p/fx/plugin.js", api: "1.0" }, { id: "broken", src: "/p/broken/plugin.js", api: "1.0" }, { id: "old", src: "/p/old/plugin.js", api: "0.9" }];
+    const plugins = [{ id: "fx", src: "/p/fx/plugin.js", api: "4.0" }, { id: "broken", src: "/p/broken/plugin.js", api: "4.0" }, { id: "old", src: "/p/old/plugin.js", api: "3.1" }];
     await loadPlugins(plugins, importer);
     await loadPlugins(plugins, importer);
     expect(imported).toEqual(["/p/fx/plugin.js", "/p/broken/plugin.js", "/p/broken/plugin.js"]);
     expect(installedPlugins()).toEqual(["fx"]);
     expect(error).toHaveBeenCalledWith(expect.stringContaining("broken"), expect.any(Error));
-    expect(error).toHaveBeenCalledWith(expect.stringContaining("plugin API 0.9"));
+    expect(error).toHaveBeenCalledWith(expect.stringContaining("plugin API 3.1"));
+  });
+
+  it("leaves a plugin the editor installed from its own source (#269): the content's module of that id is not installed over it", async () => {
+    installPlugin("kept", { register: api => api.registerComponent("keptSpin", SPIN, () => ({})) });
+    keepPlugin("kept");
+    const importer = async () => ({ register: (api: PluginApi) => api.registerComponent("oldSpin", SPIN, () => ({})) });
+    await loadPlugins([{ id: "kept", src: "/p/kept/plugin.js", api: PLUGIN_API_VERSION }], importer);
+    expect(pluginTypes("kept")).toEqual(["keptSpin"]);
+  });
+
+  it("neither checks nor imports a kept plugin's declaration: one built against an older plugin API raises no refusal", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    keepPlugin("legacy");
+    const imported: string[] = [];
+    await loadPlugins([{ id: "legacy", src: "/p/legacy/plugin.js", api: "1.6" }], async url => {
+      imported.push(url);
+      return {};
+    });
+    expect(imported).toEqual([]);
+    expect(error).not.toHaveBeenCalled();
   });
 });

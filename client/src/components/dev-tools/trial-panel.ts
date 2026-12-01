@@ -1,10 +1,10 @@
 import type { IGame } from "@/types";
 import { GameStoreService } from "@/services";
 import {
-  cameraLine, fetchTriggerInfos, getCameraInfo, setWindowOverride, subscribeCamera, type CameraInfo,
+  cameraLine, getCameraInfo, setWindowOverride, subscribeCamera, type CameraInfo,
 } from "@/components/ar-bridges";
-import { getBook, getConfigVersion, getSpreads } from "@/utils/game-config";
-import { countResults, trialReport, trialRows, type TrialRow, type TriggerInfos } from "./trial-report";
+import { getExperience, getConfigVersion, getScenes, sceneLabel } from "@/utils/game-config";
+import { countResults, trialReport, trialRows, type TrialRow } from "./trial-report";
 import {
   devicePrefill, osLine, pickList, readScreen, readUaHints, screenLine, type DevicePrefill, type ScreenSize, type UaHints,
 } from "./trial-device";
@@ -13,8 +13,8 @@ import { BottomSheet, SHEET_CSS } from "./debug-sheet";
 const escapeHtml = (text: string) =>
   text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
-/** While the trial is open the tracker holds the current spread and its neighbours (±1): scanning the next image on
- * the sheet switches the spread by itself */
+/** While the trial is open the tracker holds the current scene and its neighbours (±1): scanning the next image on
+ * the sheet switches the scene by itself */
 export const TRIAL_WINDOW = 1;
 
 /** Where the strip remembers the tester's phone model and initials on this device */
@@ -39,26 +39,26 @@ const writeStored = (key: string, value: string) => {
 };
 
 /** Book order of the printout (page, then the target's number on the page): `p038-2` → [38, 2] */
-const bookOrder = (targetId: string): [number, number] => {
+const printOrder = (targetId: string): [number, number] => {
   const match = targetId.match(/^p(\d+)-(\d+)$/);
   return match ? [Number(match[1]), Number(match[2])] : [Number.MAX_SAFE_INTEGER, 0];
 };
 
-/** A target on the test printout: the printed-image details have its size (the others are noted as not printed) */
-const isPrinted = (row: TrialRow): boolean => !!row.info?.width;
+/** A target on the printed page: the configuration places it (`place`, #321) – the others are noted as not printed */
+const isPrinted = (row: TrialRow): boolean => !!row.printed;
 
 /**
  * The trial's rows in the printout's order, each printed one with its running number on the sheets (1, 2, 3 …, the
  * same numbers as the tester printouts of trial 2); targets not on the printout keep their place without a number.
  */
 export const numberedRows = (rows: TrialRow[]): Array<TrialRow & { number: number | null }> => {
-  // Without printed-image details (no protocol file) every target counts as printed
-  const known = rows.some(row => row.info);
+  // Without any placed target (content without places) every target counts as printed
+  const known = rows.some(isPrinted);
   let next = 1;
   return [...rows]
     .sort((a, b) => {
-      const [pageA, nA] = bookOrder(a.targetId);
-      const [pageB, nB] = bookOrder(b.targetId);
+      const [pageA, nA] = printOrder(a.targetId);
+      const [pageB, nB] = printOrder(b.targetId);
       return pageA - pageB || nA - nB;
     })
     .map(row => ({ ...row, number: !known || isPrinted(row) ? next++ : null }));
@@ -68,11 +68,11 @@ export const numberedRows = (rows: TrialRow[]): Array<TrialRow & { number: numbe
  * Debug trial panel (a strip on the bottom edge, styled like the debug bar at the top turned upside down; opened
  * and closed with *trial* in the debug overlay): the trigger checklist of a test with the printed book. Shows every target in a fixed order – the order of
  * the printout, with its running number – so nothing moves: found ones get a green frame and a ✓, the one in view a
- * yellow frame, the current spread's a white frame, and the strip scrolls smoothly to the current spread when it
+ * yellow frame, the current scene's a white frame, and the strip scrolls smoothly to the current scene when it
  * changes.
- * Tap a tile to go to its spread; ‹ › step through the spreads. Drag the top bar to make the strip taller or lower.
+ * Tap a tile to go to its scene; ‹ › step through the scenes. Drag the top bar to make the strip taller or lower.
  * The bar shows how many targets are not found yet; **md** downloads the report for the designers (trial-report.ts).
- * While the panel is open the tracker holds the current spread and its neighbours (`TRIAL_WINDOW`, no grow);
+ * While the panel is open the tracker holds the current scene and its neighbours (`TRIAL_WINDOW`, no grow);
  * closing restores the setting. A camera line under the bar shows the lens, resolution, focus and zoom the trial
  * runs with (camera-debug.ts) – feedback only, the trial uses the app's camera defaults; the md report records it.
  * A device row asks for the phone model (required for **md**, prefilled from the browser's model code or narrowed by
@@ -83,10 +83,9 @@ export class TrialPanel extends HTMLElement {
   private shadow: ShadowRoot;
   private game: Readonly<IGame>;
   private cleanups: Array<() => void> = [];
-  private infos: TriggerInfos = {};
   private signature = "";
   private sheet: BottomSheet;
-  /** The spread the strip last scrolled to – it scrolls again only when the current spread changes */
+  /** The scene the strip last scrolled to – it scrolls again only when the current scene changes */
   private scrolledTo: string | null = null;
   /** Where the strip is scrolling to (smoothly) – kept across re-renders until reached or the reader scrolls */
   private scrollTarget: number | null = null;
@@ -114,7 +113,7 @@ export class TrialPanel extends HTMLElement {
     setWindowOverride(TRIAL_WINDOW);
     this.cleanups.push(() => setWindowOverride(null));
     this.cleanups.push(
-      this.game.subscribeToProperty("currentSpread", () => this.render()),
+      this.game.subscribeToProperty("currentScene", () => this.render()),
       this.game.subscribeToProperty("progress", () => this.render()),
       this.game.subscribeToProperty("trackedTargets", () => this.render()),
       subscribeCamera(camera => this.renderCamera(camera)),
@@ -123,7 +122,6 @@ export class TrialPanel extends HTMLElement {
     this.shadow.addEventListener("input", this.onInput);
     this.shadow.addEventListener("change", this.onPick);
     this.render();
-    void this.loadInfos();
     void this.loadHints();
   }
 
@@ -131,15 +129,6 @@ export class TrialPanel extends HTMLElement {
     this.sheet.disconnect();
     this.cleanups.forEach(cleanup => cleanup());
     this.cleanups = [];
-  }
-
-  /** Printed-image details (optional – without the protocol file the report goes without them) */
-  private async loadInfos() {
-    const infos = await fetchTriggerInfos();
-    if (!Object.keys(infos).length) return;
-    this.infos = infos;
-    this.signature = ""; // the running numbers depend on which targets are printed
-    this.render();
   }
 
   /** The browser's model code and OS version (Chromium): the prefill of an empty model field, the real OS version */
@@ -162,12 +151,12 @@ export class TrialPanel extends HTMLElement {
   }
 
   rows(): TrialRow[] {
-    return trialRows(getSpreads(), this.game.state.progress.unlocked, this.infos);
+    return trialRows(getScenes(), this.game.state.progress.unlocked);
   }
 
   report(): string {
     return trialReport(this.rows(), {
-      bookTitle: getBook().title,
+      experienceTitle: getExperience().title,
       appVersion: __VITE_APP_VERSION__,
       contentHash: getConfigVersion().hash ?? "",
       device: {
@@ -191,7 +180,7 @@ export class TrialPanel extends HTMLElement {
 
   private draw() {
     const rows = this.rows();
-    const current = this.game.state.currentSpread;
+    const current = this.game.state.currentScene;
     const tracked = this.game.state.trackedTargets;
     const shown = numberedRows(rows);
     const signature = [current, tracked.join(","), shown.map(row => `${row.targetId}${row.result[0]}`).join(",")].join("|");
@@ -202,13 +191,13 @@ export class TrialPanel extends HTMLElement {
     const grid = this.shadow.querySelector(".grid");
     const scrollTop = grid?.scrollTop ?? 0;
     const left = countResults(rows).untested;
-    const spread = getSpreads().find(s => s.id === current);
+    const scene = getScenes().find(s => s.id === current);
     const tile = (row: TrialRow & { number: number | null }) => {
-      const own = row.spreadId === current;
+      const own = row.sceneId === current;
       const found = row.result === "found";
-      const page = `p.${row.page}·${row.targetId.split("-").pop()}`;
+      const page = `${row.place}·${row.targetId.split("-").pop()}`;
       const classes = ["tile", own ? "own" : "", found ? "found" : "", tracked.includes(row.targetId) ? "seen" : "", row.number === null ? "absent" : ""];
-      return `<button class="${classes.join(" ").trim()}" data-spread="${escapeHtml(row.spreadId)}"
+      return `<button class="${classes.join(" ").trim()}" data-scene="${escapeHtml(row.sceneId)}"
         title="${escapeHtml(`${row.number ?? "not printed"} · ${row.targetId} · ${row.title}`)}">
         <img src="${escapeHtml(row.imageSrc)}" alt="" loading="lazy" decoding="async">${row.number !== null ? `<b class="num">${row.number}</b>` : ""}${found ? `<b class="check" aria-label="found">✓</b>` : ""}<span>${escapeHtml(row.number === null ? `${page} not printed` : page)}</span>
       </button>`;
@@ -217,9 +206,9 @@ export class TrialPanel extends HTMLElement {
     const bar = this.shadow.querySelector(".bar");
     if (bar) {
       bar.innerHTML = `
-        <button data-action="previous" aria-label="Previous spread">‹</button>
-        <button data-action="next" aria-label="Next spread">›</button>
-        <span class="left">${escapeHtml(spread ? `p. ${spread.title}` : "–")} · <b>${left}</b> not found</span>
+        <button data-action="previous" aria-label="Previous scene">‹</button>
+        <button data-action="next" aria-label="Next scene">›</button>
+        <span class="left">${escapeHtml(scene ? sceneLabel(scene) : "–")} · <b>${left}</b> not found</span>
         <button data-action="download">md</button>
         <button class="close" data-action="close" aria-label="Close">×</button>`;
     }
@@ -230,7 +219,7 @@ export class TrialPanel extends HTMLElement {
     fresh.innerHTML = shown.map(tile).join("");
     grid?.replaceWith(fresh);
     fresh.scrollTop = scrollTop;
-    // A new current spread: bring its row into view (the tiles never move, the view follows the reader)
+    // A new current scene: bring its row into view (the tiles never move, the view follows the reader)
     const ownTile = fresh.querySelector<HTMLElement>(".tile.own");
     if (ownTile && current !== this.scrolledTo) {
       this.scrolledTo = current;
@@ -327,8 +316,8 @@ export class TrialPanel extends HTMLElement {
   }
 
   /**
-   * Scrolls smoothly to the current spread's row, so the reader sees the strip move. A re-render replaces the grid
-   * mid-scroll (a find changes the spread and the tracked targets at once): the new grid continues from where the old
+   * Scrolls smoothly to the current scene's row, so the reader sees the strip move. A re-render replaces the grid
+   * mid-scroll (a find changes the scene and the tracked targets at once): the new grid continues from where the old
    * one was. Touching or wheeling the strip hands the scrolling back to the reader.
    */
   private scrollToTarget(grid: HTMLElement) {
@@ -362,17 +351,17 @@ export class TrialPanel extends HTMLElement {
   }
 
   private step(direction: 1 | -1) {
-    const spreads = getSpreads();
-    const index = spreads.findIndex(spread => spread.id === this.game.state.currentSpread);
-    const next = spreads[(index + direction + spreads.length) % spreads.length];
-    if (next) this.game.spreads.switchSpread(next.id);
+    const scenes = getScenes();
+    const index = scenes.findIndex(scene => scene.id === this.game.state.currentScene);
+    const next = scenes[(index + direction + scenes.length) % scenes.length];
+    if (next) this.game.scenes.switchScene(next.id);
   }
 
   private onClick = (event: Event) => {
     const button = (event.target as HTMLElement).closest<HTMLElement>("button");
     if (!button) return;
-    if (button.dataset.spread) {
-      if (button.dataset.spread !== this.game.state.currentSpread) this.game.spreads.switchSpread(button.dataset.spread);
+    if (button.dataset.scene) {
+      if (button.dataset.scene !== this.game.state.currentScene) this.game.scenes.switchScene(button.dataset.scene);
       return;
     }
     switch (button.dataset.action) {

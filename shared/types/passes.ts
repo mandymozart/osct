@@ -1,8 +1,8 @@
 /**
  * Post-processing passes (content schema 2.5): effects over the whole rendered AR image – a bloom, a vignette, a colour
- * grade, a shader of the book's own. A spread names them as `passes: [{ type, ...parameters }]`, run in order on
- * the image the scene rendered, before it lies over the camera picture; the book's `passes` are the default for
- * every spread without a list of its own (an empty list turns them off). Like the components, every built-in type
+ * grade, a shader of the experience's own. A scene names them as `passes: [{ type, ...parameters }]`, run in order on
+ * the image the scene rendered, before it lies over the camera picture; the experience's `passes` are the default for
+ * every scene without a list of its own (an empty list turns them off). Like the components, every built-in type
  * is defined once here – its parameters with kind, default, range and a description – so the editor's rows, the
  * content build, the config guard and the engine read one definition. A plugin's pass (`registerPass`) brings its
  * own spec: since 2.21 a `passes` entry may name it where a declared plugin recorded it (`registered.passes`, schema
@@ -15,11 +15,14 @@
  * docs/content.md.
  */
 
-import { type ComponentParamSpec, paramProblems } from "./components";
+import { type ComponentParamSpec, paramProblems, type SpecLogic } from "./components";
 import { isObject } from "../guards/primitives";
 
-export interface PassSpec {
+/** Schema 5.1: `actions`, `events`, `uses` (`SpecLogic`) as a component's @since 1.1 */
+export interface PassSpec extends SpecLogic {
+  /** @since 1.1 */
   description: string;
+  /** @since 1.1 */
   params: Record<string, ComponentParamSpec>;
 }
 
@@ -122,7 +125,7 @@ export const passProblems = (raw: unknown, path: string, options: PassCheckOptio
     if (enabled !== undefined && typeof enabled !== "boolean") problems.push(`${at}.enabled: expected true or false, got ${JSON.stringify(enabled)}`);
     const spec = passSpec(type, options);
     if (!spec) {
-      const plugins = options.pluginTypes?.length ? ` or a pass of the book's plugins (${options.pluginTypes.join(", ")})` : "";
+      const plugins = options.pluginTypes?.length ? ` or a pass of the experience's plugins (${options.pluginTypes.join(", ")})` : "";
       if (options.unknownTypes !== "allow") problems.push(`${at}.type: "${type}" is not one of ${PASS_TYPES.join(", ")}${plugins}`);
       return;
     }

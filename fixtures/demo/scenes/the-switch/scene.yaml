@@ -1,0 +1,10 @@
+label: 5–6
+order: 4
+surfaces:
+  - id: surface
+    widthMm: 460
+    heightMm: 320
+passes:
+  - type: scanLines
+    enabled: false
+    spacing: 4

@@ -1,6 +1,6 @@
 import { Box3, Vector3 } from 'three';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { BOOK, entry, loadBuild, makeContent, spread } from './helpers';
+import { EXPERIENCE, entry, loadBuild, makeContent, scene } from './helpers';
 import { assertGameConfiguration } from '../../shared/guards/game-config';
 import { gltfBounds, readGltfJson, zeroPlaneFindings } from '../src/build/zero-plane';
 import type { EntityData } from '../../shared/types/game-config';
@@ -23,11 +23,11 @@ export const register = (api: PluginApi): void => {
 };
 `;
 
-const model = (material: string) => entry(1, 'x.jpg', `  entity:\n    type: model\n    src: m.glb\n${material}`);
+const model = (material: string) => entry('a', 'x.jpg', `  entity:\n    type: model\n    src: m.glb\n${material}`);
 
 const content = (material: string, plugin = WATER) => ({
-  'book.yaml': BOOK,
-  'spreads/a/spread.yaml': spread(1, 2),
+  'experience.yaml': EXPERIENCE,
+  'scenes/a/scene.yaml': scene('1–2'),
   'entries/first/entry.yaml': model(material),
   'entries/first/x.jpg': 'image x',
   'entries/first/m.glb': 'model',
@@ -61,14 +61,28 @@ describe('a plugin\'s materials and textures (#188)', () => {
   }, 30000);
 
   it('refuses a material no plugin registers, a wrong value, a texture nobody registers, a texture that is no picture', async () => {
-    expect((await build('    material:\n      type: lava\n')).errors).toEqual([expect.stringMatching(/material\.type: "lava" is not a material of the book's plugins \(water\)/)]);
+    expect((await build('    material:\n      type: lava\n')).errors).toEqual([expect.stringMatching(/material\.type: "lava" is not a material of the experience's plugins \(water\)/)]);
     expect((await build('    material:\n      type: water\n      params:\n        deep: blue\n        glow: 1\n')).errors).toEqual([
       expect.stringMatching(/material\.params\.deep: expected a color/),
       expect.stringMatching(/material\.params\.glow: unknown parameter of water/),
     ]);
-    expect((await build('    material:\n      type: water\n      params:\n        ripples: sparkles\n')).errors).toEqual([expect.stringMatching(/material\.ripples: "sparkles" is no texture a plugin of the book registers/)]);
+    expect((await build('    material:\n      type: water\n      params:\n        ripples: sparkles\n')).errors).toEqual([expect.stringMatching(/material\.ripples: "sparkles" is no texture a plugin of the experience registers/)]);
     expect((await build('    material:\n      type: water\n      params:\n        ripples:\n          type: caustics\n          cells: 99\n')).errors).toEqual([expect.stringMatching(/ripples\.cells: expected a number from 1 to 8/)]);
     expect((await build('    material:\n      type: water\n      params:\n        ripples: m.glb\n')).errors).toEqual([expect.stringMatching(/a texture is an image or a video, not "m\.glb"/)]);
+  }, 60000);
+
+  it('a model parameter (#263): a file next to the node becomes its content path, an address stays, a picture is refused', async () => {
+    const shaped = WATER.replace('deep: {', 'shape: { kind: "model", default: "", description: "Its shape." }, deep: {');
+    const withShape = (value: string) => build(`    material:\n      type: water\n      params:\n        shape: ${value}\n`, shaped);
+    const next = await withShape('m.glb');
+    expect(next.errors).toEqual([]);
+    expect(next.plugins[0].data.registered?.materials?.water.params.shape).toEqual({ kind: 'model', default: '', description: 'Its shape.' });
+    expect(next.entries[0].target?.entity).toMatchObject({ material: { params: { shape: '/assets/content/entries/first/m.glb' } } });
+    const library = await withShape('https://cdn.example/assets/book/one/v1.glb');
+    expect(library.errors).toEqual([]);
+    expect(library.entries[0].target?.entity).toMatchObject({ material: { params: { shape: 'https://cdn.example/assets/book/one/v1.glb' } } });
+    expect((await withShape('sand.jpg')).errors).toEqual([expect.stringMatching(/material\.shape: a model is a \.glb or \.gltf file, not "sand\.jpg"/)]);
+    expect((await withShape('3')).errors).toEqual([expect.stringMatching(/material\.params\.shape: expected a model/)]);
   }, 60000);
 
   it('refuses a texture spec whose parameter is a texture, and a material without a build', async () => {
@@ -85,19 +99,18 @@ describe('a plugin\'s materials and textures (#188)', () => {
   it('the shared guard checks a node\'s material against the recorded specs, and refuses one without plugins', () => {
     const config = (material: unknown, plugins?: unknown) => ({
       version: { version: '0.0.0', timestamp: 't', schema: '2.17' },
-      book: { id: 'b', title: 'B', author: 'A' },
-      initialSpreadId: 's',
-      spreads: [{ id: 's', title: 'S', firstPage: 1, lastPage: 2 }],
+      experience: { id: 'b', title: 'B', book: { author: 'A' } },
+      initialScene: 's',
+      scenes: [{ id: 's', label: 'S', surfaces: [{ id: 'surface', widthMm: 460, heightMm: 320, place: { x: 0, y: 0, z: 0, rx: 0, ry: 0, rz: 0 } }] }],
       entries: [],
       entities: { tank: { type: 'group', assets: [], material } },
-      tutorial: [],
       ...(plugins ? { plugins } : {}),
     });
     const recorded = [{ id: 'water', src: '/p.js', api: '1.4', registered: { materials: { water: { description: 'W.', params: { deep: { kind: 'color', default: '#000000', description: 'D.' } } } } } }];
     expect(() => assertGameConfiguration(config({ type: 'water', params: { deep: '#123456' } }, recorded))).not.toThrow();
     expect(() => assertGameConfiguration(config({ type: 'water', params: { deep: 3 } }, recorded))).toThrow(/entities\.tank\.material\.params\.deep: expected a color/);
     expect(() => assertGameConfiguration(config({ type: 'lava' }, recorded))).toThrow(/"lava" is not a material/);
-    expect(() => assertGameConfiguration(config({ type: 'water' }))).toThrow(/the book's plugins register none/);
+    expect(() => assertGameConfiguration(config({ type: 'water' }))).toThrow(/the experience's plugins register none/);
   });
 });
 
@@ -139,6 +152,18 @@ describe('the zero plane (#189)', () => {
     const box = gltfBounds(readGltfJson(Buffer.concat([header, text]))!)!;
     expect(box.min.toArray()).toEqual([-2, 0, -2]);
     expect(box.max.toArray()).toEqual([2, 4, 2]);
+  });
+
+  it('dequantizes positions the build stored as normalized integers (KHR_mesh_quantization, #322)', () => {
+    // As gltfpack writes them: normalized SHORT positions, the node above the mesh scales them back
+    const box = gltfBounds({
+      scene: 0, scenes: [{ nodes: [0] }],
+      nodes: [{ children: [1] }, { mesh: 0, translation: [0, 0.5, 0], scale: [0.5, 0.5, 0.5] }],
+      meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }],
+      accessors: [{ componentType: 5122, normalized: true, min: [-16384, -32767, -32768], max: [16384, 32767, 3277] }],
+    })!;
+    expect(box.min.toArray().map(v => Math.round(v * 1000) / 1000)).toEqual([-0.25, 0, -0.5]);
+    expect(box.max.toArray().map(v => Math.round(v * 1000) / 1000)).toEqual([0.25, 1, 0.05]);
   });
 
   it('a .glb whose JSON chunk is broken reads as no glTF, it does not throw', () => {

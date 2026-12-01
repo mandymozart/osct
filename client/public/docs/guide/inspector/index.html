@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>The Inspector – OSCT docs</title>
+  <meta name="description" content="What the Inspector shows for a target, a node, an entry, the scene and the experience – placement, files, materials, components, post-processing, looks, variables.">
+  <meta name="robots" content="noindex">
+  <link rel="icon" href="/favicon.ico">
+  <link rel="stylesheet" href="/docs/docs.css">
+  <script src="/docs/docs.js" defer></script>
+</head>
+<body>
+<nav id="nav" aria-label="Documentation"><a class="home" href="/docs/">OSCT docs</a></nav>
+<main>
+  <p class="kicker">Editor guide</p>
+  <h1>The Inspector</h1>
+  <p class="lead">The Inspector shows what is selected and saves every change by itself. Its rows come from the content model, so a plugin's parameters look like built-in ones.</p>
+  <nav id="toc" aria-label="On this page"></nav>
+  <h2 id="target">A target</h2>
+  <div class="beside">
+    <div>
+      <ul>
+        <li><b>Image</b>: the printed image. <i>Library…</i> picks one, <i>Upload…</i> adds one.</li>
+        <li><b>Placement</b>: switch it on to see and edit where the image is printed: surface, x, y and width in mm. On the stage the image gets handles while it is on.</li>
+        <li><b>Recognition</b>: an optional prepared frame that helps tracking. <i>Original only</i> keeps this target on its printed image.</li>
+        <li><b>AR content</b>: a link down to the target's entity.</li>
+      </ul>
+      <p>The head is a breadcrumb: <i>target › entity › node</i>. A click on a crumb selects that level.</p>
+    </div>
+    <figure>
+      <img src="/docs/img/inspector-target.webp" width="400" height="320" alt="The Inspector with a target selected." loading="lazy">
+    </figure>
+  </div>
+
+  <h2 id="node">An entity or a node</h2>
+  <div class="beside">
+    <div>
+      <ul>
+        <li><b>Name</b>: what the tree shows, and how rules address the node.</li>
+        <li><b>+ node</b>: add a group, model, video, image, text or light, or a plugin's node type. <i>Add as</i>: next to the selected node or inside it.</li>
+        <li><b>Placement</b>: position, rotation, scale, relative to the parent. <i>Uniform</i> links the scale axes.</li>
+        <li><b>File</b>: the model, video or image, from the Library or uploaded. A credits line belongs to it.</li>
+        <li><b>Textures</b> and <b>levels</b>: the same file in several sizes; the reader picks one by quality.</li>
+        <li><b>Material</b>: the node's own, or one a plugin registers.</li>
+        <li><b>Components</b>: each with its rows and <i>remove</i>. <i>Add component</i> is at the bottom.</li>
+        <li><b>make it code</b>: turns the node into a plugin node type you can edit in the Code tab.</li>
+      </ul>
+      <p>Numbers are scrub fields: press and slide, or click to type. <kbd>Shift</kbd> ×10, <kbd>Alt</kbd> ×0.1. A small arrow resets a value to its default.</p>
+    </div>
+    <figure>
+      <img src="/docs/img/inspector-node.webp" width="400" height="844" alt="The Inspector with a model node selected: name, placement, file, textures, material, components." loading="lazy">
+    </figure>
+  </div>
+
+  <h2 id="components">Components</h2>
+  <div class="table"><table>
+    <tr><th>Component</th><th>What it does</th></tr>
+    <tr><td>animation</td><td class="wrap">Plays a model's clip: on found, on tap or never; loop and speed. Shows a timeline.</td></tr>
+    <tr><td>behaviour</td><td class="wrap">Rules without code: <i>on</i> an event, <i>when</i> a condition, <i>do</i> actions. <a href="/docs/api/logic/">The logic system</a></td></tr>
+    <tr><td>reveal, found, lost</td><td class="wrap">The node's own look for appearing and disappearing, instead of the experience's.</td></tr>
+    <tr><td>a plugin's</td><td class="wrap">Whatever the experience's code registers, e.g. <i>spin</i>, <i>tint</i>. <a href="/docs/guide/code/">The Code tab</a></td></tr>
+  </table></div>
+  <figure>
+    <img src="/docs/img/behaviour.webp" width="400" height="456" alt="A behaviour component with two rules." loading="lazy">
+    <figcaption>The demo's door. Rule 1 shows the hint when the page is found. Rule 2 runs only when <code>hasKey == true</code>: it hides the hint and emits <code>openDoor</code>.</figcaption>
+  </figure>
+
+  <h2 id="entry">An entry</h2>
+  <div class="beside">
+    <div>
+      <p>Select an entry row in the tree. Its form replaces the Inspector:</p>
+      <ul>
+        <li><b>Title, category, scene, author, tags.</b> Choosing another scene moves the entry there.</li>
+        <li><b>Text</b> with a live <b>preview</b>. A blank line starts a paragraph; <code>*emphasis*</code>, <code>**strong**</code> and <code>[links](https://…)</code> work.</li>
+        <li><b>Variables in the text</b>: <code>{hasKey: The door opens.|It is locked.}</code> shows one text or the other. The preview uses the stage's current values.</li>
+        <li><b>Picture, caption, link.</b></li>
+      </ul>
+      <p><b>entry…</b> in the tree's <b>+ add</b> menu makes an entry without a target: it shows in the reader's list only.</p>
+    </div>
+    <figure>
+      <img src="/docs/img/inspector-entry.webp" width="400" height="680" alt="The entry form with its text and preview." loading="lazy">
+    </figure>
+  </div>
+
+  <h2 id="scene">The scene</h2>
+  <p>With the scene selected, the Inspector has collapsible sections:</p>
+  <ul>
+    <li><b>Scene</b>: label, group, targets, arrange the surfaces in a row. The surfaces themselves are in the tree. <a href="/docs/guide/scenes/">Scenes and surfaces</a></li>
+    <li><b>Post-processing</b>: passes over the rendered picture.</li>
+    <li><b>Rules</b>: the scene's own rules.</li>
+    <li><b>Narrative</b>: one line with the count of variables and events, and links to the <b>Variables</b> and <b>Log</b> tabs.</li>
+  </ul>
+
+  <h3 id="post">Post-processing</h3>
+  <div class="beside">
+    <div>
+      <p>The experience has one list of passes that every scene shows. A scene may have <b>its own</b> list instead; the section's head says which you are editing.</p>
+      <p><b>Add pass</b>: bloom, vignette, grade, or a plugin's pass. Each pass folds, has an on / off switch and arrows for its place in the chain. More than three passes or more than one bloom is too much for a phone; the section says so.</p>
+    </div>
+    <figure>
+      <img src="/docs/img/post.webp" width="400" height="240" alt="A scene's post-processing section showing the experience's passes: bloom and grade, each with its switch, and the passes to add." loading="lazy">
+    </figure>
+  </div>
+
+  <h3 id="vars">Variables and Log</h3>
+  <div class="beside">
+    <div>
+      <p>Two tabs beside the Inspector test the narrative. Long lists are sections that open with a click.</p>
+      <ul>
+        <li><b>Log</b>: <b>tap</b> – a button per target taps it as a reader would. Below, one timeline, newest first: the stage's events, the rules that ran (<b>behaviour</b>, with what they did), the plugins' log lines and errors. The problems – the Logic panel's errors and warnings, plugins not on the stage – sit above it; a click goes to the box or the plugin. Chips show only the kinds you pick. <b>Clear</b> empties the timeline.</li>
+        <li><b>Variables</b>: every variable by scope with its type and value; change one to test a branch. <b>Set</b> makes a new one. <b>Reset</b> starts a new game.</li>
+      </ul>
+    </div>
+    <figure>
+      <img src="/docs/img/log.webp" width="400" height="470" alt="The Log tab after a tap on the key: the tap buttons, the chips, the problems line and the timeline." loading="lazy">
+      <img src="/docs/img/vars.webp" width="400" height="320" alt="The Variables tab: a section per scope, hasKey under experience." loading="lazy">
+      <figcaption>After a tap on the key. Log: the rule ran, set <code>hasKey</code> and emitted <code>keyRattled</code>. Variables: <code>hasKey</code> is in the experience scope.</figcaption>
+    </figure>
+  </div>
+
+  <h2 id="experience">The experience</h2>
+  <div class="beside">
+    <div>
+      <p>Click the <b>⚙</b> next to the experience's name in the top bar. The Inspector shows its <b>title</b>, the <b>printed book</b> switch with author and publisher, the experience's <b>post-processing</b> (the list every scene without its own shows), its <b>appearance</b>, the <b>landing page</b> section (the target the landing page's hero shows – <a href="/docs/guide/landing/#hero">choosing the hero</a> – and <i>Landing page</i>, which opens the landing workspace), and at the end its own <b>rules</b> and declared <b>variables</b>.</p>
+    </div>
+    <figure>
+      <img src="/docs/img/inspector-experience.webp" width="400" height="520" alt="The experience in the Inspector: texts, printed book, recognition, post-processing, appearance, rules, variables." loading="lazy">
+    </figure>
+  </div>
+
+  <h3 id="appearance">Appearance</h3>
+  <p>Three moments, each with a look: <b>reveal</b> (the first find), <b>found</b> (every later find) and <b>lost</b>. Built-in looks: <i>inflateDissolve</i>, <i>printLift</i>, <i>fade</i>; plugins can add more. <b>Play</b> in a moment's head shows it on the stage.</p>
+  <p>Below them, <b>card</b>: how the card of a glossary entry flies from the page to the screen when the reader finds it. The built-in <i>cardFlight</i> peels, spins and slaps; its rows set the flight time, how much of the screen it fills, the lift, the spins, the impact and the vibration. A plugin can bring its own card look. <b>Play</b> flies a shown target's card on the stage.</p>
+  <footer id="pager"></footer>
+</main>
+</body>
+</html>

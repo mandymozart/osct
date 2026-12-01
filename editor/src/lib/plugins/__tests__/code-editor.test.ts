@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
-import { codeKeys, codeTheme, crc32, hexColour, downloadFiles, EDITOR_OPTIONS, libPath, PLUGIN_API_PATH, pluginModelPath, runMarker, zipFiles } from "../code-editor";
+import { describe, expect, it, vi } from "vitest";
+import { PLUGIN_API_PATH } from "@shared/plugins/type-check";
+import { codeKeys, codeTheme, crc32, hexColour, downloadFiles, EDITOR_OPTIONS, pluginModelPath, runMarker, whenModeReady, zipFiles } from "../code-editor";
 
 // Monaco's own values: KeyMod.CtrlCmd = 1 << 11, KeyCode.Enter = 3, KeyCode.KeyS = 49
 const KEYS = { KeyMod: { CtrlCmd: 2048 }, KeyCode: { Enter: 3, KeyS: 49 } };
@@ -68,11 +69,6 @@ describe("paths in the TypeScript worker", () => {
     expect(PLUGIN_API_PATH).toBe("file:///node_modules/osct-plugin-api/index.d.ts");
   });
 
-  it("maps a glob key of three's types into node_modules", () => {
-    expect(libPath("../../../node_modules/@types/three/src/Three.d.ts")).toBe("file:///node_modules/@types/three/src/Three.d.ts");
-    expect(libPath("/node_modules/@types/three/index.d.ts")).toBe("file:///node_modules/@types/three/index.d.ts");
-  });
-
   it("gives every plugin its own model path", () => {
     expect(pluginModelPath("tint")).toBe("file:///plugins/tint/index.ts");
     expect(pluginModelPath("")).toBe("file:///plugins/draft/index.ts");
@@ -81,9 +77,10 @@ describe("paths in the TypeScript worker", () => {
 
 describe("the download", () => {
   it("holds index.ts, plugin-api.d.ts and a tsconfig that maps osct-plugin-api to it", () => {
-    const files = downloadFiles("tint", "export const register = () => {};\n", "export interface PluginApi {}\n");
-    expect(files.map(f => f.name)).toEqual(["tint/index.ts", "tint/plugin-api.d.ts", "tint/tsconfig.json"]);
-    expect(files[2].text).toContain('"osct-plugin-api": ["./plugin-api.d.ts"]');
+    const files = downloadFiles("tint", [{ name: "index.ts", text: "export const register = () => {};\n" }], "export interface PluginApi {}\n");
+    expect(files.map(f => f.name)).toEqual(["tint/index.ts", "tint/plugin-api.d.ts", "tint/shader-files.d.ts", "tint/tsconfig.json"]);
+    expect(files[3].text).toContain('"osct-plugin-api": ["./plugin-api.d.ts"]');
+    expect(files[2].text).toContain('declare module "*.frag"');
   });
 
   it("computes the standard CRC-32", () => {
@@ -110,5 +107,28 @@ describe("the download", () => {
     }
     expect(read).toEqual(files);
     expect(view.getUint32(at, true)).toBe(0x02014b50);
+  });
+});
+
+describe("whenModeReady", () => {
+  it("waits for Monaco's lazy TypeScript setup instead of failing a Publish before the Code tab opened (#352/#366)", async () => {
+    let calls = 0;
+    const wait = vi.fn(async () => {});
+    const get = async () => {
+      calls += 1;
+      if (calls < 4) throw "TypeScript not registered!";
+      return "worker";
+    };
+    await expect(whenModeReady(get, { wait })).resolves.toBe("worker");
+    expect(calls).toBe(4);
+    expect(wait).toHaveBeenCalledTimes(3);
+  });
+
+  it("passes another refusal on at once and gives up on the refusal after its time", async () => {
+    const wait = vi.fn(async () => {});
+    await expect(whenModeReady(async () => { throw new Error("worker crashed"); }, { wait })).rejects.toThrow("worker crashed");
+    expect(wait).not.toHaveBeenCalled();
+    await expect(whenModeReady(async () => { throw "TypeScript not registered!"; }, { wait, stepMs: 10, timeoutMs: 50 })).rejects.toThrow("not registered");
+    expect(wait).toHaveBeenCalledTimes(5);
   });
 });

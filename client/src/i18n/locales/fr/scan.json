@@ -1,6 +1,6 @@
 {
-  "pagesActivated": "Pages activées :",
-  "pagesAria": "Pages {{pages}}",
-  "newEntryUnlocked": "Nouvelle entrée débloquée",
+  "scrollToActivate": "Défilez jusqu'à la double page pour activer le contenu",
+  "sceneAria": "Scène {{scene}}",
+  "newEntryUnlocked": "Nouvelle marginalia débloquée",
   "openEntry": "Ouvrir l'entrée {{title}}"
 }

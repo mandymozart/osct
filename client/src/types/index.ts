@@ -1,6 +1,6 @@
 export * from "./user"
 export * from "./camera"
-export * from "./spreads"
+export * from "./scenes"
 export * from "./common"
 export * from "./entries"
 export * from "./errors"
@@ -15,4 +15,4 @@ export * from "./targets"
 export * from "./tutorial"
 export type { GraphicsSettings, GraphicsSource } from "@engine/types/graphics"
 
-export * from "./qr/qrcode"
+export * from "@ui/landing/qrcode"

@@ -1,7 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { BOOK, entry, loadBuild, makeContent, spread } from './helpers';
+import { EXPERIENCE, entry, loadBuild, makeContent, scene } from './helpers';
 import { PLUGIN_API_VERSION } from '../../shared/types/plugins';
 
 afterEach(() => vi.unstubAllEnvs());
@@ -16,18 +16,56 @@ export const register = (api: PluginApi): void => {
 };
 `;
 
-const video = (components: string) => entry(1, 'x.jpg', `  entity:\n    type: video\n    src: v.mp4\n${components}`);
+const video = (components: string) => entry('a', 'x.jpg', `  entity:\n    type: video\n    src: v.mp4\n${components}`);
 
 const content = (plugin: string, components = '    components:\n      - type: tint\n        opacity: 0.5\n') => ({
-  'book.yaml': BOOK,
-  'spreads/a/spread.yaml': spread(1, 2),
+  'experience.yaml': EXPERIENCE,
+  'scenes/a/scene.yaml': scene('1–2'),
   'entries/first/entry.yaml': video(components),
   'entries/first/x.jpg': 'image x',
   'entries/first/v.mp4': 'video',
   'plugins/tint/index.ts': plugin,
 });
 
-describe('plugins (the book\'s own code)', () => {
+describe('plugins (the experience\'s own code)', () => {
+  it('a plugin of several files (#352): siblings by ./name, a shader as a string, type-checked together; files.json names them', async () => {
+    const dirs = makeContent({
+      ...content(`import type { PluginApi } from "osct-plugin-api";
+import { opacity } from "./spec";
+import GLSL from "./tint.glsl";
+export const register = (api: PluginApi): void => {
+  api.registerLayer("tint", { description: "Tints.", nodeTypes: ["video"], params: { opacity } }, { glsl: GLSL });
+};
+`),
+      'plugins/tint/spec.ts': 'export const opacity = { kind: "number" as const, default: 0.3, min: 0, max: 1, description: "How much." };\n',
+      'plugins/tint/tint.glsl': 'return mix(rgba, vec4(1.0, 0.8, 0.5, rgba.a), opacity);\n',
+      'plugins/tint/README.md': 'not part of the plugin',
+    });
+    const build = await loadBuild(dirs);
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    const plugins = await build.plugins.buildPlugins();
+    vi.restoreAllMocks();
+    expect(build.errors).toEqual([]);
+    expect(plugins[0].code).toContain('return mix(rgba, vec4(1.0, 0.8, 0.5, rgba.a), opacity);');
+    expect(plugins[0].code).toContain('How much.');
+    expect(plugins[0].files).toEqual(['index.ts', 'spec.ts', 'tint.glsl']);
+    expect(Object.keys(plugins[0].data.registered?.components ?? {})).toEqual(['tint']);
+  }, 30000);
+
+  it('a type error in a sibling is the build\'s error, with its file', async () => {
+    const dirs = makeContent({
+      ...content(`import { opacity } from "./spec";
+export const register = (api: import("osct-plugin-api").PluginApi): void => { api.log(opacity); };
+`),
+      'plugins/tint/spec.ts': 'export const opacity: number = "half";\n',
+    });
+    const build = await loadBuild(dirs);
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    await build.plugins.buildPlugins();
+    vi.restoreAllMocks();
+    expect(build.errors.join('\n')).toMatch(/plugins\/tint\/spec\.ts\(1,14\): Type 'string' is not assignable to type 'number'/);
+  }, 30000);
+
   it('type-checks, bundles and records a plugin; the nodes that use its layer pass; the bundle lands in the output', async () => {
     const dirs = makeContent(content(TINT));
     const build = await loadBuild(dirs);
@@ -76,7 +114,7 @@ describe('plugins (the book\'s own code)', () => {
     await build.plugins.buildPlugins();
     build.buildAll();
     vi.restoreAllMocks();
-    expect(build.errors).toEqual(['entries/first target: components[0].type: "tint" is not one of animation, behaviour, glow']);
+    expect(build.errors).toEqual(['entries/first target: components[0].type: "tint" is not one of sound, animation, reveal, found, lost, behaviour, glow']);
   }, 30000);
 
   it('reports type errors with file and line, an import, a bad spec and a bad folder name', async () => {
@@ -137,9 +175,9 @@ export const register = (api: PluginApi): void => {
 `;
 
 const nodeContent = (entity: string, plugin = NODES) => ({
-  'book.yaml': BOOK,
-  'spreads/a/spread.yaml': spread(1, 2),
-  'entries/first/entry.yaml': entry(1, 'x.jpg', `  entity:\n${entity}`),
+  'experience.yaml': EXPERIENCE,
+  'scenes/a/scene.yaml': scene('1–2'),
+  'entries/first/entry.yaml': entry('a', 'x.jpg', `  entity:\n${entity}`),
   'entries/first/x.jpg': 'image x',
   'entries/first/p.jpg': 'image p',
   'entries/first/v.mp4': 'video',
@@ -188,34 +226,33 @@ describe('a plugin\'s node types', () => {
     ['sparkle', 'poster'].forEach(unregisterNodeTypeSpec);
     const configuration = (entity: Record<string, unknown>) => ({
       version: { version: '0', timestamp: 't', schema: '2.14' },
-      book: { id: 'b', title: 'B', author: 'A' },
-      initialSpreadId: 'a',
-      spreads: [{ id: 'a', title: 'A', firstPage: 1, lastPage: 2 }],
+      experience: { id: 'b', title: 'B', book: { author: 'A' } },
+      initialScene: 'a',
+      scenes: [{ id: 'a', label: 'A', surfaces: [{ id: 'surface', widthMm: 460, heightMm: 320, place: { x: 0, y: 0, z: 0, rx: 0, ry: 0, rz: 0 } }] }],
       entries: [],
       entities: { e: { assets: [], ...entity } },
-      tutorial: [],
       plugins: [plugins[0].data],
     });
     expect(() => assertGameConfiguration(configuration({ type: 'sparkle', params: { count: 10 } }))).not.toThrow();
     expect(() => assertGameConfiguration(configuration({ type: 'sparkle', params: { count: 9999 } }))).toThrow(/entities\.e\.params\.count: expected a number from 1 to 500/);
-    expect(() => assertGameConfiguration(configuration({ type: 'sparkel' }))).toThrow(/"sparkel" is not a node type – neither built in .* nor registered by a plugin of the book \(sparkle, poster\)/);
+    expect(() => assertGameConfiguration(configuration({ type: 'sparkel' }))).toThrow(/"sparkel" is not a node type – neither built in .* nor registered by a plugin of the experience \(sparkle, poster\)/);
   }, 30000);
 
-  it('a spread and the book name a plugin\'s pass (schema 2.21, #216): its parameters checked against the recorded spec', async () => {
+  it('a scene and the experience name a plugin\'s pass (schema 2.21, #216): its parameters checked against the recorded spec', async () => {
     const withPass = NODES.replace('};\n', '  api.registerPass("scanLines", { description: "Scan lines.", params: { lines: { kind: "number", default: 200, min: 10, max: 800, description: "How many." } } }, () => ({}) as never);\n};\n');
-    const files = (spreadPasses: string, bookPasses = '') => ({
+    const files = (scenePasses: string, experiencePasses = '') => ({
       ...nodeContent('    type: group\n', withPass),
-      'book.yaml': BOOK + bookPasses,
-      'spreads/a/spread.yaml': spread(1, 2) + spreadPasses,
+      'experience.yaml': EXPERIENCE + experiencePasses,
+      'scenes/a/scene.yaml': scene('1–2') + scenePasses,
     });
     const build = await loadBuild(makeContent(files('passes:\n  - type: vignette\n  - type: scanLines\n    lines: 400\n', 'passes:\n  - type: scanLines\n')));
     vi.spyOn(console, 'log').mockImplementation(() => {});
     const plugins = await build.plugins.buildPlugins();
-    const { book, spreads } = build.buildAll(plugins.map(p => p.data));
+    const { experience, scenes } = build.buildAll(plugins.map(p => p.data));
     vi.restoreAllMocks();
     expect(build.errors).toEqual([]);
-    expect(spreads[0].passes).toEqual([{ type: 'vignette' }, { type: 'scanLines', lines: 400 }]);
-    expect(book.passes).toEqual([{ type: 'scanLines' }]);
+    expect(scenes[0].passes).toEqual([{ type: 'vignette' }, { type: 'scanLines', lines: 400 }]);
+    expect(experience.passes).toEqual([{ type: 'scanLines' }]);
 
     const wrong = await loadBuild(makeContent(files('passes:\n  - type: scanLines\n    lines: 2\n  - type: scanLine\n')));
     vi.spyOn(console, 'log').mockImplementation(() => {});
@@ -223,8 +260,8 @@ describe('a plugin\'s node types', () => {
     wrong.buildAll(declared.map(p => p.data));
     vi.restoreAllMocks();
     expect(wrong.errors).toEqual([
-      'spreads/a: passes[0].lines: expected a number from 10 to 800, got 2',
-      'spreads/a: passes[1].type: "scanLine" is not one of bloom, vignette, grade or a pass of the book\'s plugins (scanLines)',
+      'scenes/a: passes[0].lines: expected a number from 10 to 800, got 2',
+      'scenes/a: passes[1].type: "scanLine" is not one of bloom, vignette, grade or a pass of the experience\'s plugins (scanLines)',
     ]);
   }, 60000);
 
@@ -276,7 +313,7 @@ describe('a plugin\'s node types', () => {
       ...nodeContent('    type: group\n'),
       // The poster renamed to a built-in type, a src kind that does not exist, a parameter named like the placement
       'plugins/nodes/index.ts': NODES
-        .replace('src: "image", params: {}', 'src: "audio" as never, params: { position: { kind: "number", default: 0, min: 0, max: 1, description: "x" } }')
+        .replace('src: "image", params: {}', 'src: "document" as never, params: { position: { kind: "number", default: 0, min: 0, max: 1, description: "x" } }')
         .replace('"poster"', '"model"'),
       // The sparkle again (the nodes plugin registered it first)
       'plugins/other/index.ts': NODES.replace('"poster"', '"stand"'),
@@ -286,7 +323,7 @@ describe('a plugin\'s node types', () => {
     vi.restoreAllMocks();
     expect(bad.errors).toEqual([
       'plugins/nodes: "model" is a built-in node type',
-      'plugins/nodes: model: src must be one of none, glb, video, image',
+      'plugins/nodes: model: src must be one of none, glb, video, image, audio',
       'plugins/nodes: model.position: the placement\'s name – a node type\'s parameter needs another',
       'plugins/other: the node type "sparkle" is registered by the plugin nodes too',
     ]);
@@ -313,7 +350,7 @@ describe('a plugin\'s feedback buffers (API 1.6)', () => {
     build.buildAll();
     vi.restoreAllMocks();
     expect(build.errors).toEqual([]);
-    expect(plugins[0].data).toMatchObject({ api: '1.6', registered: { nodeTypes: { painting: { description: 'A painting.', params: {} } } } });
+    expect(plugins[0].data).toMatchObject({ api: PLUGIN_API_VERSION, registered: { nodeTypes: { painting: { description: 'A painting.', params: {} } } } });
     // Nothing of the buffer is recorded: it is no registration
     expect(Object.keys(plugins[0].data.registered ?? {})).toEqual(['components', 'nodeTypes', 'passes']);
 
@@ -328,5 +365,51 @@ describe('a plugin\'s feedback buffers (API 1.6)', () => {
     await size.plugins.buildPlugins();
     vi.restoreAllMocks();
     expect(size.errors).toEqual(['plugins/nodes: api.feedback – width is a whole number of pixels, 1–2048']);
+  }, 60000);
+
+  it('records what a spec declares (actions, events, uses – schema 5.1) and the builders\' plain objects; the build type-checks the inferred types', async () => {
+    const HUM = `import type { PluginApi } from "osct-plugin-api";
+export const register = (api: PluginApi): void => {
+  const p = api.p;
+  api.registerComponent("hum", {
+    description: "Hums.",
+    params: { volume: p.number({ min: 0, max: 1, default: 0.5, slider: [0, 0.8], description: "How loud." }), voice: p.choice(["low", "high"], { description: "Voice." }) },
+    actions: ["play", "pause"],
+    events: ["ended"],
+    uses: { listens: ["doorOpened"], sets: ["hummed"] },
+  }, ({ params, emit }) => {
+    const loud: number = params.volume;
+    const voice: "low" | "high" = params.voice;
+    return { onAction: action => { if (action === "pause" && loud > 0 && voice === "low") emit("ended"); } };
+  });
+  api.registerPass("scan", { description: "Scan lines.", params: { lines: p.integer({ min: 10, max: 800, default: 200, description: "How many." }) }, uses: { reads: ["mood"] } }, () => ({}) as never);
+};
+`;
+    const build = await loadBuild(makeContent(content(HUM, '')));
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    const plugins = await build.plugins.buildPlugins();
+    vi.restoreAllMocks();
+    expect(build.errors).toEqual([]);
+    const registered = plugins[0].data.registered!;
+    expect(registered.components!.hum).toEqual({
+      description: 'Hums.',
+      params: {
+        volume: { kind: 'number', default: 0.5, min: 0, max: 1, slider: [0, 0.8], description: 'How loud.' },
+        voice: { kind: 'choice', options: ['low', 'high'], default: 'low', description: 'Voice.' },
+      },
+      actions: ['play', 'pause'], events: ['ended'], uses: { listens: ['doorOpened'], sets: ['hummed'] },
+    });
+    expect(registered.passes!.scan).toEqual({ description: 'Scan lines.', params: { lines: { kind: 'number', default: 200, min: 10, max: 800, step: 1, integer: true, description: 'How many.' } }, uses: { reads: ['mood'] } });
+    // An undeclared event is a type error in the build; a verb no node answers a spec error
+    const typo = await loadBuild(makeContent(content(HUM.replace('emit("ended")', 'emit("endd")'), '')));
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    await typo.plugins.buildPlugins();
+    vi.restoreAllMocks();
+    expect(typo.errors.some(e => /index\.ts\(\d+,\d+\): .*"endd"/.test(e))).toBe(true);
+    const verb = await loadBuild(makeContent(content(HUM.replace('actions: ["play", "pause"]', 'actions: ["play", "explode"] as string[]'), '')));
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    await verb.plugins.buildPlugins();
+    vi.restoreAllMocks();
+    expect(verb.errors).toContain('plugins/tint: hum.actions: explode is no rule verb a node answers (play, pause, stop, show, hide)');
   }, 60000);
 });

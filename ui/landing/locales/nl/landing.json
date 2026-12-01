@@ -1,0 +1,14 @@
+{
+  "label": "Over de app",
+  "intro": "De begeleidende app bij <em>{{title}}</em> van {{author}}. Richt je telefoon op de pagina's van het gedrukte boek en ontdek video's, teksten en referenties in augmented reality.",
+  "getApp": "Download de app",
+  "openOnPhone": "De app is gemaakt voor telefoons en tablets – op een computer opent hij niet. Open dit adres in de browser van je telefoon of tablet.",
+  "shop": "In de shop",
+  "shopBook": "Het boek",
+  "shopShirt": "Het T-shirt",
+  "toShop": "Naar de shop",
+  "previewAlt": "Een telefoon scant het open boek – op het scherm verschijnt de sculptuur",
+  "scan": "Scan met je telefoon",
+  "qrAlt": "QR-code die de app op je telefoon opent",
+  "privacy": "Privacy & voorwaarden"
+}

@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { acceptOf, isTargetImage, matchesFilter, pickAccept, pickFilter, pickFits, pickKinds, targetImagesOf, type PickSubject } from "../library-pick";
+import { acceptOf, isTargetImage, matchesFilter, matchesOrigin, pickAccept, pickFilter, pickFit, pickFits, pickKinds, targetImagesOf, type PickSubject } from "../library-pick";
 import type { Asset } from "../api";
+
+describe("the use an upload while picking names (#298)", () => {
+  it("a target's printed image is cut to the target size, an entry's picture to its own; the rest keep the default", () => {
+    expect(pickFit({ for: "target-image" })).toBe("target");
+    expect(pickFit({ for: "entry-image" })).toBe("entryImage");
+    expect(pickFit({ for: "model-texture" })).toBe("texture"); // a map keeps up to 4096 px (#331)
+    expect(pickFit({ for: "node", nodeType: "image" })).toBeUndefined();
+  });
+});
 
 const asset = (kind: Asset["kind"], url: string, name = url.split("/").pop() ?? url) => ({ kind, url, name });
 
@@ -35,11 +44,34 @@ describe("the library's filters", () => {
     expect(shown("image")).toEqual([picture, upload]);
   });
 
+  it("tell the surfaces' reference images from the other images (#330) – a target image stays a target", () => {
+    const surfaces = new Set([upload.url, printed.url]);
+    const of = (filter: Parameters<typeof matchesFilter>[1]) => all.filter(a => matchesFilter(a, filter, targets, surfaces));
+    expect(of("surface")).toEqual([upload]);
+    expect(of("image")).toEqual([picture]);
+    expect(of("target")).toEqual([printed, imported]);
+  });
+
   it("show a model as glb or gltf, and everything under all", () => {
     expect(shown("model")).toEqual([glb, gltf]);
     expect(shown("video")).toEqual([video]);
     expect(shown("audio")).toEqual([sound]);
     expect(shown("all")).toEqual(all);
+  });
+});
+
+// #245: the origin filter – the editor's uploads apart from the files of the content import
+describe("the origin filter", () => {
+  const uploaded = { imported: false };
+  const ofImport = { imported: true };
+
+  it("tells uploads from imported files, and all shows both", () => {
+    expect(matchesOrigin(uploaded, "uploaded")).toBe(true);
+    expect(matchesOrigin(ofImport, "uploaded")).toBe(false);
+    expect(matchesOrigin(uploaded, "imported")).toBe(false);
+    expect(matchesOrigin(ofImport, "imported")).toBe(true);
+    expect(matchesOrigin(uploaded, "all")).toBe(true);
+    expect(matchesOrigin(ofImport, "all")).toBe(true);
   });
 });
 
@@ -55,8 +87,8 @@ describe("a pick", () => {
     expect(pickFilter(videoNode)).toBe("video");
     expect(pickFilter(imageNode)).toBe("image");
     expect(pickFilter({ for: "node", nodeType: "group" })).toBe("all");
-    expect(pickFilter({ for: "environment", slot: "world" })).toBe("model");
     expect(pickFilter({ for: "environment", slot: "sky" })).toBe("image");
+    expect(pickFilter({ for: "surface-reference" })).toBe("all");
   });
 
   it("takes only what fits its field: a video node never a picture, a target image never a video", () => {
@@ -77,7 +109,6 @@ describe("a pick", () => {
   });
 
   it("checks the environment's files by their extension", () => {
-    expect(pickFits({ for: "environment", slot: "world" }, glb)).toBe(true);
     expect(pickFits({ for: "environment", slot: "sky" }, upload)).toBe(true);
     expect(pickFits({ for: "environment", slot: "sky" }, glb)).toBe(false);
   });
@@ -85,6 +116,6 @@ describe("a pick", () => {
   it("uploads only its kinds", () => {
     expect(pickAccept(targetImage)).toBe(".jpg,.jpeg,.png,.webp");
     expect(pickAccept(videoNode)).toBe(".mp4,.webm,.mov");
-    expect(acceptOf(["image", "audio"])).toBe(".jpg,.jpeg,.png,.webp,.mp3,.m4a,.ogg,.wav");
+    expect(acceptOf(["image", "audio"])).toBe(".jpg,.jpeg,.png,.webp,.mp3,.m4a,.ogg,.wav,.aif,.aiff,.aifc,.flac");
   });
 });

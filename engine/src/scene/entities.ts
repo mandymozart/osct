@@ -1,5 +1,6 @@
+import { soundDriveClips } from "./sound-nodes";
 import {
-  type AnimationAction, AnimationMixer, CanvasTexture, DirectionalLight, DoubleSide, Group, type Light, LoopOnce, LoopRepeat, MathUtils, Mesh, MeshBasicMaterial,
+  type AnimationAction, AnimationMixer, AnimationUtils, CanvasTexture, DirectionalLight, DoubleSide, Group, type Light, LoopOnce, LoopRepeat, MathUtils, Mesh, MeshBasicMaterial,
   type Object3D, PlaneGeometry, PointLight, ShaderMaterial, SpotLight, SRGBColorSpace, Vector3,
 } from "three";
 import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
@@ -10,12 +11,13 @@ import type { LoadedAsset } from "./assets";
 import { applyComponents, buildPluginNode, nodeTypeRegistration, unknownComponentTypes } from "./plugins";
 import { applyMaterial } from "./materials";
 import { applyBehaviour, behaviourOf } from "./behaviour";
-import { getBook, getEntry } from "../content/game-config";
+import { getExperience, getEntry } from "../content/game-config";
+import { pauseMedia, playMedia, soundRestored } from "./media";
 
 /**
  * Entity registry: one builder per node type creates the three.js object for a node and may return hooks for
  * found / lost / pause and a per-frame update. New types: `registerEntity("type", builder)` – no logic
- * in the content; a book's own types come from its plugins (`registerNodeType`, `plugins.ts` – the same contract: an
+ * in the content; an experience's own types come from its plugins (`registerNodeType`, `plugins.ts` – the same contract: an
  * object and its hooks). `buildEntity` builds the entity's **node tree**: every node's object goes
  * into a group placed by the node's `params` (position / rotation / scale – shared/types/placement.ts; axes: x
  * right, y up the page, z out of the page, 1 unit = target width, origin in its centre) relative to its parent, the
@@ -47,12 +49,22 @@ export interface EntityInstance {
   tune?(entity: EntityData): boolean;
   /** The placement group of every node of the tree by its path (`""` = the root, `"1.0"` = the second child's first) – editor tools */
   nodes?: Record<string, Object3D>;
-  /** A tap on the entity (the scene's hit test found it): a component may react (the animation's `playOn: tap`) */
-  onTap?(): void;
+  /**
+   * A tap on the entity (the scene's hit test found it): a component may react (the animation's `playOn: tap`).
+   * True when the entity used the tap itself – a video paused, played or got its sound (#290): the app then does not
+   * open the target's entry.
+   */
+  onTap?(): boolean | void;
   /** A model node's animation for the editor's timeline */
   timeline?: NodeTimeline;
   /** The timelines of every node of the tree by its path – editor tools */
   timelines?: Record<string, NodeTimeline>;
+  /**
+   * A rule's verb (`play`, `pause`, `stop`, `show`, `hide`) for the plugin parts of every node of the tree by its path – the
+   * node type's and the components' whose spec declares it (`actions`, schema 5.1); true when one took it
+   */
+  parameters?: Record<string,(values: Record<string,number>) => void>;
+  actors?: Record<string, (verb: string) => boolean>;
 }
 
 export interface EntityContext {
@@ -81,9 +93,11 @@ const buildNode = (target: Target, node: EntityData, asset: EntityContext["asset
   const plugin = !builder && nodeTypeRegistration(node.type);
   if (!builder && !plugin) console.warn(`[entities] No builder for node type "${node.type}" (target ${target.id})`);
   const own: EntityInstance | null = builder ? builder({ target, entity: node, asset }) : plugin ? buildPluginNode(node, target, asset) : null;
-  const children = (node.children ?? [])
-    .map((child, i) => buildNode(target, child, asset, `${name}.${i}`))
-    .filter((child): child is EntityInstance => child !== null);
+  const placedChildren = (node.children ?? []).flatMap((child, index) => {
+    const instance = buildNode(target, child, asset, `${name}.${index}`);
+    return instance ? [{ instance, index }] : [];
+  });
+  const children = placedChildren.map(({ instance }) => instance);
   if (!own && !children.length) return null;
   const placed = new Group();
   placed.name = `${name}-placement`;
@@ -103,18 +117,47 @@ const buildNode = (target: Target, node: EntityData, asset: EntityContext["asset
   const nodes: Record<string, Object3D> = { "": placed };
   const timelines: Record<string, NodeTimeline> = {};
   if (own?.timeline) timelines[""] = own.timeline;
-  children.forEach((child, i) => {
+  // The node's own plugin parts answer a rule's verb their spec declares: the node type's, then the components'
+  const ownAct = plugin && own && "act" in own ? (own.act as (verb: string) => boolean) : null;
+  const actors: Record<string, (verb: string) => boolean> = { "": verb => [ownAct?.(verb) ?? false, components.act(verb)].includes(true) };
+  let authored = node;
+  const parameters: NonNullable<EntityInstance["parameters"]> = { "": values => {
+    const params = { ...authored.params };
+    const parts = (authored.components ?? []).map(c => ({ ...c }));
+    const mat = authored.material && { ...authored.material, params:{ ...authored.material.params } };
+    for (const [key,value] of Object.entries(values)) {
+      const dot = key.indexOf(".");
+      if (dot < 0) params[key] = value;
+      else {
+        const owner = key.slice(0,dot), item = key.slice(dot+1);
+        const part = parts.find(c=>c.type===owner);
+        if (part) part[item] = value;
+        else if (mat?.type === owner) mat.params[item] = value;
+      }
+    }
+    const next = {...authored,params,components:parts,...mat && {material:mat}};
+    own?.tune?.(next);
+    components.tune(next);
+    material?.tune(next);
+    if (layers) tuneLayers(layers, next);
+  }};
+  placedChildren.forEach(({ instance: child, index: i }) => {
     Object.entries(child.nodes ?? {}).forEach(([key, object]) => (nodes[key === "" ? `${i}` : `${i}.${key}`] = object));
     Object.entries(child.timelines ?? {}).forEach(([key, timeline]) => (timelines[key === "" ? `${i}` : `${i}.${key}`] = timeline));
+    Object.entries(child.parameters ?? {}).forEach(([key,drive]) => (parameters[key === "" ? `${i}` : `${i}.${key}`] = drive));
+    Object.entries(child.actors ?? {}).forEach(([key, act]) => (actors[key === "" ? `${i}` : `${i}.${key}`] = act));
   });
-  // The node's behaviour (built-in): its rules act on the node's subtree – heard after the node's other parts
-  const behaviour = applyBehaviour({ node, target, nodes, timelines });
+  // The node's behaviour (built-in): its rules act on the node's subtree – listened to after the node's other parts
+  const behaviour = applyBehaviour({ node, target, nodes, timelines, actors });
   if (behaviour) all.push(behaviour);
   return {
     object: placed,
     nodes,
     timelines,
-    onTap: () => all.forEach(part => part.onTap?.()),
+    actors,
+    parameters,
+    // Every part listens to the tap; the node used it when one of them did
+    onTap: () => all.map(part => part.onTap?.() === true).includes(true),
     onFound: () => all.forEach(part => part.onFound?.()),
     onLost: () => all.forEach(part => part.onLost?.()),
     onUnlocked: () => all.forEach(part => part.onUnlocked?.()),
@@ -146,6 +189,7 @@ const buildNode = (target: Target, node: EntityData, asset: EntityContext["asset
         if (!children[i].tune!(next[i])) return false;
         placeEntity(children[i].object, next[i]);
       }
+      authored = tuned;
       return true;
     },
   };
@@ -157,23 +201,6 @@ export const placeEntity = (placed: Object3D, entity: EntityData): void => {
   placed.position.set(...position);
   placed.rotation.set(...(rotation.map(MathUtils.degToRad) as [number, number, number]));
   placed.scale.set(...scale);
-};
-
-/**
- * Play with sound; if the browser blocks unmuted autoplay (no user gesture yet, e.g. iOS), play
- * muted instead of not at all.
- */
-export const playVideo = async (video: HTMLVideoElement): Promise<void> => {
-  try {
-    await video.play();
-  } catch (error) {
-    if ((error as DOMException)?.name !== "NotAllowedError") {
-      console.warn("[entities] Could not play video:", error);
-      return;
-    }
-    video.muted = true;
-    await video.play().catch(e => console.warn("[entities] Could not play muted video:", e));
-  }
 };
 
 /** Height of a video plane of width 1 until the video's proportions are known (16:9) */
@@ -188,7 +215,7 @@ const plane = (material: MeshBasicMaterial | ReturnType<typeof chromaKeyMaterial
 
 // ── Built-in types ────────────────────────────────────────────────────────────────────────────
 
-/** Video: plays when the target is found, pauses when lost / paused; optional chroma key filter */
+/** Video: plays when the target is found (on from where it stopped), pauses when lost / paused, a tap pauses or plays it; optional chroma key filter */
 registerEntity("video", ({ entity, asset }) => {
   const data = entity.assets.find(a => a.assetType === "video");
   if (!data) return null;
@@ -213,10 +240,21 @@ registerEntity("video", ({ entity, asset }) => {
   return {
     object: mesh,
     onFound: () => {
-      if (element) void playVideo(element);
+      // With sound where the browser allows it, else muted – not while the editor holds the media (`media.ts`)
+      if (element) void playMedia(element);
     },
-    onLost: () => element?.pause(),
-    onPause: () => element?.pause(),
+    // Lost or paused: it stops where it is – found again, it goes on from there (the element keeps its time)
+    onLost: () => { if (element) pauseMedia(element); },
+    onPause: () => { if (element) pauseMedia(element); },
+    // A tap (#290): a video the browser silenced gets its sound (the tap is the gesture it waited for), else it
+    // pauses or plays on – the subtitles follow its time (`subtitles.ts`)
+    onTap: () => {
+      if (!element) return false;
+      if (soundRestored(element)) return true;
+      if (element.paused) void playMedia(element);
+      else pauseMedia(element);
+      return true;
+    },
     // A keyed video stays keyed: new values go into the uniforms; adding or removing the key needs a new material
     tune: tuned => {
       const key = parseChromaKey(tuned.filters);
@@ -268,14 +306,37 @@ registerEntity("model", ({ entity, asset }) => {
   };
   const playing = () => !!action && action.isRunning();
 
+  const clipsDriven = soundDriveClips(entity);
+  const driveNames = new Set(clipsDriven);
+  const driven = new Map<string, AnimationAction>();
+  const driveAction = (name: string) => {
+    let result = driven.get(name);
+    if (!result && mixer) {
+      const clip = clips.find(c => c.name === name);
+      if (clip) {
+        // Each control contributes its offset from its first frame. Two drives can move one joint.
+        result = mixer.clipAction(AnimationUtils.makeClipAdditive(clip.clone()));
+        result.setLoop(LoopOnce, 1);
+        result.clampWhenFinished = true;
+        result.play();
+        driven.set(name, result);
+      }
+    }
+    return result;
+  };
   if (!animation) {
-    clips.forEach(clip => mixer!.clipAction(clip).play());
+    clips.filter(clip => !driveNames.has(clip.name)).forEach(clip => mixer!.clipAction(clip).play());
   } else {
     arm();
   }
 
   const timeline: NodeTimeline | undefined = mixer
     ? {
+        drive: (name, fraction) => {
+          const action = driveAction(name);
+          if (action) { action.paused = true; action.time = Math.min(1, Math.max(0, fraction)) * action.getClip().duration; }
+        },
+        triggerDrive: name => { driveAction(name)?.reset().play(); },
         clips: clips.map(clip => ({ name: clip.name, duration: clip.duration })),
         state: () => {
           const a = action ?? arm();
@@ -309,6 +370,7 @@ registerEntity("model", ({ entity, asset }) => {
     onTap: () => { if (animation && animation.playOn === "tap") timeline?.play(); },
     // Other component values apply in place: clip, loop, speed; a component added or removed rebuilds
     tune: tuned => {
+      if (JSON.stringify(soundDriveClips(tuned)) !== JSON.stringify(clipsDriven)) return false;
       const next = resolveComponent(tuned.components, "animation");
       if (!!next !== !!animation) return false;
       const wasPlaying = playing();
@@ -415,13 +477,13 @@ registerEntity("light", ({ entity }) => {
   };
 });
 
-/** Text: one line on a plane of width 1, drawn on a canvas (system serif) – `{{entry.title}}` is the entry's title */
+/** Text: one line on a plane of width 1, drawn on a canvas (system serif) – `{{entry.title}}` is the entry's title, `{{experience.title}}` the experience's */
 const TEXT_CANVAS_WIDTH = 1024;
 const TEXT_FONT_PX = 112;
 registerEntity("text", ({ target, entity }) => {
   const text = (entity.text ?? "")
     .replace(/\{\{\s*entry\.title\s*\}\}/g, getEntry(target.entryId)?.title ?? "")
-    .replace(/\{\{\s*book\.title\s*\}\}/g, getBook().title)
+    .replace(/\{\{\s*experience\.title\s*\}\}/g, getExperience().title)
     .trim() || " ";
   const color = entity.color && /^#[0-9a-f]{6}$/i.test(entity.color) ? entity.color : "#ffffff";
   const canvas = document.createElement("canvas");

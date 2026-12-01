@@ -1,5 +1,5 @@
 import { GameStoreService } from "@/services";
-import { getBook } from "@/utils/game-config";
+import { getExperience } from "@/utils/game-config";
 import { onboardingSteps } from "@/utils";
 import type { IGame, ITutorialNavigation, Step } from "@/types";
 import { adoptDesignStyles } from "@/styles";
@@ -44,7 +44,7 @@ export class TutorialNavigation extends HTMLElement implements ITutorialNavigati
   }
 
   private get step(): Step | undefined {
-    return onboardingSteps(getBook()).find(s => s.index === this.currentStep);
+    return onboardingSteps(getExperience()).find(s => s.index === this.currentStep);
   }
 
   private render() {
@@ -53,8 +53,8 @@ export class TutorialNavigation extends HTMLElement implements ITutorialNavigati
     this.shadowRoot.innerHTML = /* html */ `
       <style>
         :host { display: flex; justify-content: center; }
-        /* Timing comes from the enclosing tutorial-content (--fade-duration, --actions-delay) */
-        .next-button { animation: fade-in var(--fade-duration, 600ms) ease var(--actions-delay, 0ms) both; }
+        /* Timing comes from the enclosing tutorial-content (--fade-duration, --actions-delay): none between the onboarding steps (#281) */
+        .next-button { animation: fade-in var(--fade-duration, 0ms) ease var(--actions-delay, 0ms) both; }
         @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
         @media (prefers-reduced-motion: reduce) { .next-button { animation: none; } }
       </style>
@@ -86,17 +86,19 @@ export class TutorialNavigation extends HTMLElement implements ITutorialNavigati
 
 /** Navigates to the given onboarding step, or to scan mode after the last one */
 export const goToStep = (game: Readonly<IGame>, index: number) => {
-  if (index >= onboardingSteps(getBook()).length) goToScan(game);
+  if (index >= onboardingSteps(getExperience()).length) goToScan(game);
   else game.router.navigate("/tutorial", { key: "step", value: index.toString() });
 };
 
 /**
  * Ends onboarding (last step or "Skip") in scan mode; the route sets the mode. Marks the reader as
- * onboarded, so the next visit starts at home.
+ * onboarded, so the next visit starts at home, and lets the scan view's coach marks show (again, after a replay from
+ * Info – #282).
  */
 export const goToScan = (game: Readonly<IGame>) => {
   game.history.setOnboarded();
-  game.router.navigate("/spread");
+  game.history.setCoached(false);
+  game.router.navigate("/scene");
 };
 
 customElements.define("tutorial-navigation", TutorialNavigation);

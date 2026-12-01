@@ -1,20 +1,19 @@
 import { describe, expect, it } from "vitest";
 import { assertGameConfiguration, GameConfigurationError } from "@shared/guards/game-config";
-import { componentSpecProblems, PARAM_LABEL_MAX, paramLabel, paramWords, pluginApiCompatible, pluginProblems } from "@shared/types/game-config";
+import { componentSpecProblems, PARAM_LABEL_MAX, paramLabel, paramProblem, paramProblems, paramWords, pluginApiCompatible, pluginProblems } from "@shared/types/game-config";
 
-/** The configuration declares the book's plugins; their components pass the guard */
+/** The configuration declares the experience's plugins; their components pass the guard */
 
 const config = (extra: Record<string, unknown>, components?: unknown[]) => ({
-  version: { version: "1.11.0", timestamp: "2026-01-01T00:00:00.000Z", schema: "2.3" },
-  book: { id: "b", title: "B", author: "A" },
-  initialSpreadId: "s1",
-  spreads: [{ id: "s1", title: "1–2", firstPage: 1, lastPage: 2 }],
-  entries: [{ id: "e1", category: "video", title: "E", page: 1, body: "", tags: [], target: {
+  version: { version: "1.11.0", timestamp: "2026-01-01T00:00:00.000Z", schema: "6.0" },
+  experience: { id: "b", title: "B", book: { author: "A" } },
+  initialScene: "s1",
+  scenes: [{ id: "s1", label: "1–2", surfaces: [{ id: 'surface', widthMm: 460, heightMm: 320, place: { x: 0, y: 0, z: 0, rx: 0, ry: 0, rz: 0 } }] }],
+  entries: [{ id: "e1", category: "video", title: "E", scene: "s1", body: "", tags: [], target: {
     id: "e1", imageSrc: "/assets/content/entries/e1/t.jpg",
     entity: { type: "video", assets: [{ id: "v", assetType: "video", src: "/assets/content/entries/e1/v.mp4" }], ...(components ? { components } : {}) },
   } }],
   entities: {},
-  tutorial: [],
   ...extra,
 });
 
@@ -32,7 +31,7 @@ describe("plugins in the configuration", () => {
   it("accepts a declared plugin and lets its component types through – the plugin registers them at load", () => {
     const plugins = [{ id: "tint", src: "/assets/content/plugins/tint/plugin.js", api: "1.0" }];
     expect(problemsOf(config({ plugins }, [{ type: "tint", opacity: 0.4 }]))).toEqual([]);
-    expect(problemsOf(config({}, [{ type: "tint", opacity: 0.4 }]))).toEqual(['entries[0].target.entity.components[0].type: "tint" is not one of animation, behaviour']);
+    expect(problemsOf(config({}, [{ type: "tint", opacity: 0.4 }]))).toEqual(['entries[0].target.entity.components[0].type: "tint" is not one of sound, animation, reveal, found, lost, behaviour']);
     expect(problemsOf(config({ plugins }, [{ type: "animation" }]))).toEqual(["entries[0].target.entity.components[0]: animation applies to model nodes, not to a video"]);
   });
 
@@ -54,7 +53,7 @@ describe("plugins in the configuration", () => {
     const recorded = { id: "tint", src: "/assets/content/plugins/tint/plugin.js", api: "1.2", registered: { components: { tint: TINT }, nodeTypes: { sparkle: SPARKLE }, passes: {} } };
     const at2_14 = (extra: Record<string, unknown>, components?: unknown[]) => {
       const c = config(extra, components);
-      return { ...c, version: { ...c.version, schema: "2.14" } };
+      return { ...c, version: { ...c.version, schema: "6.17" } };
     };
     const withNode = (node: Record<string, unknown>, plugins: unknown[], schema = "2.14") => ({ ...at2_14({ plugins }), version: { version: "x", timestamp: "t", schema }, entities: { fx: { assets: [], ...node } } });
 
@@ -64,17 +63,17 @@ describe("plugins in the configuration", () => {
         "entries[0].target.entity.components[0].opacity: expected a number from 0 to 1, got 4",
         "entries[0].target.entity.components[0].glow: unknown parameter of tint (opacity)",
       ]);
-      expect(problemsOf(at2_14({ plugins: [recorded] }, [{ type: "tnit" }]))).toEqual(['entries[0].target.entity.components[0].type: "tnit" is not one of animation, behaviour, tint']);
+      expect(problemsOf(at2_14({ plugins: [recorded] }, [{ type: "tnit" }]))).toEqual(['entries[0].target.entity.components[0].type: "tnit" is not one of sound, animation, reveal, found, lost, behaviour, tint']);
     });
 
     it("checks a plugin node type's parameters, refuses a node type no declared plugin registers – unless the content is newer", () => {
       expect(problemsOf(withNode({ type: "sparkle", params: { count: 120 } }, [recorded]))).toEqual([]);
       expect(problemsOf(withNode({ type: "sparkle", params: { count: 0 } }, [recorded]))).toEqual(["entities.fx.params.count: expected a number from 1 to 500, got 0"]);
       expect(problemsOf(withNode({ type: "sparkel" }, [recorded]))).toEqual([
-        'entities.fx.type: "sparkel" is not a node type – neither built in (group, model, video, image, text, light) nor registered by a plugin of the book (sparkle)',
+        'entities.fx.type: "sparkel" is not a node type – neither built in (group, model, video, image, text, light) nor registered by a plugin of the experience (sparkle)',
       ]);
       // A later MINOR may add a built-in node type this app does not know: it renders nothing, the content loads
-      expect(problemsOf(withNode({ type: "hologram" }, [recorded], "2.99"))).toEqual([]);
+      expect(problemsOf(withNode({ type: "hologram" }, [recorded], "7.99"))).toEqual([]);
     });
 
     it("lets an unknown type pass while a declared plugin recorded nothing (an older build) – what the others recorded is still checked", () => {
@@ -87,16 +86,16 @@ describe("plugins in the configuration", () => {
     describe("a plugin's pass in passes (schema 2.21, #216)", () => {
       const SCAN = { description: "Scan lines.", params: { lines: { kind: "number", default: 200, min: 10, max: 800, description: "How many." } } };
       const scanning = { ...recorded, registered: { ...recorded.registered, passes: { scanLines: SCAN } } };
-      const withPasses = (plugins: unknown[], spread: unknown[], book?: unknown[]) => {
+      const withPasses = (plugins: unknown[], scene: unknown[], book?: unknown[]) => {
         const c = at2_14({ plugins });
-        return { ...c, version: { ...c.version, schema: "2.21" }, book: { ...c.book, ...(book ? { passes: book } : {}) }, spreads: [{ ...c.spreads[0], passes: spread }] };
+        return { ...c, version: { ...c.version, schema: "6.21" }, experience: { ...c.experience, ...(book ? { passes: book } : {}) }, scenes: [{ ...c.scenes[0], passes: scene }] };
       };
 
-      it("checks its parameters against the recorded spec, on a spread and on the book", () => {
+      it("checks its parameters against the recorded spec, on a scene and on the book", () => {
         expect(problemsOf(withPasses([scanning], [{ type: "vignette" }, { type: "scanLines", lines: 400 }], [{ type: "scanLines" }]))).toEqual([]);
         expect(problemsOf(withPasses([scanning], [{ type: "scanLines", lines: 2 }], [{ type: "scanLines", lines: 900 }]))).toEqual([
-          "book.passes[0].lines: expected a number from 10 to 800, got 900",
-          "spreads[0].passes[0].lines: expected a number from 10 to 800, got 2",
+          "experience.passes[0].lines: expected a number from 10 to 800, got 900",
+          "scenes[0].passes[0].lines: expected a number from 10 to 800, got 2",
         ]);
         // A parameter a newer MINOR adds is left to the newer app, as with a built-in pass
         expect(problemsOf(withPasses([scanning], [{ type: "scanLines", later: 1 }]))).toEqual([]);
@@ -104,9 +103,9 @@ describe("plugins in the configuration", () => {
 
       it("refuses a pass type no declared plugin recorded, naming the plugins' passes – as a 2.20 app refuses every plugin pass", () => {
         expect(problemsOf(withPasses([scanning], [{ type: "scanLine" }]))).toEqual([
-          'spreads[0].passes[0].type: "scanLine" is not one of bloom, vignette, grade or a pass of the book\'s plugins (scanLines)',
+          'scenes[0].passes[0].type: "scanLine" is not one of bloom, vignette, grade or a pass of the experience\'s plugins (scanLines)',
         ]);
-        expect(problemsOf(withPasses([], [{ type: "scanLines" }]))).toEqual(['spreads[0].passes[0].type: "scanLines" is not one of bloom, vignette, grade']);
+        expect(problemsOf(withPasses([], [{ type: "scanLines" }]))).toEqual(['scenes[0].passes[0].type: "scanLines" is not one of bloom, vignette, grade']);
       });
 
       it("lets it pass while a declared plugin recorded nothing (it registers its passes at load), or on the editor's stage", () => {
@@ -127,14 +126,29 @@ describe("plugins in the configuration", () => {
         "plugins[0].registered.nodeTypes: expected an object of type → spec",
         "plugins[0].registered.passes: scan: description must be a string",
       ]);
-      expect(pluginProblems([{ ...recorded, registered: "all" }])).toEqual(["plugins[0].registered: expected { components?, nodeTypes?, passes?, materials?, textures? }"]);
+      expect(pluginProblems([{ ...recorded, registered: "all" }])).toEqual(["plugins[0].registered: expected { components?, nodeTypes?, passes?, materials?, textures?, appearances?, cardLooks? }"]);
     });
   });
 
   it("the plugin API is compatible within a MAJOR", () => {
-    expect(pluginApiCompatible("1.0")).toBe(true);
-    expect(pluginApiCompatible("1.4")).toBe(true);
-    expect(pluginApiCompatible("2.0")).toBe(false);
+    expect(pluginApiCompatible("4.0")).toBe(true);
+    expect(pluginApiCompatible("4.3")).toBe(true);
+    expect(pluginApiCompatible("3.1")).toBe(false);
+    expect(pluginApiCompatible("1.8")).toBe(false);
+  });
+
+  it("a model parameter takes a file's address or none, and a string as its default (#263)", () => {
+    const spec = { description: "d", params: { sheet: { kind: "model", default: "", description: "d" } } } as const;
+    expect(componentSpecProblems("paper", spec)).toEqual([]);
+    expect(componentSpecProblems("paper", { description: "d", params: { sheet: { kind: "model", default: 1, description: "d" } } })).toEqual([
+      "paper.sheet: a model's default is a string (empty = none, or a file)",
+    ]);
+    expect(paramProblem(spec.params.sheet, "/assets/content/entries/a/sheet.glb")).toBeNull();
+    expect(paramProblem(spec.params.sheet, "")).toBeNull();
+    expect(paramProblem(spec.params.sheet, 3)).toBe('expected a model: a file (.glb, .gltf) or "" for none, got 3');
+    expect(paramProblems(spec.params, { sheet: { type: "caustics" } }, "components[0]", "paper")).toEqual([
+      'components[0].sheet: expected a model: a file (.glb, .gltf) or "" for none, got {"type":"caustics"}',
+    ]);
   });
 
   it("checks a spec a plugin registers", () => {
@@ -147,7 +161,7 @@ describe("plugins in the configuration", () => {
       "tint: description must be a string",
       "tint.Bad: a parameter name is camelCase letters and digits",
       "tint.Bad: description must be a string",
-      "tint.Bad: kind must be color, number, choice, boolean, string or texture",
+      "tint.Bad: kind must be color, number, choice, boolean, string, texture or model",
       "tint.c: a choice needs options (strings) and a default among them",
     ]);
   });

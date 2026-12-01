@@ -3,18 +3,19 @@ import { ErrorCode } from '@/types';
 import type {
   EntryCategory,
   IGame,
+  ListCategory,
   IHistoryManager,
   IProgressStorage,
   ProgressRecord,
   ProgressVariable,
 } from '@/types';
-import { getBook, getEntry, getSpread, getTarget, getTargets } from '@/utils/game-config';
+import { getExperience, getEntry, getScene, getTarget, getTargets } from '@/utils/game-config';
 import { type ProgressReadStatus, createProgressRecord, mergeProgress, readProgress } from '@/utils';
 import { t } from "i18next";
 
 /**
- * Reader progress for the current book: unlocked targets, consulted entries, last spread /
- * category, onboarding – one record per book, keyed by stable content ids.
+ * Reader progress for the current experience: unlocked targets, consulted entries, last scene /
+ * category, onboarding – one record per experience, keyed by stable content ids.
  * Loaded at startup; every change is saved immediately through the storage adapter.
  */
 export class HistoryManager implements IHistoryManager {
@@ -27,12 +28,12 @@ export class HistoryManager implements IHistoryManager {
     this.game = game;
     this.storage = storage;
     this.load();
-    // Resume where the reader left off: the last spread becomes active (a deep link overrides it)
-    const last = this.progress.lastSpreadId;
-    if (last && getSpread(last) && last !== this.game.state.currentSpread) this.game.spreads.switchSpread(last);
-    this.game.subscribeToProperty('currentSpread', (spreadId) => {
-      if (spreadId && spreadId !== this.progress.lastSpreadId) {
-        this.change(draft => { draft.lastSpreadId = spreadId; });
+    // Resume where the reader left off: the last scene becomes active (a deep link overrides it)
+    const last = this.progress.lastScene;
+    if (last && getScene(last) && last !== this.game.state.currentScene) this.game.scenes.switchScene(last);
+    this.game.subscribeToProperty('currentScene', (sceneId) => {
+      if (sceneId && sceneId !== this.progress.lastScene) {
+        this.change(draft => { draft.lastScene = sceneId; });
       }
     });
   }
@@ -46,8 +47,8 @@ export class HistoryManager implements IHistoryManager {
    * current one. Appends the app version to the record's version history when it changed.
    */
   public load(): void {
-    const bookId = getBook().id;
-    const { record, status } = readProgress(this.storage.load(bookId), bookId);
+    const experienceId = getExperience().id;
+    const { record, status } = readProgress(this.storage.load(experienceId), experienceId);
     if (status === 'unreadable') {
       console.warn('[HistoryManager] Stored progress could not be read, starting fresh.');
     }
@@ -83,24 +84,24 @@ export class HistoryManager implements IHistoryManager {
 
   /**
    * Take over a record from outside (account sync): merge into or replace the local one.
-   * Rejects empty, unreadable and other-book records.
+   * Rejects empty, unreadable and other-experience records.
    */
   public applyStoredRecord(raw: unknown, mode: 'merge' | 'replace'): boolean {
-    const { record, status } = readProgress(raw, this.progress.bookId);
-    if (status === 'new' || status === 'unreadable' || record.bookId !== this.progress.bookId) return false;
+    const { record, status } = readProgress(raw, this.progress.experienceId);
+    if (status === 'new' || status === 'unreadable' || record.experienceId !== this.progress.experienceId) return false;
     const next = mode === 'merge' ? mergeProgress(this.progress, record) : record;
     this.game.update(draft => { draft.progress = next; });
     this.storage.save(this.progress);
     return true;
   }
 
-  /** Also records the target's spread as the last spread: the initial spread never triggers a `currentSpread` change */
+  /** Also records the target's scene as the last scene: the initial scene never triggers a `currentScene` change */
   public unlockTarget(targetId: string): void {
     if (this.isUnlocked(targetId)) return;
-    const spreadId = getTarget(targetId)?.spreadId;
+    const sceneId = getTarget(targetId)?.sceneId;
     this.change(draft => {
       draft.unlocked[targetId] = Date.now();
-      if (spreadId) draft.lastSpreadId = spreadId;
+      if (sceneId) draft.lastScene = sceneId;
     });
   }
 
@@ -108,8 +109,8 @@ export class HistoryManager implements IHistoryManager {
     return targetId in this.progress.unlocked;
   }
 
-  public getUnlockedTargets(spreadId: string): string[] {
-    return getTargets(spreadId).filter(t => this.isUnlocked(t.id)).map(t => t.id);
+  public getUnlockedTargets(sceneId: string): string[] {
+    return getTargets(sceneId).filter(t => this.isUnlocked(t.id)).map(t => t.id);
   }
 
   public consultEntry(entryId: string): void {
@@ -121,12 +122,15 @@ export class HistoryManager implements IHistoryManager {
     return entryId in this.progress.consulted;
   }
 
-  /** Counts only consulted ids that still exist in the content */
-  public getConsultedCount(): number {
-    return Object.keys(this.progress.consulted).filter(id => getEntry(id)).length;
+  /** Counts only consulted ids that still exist in the content – of one category, if given */
+  public getConsultedCount(category?: EntryCategory): number {
+    return Object.keys(this.progress.consulted).filter(id => {
+      const entry = getEntry(id);
+      return entry && (category === undefined || entry.category === category);
+    }).length;
   }
 
-  public setLastCategory(category: EntryCategory): void {
+  public setLastCategory(category: ListCategory): void {
     if (this.progress.lastCategory === category) return;
     this.change(draft => { draft.lastCategory = category; });
   }
@@ -136,11 +140,16 @@ export class HistoryManager implements IHistoryManager {
     this.change(draft => { draft.onboarded = true; });
   }
 
+  public setCoached(coached: boolean): void {
+    if (this.progress.coached === coached) return;
+    this.change(draft => { draft.coached = coached; });
+  }
+
   public getVariable(name: string): ProgressVariable | undefined {
     return this.progress.variables[name];
   }
 
-  /** The plugins' `book` scope: a scalar per name, saved like every other change; `null` deletes */
+  /** The plugins' `experience` scope: a scalar per name, saved like every other change; `null` deletes */
   public setVariable(name: string, value: ProgressVariable | null): void {
     if (this.progress.variables[name] === (value ?? undefined)) return;
     this.change(draft => {
@@ -162,25 +171,25 @@ export class HistoryManager implements IHistoryManager {
     };
   }
 
-  /** Percentage of unlocked targets in a spread; a spread without targets counts as complete */
-  public getSpreadCompletionPercentage(spreadId: string): number {
-    if (!getSpread(spreadId)) return 0;
-    const totalTargets = getTargets(spreadId).length;
+  /** Percentage of unlocked targets in a scene; a scene without targets counts as complete */
+  public getSceneCompletionPercentage(sceneId: string): number {
+    if (!getScene(sceneId)) return 0;
+    const totalTargets = getTargets(sceneId).length;
     if (totalTargets === 0) return 100;
-    return Math.round((this.getUnlockedTargets(spreadId).length / totalTargets) * 100);
+    return Math.round((this.getUnlockedTargets(sceneId).length / totalTargets) * 100);
   }
 
-  public isSpreadComplete(spreadId: string): boolean {
-    return this.getSpreadCompletionPercentage(spreadId) === 100;
+  public isSceneComplete(sceneId: string): boolean {
+    return this.getSceneCompletionPercentage(sceneId) === 100;
   }
 
   /**
-   * Reset the whole progress of this book (keeps the app version history)
+   * Reset the whole progress of this experience (keeps the app version history)
    */
   public reset(): void {
-    const { bookId, appVersions } = this.progress;
+    const { experienceId, appVersions } = this.progress;
     this.game.update(draft => {
-      draft.progress = { ...createProgressRecord(bookId), appVersions: [...appVersions] };
+      draft.progress = { ...createProgressRecord(experienceId), appVersions: [...appVersions] };
     });
     this.storage.save(this.progress);
   }

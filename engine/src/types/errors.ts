@@ -21,7 +21,7 @@ export enum ErrorCode {
   AR_START_FAILED = "ar-start-failed",
   /** The camera started but sends no picture */
   CAMERA_NOT_RESPONDING = "camera-not-responding",
-  /** Anything else the scene could not do (building a spread) */
+  /** Anything else the scene could not do (building a scene) */
   AR_FAILED = "ar-failed",
 }
 
@@ -47,6 +47,17 @@ export type ArErrorCode = ErrorCode.AR_LOAD_FAILED | ErrorCode.AR_START_FAILED |
 export interface ArError {
   code: ArErrorCode;
   message: string;
+}
+
+/**
+ * A camera start the tracker gave up because it was stopped (or paused) while starting (#300): no failure – the scene
+ * treats it as "stopped" and reports nothing
+ */
+export class CameraStartCancelled extends Error {
+  constructor() {
+    super("The camera start was cancelled (stopped while starting)");
+    this.name = "CameraStartCancelled";
+  }
 }
 
 /** An AR failure with its code, thrown by the scene and its tracker; the scene reports it as an `ArError` */

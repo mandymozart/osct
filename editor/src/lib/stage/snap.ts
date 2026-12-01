@@ -1,6 +1,6 @@
 /**
- * The stage's snapping math (three-free). Everything is counted in the **stage frame** in mm: the origin in the middle
- * of the open book (the spine) or of the closed book, x to the right, y towards the top of the page, z out of the page
+ * The stage's snapping math (three-free). Everything is counted in the **stage frame** in mm: the origin at the scene's
+ * origin (a double page's spine), x to the right, y away from the reader, z up
  * (`placement.ts`). The scene's side – turning a node's position into this frame and back, collecting the other
  * objects' boxes – is `snap-scene.ts`.
  *
@@ -14,8 +14,8 @@
  * - Snapping is on when the setting says so; Shift (or Ctrl) held turns it around for that drag (`snapActive`).
  */
 
-import { gridAreas, type OriginFrame, type OriginId } from "./origin";
-import { MIN_PRINT_WIDTH, surfaceLeft, withWidth, type PrintBox } from "./placement";
+import { frameBox, frameRects, gridAreas, rectOf, type OriginFrame, type OriginId } from "./origin";
+import { MIN_PLACE_WIDTH, withWidth, type PlaceBox } from "./placement";
 
 export const SNAP_TARGETS = ["grid", "axes", "objects", "outlines"] as const;
 export type SnapTarget = (typeof SNAP_TARGETS)[number];
@@ -150,16 +150,20 @@ export const snapMove = (input: MoveSnap): { point: Vec3; guides: SnapGuide[] } 
 
 // ── The stage's lines ──
 
-/** The spread on the stage: one page's size and the format (two pages open, or the closed book) */
-export type StageFrame = OriginFrame;
+/**
+ * The scene on the stage: its surfaces lying flat on the table (#314). `local`: the frame is one wall's or turned
+ * surface's own plane (its top left
+ * corner at 0, y up – `surfaces.ts` `ownRect`), where a print on it snaps to that surface's edges and prints only.
+ */
+export type StageFrame = OriginFrame & { local?: boolean };
 
-const spreadWidth = ({ page, format }: StageFrame): number => (format === "spread" ? 2 * page.width : page.width);
+/** A point of the scene's frame (mm from its top left corner, y down) in the stage frame */
+export const frameToStage = (frame: StageFrame, x: number, y: number): { x: number; y: number } => {
+  const box = frameBox(frame);
+  return { x: tidy(box.left + x), y: tidy(box.top - y) };
+};
 
-/** A point of the spread's frame (mm from its top left corner, y down) in the stage frame */
-export const spreadToStage = (frame: StageFrame, x: number, y: number): { x: number; y: number } => ({
-  x: tidy(x - spreadWidth(frame) / 2),
-  y: tidy(frame.page.height / 2 - y),
-});
+const rectFor = rectOf;
 
 /** A box in the stage frame (mm) */
 export interface StageBox {
@@ -175,12 +179,12 @@ export const boxLines = (box: StageBox, kind: SnapKind): PerAxis<SnapLine[]> =>
 export const pointLines = (point: Vec3, kind: SnapKind): PerAxis<SnapLine[]> =>
   [0, 1, 2].map(k => [{ at: tidy(point[k]), kind }]) as PerAxis<SnapLine[]>;
 
-/** The axes: the origin's zero lines (one per page for a corner origin, one for the book's centre) and the page plane */
+/** The axes: the origin's zero lines (one per page for a corner origin, one for the scene's centre) and the page plane */
 export const axisLines = (origin: OriginId, frame: StageFrame): PerAxis<SnapLine[]> => {
   const x: SnapLine[] = [];
   const y: SnapLine[] = [];
   for (const area of gridAreas(origin, frame)) {
-    const zero = spreadToStage(frame, area.zeroX, area.zeroY);
+    const zero = frameToStage(frame, area.zeroX, area.zeroY);
     if (!x.some(line => line.at === zero.x)) x.push({ at: zero.x, kind: "axes" });
     if (!y.some(line => line.at === zero.y)) y.push({ at: zero.y, kind: "axes" });
   }
@@ -188,20 +192,21 @@ export const axisLines = (origin: OriginId, frame: StageFrame): PerAxis<SnapLine
 };
 
 /** The pages' outlines: their edges (the spine too) and the page plane */
-export const pageLines = (frame: StageFrame): PerAxis<SnapLine[]> => {
-  const half = spreadWidth(frame) / 2;
-  const xs = frame.format === "spread" ? [-half, 0, half] : [-half, half];
+export const surfaceLines = (frame: StageFrame): PerAxis<SnapLine[]> => {
+  const unique = (values: number[]) => [...new Set(values.map(tidy))];
+  const rects = frameRects(frame);
   return [
-    xs.map(at => ({ at: tidy(at), kind: "outlines" as const })),
-    [frame.page.height / 2, -frame.page.height / 2].map(at => ({ at: tidy(at), kind: "outlines" as const })),
+    unique(rects.flatMap(r => [r.left, r.left + r.width])).map(at => ({ at, kind: "outlines" as const })),
+    unique(rects.flatMap(r => [r.top, r.top - r.height])).map(at => ({ at, kind: "outlines" as const })),
     [{ at: 0, kind: "outlines" }],
   ];
 };
 
 /** A printed target's box in the stage frame (flat on the page), from its place and its printed height */
-export const printStageBox = (box: PrintBox, height: number, frame: StageFrame): StageBox => {
-  const left = surfaceLeft(box.surface, frame.page) + box.x;
-  const top = frame.page.height / 2 - box.y;
+export const placeStageBox = (box: PlaceBox, height: number, frame: StageFrame): StageBox => {
+  const rect = rectFor(frame, box.surface);
+  const left = rect.left + box.x;
+  const top = rect.top - box.y;
   return { min: [tidy(left), tidy(top - height), 0], max: [tidy(left + box.width), tidy(top), 0] };
 };
 
@@ -211,13 +216,13 @@ export const joinLines = (...sources: PerAxis<readonly SnapLine[]>[]): PerAxis<S
 
 /**
  * The steps at a point (stage mm): every `step` mm from the origin's zero of the grid area the point lies in (the page
- * under it for a corner origin, the book for its centre) along x and y, from the page plane along z
+ * under it for a corner origin, the scene for its centre) along x and y, from the page plane along z
  */
 export const incrementsAt = (x: number, origin: OriginId, frame: StageFrame, step: number): PerAxis<Increment> => {
   const areas = gridAreas(origin, frame).map(area => ({
-    left: spreadToStage(frame, area.left, 0).x,
-    right: spreadToStage(frame, area.left + area.width, 0).x,
-    zero: spreadToStage(frame, area.zeroX, area.zeroY),
+    left: frameToStage(frame, area.left, 0).x,
+    right: frameToStage(frame, area.left + area.width, 0).x,
+    zero: frameToStage(frame, area.zeroX, area.zeroY),
   }));
   const distance = (area: (typeof areas)[number]) => (x < area.left ? area.left - x : x > area.right ? x - area.right : 0);
   const area = areas.reduce((best, next) => (distance(next) < distance(best) ? next : best), areas[0]);
@@ -238,6 +243,17 @@ export interface SnapSettings {
 export const moveIncrements = (x: number, settings: SnapSettings, frame: StageFrame): PerAxis<Increment> =>
   incrementsAt(x, settings.origin, frame, settings.snapTo.includes("grid") ? settings.gridMm : settings.snapMove);
 
+/**
+ * The settings a print on a surface snaps with (#316, #314): its surface grid's step (`step` – the spacing over its
+ * subdivisions) as the grid's, the grid a snap target there; `null` – the surface's grid snaps not – the grid no snap
+ * target there (the move step then); `undefined` – no surface grid known – the settings as they are
+ */
+export const surfaceSnapSettings = <S extends SnapSettings>(settings: S, step: number | null | undefined): S => {
+  if (step === undefined) return settings;
+  const others = settings.snapTo.filter(t => t !== "grid");
+  return step === null ? { ...settings, snapTo: others } : { ...settings, gridMm: step, snapTo: SNAP_TARGETS.filter(t => t === "grid" || others.includes(t)) };
+};
+
 /** The snap targets with `target` switched on or off, in their fixed order */
 export const toggleSnapTarget = (targets: readonly SnapTarget[], target: SnapTarget): SnapTarget[] =>
   SNAP_TARGETS.filter(t => (t === target ? !targets.includes(t) : targets.includes(t)));
@@ -253,14 +269,14 @@ export const chosenLines = (lines: PerAxis<readonly SnapLine[]>, snapTo: readonl
  * top edge, centre or bottom edge to the lines (other prints, the page's edges, the axes, objects) – else its top left
  * corner to the steps; the **corner** (the width) snaps the right edge. `height` is the printed height (mm).
  */
-export const snapPlace = <P extends PrintBox>(
+export const snapPlace = <P extends PlaceBox>(
   place: P,
   height: number,
   kind: "move" | "width",
   input: { frame: StageFrame; lines: PerAxis<readonly SnapLine[]>; threshold: number; settings: SnapSettings },
 ): { place: P; guides: SnapGuide[] } => {
   const { frame, lines, threshold, settings } = input;
-  const box = printStageBox(place, height, frame);
+  const box = placeStageBox(place, height, frame);
   const left = box.min[0];
   const top = box.max[1];
   const steps = moveIncrements(left, settings, frame);
@@ -268,14 +284,14 @@ export const snapPlace = <P extends PrintBox>(
   if (kind === "width") {
     const right = snapAxis(box.max[0], [], lines[0], threshold, steps[0]);
     if (right.line) guides.push({ axis: 0, line: right.line });
-    return { place: withWidth(place, Math.max(MIN_PRINT_WIDTH, tidy(right.value - left))), guides };
+    return { place: withWidth(place, Math.max(MIN_PLACE_WIDTH, tidy(right.value - left))), guides };
   }
   const x = snapAxis(left, [place.width / 2, place.width], lines[0], threshold, steps[0]);
   const y = snapAxis(top, [-height / 2, -height], lines[1], threshold, steps[1]);
   if (x.line) guides.push({ axis: 0, line: x.line });
   if (y.line) guides.push({ axis: 1, line: y.line });
   return {
-    place: { ...place, x: tidy(x.value - surfaceLeft(place.surface, frame.page)), y: tidy(frame.page.height / 2 - y.value) },
+    place: { ...place, x: tidy(x.value - rectFor(frame, place.surface).left), y: tidy(rectFor(frame, place.surface).top - y.value) },
     guides,
   };
 };

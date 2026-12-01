@@ -1,14 +1,14 @@
 <script lang="ts">
-  import type { EntityData, EntityType, EntryCategory, Spread } from "@engine/types";
-  import type { PrintSurface } from "@shared/types/game-config";
+  import type { EntityData, EntityType, EntryCategory, Scene } from "@engine/types";
   import { addEntry, errorText, isMediaAsset, type Asset } from "#lib/api.js";
   import { library } from "#lib/library.svelte.js";
   import { nodeAssetKinds, pickAccept, type LibraryPick } from "#lib/library-pick.js";
-  import { APPEARS, CATEGORIES, categoryFor } from "#lib/new-target.js";
+  import { APPEARS, CATEGORIES, CATEGORY_LABELS, categoryFor } from "#lib/new-target.js";
+  import { choiceOf, placeOnChoice, surfaceChoices } from "#lib/surface-edit.js";
+  import { sceneLabel } from "@engine/content/scenes";
   import { newNode } from "#lib/values.js";
   import type { Stage } from "#lib/stage/stage.svelte.js";
-  import { fromOrigin, toOrigin } from "#lib/stage/origin.js";
-  import { DEFAULT_PAGE_MM } from "#lib/stage/stage-layout.js";
+  import { flatFrame, fromOrigin, toOrigin } from "#lib/stage/origin.js";
   import { getPreview, subscribePreview } from "#lib/stage/preview.js";
   import ScrubNumber from "#lib/components/ScrubNumber.svelte";
   import Segmented from "#lib/components/Segmented.svelte";
@@ -16,41 +16,44 @@
   import LibraryPanel from "./LibraryPanel.svelte";
 
   /**
-   * A new target on the spread (the tree's "+ target"): an entry (title, page) with its printed image, **what appears
-   * on the page** (optional: a node of a type with its file, a text's line) and the **entry category** (the reader's
-   * consultation menu – it follows what appears until set by hand, `categoryFor`), and where it is printed – surface,
-   * x / y from the page's top left corner and the printed width in mm (`print`). Files are chosen
+   * A new target on the open scene (the tree's + menu, *target…*): an entry (title, on this scene) with its printed image, **what
+   * appears on it** (optional: a node of a type with its file, a text's line) and the **entry category** (the reader's
+   * consultation menu – it follows what appears until set by hand, `categoryFor`), and where it is printed – the scene's
+   * surface (when it has several), x / y from the surface's top left corner and the printed width in mm (`place`). Files are chosen
    * in the Library as a picker (`FileField` → `LibraryPanel` with `pick`, the form kept underneath) or uploaded. The
    * API makes entry and target (`POST …/entries`); the caller reloads the content and selects the new target. The
    * reader tracks it after a publish: the 8th Wall engine makes the image-target data from the image at runtime.
    */
-  let { bookId, spread, stage = null, oncreated, oncancel }: {
-    bookId: string;
-    spread: Spread;
+  let { experienceId, scene, stage = null, oncreated, oncancel }: {
+    experienceId: string;
+    scene: Scene;
     /** The stage shows the placement live (a translucent image where the target would be printed) */
     stage?: Stage | null;
     oncreated: (targetId: string) => Promise<void>;
     oncancel: () => void;
   } = $props();
 
-  const pages = $derived(Array.from({ length: spread.lastPage - spread.firstPage + 1 }, (_, i) => spread.firstPage + i));
   let title = $state("");
-  // svelte-ignore state_referenced_locally
-  let page = $state(spread.firstPage);
   let imageUrl = $state("");
-  const format = $derived(spread.format ?? "spread");
-  const closed = $derived(format === "cover" || format === "back");
-  const surfaces = $derived<readonly PrintSurface[]>(closed ? [format === "cover" ? "front" : "back"] : ["left", "right"]);
-  const pageLabel = (p: number) => (format === "cover" ? "cover" : format === "back" ? "back cover" : String(p));
-  let surface = $state<PrintSurface>("right");
+  /** The surfaces the print may lie on: the scene's, by id */
+  const surfaceOptions = $derived(surfaceChoices(scene.surfaces));
+  const surfaceLabels = $derived(Object.fromEntries(surfaceOptions.map(c => [c.value, c.label])));
+  /** The surface it lies on, by id (`TargetPlace.surface`) – none: the scene's first */
+  let surface = $state<string | undefined>(undefined);
+  const chooseSurface = (value: string) => {
+    const choice = surfaceOptions.find(c => c.value === value);
+    if (choice) surface = placeOnChoice({ surface }, choice, surfaceOptions).surface;
+  };
+  /** The surface the fields count on: the chosen one, else the first */
+  const on = $derived(choiceOf(surfaceOptions, { surface }) ?? undefined);
   let x = $state(40);
   let y = $state(60);
   // The x / y rows are read and entered from the stage's origin (the toolbar's view group); x / y keep the content's frame
   let origin = $state(getPreview().origin);
   $effect(() => subscribePreview(state => (origin = state.origin)));
-  const frame = $derived({ page: stage?.pageFormat() ?? DEFAULT_PAGE_MM, format });
-  const shown = $derived(toOrigin(origin, frame, surface, x, y));
-  const setShown = (nx: number, ny: number) => ({ x, y } = fromOrigin(origin, frame, surface, nx, ny));
+  const frame = $derived(flatFrame(scene.surfaces));
+  const shown = $derived(toOrigin(origin, frame, on, x, y));
+  const setShown = (nx: number, ny: number) => ({ x, y } = fromOrigin(origin, frame, on, nx, ny));
   let width = $state(80);
   let busy = $state(false);
   let error = $state<string | null>(null);
@@ -81,7 +84,7 @@
   const uploadForEntity = async (file: File) => {
     error = null;
     try {
-      const asset = await library.upload(bookId, file);
+      const asset = await library.upload(experienceId, file);
       if (entityType && nodeAssetKinds(entityType)?.includes(asset.kind)) entityFile = asset.url;
       else error = `${asset.name} is a ${asset.kind}, not for a ${entityType || "node"}`;
     } catch (e) {
@@ -98,17 +101,13 @@
   };
 
   $effect(() => {
-    if (library.bookId !== bookId) void library.load(bookId);
-  });
-  // The first page of a double page is the left one
-  $effect(() => {
-    surface = closed ? surfaces[0] : pages.length > 1 && page === spread.firstPage ? "left" : "right";
+    if (library.experienceId !== experienceId) void library.load(experienceId);
   });
 
   // The stage shows where the target would lie while the form is open
   $effect(() => {
     const url = imageUrl;
-    const where = { surface, x, y, width };
+    const where = { ...(surface ? { surface } : {}), x, y, width };
     stage?.ghost(url ? { imageSrc: url, ...where } : null);
   });
   $effect(() => () => stage?.ghost(null));
@@ -122,7 +121,7 @@
   const upload = async (file: File) => {
     error = null;
     try {
-      const asset: Asset = await library.upload(bookId, file);
+      const asset: Asset = await library.upload(experienceId, file, "target");
       imageUrl = asset.url;
     } catch (e) {
       error = errorText(e);
@@ -134,9 +133,9 @@
     error = null;
     try {
       const entity = entityData();
-      const { entry } = await addEntry(bookId, {
-        title: title.trim(), page, category,
-        target: { imageSrc: imageUrl, print: { page, surface, x, y, width }, ...(entity ? { entity } : {}) },
+      const { entry } = await addEntry(experienceId, {
+        title: title.trim(), scene: scene.id, ...(surface ? { surface } : {}), category,
+        target: { imageSrc: imageUrl, place: { ...(surface ? { surface } : {}), x, y, width }, ...(entity ? { entity } : {}) },
       });
       await oncreated(entry.target?.id ?? entry.id);
     } catch (e) {
@@ -148,17 +147,13 @@
 </script>
 
 {#if picking}
-  <LibraryPanel {bookId} pick={picking} />
+  <LibraryPanel {experienceId} pick={picking} />
 {:else}
 <div class="form">
-  <div class="section"><span class="section-label">new target on {spread.title}</span>
+  <div class="section"><span class="section-label">new target on {sceneLabel(scene)}</span>
     <button type="button" class="text-link" onclick={oncancel}>cancel</button></div>
   <div class="row"><span class="label">title</span>
     <input class="field" bind:value={title} placeholder="what the entry is about" aria-label="Title" /></div>
-  <div class="row"><span class="label">page</span>
-    <span class="controls">
-      <Segmented options={pages.map(String)} value={String(page)} labels={Object.fromEntries(pages.map(p => [String(p), pageLabel(p)]))} onchange={p => (page = Number(p))} />
-    </span></div>
   <div class="row" data-help-name="Printed image" data-help="The picture printed in the book that the reader's camera finds: chosen in the Library (target images first) or uploaded.">
     <span class="label">image</span>
     <FileField src={imageUrl} empty="none yet" accept={pickAccept({ for: "target-image" })} label="the printed image" onlibrary={pickImage} onupload={f => void upload(f)} />
@@ -180,21 +175,23 @@
   {/if}
 
   <div class="section"><span class="section-label">entry category</span></div>
-  <div class="row" data-help-name="Entry category" data-help="Where the entry is listed in the reader's consultation menu (Glossary, Videos, Texts, Links) – not what appears on the page. It follows what appears (a video makes a Videos entry) until you choose one.">
+  <div class="row" data-help-name="Entry category" data-help="Where the entry is listed in the reader's consultation menu (Marginalia – the glossary –, Texts, Links, or the Videos) – not what appears on the page. It follows what appears (a video makes a Videos entry) until you choose one.">
     <span class="label">listed in</span>
-    <span class="controls"><Segmented options={CATEGORIES} value={category} onchange={c => (chosenCategory = c)} /></span></div>
+    <span class="controls"><Segmented options={CATEGORIES} value={category} labels={CATEGORY_LABELS} onchange={c => (chosenCategory = c)} /></span></div>
 
   <!-- The explanation is the section's help, not its title (RULES #32 – #170) -->
-  <div class="section" data-help-name="Printed on the page" data-help="Where the image is printed: the surface, x / y in mm from the origin set in the toolbar's view group, and the printed width."><span class="section-label">printed on the page</span></div>
-  <div class="row"><span class="label">surface</span>
-    <span class="controls"><Segmented options={surfaces} value={surface} onchange={s => (surface = s)} /></span></div>
+  <div class="section" data-help-name="Printed on the surface" data-help="Where the image is printed: the scene's surface (when it has several), x / y in mm from the origin set in the toolbar's view group, and the printed width."><span class="section-label">printed on the surface</span></div>
+  {#if surfaceOptions.length > 1}
+    <div class="row"><span class="label">surface</span>
+      <span class="controls"><Segmented options={surfaceOptions.map(c => c.value)} labels={surfaceLabels} value={on ?? ""} label="Surface" onchange={chooseSurface} /></span></div>
+  {/if}
   <div class="row"><span class="label">x · y</span>
     <span class="fields">
       <ScrubNumber value={shown.x} step={1} fallback={0} prefix="X" unit="mm" label="x from the origin" oninput={v => setShown(v, shown.y)} />
       <ScrubNumber value={shown.y} step={1} fallback={0} prefix="Y" unit="mm" label="y from the origin" oninput={v => setShown(shown.x, v)} />
     </span></div>
   <div class="row"><span class="label">width</span>
-    <span class="w"><ScrubNumber value={width} min={10} max={230} step={1} fallback={80} unit="mm" label="printed width" positive oninput={v => (width = v)} /></span></div>
+    <span class="w"><ScrubNumber value={width} min={10} max={2000} step={1} fallback={80} unit="mm" label="printed width" positive oninput={v => (width = v)} /></span></div>
   <div class="actions">
     <span class="grow"></span>
     {#if library.uploading.length}<span class="small muted">uploading…</span>{/if}

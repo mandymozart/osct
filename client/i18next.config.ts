@@ -16,7 +16,10 @@ export default defineConfig({
   extract: {
     input: ["src/**/*.ts"],
     ignore: ["src/**/__tests__/**", "src/i18n/**", "src/**/*.d.ts"],
-    output: "src/i18n/locales/{{language}}/{{namespace}}.json",
+    // The landing's namespace lives beside the landing piece the editor shows too (ui/landing/locales, #356)
+    output: (language, namespace) => namespace === "landing"
+      ? `../ui/landing/locales/${language}/landing.json`
+      : `src/i18n/locales/${language}/${namespace}.json`,
     primaryLanguage: DEFAULT_LANGUAGE,
     // Every key carries its namespace: i18next.t("entry:accessPage")
     defaultNS: false,
@@ -25,7 +28,8 @@ export default defineConfig({
     // Missing translations stay empty – i18next then shows English (returnEmptyString: false)
     defaultValue: "",
     // Keys built at runtime (browser name, category, API error code) – keep them even if extraction can't resolve them
-    preservePatterns: ["camera:*", "entries:categories.*", "account:errors.*"],
+    // The desktop landing and the static Privacy & terms page read their namespaces without t() (#355)
+    preservePatterns: ["camera:*", "entries:categories.*", "entries:consulted.*", "account:errors.*", "landing:*", "privacy:*"],
     removeUnusedKeys: true,
     sort: false,
     indentation: 2,

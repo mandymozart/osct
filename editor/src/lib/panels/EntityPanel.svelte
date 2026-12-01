@@ -1,28 +1,42 @@
 <script lang="ts">
-  import { onMount, untrack } from "svelte";
-  import { trackUnsaved } from "#lib/unsaved.js";
+  import { resolveSoundPort, soundModuleSpec, type SoundModuleData, type SoundComponentData, type SoundLink } from "@shared/types/sound";
+  import { findCuePlayInlet } from "@shared/types/find-cue";
+  import BodyFace from "./BodyFace.svelte";
+  import { withSoundSetting } from "#lib/logic/sound-face.js";
+  import SoundModuleFields from "./SoundModuleFields.svelte";
+  import { setInstrumentValue } from "#lib/logic/instruments.js";
+  import InstrumentPresets from "./InstrumentPresets.svelte";
+  import { soundNodes } from "@engine/scene/sound-nodes";
+  import { untrack } from "svelte";
+  import { autosave } from "#lib/autosave.svelte.js";
+  import { baselineOf, differsFromBaseline } from "#lib/baselines.js";
+  import { treeContent, treeKey } from "#lib/tree-autosave.js";
+  import { videoChoices } from "#lib/logic/video-placements.js";
   import { getAssets, getEntityRef, getTargetsUsingEntity } from "@engine/content/game-config";
   import {
-    BEHAVIOUR_TYPE, ENTITY_TYPES, FILTER_TYPES, materialSpec, materialTypesFor, nodeTypeSpec, pluginNodeTypes, type AssetData, type EntityData, type FilterType, type NodeType,
-    type Target,
+    BEHAVIOUR_TYPE, ENTITY_TYPES, FILTER_TYPES, isTargetEnabled, materialSpec, materialTypesFor, nodeTypeSpec, pluginNodeTypes, type AssetData, type EntityData, type FilterType,
+    type NodeType, type Target,
   } from "@engine/types";
-  import { errorText, isMediaAsset, putEntity, putTarget, putTargetEntity, type PrintPlacement } from "#lib/api.js";
+  import { errorText, isMediaAsset, putTarget, type Asset, type TargetPlace } from "#lib/api.js";
   import { content } from "#lib/content.svelte.js";
   import { library } from "#lib/library.svelte.js";
+  import { recognitionFrames, frameTargetOf } from "#lib/recognition-frames.svelte.js";
   import { nodeAssetKinds, pickAccept, type LibraryPick } from "#lib/library-pick.js";
+  import { nodeAdd } from "#lib/node-add.svelte.js";
   import { fileNameOf } from "#lib/library-place.js";
   import { plugins } from "#lib/plugins.svelte.js";
   import { Stage } from "#lib/stage/stage.svelte.js";
-  import { fromOrigin, toOrigin } from "#lib/stage/origin.js";
+  import { flatFrame, fromOrigin, toOrigin } from "#lib/stage/origin.js";
   import { withWidth } from "#lib/stage/placement.js";
-  import { DEFAULT_PAGE_MM } from "#lib/stage/stage-layout.js";
   import { getPreview, subscribePreview } from "#lib/stage/preview.js";
   import {
-    addComponent, addFilter, componentTypesFor, contentTree, getValue, hasUniformScale, newNode, nodeAt, removeComponent, removeFilter,
+    addComponent, addFilter, componentTypesFor, getValue, hasUniformScale, newNode, nodeAt, removeComponent, removeFilter,
     helpName, sameValue, setMaterial, setValue, valueRows, withNode, type ValueRow,
   } from "#lib/values.js";
   import { MakeCodeError, materialCode, nodeTypeCode, nodeTypeOwner, takesMaterial, type MadeCode } from "#lib/plugins/make-code.js";
   import { selection } from "#lib/selection.svelte.js";
+  import { scenes } from "#lib/scenes.svelte.js";
+  import { choiceOf, moveToSurface, placeOnChoice, surfaceChoices } from "#lib/surface-edit.js";
   import { breadcrumb } from "#lib/selection.js";
   import { ADD_PLACES, addNode, defaultAddPlace, nodeLabel, typeLabel, withName, type AddPlace } from "#lib/tree.js";
   import type { NodeTimeline } from "@engine/types";
@@ -31,42 +45,58 @@
   import ScrubNumber from "#lib/components/ScrubNumber.svelte";
   import Segmented from "#lib/components/Segmented.svelte";
   import FileField from "#lib/components/FileField.svelte";
+  import ModelField from "#lib/components/ModelField.svelte";
+  import ModelTextures from "#lib/components/ModelTextures.svelte";
+  import { setNodeTextures, textureSizeOf, withMaterial, withoutTexture, withTexture } from "#lib/model-textures.js";
+  import { largestOf, makeLevels } from "#lib/texture-levels.js";
+  import MediaLevels from "#lib/components/MediaLevels.svelte";
+  import { levelLabel, levelOfAsset, makeImageLevels, setNodeLevels, withLevel, withoutLevel } from "#lib/media-levels.js";
+  import { isLevelledKind, MEDIA_LEVELS, type MediaLevelData } from "@shared/types/media-levels";
+  import type { TextureSize } from "@shared/types/textures";
+  import { PLUGIN_ENTRY, type PluginFile } from "@shared/types/plugins";
   import TextureField from "#lib/components/TextureField.svelte";
   import Toggle from "#lib/components/Toggle.svelte";
   import LibraryPanel from "./LibraryPanel.svelte";
   import BehaviourRules from "./BehaviourRules.svelte";
   import EntryForm from "./EntryForm.svelte";
   import { entries } from "#lib/entries.svelte.js";
-  import SpreadView from "./SpreadView.svelte";
-  import BookPanel from "./BookPanel.svelte";
-  import { bookEvents, bookVariables, pathOfName, rulesOf, subtreeNames, treeBehaviourIssues, withRules } from "#lib/behaviour-edit.js";
+  import SceneView from "./SceneView.svelte";
+  import ExperiencePanel from "./ExperiencePanel.svelte";
+  import GroupView from "./GroupView.svelte";
+  import SurfaceView from "./SurfaceView.svelte";
+  import { experienceEvents, experienceVariables, pathOfName, rulesOf, subtreeNames, treeBehaviourIssues, withRules } from "#lib/behaviour-edit.js";
+  import { logicEdit } from "#lib/logic-edit.svelte.js";
+  import { logicContent } from "#lib/logic-content.svelte.js";
+  import { kindColour } from "#lib/logic/flow.js";
+  import { project, logicTypes, typeProblemsByRule } from "#lib/logic/project.js";
 
   /**
    * The selected **node** of a target's entity (the entity is a tree; the tree panel or a tap
    * on the stage selects, `node` is the path from the root) – every adjustable value as rows of one control height:
    * placement (three.js names, the three axes in one row as in Blender), a text node's text and colour, a light
    * node's values, each filter's and component's parameters. Changes show live on the stage (`stage.override` with
-   * the whole tree), the draft stays unchanged until **Save** writes the entity to the API (the shared entity when
-   * the target refers to one, else the target's own). **+ node** adds a node (group, model, video, image, text,
-   * light, or a node type the book's plugins registered – #77; files from the Library) next to the selected one or
+   * the whole tree) and reach the draft by themselves a moment later (#259, `tree-autosave.ts`: the shared entity when
+   * the target refers to one, else the target's own); **Undo edits** takes the target's tree back to how the draft had
+   * it before its first edit in this page. **+ node** adds a node (group, model, video, image, text,
+   * light, or a node type the experience's plugins registered – #77; files from the Library) next to the selected one or
    * inside it (#163); a plugin type's parameters are rows from its spec, like a component's. **remove node** drops the
    * selected node and its children. Rows come from the content contract's definitions (one `specRow` snippet draws a
-   * parameter of any kind – a `texture` as a choice of the book's procedural textures and Library pictures, #188). A node
+   * parameter of any kind – a `texture` as a choice of the experience's procedural textures and Library pictures, #188). A node
    * with meshes may carry a plugin's **material** (#188): its rows follow the node type's. **make it code** turns the
-   * node into a node type of the book's own, **make code** beside the material does it for its look
+   * node into a node type of the experience's own, **make code** beside the material does it for its look
    * (`plugins/make-code.ts`): the plugin is saved to the Code tab and run, the node switched to it once its code builds on
    * the stage (until then it shows as it was, the error is the Code tab's – #199).
    *
    * The panel is the workspace's **Inspector** (#229): it shows whatever is selected (#162) – a selected target its
    * target fields, its entity or a node that node's rows, the breadcrumb in the head stepping up; a selected **entry**
-   * (#227) the entry (`EntryView`); the **book** (the top bar's crumb, #237) its texts and settings (`BookPanel`); the
-   * **spread** – selected in the tree, or nothing else selected – its sections (`SpreadView`: the spread,
-   * post-processing, vars and events).
+   * (#227) the entry (`EntryView`); the **experience** (the top bar's ⚙, #237) its texts and settings (`ExperiencePanel`); the
+   * **scene** – selected in the tree, or nothing else selected – its sections (`SceneView`: the scene,
+   * post-processing, rules, a line about the narrative that opens the Variables and Log tabs).
    */
-  let { stage, bookId, spreadId, selected, node = $bindable([]), pickColour, ontargetchanged, oncode, onenvironment }: {
-    stage: Stage | null; bookId: string; spreadId: string; selected: string | null; node: number[];
-    /** The spread's environment row: the workspace opens the Environment tab */
-    onenvironment?: () => void;
+  let { stage, experienceId, sceneId, selected, node = $bindable([]), pickColour, ontargetchanged, oncode, ontab }: {
+    stage: Stage | null; experienceId: string; sceneId: string; selected: string | null; node: number[];
+    /** The scene's narrative line: the workspace shows the Variables or the Log tab */
+    ontab?: (tab: "variables" | "log") => void;
     /** Show the Code tab (a made plugin's error is there) */
     oncode?: () => void;
     /** Pick a colour from the stage (the workspace owns the picking overlay) */
@@ -76,51 +106,55 @@
   } = $props();
 
   $effect(() => {
-    if (library.bookId !== bookId) void library.load(bookId);
+    if (library.experienceId !== experienceId) void library.load(experienceId);
   });
   $effect(() => {
-    if (entries.bookId !== bookId) void entries.load(bookId);
+    if (entries.experienceId !== experienceId) void entries.load(experienceId);
   });
 
-  const targets = $derived((content.spread(spreadId)?.targets ?? []).filter(target => target.imageSrc));
-  /** The selected target; none while the spread is selected – nothing stands in for a selection (#229) */
-  const target = $derived<Target | undefined>(selection.spread ? undefined : targets.find(t => t.id === selected));
+  const targets = $derived((content.scene(sceneId)?.targets ?? []).filter(target => target.imageSrc));
+  /** The selected target; none while the scene is selected – nothing stands in for a selection (#229) */
+  const target = $derived<Target | undefined>(selection.scene ? undefined : targets.find(t => t.id === selected));
   /**
    * The entry selected in the tree (#227), as the content holds it: its form instead of its target (#223) – it stays
-   * when a save moved it to another spread
+   * when a save moved it to another scene
    */
   const entry = $derived(entries.byId(selection.entry));
-  /** An entry's save changed the draft: read it again, the stage shows its texts (`{{entry.title}}`) */
-  const entrySaved = async () => {
-    await content.load(bookId);
-    await stage?.refresh();
+  /**
+   * An entry's save changed the draft: read it again. The stage is built again only for what it shows of an entry –
+   * its title (`{{entry.title}}`) and the scene it is on; a text typed further restarts nothing there
+   */
+  const entrySaved = async (_saved: unknown, changes: Record<string, unknown>) => {
+    await content.load(experienceId);
+    if ("title" in changes || "scene" in changes || "surface" in changes) await stage?.refresh();
   };
 
   /** The whole tree being edited (null = the target has no entity yet) */
   let entity = $state<EntityData | null>(null);
   let uniformScale = $state(true);
-  let saving = $state(false);
+  /** What an action of the panel says when it is done (a node made code) */
   let saved = $state<string | null>(null);
   let error = $state<string | null>(null);
   let editingTarget = $state<string | null>(null);
 
-  // A new target (or a reload of the draft): start from the stage's override, else the content
+  // The tree shown: the stage's live tree of the target (the rows, the tree's moves and the gizmo write it) while the
+  // draft does not hold it yet, else the draft's – a save, a reload and another target all arrive here
+  let shownTree: EntityData | null = null;
   $effect(() => {
     const t = target;
-    if (!t) {
-      entity = null;
-      editingTarget = null;
-      return;
-    }
-    if (editingTarget === t.id && entity) return;
-    const other = editingTarget !== t.id;
-    editingTarget = t.id;
-    const override = stage?.overrideOf(t.id);
-    entity = override === Stage.REMOVED ? null : override ?? t.entity ?? null;
-    if (other) {
-      saved = null;
-      error = null;
-    }
+    const live = t ? stage?.overrides.get(t.id) : undefined;
+    const next = !t || live === Stage.REMOVED ? null : live ?? t.entity ?? null;
+    untrack(() => {
+      if (editingTarget !== (t?.id ?? null)) {
+        editingTarget = t?.id ?? null;
+        saved = null;
+        error = null;
+      }
+      if (shownTree !== next || (entity === null) !== (next === null)) {
+        shownTree = next;
+        entity = next;
+      }
+    });
   });
 
   /** The selected node; a path the tree no longer has falls back to the root */
@@ -140,39 +174,41 @@
     const n = untrack(() => current);
     if (n) uniformScale = hasUniformScale(n);
   });
-  // The stage's override is the shared source of the live tree (the gizmo writes it too): follow it
-  $effect(() => {
-    const t = target;
-    const live = t ? stage?.overrides.get(t.id) : undefined;
-    if (!t || !live || !untrack(() => editingTarget === t.id)) return;
-    if (live === Stage.REMOVED) {
-      if (untrack(() => entity !== null)) entity = null;
-    } else if (untrack(() => entity !== live)) entity = live;
-  });
   /** The same node in the draft (undefined for a node the draft does not have yet) */
   const draftNode = $derived(target?.entity ? nodeAt(target.entity, node) : undefined);
 
   // The rows and the addable components follow the registry: a plugin's Run registers new types
   const rows = $derived.by(() => { void plugins.version; return current ? valueRows(current, uniformScale) : []; });
-  const addable = $derived.by(() => { void plugins.version; return current ? componentTypesFor(current.type) : []; });
+  const addable = $derived.by(() => { void plugins.version; return current ? componentTypesFor(current.type).filter(type => type !== "sound") : []; });
   /** The selected node's file kinds (a plugin's node type declares them – #77), undefined when it takes no file */
   const fileKinds = $derived.by(() => { void plugins.version; return current ? nodeAssetKinds(current.type) : undefined; });
   /** The selected node's plugin node type: its description heads its rows; null for a built-in type */
+  function hasSoundModule(type: string) {
+    void plugins.version;
+    return !!soundModuleSpec(type);
+  }
   const nodeSpec = $derived.by(() => { void plugins.version; return current ? nodeTypeSpec(current.type) ?? null : null; });
   /** The selected node's plugin material (#188): its spec heads its rows; the materials it may take instead */
   const materialOf = $derived.by(() => { void plugins.version; return current?.material ? materialSpec(current.material.type) ?? null : null; });
   const materialChoices = $derived.by(() => { void plugins.version; return current ? materialTypesFor(current.type) : []; });
 
-  // ── make it code (#188): the node, or its look, becomes the book's own code in the Code tab ──
+  // ── make it code (#188): the node, or its look, becomes the experience's own code in the Code tab ──
   let making = $state(false);
   /** The error shown is a made plugin's: the Code tab has it too */
   let codeError = $state(false);
-  /** A plugin node type is copied with its plugin's whole source (the source as it runs on the stage) */
+  /**
+   * A plugin node type is copied with its plugin's whole source (the files as they run on the stage): its index.ts is
+   * copied into the made one, its other files come along as they are (#352)
+   */
+  let ownerSiblings: PluginFile[] = [];
   const ownerSource = async (type: string) => {
+    ownerSiblings = [];
     const owner = nodeTypeOwner(type);
     if (!owner) return undefined;
     try {
-      return { plugin: owner, source: await plugins.sourceOf(bookId, owner) };
+      const files = await plugins.filesOf(experienceId, owner);
+      ownerSiblings = files.filter(f => f.name !== PLUGIN_ENTRY);
+      return { plugin: owner, source: files.find(f => f.name === PLUGIN_ENTRY)?.text ?? "" };
     } catch (e) {
       throw new MakeCodeError(`Make it code copies the whole plugin ${owner}, and its source could not be read – ${errorText(e)}`);
     }
@@ -185,13 +221,14 @@
     error = null;
     codeError = false;
     try {
-      if (plugins.bookId !== bookId) await plugins.load(bookId);
+      if (plugins.experienceId !== experienceId) await plugins.load(experienceId);
       const taken = { plugins: [...plugins.stored.map(p => p.id), ...plugins.declared().map(p => p.id)] };
       const made: MadeCode = kind === "node" ? nodeTypeCode(n, taken, await ownerSource(n.type)) : materialCode(n, taken);
-      await plugins.save(bookId, made.plugin, made.source);
+      const madeFiles = [{ name: PLUGIN_ENTRY, text: made.source }, ...(kind === "node" ? ownerSiblings : [])];
+      await plugins.save(experienceId, made.plugin, madeFiles);
       // The Run switches the node once the made code builds it on the stage; until then it shows as it was
       plugins.pending = { plugin: made.plugin, type: made.type, targetId: t.id, path: [...node], from: n.type, node: made.node };
-      if (!(await plugins.run(made.plugin, made.source, stage))) {
+      if (!(await plugins.run(made.plugin, madeFiles, stage))) {
         error = `${made.plugin}: ${plugins.runError?.message ?? "the code did not run"}`;
         codeError = true;
         // The Code tab opens the made plugin with its error
@@ -207,22 +244,28 @@
   };
   const ref = $derived(target ? getEntityRef(target.id) : undefined);
   const source = $derived(ref ? `shared: ${ref} (${getTargetsUsingEntity(ref).length}×)` : target ? `entry: ${target.entryId}` : "");
-  const dirty = $derived(!!target && JSON.stringify(entity ? contentTree(entity) : null) !== JSON.stringify(target.entity ? contentTree(target.entity) : null));
-  // A reload (the new-version bar) would drop these edits
-  onMount(() => trackUnsaved(() => dirty));
+  /** The target's tree is not as the draft had it before its first edit in this page: *Undo edits* goes back there */
+  const canUndo = $derived(!!target && differsFromBaseline(treeKey(experienceId, target.id), treeContent(entity)));
 
   const changed = (row: ValueRow) => !!current && (!draftNode || !sameValue(getValue(current, row), getValue(draftNode, row)));
   const anyChanged = (ids: ValueRow[]) => ids.some(changed);
   const pathLabel = $derived(node.length ? `root › ${node.join(" › ")}` : "root");
 
-  // ── a behaviour component (#88): its rule editor's pickers and what keeps Save off ──
+  // ── a behaviour component (#88): its rule editor's pickers and what keeps the save back ──
   const hasBehaviour = $derived(!!current?.components?.some(c => c.type === BEHAVIOUR_TYPE));
-  /** What is wrong with the tree's behaviours (an empty name, an event not chosen yet): shown, and Save waits */
+  /** What is wrong with the tree's behaviours (an empty name, an event not chosen yet): shown, and the save waits until it is complete */
   const behaviourProblems = $derived(entity ? treeBehaviourIssues(entity) : []);
-  /** Every tree of the book (the draft's, this one as edited): the variables and events its behaviours use */
-  const bookTrees = $derived([...content.spreads.flatMap(s => s.targets).filter(t => t.id !== target?.id).flatMap(t => (t.entity ? [t.entity] : [])), ...(entity ? [entity] : [])]);
-  const ruleVariables = $derived(bookVariables(bookTrees, (stage?.vars ?? []).map(v => v.name)));
-  const ruleEvents = $derived(bookEvents(bookTrees, (stage?.events ?? []).map(e => e.event)));
+  /** Every tree of the experience (the draft's, this one as edited): the variables and events its behaviours use */
+  const experienceTrees = $derived([...content.scenes.flatMap(s => s.targets).filter(t => t.id !== target?.id).flatMap(t => (t.entity ? [t.entity] : [])), ...(entity ? [entity] : [])]);
+  /** The scenes' and the experience's rules (schema 5.0): their variables and events are offered too */
+  const logicRuleSets = $derived([...logicEdit.experienceRules(), ...content.scenes.flatMap(s => logicEdit.sceneRules(s.id))]);
+  const ruleVariables = $derived([...new Set([...experienceVariables(experienceTrees, (stage?.vars ?? []).map(v => v.name), logicRuleSets), ...Object.keys(logicEdit.declared() ?? {})])].sort());
+  const ruleEvents = $derived(experienceEvents(experienceTrees, (stage?.events ?? []).map(e => e.event), logicRuleSets));
+  /** The variables' types (declared, else inferred) – the draft's trees with this one as edited */
+  const ruleTypes = $derived(logicTypes(logicEdit.withLogic({
+    scenes: content.scenes.map(s => ({ ...s, targets: s.targets.map(t => (t.id === target?.id && entity ? { ...t, entity } : t)) })),
+  })));
+  const gotoScenes = $derived(content.scenes.map(s => ({ id: s.id, label: s.label || s.id })));
   /** The clips of the models under the selected node by node name ("" = the node itself), read from the stage as the models load */
   let behaviourClips = $state<Record<string, string[]>>({});
   $effect(() => {
@@ -245,52 +288,99 @@
     return () => clearInterval(timer);
   });
 
+  /** An edit of the tree: shown at once (the stage's live tree, which the panel follows), saved by itself */
   const apply = (next: EntityData) => {
+    shownTree = next;
     entity = next;
     saved = null;
     if (target) stage?.override(target.id, next);
   };
   /** Replace the selected node in the tree */
   const applyNode = (next: EntityData) => entity && apply(withNode(entity, node, next));
+  const selectedSound = $derived(selection.sound);
+  const graph = $derived(selectedSound ? logicEdit.sound(selectedSound.scene) : undefined);
+  const module = $derived(selectedSound ? graph?.modules[selectedSound.at] : undefined);
+  const graphSoundHere = $derived(!!selectedSound && (selectedSound.scene === undefined || selectedSound.scene === sceneId));
+  const nodeSoundAddress = $derived(target ? (node.length ? `${target.id}/${node.join(".")}` : target.id) : "");
+  const sceneSound = $derived(logicEdit.sound(sceneId));
+  const cardContent = logicContent(() => ({ experienceId, sceneId, stage }));
+  const cardColours = $derived.by(() => {
+    void plugins.version;
+    const scene = selectedSound ? selectedSound.scene : sceneId;
+    const view = project(cardContent.logic, scene ? { level: "scene", scene } : { level: "experience" });
+    return Object.fromEntries(view.nodes.flatMap(card =>
+      card.soundAddress ? [[card.soundAddress, kindColour(card)] as const] : []));
+  });
+  const videos = $derived.by(() => content.scenes.filter(s => (selectedSound && !selectedSound.scene) || s.id === (selectedSound?.scene ?? sceneId))
+    .flatMap(s => s.targets.filter(t => t.enabled !== false).flatMap(t => videoChoices(s.id, t.id, (s.id === sceneId ? stage?.treeOf(t.id) : undefined) ?? t.entity))));
+  const nodeSources = $derived.by(() => Object.fromEntries(targets.flatMap(target => {
+    const tree = stage?.treeOf(target.id) ?? target.entity;
+    return tree ? soundNodes(target.id, tree).map(node => [node.address, { ...node.module, entityName: node.data.name }] as const) : [];
+  })));
+  const compound = $derived(selectedSound && graph?.compounds?.[selectedSound.at]);
+  const bindings = $derived.by(() => Object.entries(compound?.interface ?? {}).flatMap(([alias, port]) => {
+    const end = resolveSoundPort(port, graph?.compounds);
+    const member = end && (graph?.modules[end.at] ?? nodeSources[end.at]);
+    const spec = end && member && soundModuleSpec(member.module)?.interface[end.item];
+    return end && member && spec ? [{ alias, end, member, spec }] : [];
+  }));
+  const setCompoundValues = (values: NonNullable<SoundModuleData["values"]>) => {
+    if (!graph || !selectedSound) return;
+    if (compound?.instrument) {
+      let updated = graph;
+      for (const { alias, end, member } of bindings) {
+        const value = values[alias];
+        if (!compound.instrument.controls[alias] || value === member.values?.[end.item]) continue;
+        updated = setInstrumentValue(updated, selectedSound.at, alias, typeof value === "number" ? value : null) ?? updated;
+      }
+      if (updated !== graph) logicEdit.setSound(selectedSound.scene, updated);
+      return;
+    }
+    for (const { alias, end, member } of bindings) {
+      const value = values[alias] ?? null;
+      if (value === (member.values?.[end.item] ?? null)) continue;
+      const settings = withSoundSetting(member.values, end.item, value);
+      if (graph.modules[end.at]) {
+        logicEdit.setSound(selectedSound.scene, { ...graph, modules: { ...graph.modules, [end.at]: { ...member, values: settings } } });
+      } else {
+        const [target, path] = end.at.split("/");
+        const tree = stage?.treeOf(target);
+        const indices = path ? path.split(".").map(Number) : [];
+        const node = tree && nodeAt(tree, indices);
+        if (tree && node) void stage?.override(target, withNode(tree, indices, { ...node,
+          components: node.components?.map(part => part.type === "sound" ? { ...part, values: settings } : part)
+        }));
+      }
+    }
+  };
+  const setLinks = (links: SoundLink[], doc?: string) => {
+    const sound = logicEdit.sound(doc);
+    if (sound) logicEdit.setSound(doc, { ...sound, links });
+  };
+  const changedSampleLevels = (prior: SoundComponentData["values"], next: SoundComponentData["values"]) =>
+    prior?.sample !== next?.sample ? { levels: typeof next?.sample === "string" ? library.byUrl(next.sample)?.levels : undefined } : {};
+
+  const setGraphValues = (values: SoundComponentData["values"]) => {
+    if (!selectedSound || !graph || !module) return;
+    logicEdit.setSound(selectedSound.scene, { ...graph, modules: { ...graph.modules, [selectedSound.at]: { ...module, values, ...changedSampleLevels(module.values, values) } } });
+  };
+
+  const patchSound = (index: number, patch: Partial<SoundComponentData>) => {
+    if (!current) return;
+    const components = (current.components ?? []).map((component, i) => i === index ? { ...component, ...patch } : component);
+    applyNode({ ...current, components });
+  };
+
   const set = (row: ValueRow, value: number | string) => current && applyNode(setValue(current, row, value));
 
+  /** Undo edits: the tree as the draft had it before its first edit in this page – live at once, saved like any edit */
   const revert = () => {
-    if (!target) return;
-    stage?.override(target.id, null);
-    entity = target.entity ?? null;
+    if (!target || !stage) return;
+    const before = baselineOf<EntityData>(treeKey(experienceId, target.id));
+    if (before === undefined) return;
+    void stage.override(target.id, before ?? Stage.REMOVED);
     node = [];
     saved = null;
-  };
-
-  const afterSave = async (id: string, path: number[], label: string) => {
-    // The draft now holds these values: reload it and build the spread again from it (markers, revert follow)
-    await content.load(bookId);
-    stage?.override(id, null);
-    await stage?.refresh();
-    editingTarget = null;
-    node = path;
-    saved = label;
-  };
-
-  const save = async () => {
-    if (!target) return;
-    saving = true;
-    error = null;
-    try {
-      if (entity) {
-        const body = contentTree(entity);
-        if (ref) await putEntity(bookId, ref, body);
-        else await putTargetEntity(bookId, target.id, body);
-      } else {
-        // No tree left: the target's entity is removed in the draft
-        await putTargetEntity(bookId, target.id, null);
-      }
-      await afterSave(target.id, node, ref && entity ? `saved ${ref}` : `saved ${target.id}`);
-    } catch (e) {
-      error = errorText(e, { code: true });
-    } finally {
-      saving = false;
-    }
   };
 
   // ── the Library as the picker of a file (#164): opened for one field – the target's image, the node's file, the
@@ -300,10 +390,10 @@
     picking = { ...pick, onpick: asset => { picking = null; return pick.onpick(asset); }, oncancel: () => (picking = null) };
   };
   // Another target or node selected (the tree, the stage) while picking: the field it was opened for is gone
-  const pickContext = $derived(`${target?.id}|${node.join(".")}|${selection.entry}`);
+  const pickContext = $derived(`${target?.id}|${node.join(".")}|${selection.entry}|${selection.sound?.scene}|${selection.sound?.at}`);
   $effect(() => {
     void pickContext;
-    untrack(() => (picking = null));
+    untrack(() => { picking = null; textureError = null; levelError = null; });
   });
   const pickTargetImage = () => {
     const t = target;
@@ -324,57 +414,73 @@
   };
 
   // ── the target: its printed image and placement ──
-  let printOpen = $state(false);
+  let placementOpen = $state(false);
   let targetBusy = $state(false);
   let targetError = $state<string | null>(null);
-  let print = $state<PrintPlacement>({ surface: "right", x: 40, y: 60, width: 80 });
+  let print = $state<TargetPlace>({ x: 40, y: 60, width: 80 });
   // The x / y rows are read and entered from the stage's origin (the toolbar's view group); `print` keeps the content's frame
   let origin = $state(getPreview().origin);
   $effect(() => subscribePreview(state => (origin = state.origin)));
-  const frame = $derived({ page: stage?.pageFormat() ?? DEFAULT_PAGE_MM, format: stage?.format() ?? "spread" });
-  const shown = $derived(toOrigin(origin, frame, print.surface, print.x, print.y));
-  const setShown = (x: number, y: number) => (print = { ...print, ...fromOrigin(origin, frame, print.surface, x, y) });
-  /** The shown place is where the book's layout prints the target (until saved), not one set in the editor */
-  let placeFromLayout = $state(false);
-  /** The surfaces this spread has: the pages of the open book, or the cover's face */
-  const surfaces = $derived.by<readonly PrintPlacement["surface"][]>(() => {
-    const format = stage?.format() ?? "spread";
-    return format === "cover" ? ["front"] : format === "back" ? ["back"] : ["left", "right"];
-  });
+  const sceneSurfaces = $derived(scenes.scene(sceneId)?.surfaces);
+  const frame = $derived(flatFrame(sceneSurfaces));
+  /** The surfaces a print may lie on: the scene's, by id; a choice writes the id while the scene has several */
+  const surfaceOptions = $derived(surfaceChoices(sceneSurfaces));
+  const surfaceLabels = $derived(Object.fromEntries(surfaceOptions.map(c => [c.value, c.label])));
+  /** The surface the place lies on (`TargetPlace.surface`, else the first) */
+  const on = $derived(choiceOf(surfaceOptions, print) ?? undefined);
+  const shown = $derived(toOrigin(origin, frame, on, print.x, print.y));
+  const setShown = (x: number, y: number) => editPrint({ ...print, ...fromOrigin(origin, frame, on, x, y) });
   /**
-   * A target without a place of its own: where the stage shows it – the book's layout, else the stage's fallback place –
-   * so the rows, the handles and the print agree from the first look
+   * Another surface (#314): the print keeps its place in mm where it fits there, else it is centred (made smaller when
+   * too big – `moveToSurface`); its height when the place has none is the stage's (from the image)
+   */
+  const chooseSurface = (value: string) => {
+    const choice = surfaceOptions.find(c => c.value === value);
+    const to = sceneSurfaces?.find(s => s.id === value);
+    if (!choice || value === on) return;
+    if (!to) { editPrint(placeOnChoice(print, choice, surfaceOptions)); return; }
+    const height = target ? stage?.placeOf(target.id)?.height : undefined;
+    editPrint(moveToSurface(print, to, surfaceOptions.length > 1, height).place);
+  };
+  /**
+   * A target without a place of its own: where the stage shows it – the stage's fallback place – so the rows, the
+   * handles and the print agree from the first look
    */
   const placeFromBookLayout = (t: Target) => {
-    placeFromLayout = !!stage?.printedPlace(t.id);
     const place = stage?.placeOf(t.id) ?? null;
     if (!place) return;
-    // The layout's box is the print's; a fallback's height is only a guess (the image's aspect decides)
-    const { height, ...box } = place;
-    print = placeFromLayout && height !== undefined ? { ...box, height } : box;
+    // A fallback's height is only a guess (the image's aspect decides)
+    const { height: _height, ...box } = place;
+    print = box;
   };
-  // The placement follows the target: its own print; else the book's layout while the placement is open
+  /** The target whose edited placement is on its way to the draft, and which edit of it is the newest */
+  let placementPending: string | null = null;
+  let placementEdits = 0;
+  // The placement follows the target: its own place; else the stage's fallback while the placement is open. An edit on
+  // its way to the draft is not taken back by the draft as it still is
   $effect(() => {
     const t = target;
-    if (t?.print) print = { ...t.print };
-    else if (t && untrack(() => printOpen)) placeFromBookLayout(t);
+    if (t && placementPending === t.id) return;
+    if (t?.place) print = { ...t.place };
+    else if (t && untrack(() => placementOpen)) placeFromBookLayout(t);
   });
   const togglePlacement = () => {
-    if (!printOpen && target && !target.print) placeFromBookLayout(target);
-    printOpen = !printOpen;
+    if (!placementOpen && target && !target.place) placeFromBookLayout(target);
+    placementOpen = !placementOpen;
   };
   // While the placement rows are open the target lies at the edited place on the stage (its print and its entity), with handles
   $effect(() => {
     const t = target;
-    const open = printOpen;
-    const where = { surface: print.surface, x: print.x, y: print.y, width: print.width };
+    const open = placementOpen;
+    const where = { ...(print.surface ? { surface: print.surface } : {}), x: print.x, y: print.y, width: print.width };
     stage?.ghost(open && t ? { targetId: t.id, imageSrc: t.imageSrc, ...where, ...(print.height !== undefined ? { height: print.height } : {}) } : null);
   });
   $effect(() => () => stage?.ghost(null));
   // The handles on the stage move the ghost: the placement rows follow
   $effect(() => {
-    if (!stage || !printOpen) return;
-    stage.onGhostChange = place => { print = { ...print, ...place }; };
+    if (!stage || !placementOpen) return;
+    // A move onto another surface names it (while the scene has several); the stored height follows the width
+    stage.onGhostChange = place => editPrint({ ...(print.height !== undefined ? { height: print.height } : {}), ...place });
     return () => { if (stage) stage.onGhostChange = null; };
   });
   /** The target's printed image becomes a library file (picked) or a new upload */
@@ -382,21 +488,46 @@
     targetBusy = true;
     targetError = null;
     try {
-      const url = typeof src === "string" ? src : (await library.upload(bookId, src)).url;
-      await putTarget(bookId, targetId, { imageSrc: url });
+      // A new printed image is named by its entry (`p118-1_target.webp`, #298)
+      const entryId = target?.id === targetId ? target.entryId : undefined;
+      const url = typeof src === "string" ? src : (await library.upload(experienceId, src, { fit: "target", entry: entryId })).url;
+      await putTarget(experienceId, targetId, { imageSrc: url });
       await ontargetchanged?.();
+      // Its recognition frame, made by itself from the new image (#306) – after the change, never in its way
+      recognitionFrames.autoFor(experienceId, targetId, url);
     } catch (e) {
       targetError = errorText(e);
     } finally {
       targetBusy = false;
     }
   };
-  const savePrint = async () => {
+  /**
+   * A placement edit (the rows, the handles on the stage): shown at once, in the draft a moment after the last one
+   * (#259) – from then on the target has a placement of its own
+   */
+  const editPrint = (next: TargetPlace) => {
+    print = next;
+    const t = target;
+    if (!t) return;
+    const experience = experienceId;
+    const id = t.id;
+    const edit = ++placementEdits;
+    placementPending = id;
+    autosave.queue(`print:${experience}:${id}`, async () => {
+      await putTarget(experience, id, { place: next });
+      if (placementEdits === edit) placementPending = null;
+      await ontargetchanged?.();
+      // Placed on a surface without a recognition frame yet: made by itself (#306), once per image
+      recognitionFrames.autoFor(experience, id);
+    });
+  };
+  /** The target in the experience or switched off (#249): the reader leaves a switched-off target and its entry out */
+  const setInExperience = async (on: boolean) => {
     if (!target) return;
     targetBusy = true;
     targetError = null;
     try {
-      await putTarget(bookId, target.id, { print: { ...print, page: target.print?.page } });
+      await putTarget(experienceId, target.id, { enabled: on });
       await ontargetchanged?.();
     } catch (e) {
       targetError = errorText(e);
@@ -404,16 +535,195 @@
       targetBusy = false;
     }
   };
-  /** A file uploaded for the selected node: the node takes it (live; Save writes it) */
+  /** Make recognition frame / Remake (#306): from the printed image as the draft holds it; a failure shows quietly below */
+  const makeFrame = () => {
+    const made = target ? frameTargetOf(target.id) : null;
+    if (made) void recognitionFrames.make(experienceId, made);
+  };
+  /** Original only (#306): the target always uses its printed image, even when the experience says prepared */
+  const setRecognitionOff = async (on: boolean) => {
+    if (!target) return;
+    targetBusy = true;
+    targetError = null;
+    try {
+      await putTarget(experienceId, target.id, { recognitionOff: on });
+      await ontargetchanged?.();
+    } catch (e) {
+      targetError = errorText(e);
+    } finally {
+      targetBusy = false;
+    }
+  };
+  /** A file uploaded for the selected node: the node takes it (live, and saved by itself like every edit) */
   const uploadForNode = async (file: File) => {
     if (!current || !target) return;
     try {
-      const asset = await library.upload(bookId, file);
+      const asset = await library.upload(experienceId, file);
       if (isMediaAsset(asset)) useAsset(asset.kind, asset.url, asset.id);
     } catch {
       // library.error says
     }
   };
+  // ── a model's texture sets (#260): its map in several sizes, chosen by the reader's texture quality ──
+  let textureError = $state<string | null>(null);
+  const modelTextures = $derived(current?.type === "model" ? current.assets[0]?.textures : undefined);
+  /** Library pictures become maps of the set at `index`: each by its own size; what is no map is named, the rest taken */
+  const addTextures = (index: number, assets: readonly Asset[]) => {
+    if (!current) return;
+    let sets = current.assets[0]?.textures;
+    const problems: string[] = [];
+    for (const asset of assets) {
+      const size = textureSizeOf(asset);
+      if ("problem" in size) problems.push(size.problem);
+      else sets = withTexture(sets, index, size.size, asset.url);
+    }
+    textureError = problems.length ? problems.join(" ") : null;
+    if (sets !== current.assets[0]?.textures) applyNode(setNodeTextures(current, sets ? [...sets] : undefined));
+  };
+  const pickTexture = (index: number) => {
+    const which = current?.name ? `“${current.name}”` : node.length ? `node ${pathLabel}` : "the root node";
+    pickFor({ subject: { for: "model-texture" }, label: `a map of the model of ${which}`, onpick: asset => addTextures(index, [asset]) });
+  };
+  const uploadTextures = async (index: number, files: File[]) => {
+    const assets: Asset[] = [];
+    for (const file of files) {
+      try {
+        // A map keeps up to 4096 px (the image rule's `texture` fit, #331)
+        assets.push(await library.upload(experienceId, file, "texture"));
+      } catch {
+        // library.error says
+      }
+    }
+    addTextures(index, assets);
+  };
+
+  // ── a map's smaller levels computed in the browser (#331 step 2): uploaded, then put in the set ──
+  let textureBusy = $state<{ set: number; text: string } | null>(null);
+  const uploadLevels = async (index: number, source: Blob, sourceName: string, have: TextureSize[], first: Asset[] = []) => {
+    const assets = [...first];
+    try {
+      const made = await makeLevels(source, sourceName, have, size => (textureBusy = { set: index, text: `computing ${size} px…` }));
+      for (const level of made.sizes) {
+        textureBusy = { set: index, text: `uploading ${level.size} px…` };
+        assets.push(await library.upload(experienceId, level.file, "texture"));
+      }
+    } catch (e) {
+      textureError = e instanceof Error ? e.message : String(e);
+    } finally {
+      textureBusy = null;
+    }
+    if (assets.length) addTextures(index, assets);
+  };
+  /** The sizes a set lacks below its largest map, from that map */
+  const computeTextures = async (index: number) => {
+    const set = modelTextures?.[index];
+    const top = largestOf(set);
+    if (!set || !top) return;
+    textureError = null;
+    textureBusy = { set: index, text: `reading the ${top.size} px map…` };
+    try {
+      const response = await fetch(top.src);
+      if (!response.ok) throw new Error(`the ${top.size} px map could not be read (${response.status})`);
+      await uploadLevels(index, await response.blob(), library.byUrl(top.src)?.name ?? top.src.replace(/^.*\//, ""), set.sizes.map(entry => entry.size));
+    } catch (e) {
+      textureError = e instanceof Error ? e.message : String(e);
+      textureBusy = null;
+    }
+  };
+  /** One picture: uploaded at its size, every smaller level made from it */
+  const texturesFromOne = async (index: number, file: File) => {
+    textureError = null;
+    textureBusy = { set: index, text: `uploading ${file.name}…` };
+    let asset: Asset;
+    try {
+      asset = await library.upload(experienceId, file, "texture");
+    } catch {
+      textureBusy = null;
+      return; // library.error says
+    }
+    const size = textureSizeOf(asset);
+    if ("problem" in size) {
+      textureError = size.problem;
+      textureBusy = null;
+      return;
+    }
+    const have = (modelTextures?.[index]?.sizes ?? []).map(entry => entry.size).filter(s => s !== size.size);
+    await uploadLevels(index, file, file.name, [size.size, ...have], [asset]);
+  };
+
+  // ── a picture's, video's or sound's quality levels (#331 step 3, schema 4.3): chosen by the reader's media quality ──
+  let levelError = $state<string | null>(null);
+  let levelBusy = $state<string | null>(null);
+  const levelKind = $derived.by(() => {
+    const kind = current?.assets[0]?.assetType;
+    return isLevelledKind(kind) ? kind : null;
+  });
+  const nodeLevels = $derived<readonly MediaLevelData[] | undefined>(levelKind ? current?.assets[0]?.levels : undefined);
+  /** Files become levels: each at the level given, else the one read from the file (an image's or video's size) */
+  const addLevels = (files: readonly { asset: Asset; level?: number }[]) => {
+    if (!current || !levelKind) return;
+    let levels = current.assets[0]?.levels;
+    const problems: string[] = [];
+    for (const { asset, level } of files) {
+      const read = level === undefined ? levelOfAsset(asset, levelKind) : { level };
+      if ("problem" in read) problems.push(read.problem);
+      else levels = withLevel(levels, read.level, asset.url);
+    }
+    levelError = problems.length ? problems.join(" ") : null;
+    if (levels !== current.assets[0]?.levels) applyNode(setNodeLevels(current, levels ? [...levels] : undefined));
+  };
+  const pickLevel = (level: number) => {
+    const type = current?.type;
+    if (!type || !levelKind) return;
+    const which = current?.name ? `“${current.name}”` : node.length ? `node ${pathLabel}` : "the root node";
+    pickFor({ subject: { for: "node", nodeType: type }, label: `the ${levelLabel(levelKind, level)} level of ${which}`,
+      onpick: asset => { if (asset.kind === levelKind) addLevels([{ asset, level }]); else levelError = `${asset.name} is no ${levelKind}.`; } });
+  };
+  const uploadLevel = async (level: number, file: File) => {
+    levelError = null;
+    levelBusy = `uploading ${file.name}…`;
+    try {
+      // A picture's level keeps up to its size (the image rule's 2048 is the largest image level)
+      const asset = await library.upload(experienceId, file);
+      if (asset.kind !== levelKind) levelError = `${asset.name} is no ${levelKind}.`;
+      else addLevels([{ asset, level }]);
+    } catch {
+      // library.error says
+    } finally {
+      levelBusy = null;
+    }
+  };
+  /** Pictures: the levels below the largest one (or the node's own file when it has none), computed here in the browser */
+  const computeImageLevels = async () => {
+    const own = current?.assets[0];
+    if (!own || levelKind !== "image") return;
+    const top = [...(own.levels ?? [])].sort((a, b) => b.level - a.level)[0];
+    const src = top?.src ?? own.src;
+    levelError = null;
+    levelBusy = "reading the picture…";
+    const made: { asset: Asset; level?: number }[] = [];
+    try {
+      const response = await fetch(src);
+      if (!response.ok) throw new Error(`the picture could not be read (${response.status})`);
+      const have = (own.levels ?? []).map(entry => entry.level);
+      const result = await makeImageLevels(await response.blob(), library.byUrl(src)?.name ?? src.replace(/^.*\//, ""), have,
+        level => (levelBusy = `computing ${level} px…`));
+      // The node's own file stands for its level when it has none yet
+      const ownAsset = library.byUrl(src);
+      if (!top && ownAsset && !have.includes(result.level)) made.push({ asset: ownAsset, level: result.level });
+      for (const level of result.levels) {
+        levelBusy = `uploading ${level.level} px…`;
+        made.push({ asset: await library.upload(experienceId, level.file), level: level.level });
+      }
+      if (!result.levels.length && !made.length) levelError = `Nothing to compute: the levels below ${result.level} px are there (${MEDIA_LEVELS.image.join(", ")}).`;
+    } catch (e) {
+      levelError = e instanceof Error ? e.message : String(e);
+    } finally {
+      levelBusy = null;
+    }
+    if (made.length) addLevels(made);
+  };
+
   /** The selected node takes a file (the library's Use, an upload) */
   export const useAsset = (kind: AssetData["assetType"], src: string, assetId: string) => {
     if (!current || !target) return;
@@ -452,7 +762,7 @@
   // ── + node ──
   let addType = $state<NodeType | "">("");
   let addAsset = $state("");
-  /** The node types + node offers: the built-in ones, then the ones the book's plugins registered (#77) */
+  /** The node types + node offers: the built-in ones, then the ones the experience's plugins registered (#77) */
   const pluginTypes = $derived.by(() => { void plugins.version; return pluginNodeTypes(); });
   /** The files the new node may take: the library's of its kind, and the content's (deduplicated by src) */
   const assetChoices = $derived.by(() => {
@@ -478,6 +788,18 @@
     addType = "";
     addAsset = "";
   };
+  // The Tree's + (#337): a node of the asked type, added as + node adds it – after its file is picked when it takes one
+  $effect(() => {
+    if (!nodeAdd.asked || !target) return;
+    untrack(() => {
+      const type = nodeAdd.take();
+      if (!type) return;
+      addType = type as NodeType;
+      addAsset = "";
+      if (!nodeAssetKinds(type)) add();
+      else pickFor({ subject: { for: "node", nodeType: type }, label: `the new ${type} node`, current: "", onpick: asset => { addAsset = asset.url; add(); } });
+    });
+  });
   // Where "+ node" puts the new node (#163): chosen, else the default for the selected node (next to a file node)
   let addPlaceChosen = $state<AddPlace | null>(null);
   const addPlace = $derived<AddPlace>(addPlaceChosen ?? defaultAddPlace(current ?? undefined));
@@ -497,12 +819,12 @@
 
 {#snippet actions()}
   <div class="actions">
-    <button type="button" class="text-link" onclick={revert} disabled={!dirty}>Back to the draft</button>
+    <button type="button" class="text-link" onclick={revert} disabled={!canUndo} data-help-name="Undo edits"
+      data-help="Edits reach the draft by themselves, a moment after the last change – the top bar says Saved. Undo edits takes this target's AR content back to how the draft had it before its first edit since this page was opened.">Undo edits</button>
     <span class="grow"></span>
     {#if saved}<span class="small muted">{saved}</span>{/if}
     {#if error}<span class="small danger">{error}</span>{/if}
     {#if error && codeError && oncode}<button type="button" class="text-link" onclick={oncode}>Code tab</button>{/if}
-    <button type="button" class="pill primary" onclick={save} disabled={!dirty || saving || behaviourProblems.length > 0}>{saving ? "Saving…" : "Save"}</button>
   </div>
 {/snippet}
 
@@ -512,7 +834,17 @@
     <!-- The label is the spec's words (#173); the Info view names it with the content's name too -->
     <div class="row" class:changed={changed(row)} data-help-name={helpName(row)} title="{row.description} – default {row.default || (name === 'clip' ? '(first clip)' : row.default)}">
       <span class="label">{row.label}</span>
-      {#if row.kind === "choice"}
+      {#if row.kind === "choice" && name === "look"}
+        <!-- A moment's look (#268): the built-in looks and the experience's plugins' – empty plays the experience's -->
+        <select class="field" aria-label="Look" value={String(getValue(current, row))} onchange={e => set(row, (e.currentTarget as HTMLSelectElement).value)}>
+          <option value="">as the experience</option>
+          {#each (row.options ?? []).filter(Boolean) as look (look)}<option value={look}>{look}</option>{/each}
+          {#if getValue(current, row) && !(row.options ?? []).includes(String(getValue(current, row)))}
+            <!-- #269: a look nobody registered (yet): why -->
+            <option value={String(getValue(current, row))}>{getValue(current, row)} ({plugins.missingNote()})</option>
+          {/if}
+        </select>
+      {:else if row.kind === "choice"}
         <span class="controls"><Segmented options={row.options ?? []} value={String(getValue(current, row))} onchange={v => set(row, v)} /></span>
       {:else if row.kind === "boolean"}
         <span class="controls"><Toggle on={getValue(current, row) === "true"} label={row.label} onchange={on => set(row, on ? "true" : "false")} /></span>
@@ -524,34 +856,72 @@
       {:else if row.kind === "string"}
         <input class="field" value={String(getValue(current, row))} aria-label={row.label} oninput={e => set(row, (e.currentTarget as HTMLInputElement).value)} />
       {:else if row.kind === "texture"}
-        <!-- A texture (#188): none, a procedural texture of the book's plugins, or a Library picture or video -->
+        <!-- A texture (#188): none, a procedural texture of the experience's plugins, or a Library picture or video -->
         <TextureField value={String(getValue(current, row))} label={row.label} onchange={v => set(row, v)} />
+      {:else if row.kind === "model"}
+        <!-- A model file (#263): none, a Library model or one of the content's own -->
+        <ModelField value={String(getValue(current, row))} label={row.label} onchange={v => set(row, v)} />
       {:else if row.kind === "color"}
         <ColourField value={String(getValue(current, row))} label={row.label} onchange={hex => set(row, hex)} onpick={pickColour} />
       {:else}
-        <span class="w"><ScrubNumber value={Number(getValue(current, row))} min={row.min} max={row.max} step={row.step} fallback={Number(row.default)}
-          unit={row.unit ?? ""} label={row.label} strict={row.strict} oninput={v => set(row, v)} /></span>
+        <span class="w"><ScrubNumber ui={row.ui} value={Number(getValue(current, row))} min={row.min} max={row.max} step={row.step} fallback={Number(row.default)}
+          unit={row.unit ?? ""} label={row.label} strict={row.strict} integer={row.integer} oninput={v => set(row, v)} /></span>
       {/if}
     </div>
   {/if}
 {/snippet}
 
-{#if selection.book}
-  <BookPanel {bookId} />
+{#if selectedSound && picking}
+  <LibraryPanel {experienceId} pick={picking} />
+{:else if selectedSound && module}
+  <div class="section"><span class="section-label">{selectedSound.at} · {module.module}</span></div>
+  {#key JSON.stringify([selectedSound.scene, selectedSound.at])}
+    <SoundModuleFields {videos} onvideo={videoPlacement => {
+      if (selectedSound && graph && module) logicEdit.setSound(selectedSound.scene, { ...graph, modules: { ...graph.modules, [selectedSound.at]: { ...module, videoPlacement } } });
+    }} onpickfile={pickFor} onsrc={src => {
+      if (selectedSound && graph && module) logicEdit.setSound(selectedSound.scene, { ...graph, modules: { ...graph.modules, [selectedSound.at]: { ...module, src, levels: library.byUrl(src)?.levels } } });
+    }} {module} read={(item,samples)=>graphSoundHere ? stage?.soundValue(selectedSound!.at,item,!selectedSound!.scene,samples) : undefined}
+      stickDisabled={!stage || !graphSoundHere}
+      face={(selectedSound.scene ? logicEdit.sceneCanvas(selectedSound.scene) : logicEdit.experienceCanvasNow())?.faces?.["sound:"+selectedSound.at]?.inspector} at={selectedSound.at} sound={graph} nodeSources={selectedSound.scene ? nodeSources : {}} {cardColours} onlinks={links => setLinks(links, selectedSound?.scene)} onchange={setGraphValues} ontrigger={item => void stage?.fireSound(selectedSound!.at, item, !selectedSound!.scene)} />
+  {/key}
+{:else if selectedSound && compound}
+  <div class="section"><span class="section-label">{compound.instrument ? `${compound.instrument.name} · instrument` : `${selectedSound.at} · module`}</span></div>
+  {#if compound.instrument && graph}
+    {#key JSON.stringify([experienceId, selectedSound.scene, selectedSound.at])}
+      <InstrumentPresets experience={experienceId} at={selectedSound.at} sound={graph} onchange={next => logicEdit.setSound(selectedSound!.scene, next)} />
+    {/key}
+  {/if}
+  <SoundModuleFields module={{module:"compound", values:Object.fromEntries(bindings.flatMap(({alias, member, end}) => {
+    const authored = member.values?.[end.item];
+    return authored === undefined ? [] : [[alias, authored]];
+  }))}}
+    exposed={Object.fromEntries(bindings.map(b => [b.alias,b.spec]))} controls={compound.instrument?.controls}
+    face={(selectedSound.scene ? logicEdit.sceneCanvas(selectedSound.scene) : logicEdit.experienceCanvasNow())?.faces?.["compound:"+selectedSound.at]?.inspector}
+    at={selectedSound.at} sound={graph} {nodeSources} {cardColours} onchange={setCompoundValues} onlinks={links => setLinks(links, selectedSound?.scene)}
+    read={(alias,samples) => { const b = bindings.find(b => b.alias === alias); return b && stage?.soundValue(b.end.at,b.end.item,!selectedSound!.scene,samples); }}
+    ontrigger={alias => { if (bindings.some(b => b.alias === alias)) void stage?.fireSound(selectedSound!.at,alias,!selectedSound!.scene); }}/>
+{:else if selection.experience}
+  <ExperiencePanel {experienceId} {stage} {sceneId} />
+{:else if selection.group}
+  <!-- A band of the Scenes panel (#307): the group -->
+  <GroupView {experienceId} groupId={selection.group} />
+{:else if selection.surface}
+  <!-- A surface of a scene (#314): the Surface mode's tap, the Tree's Surfaces level -->
+  <SurfaceView {experienceId} sceneId={selection.surface.scene} surfaceId={selection.surface.id} />
 {:else if entry}
   <!-- The form stays while the Library picks its picture: its edits are its own -->
-  {#if picking}<LibraryPanel {bookId} pick={picking} />{/if}
+  {#if picking}<LibraryPanel {experienceId} pick={picking} />{/if}
   <div class="entry-form" hidden={!!picking}>
-    <EntryForm {bookId} {entry} assetsBase={content.assetsBase} vars={stage?.vars ?? []} onpick={pickFor} onsaved={entrySaved}
+    <EntryForm {experienceId} {entry} assetsBase={content.assetsBase} vars={stage?.vars ?? []} onpick={pickFor} onsaved={entrySaved}
       onselecttarget={id => selection.selectTarget(id)} />
   </div>
 {:else if selection.entry}
   <p class="small muted">{entries.error ?? "Loading the entry…"}</p>
 {:else if picking}
-  <LibraryPanel {bookId} pick={picking} />
+  <LibraryPanel {experienceId} pick={picking} />
 {:else if !target}
-  <!-- The spread: selected, or nothing else is (a target id this spread does not have shows it too) -->
-  <SpreadView {stage} {bookId} {spreadId} {onenvironment} />
+  <!-- The scene: selected, or nothing else is (a target id this scene does not have shows it too) -->
+  <SceneView {stage} {experienceId} {sceneId} {ontab} />
 {:else}
   <div class="head">
     <!-- The breadcrumb (#162): target › entity › group › node – a crumb selects that level; ▾ after the target picks another -->
@@ -564,7 +934,7 @@
           <button type="button" class="crumb" onclick={() => selection.set(crumb.selection)} title="Select the {crumb.level}">{crumb.label}</button>
         {/if}
         {#if !i}
-          <select class="crumb-switch" aria-label="Target" title="Another target on this spread" value={target.id} onchange={e => selection.selectTarget((e.currentTarget as HTMLSelectElement).value)}>
+          <select class="crumb-switch" aria-label="Target" title="Another target on this scene" value={target.id} onchange={e => selection.selectTarget((e.currentTarget as HTMLSelectElement).value)}>
             {#each targets as t (t.id)}
               <option value={t.id}>{stage?.found.includes(t.id) ? "◉ " : ""}{t.id}{t.entity ? ` · ${t.entity.type}` : " · no AR"}{stage?.overrideOf(t.id) ? " *" : ""}</option>
             {/each}
@@ -578,14 +948,33 @@
   {#if atTarget}
   <div class="section"><span class="section-label">target · {target.id}</span>
     <span class="controls">
-      <button type="button" class="text-link placement-toggle" class:on={printOpen} onclick={togglePlacement}>{printOpen ? "hide placement" : "placement"}</button>
+      <Toggle on={isTargetEnabled(target)} label="In the experience" disabled={targetBusy} onchange={setInExperience}
+        help="On: readers find this target and read its entry. Off: the reader leaves both out until it is switched on again – the editor keeps everything and works on it as before." />
+      <button type="button" class="text-link placement-toggle" class:on={placementOpen} onclick={togglePlacement}>{placementOpen ? "hide placement" : "placement"}</button>
     </span></div>
   <div class="row"><span class="label">image</span>
     <FileField src={target.imageSrc} picture accept={pickAccept({ for: "target-image" })} label="the printed image of {target.id}"
       onlibrary={pickTargetImage} onupload={f => { const id = target?.id; if (id) void setTargetImage(id, f); }} /></div>
-  {#if printOpen}
-    <div class="row"><span class="label">surface</span>
-      <span class="controls"><Segmented options={surfaces} value={print.surface} onchange={s => (print = { ...print, surface: s })} /></span></div>
+  {@const frameStatus = recognitionFrames.status[target.id]}
+  <div class="row recognition" data-help-name="Recognition frame"
+    data-help="The grey frame the phone's image tracker reads, made ahead from the printed image (the editor makes it by itself when the image changes or the target is placed; the printed image stays as it is). The reader uses it only when the experience's recognition is Prepared (experience settings) – by default it makes the frame from the printed image on the phone, the path tested with every target.">
+    <span class="label">recognition</span>
+    <span class="controls">
+      {#if target.recognition}<img class="frame-thumb" src={target.recognition.imageSrc} alt="Recognition frame of {target.id}" title="{target.recognition.width} × {target.recognition.height} px image" />{/if}
+      <button type="button" class="text-link" disabled={frameStatus?.state === "making"} onclick={makeFrame}>
+        {frameStatus?.state === "making" ? "making…" : target.recognition ? "remake" : "make frame"}</button>
+      {#if !target.recognition && frameStatus?.state !== "making"}<span class="small muted">none yet</span>{/if}
+    </span></div>
+  {#if frameStatus?.state === "failed"}<p class="small danger" title={frameStatus.message}>The recognition frame was not made: {frameStatus.message} – the target itself is saved; make frame tries again.</p>{/if}
+  <div class="row" data-help-name="Original only"
+    data-help="On: this target always uses its printed image, even when the experience's recognition is Prepared – for a target the frame made ahead recognises worse. Off: the experience's setting decides.">
+    <span class="label">original only</span>
+    <span class="controls"><Toggle on={target.recognitionOff === true} label="Original only" disabled={targetBusy} onchange={setRecognitionOff} /></span></div>
+  {#if placementOpen}
+    {#if surfaceOptions.length > 1}
+      <div class="row"><span class="label">surface</span>
+        <span class="controls"><Segmented options={surfaceOptions.map(c => c.value)} labels={surfaceLabels} value={on ?? ""} label="Surface" onchange={chooseSurface} /></span></div>
+    {/if}
     <div class="row"><span class="label">x · y</span>
       <span class="fields">
         <ScrubNumber value={shown.x} step={1} fallback={0} prefix="X" unit="mm" label="printed x" oninput={v => setShown(v, shown.y)} />
@@ -593,9 +982,8 @@
       </span></div>
     <div class="row"><span class="label">width</span>
       <span class="controls">
-        <span class="w"><ScrubNumber value={print.width} min={10} max={230} step={1} fallback={60} unit="mm" label="printed width" positive oninput={v => (print = withWidth(print, v))} /></span>
-        <button type="button" class="pill" disabled={targetBusy} onclick={savePrint}>{targetBusy ? "Saving…" : "Save placement"}</button>
-        {#if !target.print}<span class="small muted" data-help-name="Placement" data-help={placeFromLayout ? "Taken from the book's layout until you save a placement of this target's own." : "The target is not in the book's layout: its placement is set by hand and kept once saved."}>{placeFromLayout ? "from the layout" : "by hand"}</span>{/if}
+        <span class="w"><ScrubNumber value={print.width} min={10} max={2000} step={1} fallback={60} unit="mm" label="printed width" positive oninput={v => editPrint(withWidth(print, v))} /></span>
+        {#if !target.place}<span class="small muted" data-help-name="Placement" data-help="The target has no place of its own yet: the stage lays it out by itself – it keeps a place as soon as it is moved.">by the stage</span>{/if}
       </span></div>
   {/if}
   {#if targetError}<p class="small danger">{targetError}</p>{/if}
@@ -605,11 +993,11 @@
   <div class="section"><span class="section-label">{node.length ? "node" : "entity"}{current ? ` · ${current.type}` : ""}</span>
     <span class="controls">
       {#if current}<button type="button" class="text-link" onclick={() => void makeCode("node")} disabled={making}
-        data-help-name="Make it code" data-help="Turns this node into a node type of the book's own: a plugin in the Code tab whose build reproduces the node (its type's builder as a starting point, its values as parameters), saved and run – the node switches to it once the code builds (a plugin's node type comes with its plugin's whole source). From then on it is your code.">make it code</button>{/if}
+        data-help-name="Make it code" data-help="Turns this node into a node type of the experience's own: a plugin in the Code tab whose build reproduces the node (its type's builder as a starting point, its values as parameters), saved and run – the node switches to it once the code builds (a plugin's node type comes with its plugin's whole source). From then on it is your code.">make it code</button>{/if}
       {#if entity}<button type="button" class="text-link" onclick={remove} title="Delete removes the selected node too">{node.length ? "remove node" : "remove entity"}</button>{/if}
     </span></div>
   {#if current}
-    <div class="row" class:changed={(draftNode?.name ?? "") !== (current.name ?? "")} data-help-name="Name" data-help="The node's name in the tree – for the people who make the book; the reader does not show it. Empty: the tree shows the node's type.">
+    <div class="row" class:changed={(draftNode?.name ?? "") !== (current.name ?? "")} data-help-name="Name" data-help="The node's name in the tree – for the people who make the experience; the reader does not show it. Empty: the tree shows the node's type.">
       <span class="label">name</span>
       <input class="field" value={current.name ?? ""} placeholder={typeLabel(current)} spellcheck="false" aria-label="Node name"
         oninput={e => current && applyNode(withName(current, (e.currentTarget as HTMLInputElement).value))} />
@@ -617,7 +1005,7 @@
   {/if}
   {/if}
   {#if !atTarget || !entity}
-  <div class="row add" data-help="Adds a node of this type: with no AR content yet the target's root (a model, video, image, text or light, or a group to hold several – or a node type of the book's plugins, listed under plugins once they are loaded), else next to the selected node or inside it (add as)."><span class="label">+ node</span>
+  <div class="row add" data-help="Adds a node of this type: with no AR content yet the target's root (a model, video, image, text or light, or a group to hold several – or a node type of the experience's plugins, listed under plugins once they are loaded), else next to the selected node or inside it (add as)."><span class="label">+ node</span>
     <span class="controls">
       <select class="field" aria-label="New node type" value={addType} onchange={e => { addType = (e.currentTarget as HTMLSelectElement).value as NodeType | ""; addAsset = ""; }}>
         <option value="">type…</option>
@@ -641,13 +1029,7 @@
 
   {#if !entity || !current}
     <p class="muted small">No AR content on this target yet.</p>
-    <div class="actions">
-      <button type="button" class="text-link" onclick={revert} disabled={!dirty}>Back to the draft</button>
-      <span class="grow"></span>
-      {#if saved}<span class="small muted">{saved}</span>{/if}
-      {#if error}<span class="small danger">{error}</span>{/if}
-      <button type="button" class="pill primary" onclick={save} disabled={!dirty || saving || behaviourProblems.length > 0}>{saving ? "Saving…" : "Save"}</button>
-    </div>
+    {@render actions()}
   {:else if atTarget}
     <!-- The target is selected: its entity is one step down -->
     <div class="row"><span class="label">AR content</span>
@@ -664,7 +1046,7 @@
             <span class="fields">
               {#each axes as row (row.id)}
                 {@const axis = row.id.split(".")[1]}
-                <ScrubNumber value={Number(getValue(current, row))} min={row.min} max={row.max} step={row.step} fallback={Number(row.default)}
+                <ScrubNumber ui={row.ui} value={Number(getValue(current, row))} min={row.min} max={row.max} step={row.step} fallback={Number(row.default)}
                   prefix={axis ? axis.toUpperCase() : ""} unit={row.unit === "°" ? "°" : ""} label={row.id} positive={row.id.startsWith("scale")}
                   oninput={v => set(row, v)} />
               {/each}
@@ -687,6 +1069,21 @@
         <FileField src={current.assets[0]?.src} picture={fileKinds.includes("image")} accept={pickAccept({ for: "node", nodeType: current.type })}
           label="the {current.type} file of this node" onlibrary={pickNodeFile} onupload={f => void uploadForNode(f)} /></div>
     {/if}
+    {#if current.type === "model" && current.assets[0]}
+      <div class="section" title="The model's map in several sizes – the reader's texture quality chooses (the mesh loads once)"><span class="section-label">textures</span></div>
+      <ModelTextures textures={modelTextures} accept={pickAccept({ for: "model-texture" })} error={textureError} busy={textureBusy}
+        oncompute={i => void computeTextures(i)} onfromone={(i, file) => void texturesFromOne(i, file)}
+        onlibrary={pickTexture} onupload={(i, files) => void uploadTextures(i, files)}
+        onremove={(i, size) => current && applyNode(setNodeTextures(current, withoutTexture(modelTextures, i, size)))}
+        onmaterial={(i, material) => current && modelTextures && applyNode(setNodeTextures(current, withMaterial(modelTextures, i, material)))} />
+    {/if}
+    {#if levelKind && current.assets[0]}
+      <div class="section" title="The file in several qualities – the reader's media quality chooses which is loaded"><span class="section-label">levels</span></div>
+      <MediaLevels kind={levelKind} levels={nodeLevels} accept={pickAccept({ for: "node", nodeType: current.type })} error={levelError} busy={levelBusy}
+        onupload={(level, file) => void uploadLevel(level, file)} onlibrary={pickLevel}
+        onremove={level => current && applyNode(setNodeLevels(current, withoutLevel(nodeLevels, level)))}
+        oncompute={levelKind === "image" ? () => void computeImageLevels() : undefined} />
+    {/if}
     {#if nodeSpec}
       <!-- A plugin's node type (#77): its parameters from its spec, in the node's params -->
       <div class="section" title={nodeSpec.description}><span class="section-label">node type · {current.type}</span></div>
@@ -703,20 +1100,20 @@
           {@render specRow(row, row.id.split(".")[1])}
         {/each}
       {:else}
-        <div class="row" data-help-name="Material" data-help="The material of the node's meshes: its own (what its type draws), or a material a plugin of the book registers – it replaces the node's own; the layers still add on top. make code turns the node's own look into a material of the book's own in the Code tab.">
+        <div class="row" data-help-name="Material" data-help="The material of the node's meshes: its own (what its type draws), or a material a plugin of the experience registers – it replaces the node's own; the layers still add on top. make code turns the node's own look into a material of the experience's own in the Code tab.">
           <span class="label">material</span>
           <span class="controls">
             <select class="field grow" aria-label="Material" value="" onchange={e => { const type = (e.currentTarget as HTMLSelectElement).value; if (type && current) applyNode(setMaterial(current, type)); }}>
               <option value="">its own</option>
               {#each materialChoices as type (type)}<option value={type} title={materialSpec(type)?.description}>{type}</option>{/each}
             </select>
-            <button type="button" class="pill framed" disabled={making} onclick={() => void makeCode("material")} title="Make the node's own look a material of the book's own (Code tab)">make code</button>
+            <button type="button" class="pill framed" disabled={making} onclick={() => void makeCode("material")} title="Make the node's own look a material of the experience's own (Code tab)">make code</button>
           </span></div>
       {/if}
     {/if}
     {#if current.type === "text"}
       <div class="section"><span class="section-label">text</span></div>
-      <div class="row" class:changed={!draftNode || (draftNode.text ?? "") !== (current.text ?? "")} title="The line shown; {'{{entry.title}}'} and {'{{book.title}}'} are replaced">
+      <div class="row" class:changed={!draftNode || (draftNode.text ?? "") !== (current.text ?? "")} title="The line shown; {'{{entry.title}}'} and {'{{experience.title}}'} are replaced">
         <span class="label">text</span>
         <input class="field" value={current.text ?? ""} spellcheck="false" aria-label="Text" oninput={e => current && applyNode({ ...current, text: (e.currentTarget as HTMLInputElement).value })} />
       </div>
@@ -748,15 +1145,34 @@
           {:else if row.kind === "choice"}
             <span class="controls"><Segmented options={row.options ?? []} value={String(getValue(current, row))} onchange={v => set(row, v)} /></span>
           {:else}
-            <span class="w"><ScrubNumber value={Number(getValue(current, row))} min={row.min} max={row.max} step={row.step} fallback={Number(row.default)}
-              unit={row.unit ?? ""} label={row.label} strict={row.strict} oninput={v => set(row, v)} /></span>
+            <span class="w"><ScrubNumber ui={row.ui} value={Number(getValue(current, row))} min={row.min} max={row.max} step={row.step} fallback={Number(row.default)}
+              unit={row.unit ?? ""} label={row.label} strict={row.strict} integer={row.integer} oninput={v => set(row, v)} /></span>
           {/if}
         </div>
       {/each}
     {/each}
     {#each current.components ?? [] as component, i (i)}
-      <div class="section"><span class="section-label">component · {component.type}</span>
+      <div class="section"><span class="section-label">component · {component.type}{component.type === "sound" ? ` · ${component.module}` : ""}</span>
         <button type="button" class="text-link" onclick={() => current && applyNode(removeComponent(current, i))}>remove</button></div>
+      {#if component.type === "sound" && typeof component.module === "string" && hasSoundModule(component.module)}
+        {#key JSON.stringify([sceneId, nodeSoundAddress])}
+          <SoundModuleFields {videos} onvideo={videoPlacement => patchSound(i, {videoPlacement})} onpickfile={pickFor} read={(item,samples)=>stage?.soundValue(nodeSoundAddress,item,false,samples)} face={logicEdit.sceneCanvas(sceneId)?.faces?.["node:"+target?.id+"/"+node.join(".")]?.inspector} module={component as unknown as SoundComponentData} onchange={values => patchSound(i, { values, ...changedSampleLevels((component as unknown as SoundComponentData).values, values) })} onsrc={src => patchSound(i, { src, levels: library.byUrl(src)?.levels })}
+            stickDisabled={!stage} at={nodeSoundAddress} sound={sceneSound} {nodeSources} {cardColours} onlinks={links => setLinks(links, sceneId)}
+            ontrigger={item => void stage?.fireSound(nodeSoundAddress, item)} />
+        {/key}
+        {#if findCuePlayInlet(component.module)}
+          <!-- #439: this placement's play inlet replaces the experience's find cue for its target (one per target; publish checks) -->
+          <label class="row" title="When the reader finds this target again, this sound plays instead of the experience's find cue">
+            <span class="label">find cue</span>
+            <span class="controls"><input type="checkbox" checked={(component as unknown as SoundComponentData).replaces === "found"}
+              onchange={event => patchSound(i, { replaces: event.currentTarget.checked ? "found" : undefined })} /> replaces the find cue</span>
+          </label>
+        {/if}
+        {#if stage && target && current.type === "model"}
+          <BodyFace {stage} target={target.id} path={node} module={component as unknown as SoundComponentData}
+            onchange={pores => current && applyNode({ ...current, components: current.components?.map((part, j) => j === i ? { ...part, body: { pores } } : part) })} />
+        {/if}
+      {/if}
       {#if component.type === "animation" && timeline}
         <!-- The timeline: the model's clips, play / pause, the time – it drives the same clip the component plays -->
         <div class="row" title="The model's animation clips (glTF)">
@@ -774,8 +1190,11 @@
       {/if}
       {#if component.type === BEHAVIOUR_TYPE}
         <!-- The behaviour's rules (#88): event, condition and actions as pickers -->
-        <BehaviourRules rules={rulesOf(current, i)} names={subtreeNames(current)} clipsOf={name => behaviourClips[name] ?? []}
-          variables={ruleVariables} events={ruleEvents} uid="behaviour-{i}" onchange={rules => current && applyNode(withRules(current, i, rules))} />
+        {@const rules = rulesOf(current, i)}
+        {@const typeProblems = typeProblemsByRule(rules, ruleTypes)}
+        <BehaviourRules {rules} names={subtreeNames(current)} clipsOf={name => behaviourClips[name] ?? []} scenes={gotoScenes} types={ruleTypes}
+          problemsOf={r => typeProblems.filter(p => p.rule === r).map(p => p.message)}
+          variables={ruleVariables} events={ruleEvents} uid="behaviour-{i}" onchange={next => current && applyNode(withRules(current, i, next))} />
       {/if}
       {#each rows.filter(r => r.id.startsWith(`components.${i}.`)) as row (row.id)}
         {@render specRow(row, row.id.split(".")[2])}
@@ -801,19 +1220,14 @@
     {#if behaviourProblems.length}
       <ul class="problems small danger" aria-label="Behaviour problems">{#each behaviourProblems as problem (problem)}<li>{problem}</li>{/each}</ul>
     {/if}
-    <div class="actions">
-      <button type="button" class="text-link" onclick={revert} disabled={!dirty}>Back to the draft</button>
-      <span class="grow"></span>
-      {#if saved}<span class="small muted">{saved}</span>{/if}
-      {#if error}<span class="small danger">{error}</span>{/if}
-      {#if error && codeError && oncode}<button type="button" class="text-link" onclick={oncode}>Code tab</button>{/if}
-      <button type="button" class="pill primary" onclick={save} disabled={!dirty || saving || behaviourProblems.length > 0}>{saving ? "Saving…" : "Save"}</button>
-    </div>
+    {@render actions()}
   {/if}
 {/if}
 
 <style>
   .head { display: flex; align-items: center; gap: .5rem; min-height: var(--control-height); }
+  /* The recognition frame (#306): a small grey thumbnail, 3:4 like the frame */
+  .frame-thumb { width: 1.5rem; height: 2rem; object-fit: contain; border: 1px solid var(--line); }
   .head .small { overflow-wrap: anywhere; }
   .crumbs { flex: 1; min-width: 0; display: flex; align-items: center; flex-wrap: wrap; gap: 0 .125rem; }
   .crumb { max-width: 10rem; height: var(--control-height); padding: 0 .375rem; border: none; border-radius: var(--control-radius); background: none; color: var(--muted);

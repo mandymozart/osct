@@ -1,0 +1,16 @@
+{
+  "name": "Breeze",
+  "instrument": {
+    "kind": "factory",
+    "bundle": "osct",
+    "item": "sama-instrument"
+  },
+  "values": {
+    "synth": 2,
+    "pitch": 900,
+    "len": 1,
+    "vol": 0.03,
+    "tone": 0.04,
+    "shape": 0.5
+  }
+}

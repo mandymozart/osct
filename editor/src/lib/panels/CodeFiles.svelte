@@ -4,10 +4,11 @@
   import { plugins } from "#lib/plugins.svelte.js";
   import { CODE_EXTENSIONS, codeFiles, codeKindOf, codeLanguage, codeUploadProblem, matchesCodeSearch, usageText, type CodeFile } from "#lib/library-code.js";
   import { formatSize } from "#lib/library-place.js";
+  import { logicDrag, pressNodeType } from "#lib/logic-drag.svelte.js";
   import CodePreview from "./CodePreview.svelte";
 
   /**
-   * The Library's code files (#186): the book's **scripts** (its plugin sources – the Code tab's list) and **shaders**
+   * The Library's code files (#186): the experience's **scripts** (its plugin sources – the Code tab's list) and **shaders**
    * (assets of the kind `shader`, loaded by a plugin with `api.loadText(url)`), one list – name, kind, size, uses. A click
    * on a row opens it: where it is used, a read-only preview (`CodePreview`) and its actions – **Open in Code** (a
    * script), **Copy URL** (a shader: what a plugin loads), **Download**, **Replace…** (a file of the same kind: a script's
@@ -15,8 +16,8 @@
    * *Delete anyway* forces it). Imported shaders (the content import's files) are read-only. A script with unsaved edits in
    * the Code tab shows its name with an asterisk, as there (#232).
    */
-  let { bookId, search = "", all = false, onopencode }: {
-    bookId: string;
+  let { experienceId, search = "", all = false, onopencode }: {
+    experienceId: string;
     search?: string;
     /** Shown under the media of the *all* filter: a head of its own, nothing when there is no code file */
     all?: boolean;
@@ -25,9 +26,11 @@
   } = $props();
 
   // Every time the Library opens: the uses follow the draft's rows
-  $effect(() => { void plugins.load(bookId); });
+  $effect(() => { void plugins.load(experienceId); });
 
-  const files = $derived(codeFiles(plugins.stored, library.assets, plugins.code.unsavedId).filter(file => matchesCodeSearch(file, search)));
+  /** The scripts whose saved files the type check refused (#366): marked, they will not publish */
+  const typeErrors = $derived(plugins.typeErrorIds());
+  const files = $derived(codeFiles(plugins.stored, library.assets, plugins.code.unsavedId, typeErrors).filter(file => matchesCodeSearch(file, search)));
   let opened = $state<string | null>(null);
   const current = $derived(files.find(file => file.key === opened) ?? null);
   /** The opened file's text, its uses and (a script) what it registers */
@@ -37,6 +40,7 @@
   let confirming = $state(false);
   let notice = $state<string | null>(null);
   let error = $state<string | null>(null);
+  let cloning = $state(false);
   let replaceInput = $state<HTMLInputElement>();
 
 
@@ -58,13 +62,13 @@
     error = null;
     try {
       if (file.plugin) {
-        const [source, used] = await Promise.all([plugins.source(bookId, file.plugin), pluginUsages(bookId, file.plugin)]);
+        const [source, used] = await Promise.all([plugins.source(experienceId, file.plugin), pluginUsages(experienceId, file.plugin)]);
         if (opened !== file.key) return;
         text = source;
         usages = used.usages;
         registers = Object.values(used.registers).flat();
       } else if (file.asset) {
-        const [response, used] = await Promise.all([fetch(file.asset.url), file.asset.imported ? null : assetUsages(bookId, file.asset.id)]);
+        const [response, used] = await Promise.all([fetch(file.asset.url), file.asset.imported ? null : assetUsages(experienceId, file.asset.id)]);
         if (!response.ok) throw new Error(`${response.status} ${response.statusText}`);
         const body = await response.text();
         if (opened !== file.key) return;
@@ -80,6 +84,20 @@
     if (!file.plugin) return;
     plugins.focus = file.plugin;
     onopencode?.();
+  };
+
+  const cloneToProject = async (file: CodeFile) => {
+    if (!file.plugin || cloning) return;
+    cloning = true;
+    error = null;
+    try {
+      plugins.focus = await plugins.cloneFactory(experienceId, file.plugin);
+      onopencode?.();
+    } catch (e) {
+      error = errorText(e);
+    } finally {
+      cloning = false;
+    }
   };
 
   const copyUrl = async (file: CodeFile) => {
@@ -108,10 +126,10 @@
     if (error) return;
     try {
       if (file.plugin) {
-        await plugins.replaceFile(bookId, file.plugin, chosen);
+        await plugins.replaceFile(experienceId, file.plugin, chosen);
         notice = `${file.plugin} has the source of ${chosen.name}`;
       } else if (file.asset) {
-        const next = await library.replace(bookId, file.asset.id, chosen);
+        const next = await library.replace(experienceId, file.asset.id, chosen);
         notice = `${next.name} is version ${next.version}; ${next.usages} use${next.usages === 1 ? "" : "s"} relinked`;
       }
       const again = files.find(f => f.key === file.key);
@@ -125,8 +143,8 @@
     notice = null;
     error = null;
     try {
-      if (file.plugin) await plugins.remove(bookId, file.plugin, force);
-      else if (file.asset) await library.remove(bookId, file.asset.id, force);
+      if (file.plugin) await plugins.remove(experienceId, file.plugin, force);
+      else if (file.asset) await library.remove(experienceId, file.asset.id, force);
       notice = `${file.name} deleted`;
       opened = null;
       confirming = false;
@@ -145,6 +163,7 @@
   {#if all}<div class="head"><span class="section-label">code</span><span class="small muted">{files.length} file{files.length === 1 ? "" : "s"}</span></div>{/if}
   {#if error}<p class="small danger">{error}</p>{/if}
   {#if notice}<p class="small muted notice">{notice}</p>{/if}
+  {#if logicDrag.refused && files.some(file => file.factory)}<p class="small danger">{logicDrag.refused}</p>{/if}
   {#if !files.length}
     <p class="muted small">{plugins.loading || library.loading ? "Loading…" : search ? "Nothing matches." : "No scripts or shaders yet."}</p>
   {:else}
@@ -152,9 +171,10 @@
       <thead><tr><th>name</th><th>kind</th><th class="num">size</th><th class="num">uses</th></tr></thead>
       <tbody>
         {#each files as file (file.key)}
-          <tr class:on={opened === file.key} onclick={() => void open(file)}>
-            <td class="name" title={file.asset?.url ?? `The plugin source ${file.plugin}${file.label !== file.name ? " – unsaved edits in the Code tab" : ""}`}><button type="button" class="open" aria-expanded={opened === file.key}>{file.label}</button>{#if file.version && file.version > 1} <span class="muted">v{file.version}</span>{/if}</td>
-            <td class="muted kind">{file.kind}</td>
+          <tr class:on={opened === file.key} onclick={() => void open(file)}
+            onpointerdown={e => { if (file.factory && !plugins.autoLoading) pressNodeType(e, `sound:${file.factory.type}`, file.factory.label); }}>
+            <td class="name" title={file.asset?.url ?? `The plugin source ${file.plugin}${file.plugin === plugins.code.unsavedId ? " – unsaved edits in the Code tab" : ""}${file.plugin && typeErrors.has(file.plugin) ? " – its saved files have type errors: it will not publish (Open in Code shows them)" : ""}`}><button type="button" class="open" aria-expanded={opened === file.key}>{file.label}</button>{#if file.version && file.version > 1} <span class="muted">v{file.version}</span>{/if}</td>
+            <td class="muted kind">{file.factory ? "factory" : file.kind}</td>
             <td class="num muted size">{formatSize(file.size)}</td>
             <td class="num muted uses">{file.usages}<span class="unit">&nbsp;use{file.usages === 1 ? "" : "s"}</span></td>
           </tr>
@@ -164,19 +184,31 @@
                 <p class="small muted used">
                   {#if usages === null}{file.asset?.imported ? "from the content import" : "…"}{:else if usages.length}used by {usageText(usages)}{:else}not used{/if}{#if registers.length}{` · registers ${registers.join(", ")}`}{/if}
                 </p>
+                {#if file.factory}
+                  <p class="small muted used">Factory · {file.factory.bundle} {file.factory.version}{file.factory.author ? ` · ${file.factory.author}` : ""}</p>
+                {/if}
                 {#if text !== null}
                   <CodePreview value={text} language={codeLanguage(file.name)} />
                 {:else if !error}
                   <p class="small muted">loading…</p>
                 {/if}
                 <div class="actions">
-                  {#if file.plugin}
+                  {#if file.factory}
+                    <button type="button" class="pill primary" disabled={cloning} onclick={() => void cloneToProject(file)}>{cloning ? "Cloning…" : "Clone to project"}</button>
+                    <button type="button" class="pill" onclick={() => openInCode(file)}>View in Code</button>
+                    <button type="button" class="pill" disabled={plugins.autoLoading} onclick={() => {
+                      if (logicDrag.ondrop) logicDrag.ondrop(`sound:${file.factory?.type}`);
+                      else logicDrag.refused = "Open the Logic panel to place the module.";
+                    }}>Place in Logic</button>
+                  {:else if file.plugin}
                     <button type="button" class="pill primary" data-help-name="Open in Code" data-help="Opens this script in the Code tab: edit, Run on the stage, Save." onclick={() => openInCode(file)}>Open in Code</button>
                   {:else}
                     <button type="button" class="pill" data-help-name="Copy URL" data-help="Copies the shader's URL – a plugin loads the file with api.loadText(url). A replace gives a new URL and rewrites it in the plugin sources that name it." onclick={() => void copyUrl(file)}>Copy URL</button>
                   {/if}
                   <button type="button" class="text-link" disabled={text === null} onclick={() => download(file)}>Download</button>
-                  {#if file.asset?.imported}
+                  {#if file.factory}
+                    <span class="small muted">Drag the row to the Logic canvas to place it.</span>
+                  {:else if file.asset?.imported}
                     <span class="small muted" title="From the content import – replaced by the next import, not here">imported</span>
                   {:else}
                     <button type="button" class="text-link" data-help-name="Replace" data-help="A script: a .ts or .js file becomes its source. A shader: a new version of the file; the plugin sources that load it name the new one." onclick={() => replaceInput?.click()}>Replace…</button>

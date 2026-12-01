@@ -1,3 +1,7 @@
+import { withSoundSpecs, pluginSoundSpecs, soundSpecProblems } from "../types/sound";
+import { numericPassInputs, numericPluginInputs } from "../types/plugin-inputs";
+import type { SoundNodes, InterfaceItem, SoundData } from "../types/sound";
+import { findCueProblems, foundWireProblems } from "../types/find-cue";
 /**
  * Runtime type guards for the game configuration contract (`shared/types/game-config.ts`).
  *
@@ -9,25 +13,33 @@ import {
   type AssetType,
   CONTENT_SCHEMA_VERSION,
   ENTITY_TYPES,
+  type EntityData,
   type EntityRefData,
   type EntityType,
   type GameConfiguration,
   parseContentSchema,
-  STEP_ACTIONS,
-  type StepAction,
+  SURFACE_PLACE_KEYS,
 } from "../types/game-config";
 import { ENTRY_CATEGORIES, type EntryCategory } from "../types/entry";
 import { componentProblems } from "../types/components";
 import { materialProblems } from "../types/materials";
 import { type PassCheckOptions, passProblems } from "../types/passes";
+import { type AppearanceCheckOptions, appearanceProblems } from "../types/appearance";
 import { environmentProblems } from "../types/environment";
 import { pluginProblems, recordedRegistrations } from "../types/plugins";
 import { NODE_TYPE_PATTERN, nodeParamProblems, nodeTypeSpec } from "../types/node-types";
-import { PRINT_SURFACES, SPREAD_FORMATS } from "../types/game-config";
 import { filterProblems } from "../types/filters";
 import { lightProblems } from "../types/lights";
+import { textureSetProblems } from "../types/textures";
+import { mediaLevelProblems } from "../types/media-levels";
 import { placementProblems } from "../types/placement";
+import { subtitleProblems } from "../types/subtitles";
+import { experienceLandingProblems } from "../types/landing";
 import { isObject } from "./primitives";
+import { BEHAVIOUR_TYPE, type BehaviourRule, readRules } from "../types/behaviour";
+import { logicProblems, logicRules } from "../types/logic";
+import { parseAddress } from "../types/address";
+import { type RuleList, ruleTypeProblems, variablesProblems, variableTypes } from "../types/variables";
 
 export { isObject } from "./primitives";
 
@@ -43,7 +55,6 @@ export const isEntityType: (value: unknown) => value is EntityType = oneOf(ENTIT
 /** How deep an entity's node tree may nest (the root is level 0) */
 export const MAX_NODE_DEPTH = 8;
 export const isAssetType: (value: unknown) => value is AssetType = oneOf(ASSET_TYPES);
-export const isStepAction: (value: unknown) => value is StepAction = oneOf(STEP_ACTIONS);
 
 export const isEntityRef = (value: unknown): value is EntityRefData =>
   isObject(value) && typeof value.ref === "string";
@@ -56,6 +67,7 @@ export class GameConfigurationError extends Error {
 }
 
 export interface GuardOptions {
+  pendingSoundTypes?: readonly string[];
   /**
    * Component types the registry does not know (the default, `"declared"`): refused without plugins; with plugins that
    * all recorded what they register (schema 2.14) checked against those specs and refused when none registers them;
@@ -65,6 +77,12 @@ export interface GuardOptions {
    * for a plugin's pass in `passes` (schema 2.21).
    */
   unknownComponentTypes?: "declared" | "allow";
+  /**
+   * A target's find cue (#439): two markers in one target, a marker without a play inlet, or a found wire into the marked
+   * inlet – refused (the default: content build, MCP) or left to the runtime (`"runtime"`: the reader and the editor's
+   * stage load saved content as it is; the stage reports it and plays the experience's or the default cue).
+   */
+  findCues?: "refuse" | "runtime";
 }
 
 /**
@@ -72,6 +90,19 @@ export interface GuardOptions {
  * the `GameConfiguration` contract. Also checks references: entity refs exist, ids are unique.
  */
 export function assertGameConfiguration(raw: unknown, options: GuardOptions = {}): asserts raw is GameConfiguration {
+  const declared = isObject(raw) ? raw.plugins : undefined;
+  const specs = recordedRegistrations(declared).soundModules;
+  for (const [type, spec] of specs) {
+    // The ordinary plugin declaration guard reports malformed specs; never use them to validate a node.
+    if (soundSpecProblems(type, spec).length) specs.delete(type);
+  }
+  if (options.unknownComponentTypes === "allow") {
+    for (const [type, spec] of pluginSoundSpecs) if (!specs.has(type)) specs.set(type, spec);
+  }
+  withSoundSpecs(specs, options.pendingSoundTypes ?? [], () => validateConfiguration(raw, options));
+}
+
+function validateConfiguration(raw: unknown, options: GuardOptions): void {
   const problems: string[] = [];
   const fail = (path: string, message: string) => problems.push(`${path}: ${message}`);
 
@@ -79,9 +110,6 @@ export function assertGameConfiguration(raw: unknown, options: GuardOptions = {}
     const value = obj[key];
     if (value === undefined && optional) return;
     if (typeof value !== "string" || (!optional && value === "")) fail(`${path}.${key}`, "expected a non-empty string");
-  };
-  const num = (obj: Record<string, unknown>, key: string, path: string) => {
-    if (typeof obj[key] !== "number" || !Number.isFinite(obj[key])) fail(`${path}.${key}`, "expected a number");
   };
   const arr = (obj: Record<string, unknown>, key: string, path: string): unknown[] => {
     const value = obj[key];
@@ -115,9 +143,36 @@ export function assertGameConfiguration(raw: unknown, options: GuardOptions = {}
     unknownTypes: allowUnknown ? "allow" : "refuse",
   };
 
+  // A plugin's look (schema 2.29): as a plugin's pass. A moment or a parameter a newer MINOR adds is left to the newer app
+  const appearanceOptions: AppearanceCheckOptions = {
+    unknown: "ignore",
+    spec: type => recorded.appearances.get(type),
+    pluginTypes: [...recorded.appearances.keys()],
+    // The card look (schema 6.3): a plugin's as a plugin's look
+    cardSpec: type => recorded.cardLooks.get(type),
+    cardPluginTypes: [...recorded.cardLooks.keys()],
+    unknownTypes: allowUnknown ? "allow" : "refuse",
+  };
+
+  // Schema 5.0 (#334): where rules go (`goto`) and the nodes a scene's or the experience's rules name – checked once the
+  // scenes and targets are known (below)
+  const gotos: Array<{ address: string; path: string }> = [];
+  const nodeAddresses: Array<{ address: string; path: string; scene: string | null }> = [];
+  /** Every list of rules in content order – the variables' types are inferred and checked over them (B7) */
+  const ruleLists: RuleList[] = [];
+  const collect = (rules: BehaviourRule[], path: string, scene: string | null, named: boolean) =>
+    ruleLists.push({ rules, path }) && rules.forEach((rule, i) => rule.do.forEach((action, j) => {
+      const at = `${path}[${i}].do[${j}]`;
+      if (action.action === "goto") gotos.push({ address: action.address, path: `${at}.goto` });
+      else if (named && "node" in action && action.node) nodeAddresses.push({ address: action.node, path: at, scene });
+    }));
+
   const entity = (value: unknown, path: string, depth = 0) => {
     const e = obj(value, path);
     if (!e) return;
+    if (Array.isArray(e.components)) e.components.forEach((component, i) => {
+      if (isObject(component) && component.type === BEHAVIOUR_TYPE) collect(readRules(component.rules), `${path}.components[${i}].rules`, null, false);
+    });
     if (e.id !== undefined && typeof e.id !== "string") fail(`${path}.id`, "expected a string");
     if (e.name !== undefined && typeof e.name !== "string") fail(`${path}.name`, "expected a string");
     if (e.text !== undefined && typeof e.text !== "string") fail(`${path}.text`, "expected a string");
@@ -140,7 +195,7 @@ export function assertGameConfiguration(raw: unknown, options: GuardOptions = {}
         // the plugin registers it when it loads
       } else if (refuseUnknownNodes) {
         const plugins = [...recorded.nodeTypes.keys()];
-        fail(`${path}.type`, `"${e.type}" is not a node type – neither built in (${ENTITY_TYPES.join(", ")}) nor registered by a plugin of the book${plugins.length ? ` (${plugins.join(", ")})` : ""}`);
+        fail(`${path}.type`, `"${e.type}" is not a node type – neither built in (${ENTITY_TYPES.join(", ")}) nor registered by a plugin of the experience${plugins.length ? ` (${plugins.join(", ")})` : ""}`);
       } else {
         console.warn(`[game-config] ${path}.type: "${e.type}" is not a node type this app knows (${ENTITY_TYPES.join(", ")}) – it renders nothing, its children stay`);
       }
@@ -157,16 +212,25 @@ export function assertGameConfiguration(raw: unknown, options: GuardOptions = {}
       if (!isAssetType(asset.assetType)) {
         fail(`${path}.assets[${i}].assetType`, `"${asset.assetType}" is not one of ${ASSET_TYPES.join(", ")}`);
       }
+      if (asset.textures !== undefined) {
+        textureSetProblems(asset.textures, asset.assetType).forEach(problem => fail(`${path}.assets[${i}].textures`, problem));
+      }
+      if (asset.levels !== undefined) {
+        mediaLevelProblems(asset.levels, asset.assetType).forEach(problem => fail(`${path}.assets[${i}].levels`, problem));
+      }
     });
     if (e.params !== undefined && !isObject(e.params)) fail(`${path}.params`, "expected an object");
     placementProblems(e.params, `${path}.params`).forEach(problem => problems.push(problem));
+    // #458's Spatial Source (a group's `spatialAudio`) is the Spatial insert since #478: a sound module on the node
+    if (e.spatialAudio !== undefined) fail(`${path}.spatialAudio`, "a Spatial Source is a Spatial insert now – a sound module placed on the node (#478)");
     if (e.filters !== undefined) {
       if (e.type !== "video") fail(`${path}.filters`, "filters only work on video entities");
       filterProblems(e.filters, `${path}.filters`).forEach(problem => problems.push(problem));
     }
     if (e.components !== undefined) {
-      componentProblems(e.components, `${path}.components`, typeof e.type === "string" ? e.type : undefined, { unknownTypes: allowUnknown ? "allow" : "refuse", specs: recorded.components })
-        .forEach(problem => problems.push(problem));
+      componentProblems(e.components, `${path}.components`, typeof e.type === "string" ? e.type : undefined, {
+        unknownTypes: allowUnknown ? "allow" : "refuse", specs: recorded.components, appearance: appearanceOptions,
+      }).forEach(problem => problems.push(problem));
     }
     // A plugin's material (schema 2.17): checked against the registry or the declared plugins' recorded specs, like a component
     if (e.material !== undefined) {
@@ -186,59 +250,168 @@ export function assertGameConfiguration(raw: unknown, options: GuardOptions = {}
     if (!parseContentSchema(version.schema)) fail("version.schema", 'expected "MAJOR.MINOR", e.g. "1.0"');
   }
 
-  const book = obj(root.book, "book");
-  if (book) {
-    ["id", "title", "author"].forEach(key => str(book, key, "book"));
-    str(book, "publisher", "book", true);
-    if (book.passes !== undefined) passProblems(book.passes, "book.passes", passOptions).forEach(problem => problems.push(problem));
-    if (book.environment !== undefined) environmentProblems(book.environment, "book.environment", false).forEach(problem => problems.push(problem));
+  const experience = obj(root.experience, "experience");
+  if (experience) {
+    ["id", "title"].forEach(key => str(experience, key, "experience"));
+    // The print data lives in `book` (schema 4.0) – on the top level it is an error; the source of truth is gone
+    ["author", "publisher"].forEach(key => {
+      if (experience[key] !== undefined) fail(`experience.${key}`, "belongs to the printed book (experience.book)");
+    });
+    if (experience.sourceOfTruth !== undefined) fail("experience.sourceOfTruth", "is gone – every experience adds and removes its scenes");
+    if (experience.book !== undefined) {
+      const book = obj(experience.book, "experience.book");
+      if (book) {
+        str(book, "author", "experience.book");
+        str(book, "publisher", "experience.book", true);
+        if (book.sourceOfTruth !== undefined) fail("experience.book.sourceOfTruth", "is gone – every experience adds and removes its scenes");
+      }
+    }
+    // Schema 4.2 (#306): any text – one this app does not know reads as "original" (the engine's `recognitionModeOf`)
+    if (experience.recognition !== undefined && typeof experience.recognition !== "string") fail("experience.recognition", `expected "original" or "prepared"`);
+    if (experience.passes !== undefined) passProblems(experience.passes, "experience.passes", passOptions).forEach(problem => problems.push(problem));
+    if (experience.environment !== undefined) environmentProblems(experience.environment, "experience.environment", false).forEach(problem => problems.push(problem));
+    if (experience.appearance !== undefined) appearanceProblems(experience.appearance, "experience.appearance", appearanceOptions).forEach(problem => problems.push(problem));
+    if (experience.variables !== undefined) variablesProblems(experience.variables, "experience.variables").forEach(problem => problems.push(problem));
+    // Schema 6.1 (#355): the landing's pick – its shape; whether the scene and target exist is the build's and the API's.
+    // Schema 6.4 (#365): its texts and shop, with or without a pick
+    if (experience.landing !== undefined) experienceLandingProblems(experience.landing).forEach(problem => problems.push(problem));
+    if (experience.logic !== undefined) {
+      collect(logicRules(experience.logic), "experience.logic.rules", null, true);
+    }
   }
 
-  str(root, "initialSpreadId", "config");
+  str(root, "initialScene", "config");
   if (root.plugins !== undefined) pluginProblems(root.plugins).forEach(problem => problems.push(problem));
+  if (root.subtitles !== undefined) subtitleProblems(root.subtitles, "subtitles").forEach(problem => problems.push(problem));
+  if (root.credits !== undefined) {
+    const credits = root.credits;
+    if (typeof credits !== "object" || credits === null || Array.isArray(credits)) fail("credits", "expected an object of file → credit line");
+    else Object.entries(credits).forEach(([file, line]) => {
+      if (typeof line !== "string" || !line.trim()) fail(`credits[${JSON.stringify(file)}]`, "expected a credit line (text)");
+    });
+  }
 
-  const spreadIds = new Set<string>();
-  const pageRanges: [number, number][] = [];
-  arr(root, "spreads", "config").forEach((s, i) => {
-    const path = `spreads[${i}]`;
-    const spread = obj(s, path);
-    if (!spread) return;
-    ["id", "title"].forEach(key => str(spread, key, path));
-    ["firstPage", "lastPage"].forEach(key => num(spread, key, path));
-    if (spread.format !== undefined && !(SPREAD_FORMATS as readonly unknown[]).includes(spread.format)) {
-      fail(`${path}.format`, `"${spread.format}" is not one of ${SPREAD_FORMATS.join(", ")}`);
-    }
-    if (spread.passes !== undefined) passProblems(spread.passes, `${path}.passes`, passOptions).forEach(problem => problems.push(problem));
-    if (typeof spread.id === "string") {
-      if (spreadIds.has(spread.id)) fail(`${path}.id`, `duplicate spread id "${spread.id}"`);
-      spreadIds.add(spread.id);
-    }
-    if (typeof spread.firstPage === "number" && typeof spread.lastPage === "number") {
-      pageRanges.push([spread.firstPage, spread.lastPage]);
+  // Groups: a label over several scenes, named by a scene's `group`
+  const groupIds = new Set<string>();
+  if (root.groups !== undefined) arr(root, "groups", "config").forEach((g, i) => {
+    const path = `groups[${i}]`;
+    const group = obj(g, path);
+    if (!group) return;
+    ["id", "label"].forEach(key => str(group, key, path));
+    if (typeof group.id === "string") {
+      if (groupIds.has(group.id)) fail(`${path}.id`, `duplicate group id "${group.id}"`);
+      groupIds.add(group.id);
     }
   });
-  if (typeof root.initialSpreadId === "string" && !spreadIds.has(root.initialSpreadId)) {
-    fail("config.initialSpreadId", `unknown spread "${root.initialSpreadId}"`);
+
+  const sceneIds = new Set<string>();
+  /** The surface ids of each scene – an entry's `surface` and a target's `place.surface` must be one of its scene's */
+  const surfacesOf = new Map<string, Set<string>>();
+  arr(root, "scenes", "config").forEach((s, i) => {
+    const path = `scenes[${i}]`;
+    const scene = obj(s, path);
+    if (!scene) return;
+    ["id", "label"].forEach(key => str(scene, key, path));
+    if (scene.passes !== undefined) passProblems(scene.passes, `${path}.passes`, passOptions).forEach(problem => problems.push(problem));
+    if (scene.logic !== undefined) {
+      collect(logicRules(scene.logic), `${path}.logic.rules`, typeof scene.id === "string" ? scene.id : null, true);
+    }
+    const surfaceIds = new Set<string>();
+    const surfaces = arr(scene, "surfaces", path);
+    if (Array.isArray(scene.surfaces) && surfaces.length === 0) fail(`${path}.surfaces`, "a scene has at least one surface");
+    surfaces.forEach((f, j) => {
+      const fPath = `${path}.surfaces[${j}]`;
+      const surface = obj(f, fPath);
+      if (!surface) return;
+      str(surface, "id", fPath);
+      (["widthMm", "heightMm"] as const).forEach(key => {
+        const size = surface[key];
+        if (typeof size !== "number" || !Number.isFinite(size) || size <= 0) fail(`${fPath}.${key}`, "expected a size in mm (> 0)");
+      });
+      str(surface, "label", fPath, true);
+      // Where it lies in the scene: six finite numbers
+      const place = obj(surface.place, `${fPath}.place`);
+      if (place) SURFACE_PLACE_KEYS.forEach(key => {
+        if (typeof place[key] !== "number" || !Number.isFinite(place[key])) fail(`${fPath}.place.${key}`, "expected a number");
+      });
+      if (typeof surface.id === "string") {
+        if (surfaceIds.has(surface.id)) fail(`${fPath}.id`, `duplicate surface id "${surface.id}"`);
+        surfaceIds.add(surface.id);
+      }
+    });
+    if (scene.group !== undefined) {
+      if (typeof scene.group !== "string" || scene.group === "") fail(`${path}.group`, "expected a group id");
+      else if (!groupIds.has(scene.group)) fail(`${path}.group`, `unknown group "${scene.group}"`);
+    }
+    if (typeof scene.id === "string") {
+      surfacesOf.set(scene.id, surfaceIds);
+      if (sceneIds.has(scene.id)) fail(`${path}.id`, `duplicate scene id "${scene.id}"`);
+      sceneIds.add(scene.id);
+    }
+  });
+  if (typeof root.initialScene === "string" && !sceneIds.has(root.initialScene)) {
+    fail("config.initialScene", `unknown scene "${root.initialScene}"`);
   }
 
   const entities = obj(root.entities, "entities") ?? {};
   Object.entries(entities).forEach(([id, e]) => entity(e, `entities.${id}`));
 
+  /** A surface of the scene, by id (`what` names the field in the message) */
+  const surfaceProblem = (sceneId: unknown, surfaceId: unknown, path: string, what: string) => {
+    if (typeof surfaceId !== "string" || surfaceId === "") return fail(path, "expected a surface id");
+    if (typeof sceneId === "string" && sceneIds.has(sceneId) && !surfacesOf.get(sceneId)?.has(surfaceId)) {
+      fail(path, `scene "${sceneId}" has no surface "${surfaceId}" (${what})`);
+    }
+  };
+
   const entryIds = new Set<string>();
   const targetIds = new Set<string>();
+  /** Each target's scene (its entry's) – a scene's rules name their own scene's targets */
+  const targetScenes = new Map<string, string>();
+  const findCueTargets = new Map<string, { target: string; entity: EntityData }[]>();
+  const sceneSoundNodes = new Map<string, { modules: Map<string, string>; addresses: Set<string>; parameters: Map<string,Record<string,InterfaceItem>> }>();
+  const experienceSoundNodes = { parameters:new Map<string,Record<string,InterfaceItem>>(), modules: new Map<string, string>(), addresses: new Set<string>() };
+  const withPasses = (nodes: SoundNodes, passes: unknown): SoundNodes => {
+    const parameters = new Map(nodes.parameters);
+    for (const [address, pass] of numericPassInputs(passes, root.plugins)) parameters.set(address, pass.items);
+    return { ...nodes, parameters };
+  };
+  const emptySoundNodes: SoundNodes = { modules: new Map(), addresses: new Set() };
+  const collectSoundNodes = (
+    node: unknown, target: string, scene: string, indices: number[] = [], depth = 0,
+  ) => {
+    if (depth > MAX_NODE_DEPTH) return;
+    const address = indices.length ? `${target}/${indices.join(".")}` : target;
+    const scope = sceneSoundNodes.get(scene) ?? { parameters:new Map<string,Record<string,InterfaceItem>>(), modules: new Map<string, string>(), addresses: new Set<string>() };
+    sceneSoundNodes.set(scene, scope);
+    scope.addresses.add(address);
+    experienceSoundNodes.addresses.add(address);
+    if (!isObject(node)) return;
+    const params = numericPluginInputs(node,root.plugins);
+    if (Object.keys(params).length) scope.parameters.set(address + "@params",params);
+    const component = Array.isArray(node.components)
+      ? node.components.find(item => isObject(item) && item.type === "sound") : undefined;
+    if (component && typeof component.module === "string") {
+      scope.modules.set(address, component.module);
+      experienceSoundNodes.modules.set(address, component.module);
+    }
+    if (Array.isArray(node.children)) node.children.forEach((child, i) =>
+      collectSoundNodes(child, target, scene, [...indices, i], depth + 1));
+  };
   arr(root, "entries", "config").forEach((e, i) => {
     const path = `entries[${i}]`;
     const entry = obj(e, path);
     if (!entry) return;
     ["id", "title"].forEach(key => str(entry, key, path));
-    ["author", "image", "media"].forEach(key => str(entry, key, path, true));
-    if (typeof entry.body !== "string") fail(`${path}.body`, "expected a string");
-    num(entry, "page", path);
-    // The access page decides the spread
-    const page = entry.page;
-    if (typeof page === "number" && !pageRanges.some(([first, last]) => page >= first && page <= last)) {
-      fail(`${path}.page`, `page ${page} is not part of any spread`);
+    ["author", "image", "caption", "media"].forEach(key => str(entry, key, path, true));
+    if (entry.imageLevels !== undefined) {
+      if (entry.image === undefined) fail(`${path}.imageLevels`, "levels of a picture the entry does not have (no image)");
+      mediaLevelProblems(entry.imageLevels, "image").forEach(problem => fail(`${path}.imageLevels`, problem));
     }
+    if (typeof entry.body !== "string") fail(`${path}.body`, "expected a string");
+    if (typeof entry.scene !== "string" || entry.scene === "") fail(`${path}.scene`, "expected a scene id");
+    else if (!sceneIds.has(entry.scene)) fail(`${path}.scene`, `unknown scene "${entry.scene}"`);
+    if (entry.surface !== undefined) surfaceProblem(entry.scene, entry.surface, `${path}.surface`, "the entry's surface");
     if (!isEntryCategory(entry.category)) {
       fail(`${path}.category`, `"${entry.category}" is not one of ${ENTRY_CATEGORIES.join(", ")}`);
     }
@@ -254,20 +427,47 @@ export function assertGameConfiguration(raw: unknown, options: GuardOptions = {}
     if (!target) return;
     str(target, "id", tPath);
     str(target, "imageSrc", tPath);
-    if (target.print !== undefined) {
-      const print = obj(target.print, `${tPath}.print`);
-      if (print) {
-        if (!(PRINT_SURFACES as readonly unknown[]).includes(print.surface)) fail(`${tPath}.print.surface`, `expected one of ${PRINT_SURFACES.join(", ")}`);
+    if (target.place !== undefined) {
+      const place = obj(target.place, `${tPath}.place`);
+      if (place) {
         (["x", "y", "width"] as const).forEach(key => {
-          if (typeof print[key] !== "number" || !Number.isFinite(print[key])) fail(`${tPath}.print.${key}`, "expected a number (mm)");
+          if (typeof place[key] !== "number" || !Number.isFinite(place[key])) fail(`${tPath}.place.${key}`, "expected a number (mm)");
         });
-        if (print.height !== undefined && (typeof print.height !== "number" || !Number.isFinite(print.height))) fail(`${tPath}.print.height`, "expected a number (mm)");
-        if (print.page !== undefined && (typeof print.page !== "number" || !Number.isInteger(print.page))) fail(`${tPath}.print.page`, "expected a page number");
+        if (place.height !== undefined && (typeof place.height !== "number" || !Number.isFinite(place.height))) fail(`${tPath}.place.height`, "expected a number (mm)");
+        // The surface it lies on: required when its scene has several
+        if (place.surface !== undefined) surfaceProblem(entry.scene, place.surface, `${tPath}.place.surface`, "the target's place");
+        else if (typeof entry.scene === "string" && (surfacesOf.get(entry.scene)?.size ?? 0) > 1) {
+          fail(`${tPath}.place.surface`, `scene "${entry.scene}" has several surfaces – name the one the target lies on`);
+        }
+      }
+    }
+    if (target.enabled !== undefined && typeof target.enabled !== "boolean") fail(`${tPath}.enabled`, "expected true or false");
+    if (target.recognitionOff !== undefined && typeof target.recognitionOff !== "boolean") fail(`${tPath}.recognitionOff`, "expected true or false");
+    if (target.recognition !== undefined) {
+      const recognition = obj(target.recognition, `${tPath}.recognition`);
+      if (recognition) {
+        str(recognition, "imageSrc", `${tPath}.recognition`);
+        (["width", "height"] as const).forEach(key => {
+          const value = recognition[key];
+          if (typeof value !== "number" || !Number.isInteger(value) || value < 1) fail(`${tPath}.recognition.${key}`, "expected a whole number of px");
+        });
       }
     }
     if (typeof target.id === "string") {
       if (targetIds.has(target.id)) fail(`${tPath}.id`, `duplicate target id "${target.id}"`);
       targetIds.add(target.id);
+      if (typeof entry.scene === "string") targetScenes.set(target.id, entry.scene);
+    }
+    if (typeof target.id === "string" && typeof entry.scene === "string") {
+      const effective = isEntityRef(target.entity) ? entities[target.entity.ref] : target.entity;
+      collectSoundNodes(effective, target.id, entry.scene);
+      // #439: zero or one playable find cue per placed target (a shared entity counts for each placement)
+      if (isObject(effective) && options.findCues !== "runtime") {
+        findCueProblems(target.id, effective as unknown as EntityData).forEach(problem => fail(`${tPath}.entity`, problem));
+        const placed = findCueTargets.get(entry.scene) ?? [];
+        placed.push({ target: target.id, entity: effective as unknown as EntityData });
+        findCueTargets.set(entry.scene, placed);
+      }
     }
     if (target.entity === undefined) return;
     if (isEntityRef(target.entity)) {
@@ -277,16 +477,35 @@ export function assertGameConfiguration(raw: unknown, options: GuardOptions = {}
     }
   });
 
-  // The onboarding apps of schema 2.24 and before read (optional since 2.25 – the reader has its own)
-  if (root.tutorial !== undefined) arr(root, "tutorial", "config").forEach((s, i) => {
-    const path = `tutorial[${i}]`;
-    const step = obj(s, path);
-    if (!step) return;
-    str(step, "id", path);
-    ["title", "description", "footer", "illustration", "button"].forEach(key => str(step, key, path, true));
-    num(step, "index", path);
-    if (step.action !== undefined && !isStepAction(step.action)) fail(`${path}.action`, `expected one of ${STEP_ACTIONS.join(", ")}`);
-    ["fadeIn", "stagger", "advance"].forEach(key => step[key] !== undefined && num(step, key, path));
+  if (experience?.logic !== undefined) {
+    problems.push(...logicProblems(experience.logic, "experience.logic", "experience", withPasses(experienceSoundNodes, experience.passes)));
+  }
+  if (Array.isArray(root.scenes)) root.scenes.forEach((scene, i) => {
+    if (isObject(scene) && scene.logic !== undefined) {
+      const nodes = typeof scene.id === "string" ? sceneSoundNodes.get(scene.id) : undefined;
+      problems.push(...logicProblems(scene.logic, `scenes[${i}].logic`, "scene", withPasses(nodes ?? emptySoundNodes, scene.passes ?? experience?.passes)));
+      const sound = isObject(scene.logic) && isObject(scene.logic.sound) ? scene.logic.sound as unknown as SoundData : undefined;
+      if (sound && typeof scene.id === "string" && options.findCues !== "runtime") for (const { target, entity } of findCueTargets.get(scene.id) ?? []) {
+        problems.push(...foundWireProblems(sound, target, entity, `scenes[${i}].logic.sound`));
+      }
+    }
+  });
+
+  // A goto names a scene of the experience; a scene's or the experience's rule a target of it – a scene's rule one of its
+  // own scene (only the open scene's entities are built). The shapes were checked above; a node's name is the engine's to find
+  gotos.forEach(({ address, path }) => {
+    const to = parseAddress(address);
+    if (to?.scheme === "scene" && !sceneIds.has(to.id)) fail(path, `unknown scene "${to.id}"`);
+  });
+  // Typed variables (schema 5.0, B7): declared or inferred from the first set; a set, a test or a condition of another type
+  const declarations = isObject(root.experience) ? root.experience.variables : undefined;
+  ruleTypeProblems(ruleLists, variableTypes(declarations, ruleLists)).forEach(problem => problems.push(problem));
+  nodeAddresses.forEach(({ address, path, scene }) => {
+    const at = parseAddress(address);
+    if (at?.scheme !== "target") return;
+    const own = targetScenes.get(at.id);
+    if (!targetIds.has(at.id)) fail(path, `unknown target "${at.id}"`);
+    else if (scene !== null && own !== scene) fail(path, `target "${at.id}" lies in scene "${own}" – a scene's rules act on its own targets`);
   });
 
   if (problems.length > 0) throw new GameConfigurationError(problems);

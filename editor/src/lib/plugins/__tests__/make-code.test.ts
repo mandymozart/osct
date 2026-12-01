@@ -9,10 +9,14 @@ import {
 import { buildEntity } from "@engine/scene/entities";
 import { MakeCodeError, materialCode, nodeTypeCode, nodeTypeOwner, takesMaterial } from "../make-code";
 import { transpilePlugin } from "../compile";
+import { checkWithMonacoTypeScript, problemLines } from "./node-check";
+
+// The type check builds a TypeScript program with three's declarations: seconds on a busy machine
+vi.setConfig({ testTimeout: 30_000 });
 
 /** Make it code (#188): a node, or its look, becomes a Code tab plugin – the source runs and reproduces the node */
 
-const target = (entity: EntityData): Target => ({ id: "t", entryId: "t", spreadId: "s", imageSrc: "/t.jpg", entity });
+const target = (entity: EntityData): Target => ({ id: "t", entryId: "t", sceneId: "s", imageSrc: "/t.jpg", entity });
 
 /** A source as the Code tab runs it: transpiled, the module evaluated, its register installed */
 const run = async (id: string, source: string): Promise<void> => {
@@ -25,6 +29,9 @@ const run = async (id: string, source: string): Promise<void> => {
 
 /** The demo's aquarium (#188): its build closes over FISH_COLOURS, defined in register outside the build (#199) */
 const AQUARIUM = readFileSync(resolve(process.cwd(), "../fixtures/demo/plugins/aquarium/index.ts"), "utf8");
+
+/** A made source's type errors as the publish's type check sees them (#366: the shared check, with Monaco's TypeScript) */
+const typeErrors = (source: string): string[] => problemLines(checkWithMonacoTypeScript([{ id: "made", files: [{ name: "index.ts", text: source }] }]));
 
 /** The meshes of a built object */
 const meshes = (object: { traverse(visit: (child: unknown) => void): void }): Mesh[] => {
@@ -111,6 +118,9 @@ export function register(api: PluginApi): void {
     expect(made.source.match(/from "osct-plugin-api"/g)).toHaveLength(1);
     expect(made.source).toContain(`"default":4`);
     expect(made.node.params).toMatchObject({ rotation: [90, 0, 0], fish: 4, fishSpeed: 2 });
+    // The publish's type check passes the made source – the copied build is passed on as `build as never`
+    expect(typeErrors(AQUARIUM)).toEqual([]);
+    expect(typeErrors(made.source)).toEqual([]);
     await run(made.plugin, made.source);
     // Only the node type is the made plugin's: the water and the caustics stay the aquarium's
     expect(pluginNodeTypesOf(made.plugin)).toEqual(["tankCode"]);
@@ -144,7 +154,19 @@ export function register(api: PluginApi): void {
     expect(buildEntity(target(made.node), () => undefined)).not.toBeNull();
   });
 
-  it("finds a free name next to the book's plugins and types", () => {
+  it("makes code from a made-code node again: the next free name, not myMy…CodeCode – and the publish's type check passes", () => {
+    const source = `import type { PluginApi } from "osct-plugin-api";
+export const register = (api: PluginApi): void => {
+  api.registerNodeType("myVideoCode", { description: "A video.", src: "video", params: {} }, ({ three }) => ({ object: new three.Group() }));
+};
+`;
+    installPlugin("my-video-code", { register: api => api.registerNodeType("myVideoCode", { description: "A video.", src: "video", params: {} }, ({ three }) => ({ object: new three.Group() })) });
+    const made = nodeTypeCode({ type: "myVideoCode", assets: [] }, { plugins: installedPlugins(), types: ["myVideoCode"] }, { plugin: "my-video-code", source });
+    expect([made.type, made.plugin]).toEqual(["myVideoCode2", "my-video-code2"]);
+    expect(typeErrors(made.source)).toEqual([]);
+  });
+
+  it("finds a free name next to the experience's plugins and types", () => {
     expect(nodeTypeCode({ type: "model", assets: [] }, { plugins: ["my-model-code"] }).type).toBe("myModelCode2");
     expect(nodeTypeCode({ type: "model", assets: [] }, { plugins: [], types: ["myModelCode", "myModelCode2"] }).plugin).toBe("my-model-code3");
   });

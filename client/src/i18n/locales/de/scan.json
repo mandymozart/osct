@@ -1,6 +1,6 @@
 {
-  "pagesActivated": "Aktivierte Seiten:",
-  "pagesAria": "Seiten {{pages}}",
-  "newEntryUnlocked": "Neuer Eintrag freigeschaltet",
+  "scrollToActivate": "Zur Doppelseite scrollen, um Inhalte zu aktivieren",
+  "sceneAria": "Szene {{scene}}",
+  "newEntryUnlocked": "Neue Marginalie freigeschaltet",
   "openEntry": "Eintrag {{title}} öffnen"
 }

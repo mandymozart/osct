@@ -1,10 +1,18 @@
 import { existsSync, readdirSync, readFileSync, rmSync, statSync } from 'fs';
 import { resolve } from 'path';
-import { defaultAllowedOrigins, defineConfig, loadEnv } from 'vite';
+import { defineConfig, loadEnv } from 'vite';
 import basicSsl from '@vitejs/plugin-basic-ssl';
 import { VitePWA } from 'vite-plugin-pwa';
 import { networkInterfaces } from 'os';
-import { renderStaticSplash, SPLASH_STEP } from './src/utils/static-splash-html.ts';
+import { ONBOARDING_ICON_SRC, renderStaticSplash, SPLASH_STEP, splashFields } from './src/utils/static-splash-html.ts';
+import { fontBaseUrl, renderFontFaces } from '../ui/brand/font-face.ts';
+import { legacyRedirectData, renderLegacyRedirect } from './src/utils/legacy-redirect-html.ts';
+import { manifestLinkData, renderManifestLink, withoutBuildManifestLink } from './src/utils/manifest-link-html.ts';
+import { landingDecisionData, renderEntryPreload, renderLandingDecision } from './src/landing/landing-decision-html.ts';
+import { fillTexts, LANDING_ATTRIBUTE, landingImages, renderStaticLanding, withOwnTexts } from '../ui/landing/landing-html.ts';
+import { LANDING_CONFIG, shopItemsOf } from '../ui/landing/landing-config.ts';
+import { renderPrivacyPage } from './src/privacy/privacy-html.ts';
+import { DEFAULT_LANGUAGE, LANGUAGES } from './src/i18n/languages.ts';
 
 // One version for app and content build (RULES.md #10). Read from package.json because
 // npm_package_version is missing outside `npm run` (e.g. `npx vite`).
@@ -15,17 +23,26 @@ const APP_VERSION = JSON.parse(readFileSync(resolve(import.meta.dirname, 'packag
 const GAME_CONFIG_FILE = resolve(import.meta.dirname, 'src/game.config.json');
 const MISSING_CONTENT = 'client/src/game.config.json is missing – build the content first: `npm run content` (in client/), ' +
   'or build against the content CDN (VITE_CONTENT_BASE_URL)';
+/** The landing's data the content build writes beside it (#355) – bundled with it */
+const LANDING_FILE = resolve(import.meta.dirname, 'src/game.landing.json');
 const readLocalGameConfig = () => (existsSync(GAME_CONFIG_FILE) ? JSON.parse(readFileSync(GAME_CONFIG_FILE, 'utf8')) : null);
 
 /**
- * Book data for the app shell (home-screen name, static splash). A CDN build takes it from the environment's
- * current content version on the CDN – it only shapes the first frame, the app renders the loaded content after that – and
- * falls back to a local content build, then to no book data. Without the CDN the local build is required.
+ * Experience data for the app shell (home-screen name, static splash). A CDN build takes it from the current content
+ * version of the instance's default experience on the CDN (`<base>/<VITE_EXPERIENCE>/`, #87) – it only shapes the first
+ * frame, the app renders the loaded content after that – and falls back to a local content build, then to no experience
+ * data. Without the CDN the local build is required.
  */
+/** Where the content the build read lives on the CDN (`<base>/<experience>/<build>`, '' for the local build): its file URLs (the static landing's images) */
+let shellContentBase = '';
+/** The landing.json of the content the build read (the CDN version's, else the local build's – #365: its own texts and shop), null without */
+let shellLanding = null;
+
 async function readShellConfig(contentBaseUrl) {
   if (!contentBaseUrl) {
     const local = readLocalGameConfig();
     if (!local) throw new Error(MISSING_CONTENT);
+    shellLanding = existsSync(LANDING_FILE) ? JSON.parse(readFileSync(LANDING_FILE, 'utf8')) : null;
     return local;
   }
   try {
@@ -35,9 +52,12 @@ async function readShellConfig(contentBaseUrl) {
       return response.json();
     };
     const { build } = await get(`${contentBaseUrl}/latest.json?t=${Date.now()}`);
-    return await get(`${contentBaseUrl}/${build}/game.config.json`);
+    const config = await get(`${contentBaseUrl}/${build}/game.config.json`);
+    shellContentBase = `${contentBaseUrl}/${build}`;
+    shellLanding = await get(`${contentBaseUrl}/${build}/landing.json`).catch(() => null);
+    return config;
   } catch (error) {
-    console.warn(`[osct] content on ${contentBaseUrl} not readable (${error.message}) – app shell from the local content build or without book data`);
+    console.warn(`[osct] content on ${contentBaseUrl} not readable (${error.message}) – app shell from the local content build or without experience data`);
   }
   return readLocalGameConfig() ?? {};
 }
@@ -62,15 +82,34 @@ function gameConfigModule(contentBaseUrl) {
 }
 
 /**
+ * The bundled content's landing data (`virtual:osct-landing`, imported only by src/landing/entry.ts – #355): the local
+ * content build's `src/game.landing.json` beside the configuration, or `null` in a CDN build (the landing reads the content
+ * version's own) or without one (the landing derives the data from the configuration).
+ */
+function landingModule(contentBaseUrl) {
+  const id = 'virtual:osct-landing';
+  return {
+    name: 'osct-landing',
+    resolveId: (source) => (source === id ? `\0${id}` : undefined),
+    load(loaded) {
+      if (loaded !== `\0${id}`) return undefined;
+      if (contentBaseUrl || !existsSync(LANDING_FILE)) return 'export default null;';
+      this.addWatchFile(LANDING_FILE);
+      return `export default ${readFileSync(LANDING_FILE, 'utf8')};`;
+    },
+  };
+}
+
+/**
  * PWA: web app manifest + service worker (sw/service-worker.ts, precache list injected here).
- * Home-screen name: `book.title` from the game configuration (also the iOS title in index.html); black
+ * Home-screen name: `experience.title` from the game configuration (also the iOS title in index.html); black
  * background like the app.
  * Icons (public/assets/icons/, placeholders until the final app icon): "any" icons transparent (Chrome's app
  * list / install dialog), the maskable one on black (Android crops it to the launcher shape and fills the
  * rest), apple-touch-icon opaque (iOS requires it).
  */
 function pwa(shellConfig) {
-  const title = shellConfig.book?.title ?? 'Onion Skin & Crocodile Tears';
+  const title = shellConfig.experience?.title ?? 'Onion Skin & Crocodile Tears';
   const appTitle = {
     name: 'osct-app-title',
     transformIndexHtml: (html) => html.replace('%OSCT_APP_TITLE%', title.replace(/&/g, '&amp;')),
@@ -103,6 +142,7 @@ function pwa(shellConfig) {
       // App shell only: content (assets/content/) is cached on first use; dev tools (assets/deps/) never
       globPatterns: [
         'index.html',
+        'privacy.html', // Privacy & terms (#355): answered offline for /privacy and /<experience>/privacy
         'assets/app/**/*.{js,css}',
         'assets/{ui,illustrations,sounds,icons}/**/*',
         'assets/{bf.svg,favicon.ico}',
@@ -137,9 +177,9 @@ function getLocalIP() {
   return candidates[0]?.address ?? 'localhost';
 }
 /**
- * Static splash: the onboarding's first step (the app's splash) as plain HTML in index.html, with the book's fields
- * from the game configuration, so it paints before any script runs. Mark alt text and loading label are
- * English; the app translates them once it runs.
+ * Static splash: the onboarding's first step (the app's splash) as plain HTML in index.html, with the experience's fields
+ * from the game configuration, so it paints before any script runs. The loading label is English; the app
+ * translates it once it runs.
  */
 function staticSplash(config) {
   const read = (file) => JSON.parse(readFileSync(resolve(import.meta.dirname, file), 'utf8'));
@@ -148,19 +188,177 @@ function staticSplash(config) {
     transformIndexHtml(html) {
       const common = read('src/i18n/locales/en/common.json');
       return html.replace('<!--osct:static-splash-->', renderStaticSplash({
-        book: config.book ?? {},
+        fields: splashFields(config.experience),
         step: SPLASH_STEP,
-        markSrc: '/assets/ui/mark-the-page/scan.png',
-        markAlt: common.markAlt,
-        loadingLabel: common.loadingBook,
+        iconSrc: ONBOARDING_ICON_SRC,
+        loadingLabel: common.loadingExperience,
       }));
     },
   };
 }
 
 /**
+ * The legacy redirect (#343, src/utils/legacy-redirect-html.ts): an inline script, first in the head, that moves an
+ * address without an experience (`/?s=bk1` → `/osct/`) before the app's bundle is even fetched.
+ */
+function legacyRedirect(experience) {
+  return {
+    name: 'osct-legacy-redirect',
+    transformIndexHtml: (html) => html.replace('<!--osct:legacy-redirect-->', renderLegacyRedirect(legacyRedirectData(experience))),
+  };
+}
+
+/**
+ * A manifest per experience (#343, src/utils/manifest-link-html.ts): an inline script after the legacy redirect links
+ * the manifest of the experience the address names (`/api/experiences/<id>/manifest.webmanifest`, the default too);
+ * vite-plugin-pwa's own `<link rel="manifest">` is taken out after it wrote it (`enforce`/`order: 'post'`, listed after it), so the
+ * browser never sees the build's root manifest on an experience's page. The build's manifest file stays for an address
+ * that names no experience.
+ */
+function manifestLink() {
+  return {
+    name: 'osct-manifest-link',
+    enforce: 'post', // vite-plugin-pwa's build plugin is a post plugin; listed after it, this runs after it
+    transformIndexHtml: {
+      order: 'post',
+      handler: (html) => withoutBuildManifestLink(html).replace('<!--osct:manifest-link-->', renderManifestLink(manifestLinkData())),
+    },
+  };
+}
+
+/**
+ * The desktop landing in the skeleton (#343, #355 – src/landing/landing-decision-html.ts and ui/landing/landing-html.ts): an inline
+ * script after the legacy redirect decides at once whether this is a computer (`<html data-osct-landing>`: `page` on the
+ * default experience's path, `skeleton` on another's), and the landing page itself is written into the body from the
+ * build's game configuration (English texts – the experience's own over the app's, #365 –, its shop, the targets' images
+ * from the content the build read) – so a computer sees
+ * the landing, not the phone's splash, before any code has loaded. index.html's loader then imports the landing's entry
+ * instead of the app (src/landing/entry.ts), which fills it in.
+ */
+function staticLanding(experience, config, contentBase) {
+  const read = (file) => JSON.parse(readFileSync(resolve(import.meta.dirname, file), 'utf8'));
+  return {
+    name: 'osct-static-landing',
+    transformIndexHtml(html) {
+      const fields = splashFields(config.experience);
+      const url = (path) => (contentBase && path.startsWith('/assets/content/') ? `${contentBase}${path}` : path);
+      // The experience's own texts and shop (#365): its landing.json's, else its configuration's – English, as the page's first paint
+      const own = shellLanding && typeof shellLanding === 'object' ? { texts: shellLanding.texts, shop: shellLanding.shopItems } : config.experience?.landing ?? {};
+      const values = { title: fields.title, author: fields.author };
+      return html
+        .replace('<!--osct:landing-decision-->', renderLandingDecision(landingDecisionData(experience)))
+        .replace('<!--osct:static-landing-->', renderStaticLanding({
+          ...LANDING_CONFIG,
+          shop: shopItemsOf(own.shop).map((item) => ({ ...item, image: url(item.image) })),
+          texts: withOwnTexts(fillTexts(read('../ui/landing/locales/en/landing.json'), values), own.texts?.en, values),
+          title: fields.title,
+          author: fields.author,
+          publisher: fields.publisher,
+          images: landingImages(config, url),
+          // The stage's stand-in (#372): the book's cover as the landing data has it – the same render the landing mounts
+          cover: typeof shellLanding?.cover === 'string' ? url(shellLanding.cover) : null,
+          coverAspect: typeof shellLanding?.hero?.aspect === 'number' ? shellLanding.hero.aspect : undefined,
+          privacyHref: experience ? `/${experience}/privacy` : '/privacy',
+        }));
+    },
+  };
+}
+
+/**
+ * The chosen entry's files at once (#355, landing-decision-html.ts `renderEntryPreload`): index.html's loader module
+ * imports the app or the landing once the page is parsed; a script right after the decision asks for that entry's built
+ * files (it and its static imports) as module preloads while the page is still parsed – as the preload scanner did when
+ * index.html named the app's script itself. Build only (the dev server has no built files).
+ */
+function entryPreload() {
+  const marker = '<!--osct:entry-preload-->';
+  return {
+    name: 'osct-entry-preload',
+    enforce: 'post',
+    transformIndexHtml: {
+      order: 'post',
+      handler(html, ctx) {
+        if (!html.includes(marker)) return html;
+        const bundle = ctx.bundle;
+        if (!bundle) return html.replace(marker, '');
+        const chunks = Object.values(bundle).filter(item => item.type === 'chunk');
+        const files = (suffix) => {
+          const entry = chunks.find(chunk => (chunk.facadeModuleId ?? '').replace(/\\/g, '/').endsWith(suffix));
+          if (!entry) throw new Error(`osct-entry-preload: no chunk for ${suffix}`);
+          const seen = new Set();
+          const visit = (fileName) => {
+            if (seen.has(fileName)) return;
+            seen.add(fileName);
+            bundle[fileName]?.imports?.forEach(visit);
+          };
+          visit(entry.fileName);
+          return [...seen].map(file => `/${file}`);
+        };
+        return html.replace(marker, renderEntryPreload(LANDING_ATTRIBUTE, { app: files('/src/main.ts'), landing: files('/src/landing/entry.ts') }));
+      },
+    },
+  };
+}
+
+/**
+ * Privacy & terms as a static page (#355, src/privacy/privacy-html.ts): privacy.html gets the app's `privacy` texts in
+ * every language and the build's default experience's title and author; the dev and preview servers answer `/privacy`
+ * and `/<experience>/privacy` with it, as public/.htaccess does.
+ */
+function privacyPage(experience, config, contentBaseUrl) {
+  const read = (file) => JSON.parse(readFileSync(resolve(import.meta.dirname, file), 'utf8'));
+  const route = (req, _res, next) => {
+    const [path, query] = (req.url ?? '').split('?');
+    if (/^\/([^/]+\/)?privacy\/?$/i.test(path) && !/^\/(editor|api)\//.test(path)) {
+      req.url = `/privacy.html${query === undefined ? '' : `?${query}`}`;
+    }
+    next();
+  };
+  return {
+    name: 'osct-privacy-page',
+    configureServer(server) { server.middlewares.use(route); },
+    configurePreviewServer(server) { server.middlewares.use(route); },
+    transformIndexHtml(html) {
+      if (!html.includes('<!--osct:privacy-head-->')) return html;
+      const fields = splashFields(config.experience);
+      const paths = legacyRedirectData(experience);
+      const { head, body } = renderPrivacyPage({
+        languages: Object.fromEntries(LANGUAGES.map(lang => [lang, {
+          texts: read(`src/i18n/locales/${lang}/privacy.json`),
+          name: read(`../ui/landing/locales/${lang}/landing.json`).privacy,
+          close: read(`src/i18n/locales/${lang}/header.json`).close,
+        }])),
+        defaultLanguage: DEFAULT_LANGUAGE,
+        title: fields.title,
+        author: fields.author,
+        markSrc: ONBOARDING_ICON_SRC,
+        languageKey: 'osct-language',
+        lastKey: paths.lastKey,
+        fallback: paths.fallback,
+        reserved: paths.reserved,
+        id: paths.id,
+        contentBase: contentBaseUrl,
+      });
+      return html.replace('<!--osct:privacy-head-->', head).replace('<!--osct:privacy-body-->', body);
+    },
+  };
+}
+
+/**
+ * The design font (ABC Areal, ui/brand/font-face.ts): `@font-face` rules for the font folder on the CDN
+ * (`VITE_FONT_BASE_URL`, default the shared folder; empty = no web font), written into index.html before the
+ * stylesheet. The files are licensed and never part of the build.
+ */
+function designFont(baseUrl) {
+  return {
+    name: 'osct-design-font',
+    transformIndexHtml: (html) => html.replace('<!--osct:font-->', renderFontFaces(baseUrl)),
+  };
+}
+
+/**
  * Content file sizes (`virtual:osct-content-sizes`): every file under public/assets/content, by URL. Lets the
- * whole-book download (PreloaderService) show the total size up front and progress in bytes. Empty in a CDN
+ * whole-experience download (PreloaderService) show the total size up front and progress in bytes. Empty in a CDN
  * build (the sizes come with the content: files.json).
  */
 function contentSizes(contentBaseUrl) {
@@ -222,11 +420,52 @@ function xr8Engine() {
   };
 }
 
+/**
+ * The documentation site (`public/docs/`, served at `/docs/`): its pages are folders with an `index.html`, which the
+ * web server answers for the folder's address (`/docs/guide/`). The dev and preview servers answer a folder with the
+ * app's own page instead, so here a folder under `/docs/` gets its `index.html`.
+ */
+function docsIndex() {
+  const pages = (root) => (req, _res, next) => {
+    const [path, query] = (req.url ?? '').split('?');
+    if (/^\/docs\/([\w-]+\/)*$/.test(path) && existsSync(resolve(root, `.${path}index.html`))) {
+      req.url = `${path}index.html${query === undefined ? '' : `?${query}`}`;
+    }
+    next();
+  };
+  return {
+    name: 'osct-docs-index',
+    configureServer(server) { server.middlewares.use(pages(resolve(import.meta.dirname, 'public'))); },
+    configurePreviewServer(server) { server.middlewares.use(pages(resolve(server.config.root, server.config.build.outDir))); },
+  };
+}
+
 export default defineConfig(async ({command,mode})=>{
+  if (command === 'serve' && mode === 'claw-proof') {
+    return {
+      publicDir: resolve(import.meta.dirname, '../fixtures/sound-lab/.claw-proof-build.local'),
+      plugins: [xr8Engine()],
+      define: { __VITE_APP_VERSION__: JSON.stringify(APP_VERSION) },
+      resolve: { tsconfigPaths: true },
+      optimizeDeps: { entries: ['claw-proof.html'] },
+      server: {
+        host: '127.0.0.1', port: Number(process.env.OSCT_CLAW_PROOF_PORT || 5195), strictPort: true,
+        fs: { allow: [resolve(import.meta.dirname, '..')] },
+      },
+    };
+  }
   const localIP = command === 'serve' ? getLocalIP() : 'localhost';
   // Content CDN of the environment (client/.env.local or the deploy's environment); '' = bundled content
-  const contentBaseUrl = (loadEnv(mode, import.meta.dirname, 'VITE_').VITE_CONTENT_BASE_URL ?? '').replace(/\/+$/, '');
-  const shellConfig = await readShellConfig(contentBaseUrl);
+  const viteEnv = loadEnv(mode, import.meta.dirname, 'VITE_');
+  const contentBaseUrl = (viteEnv.VITE_CONTENT_BASE_URL ?? '').replace(/\/+$/, '');
+  // The instance's default experience: its store below the environment's CDN URL (src/utils/experience-path.ts, #87)
+  const experience = (viteEnv.VITE_EXPERIENCE ?? '').trim();
+  if (contentBaseUrl && !experience) {
+    throw new Error('VITE_EXPERIENCE is not set – a build against the content CDN (VITE_CONTENT_BASE_URL) names the experience it opens (docs/content-cdn.md)');
+  }
+  const shellConfig = await readShellConfig(contentBaseUrl && `${contentBaseUrl}/${encodeURIComponent(experience)}`);
+  // The design font's folder (ui/brand/font-face.ts); the service worker caches what it loads from there
+  const fontUrl = fontBaseUrl(loadEnv(mode, import.meta.dirname, 'VITE_').VITE_FONT_BASE_URL);
   const port = 5173;
   // Dev server over https: phones only grant camera access on https (http works on localhost only).
   // Self-signed certificate, accepted once on the phone. `npm run dev:http` (mode "http") serves plain
@@ -235,8 +474,9 @@ export default defineConfig(async ({command,mode})=>{
 
   return {
   plugins: [
-    staticSplash(shellConfig), gameConfigModule(contentBaseUrl), contentSizes(contentBaseUrl), xr8Engine(), ...pwa(shellConfig),
-    contentFromCdn(contentBaseUrl), ...(https ? [basicSsl()] : []),
+    legacyRedirect(experience), staticLanding(experience, shellConfig, shellContentBase), privacyPage(experience, shellConfig, contentBaseUrl),
+    designFont(fontUrl), staticSplash(shellConfig), gameConfigModule(contentBaseUrl), landingModule(contentBaseUrl), contentSizes(contentBaseUrl), xr8Engine(), ...pwa(shellConfig),
+    manifestLink(), entryPreload(), contentFromCdn(contentBaseUrl), docsIndex(), ...(https ? [basicSsl()] : []),
   ],
   define: {
     __VITE_BUILD_DATE__: JSON.stringify(new Date().toISOString()),
@@ -244,6 +484,7 @@ export default defineConfig(async ({command,mode})=>{
     // Service worker content cache: one per bundled content build; a CDN build keeps one cache and drops other versions
     __VITE_CONTENT_HASH__: JSON.stringify(contentBaseUrl ? 'cdn' : (shellConfig.version?.hash ?? APP_VERSION)),
     __VITE_CONTENT_BASE_URL__: JSON.stringify(contentBaseUrl), // the service worker (the app reads import.meta.env)
+    __VITE_FONT_BASE_URL__: JSON.stringify(fontUrl), // the service worker: font files are kept for offline use
     // The dev server's Wi-Fi address for the debug overlay's QR code; empty in builds (the page's own origin then)
     __VITE_SERVER_URL__: JSON.stringify(command === 'serve' ? `${https ? 'https' : 'http'}://${localIP}:${port}` : ''),
   },
@@ -256,18 +497,18 @@ export default defineConfig(async ({command,mode})=>{
       '@': resolve(import.meta.dirname, 'src'),
       '@shared': resolve(import.meta.dirname, '../shared'),
       '@engine': resolve(import.meta.dirname, '../engine/src'),
+      // Reader-facing pieces the editor shows too (ui/, RULES #32): the landing and the brand it needs
+      '@ui': resolve(import.meta.dirname, '../ui'),
     }
   },
   server: {
     host: true, // Same as --host flag
-    // The editor's stage frame (#234) is an opaque origin: it loads the content's media with `Origin: null`
-    cors: { origin: [defaultAllowedOrigins, 'null'] },
     port: port,
     // Accounts API (server/): `npm run dev:api` serves it with PHP on port 8080
     proxy: { '/api': 'http://127.0.0.1:8080' },
     fs: {
       // shared/ (game configuration contract) lives next to client/
-      allow: [resolve(import.meta.dirname), resolve(import.meta.dirname, '../shared'), resolve(import.meta.dirname, '../engine')],
+      allow: [resolve(import.meta.dirname), resolve(import.meta.dirname, '../shared'), resolve(import.meta.dirname, '../engine'), resolve(import.meta.dirname, '../ui')],
     },
   },
   build: {
@@ -281,15 +522,24 @@ export default defineConfig(async ({command,mode})=>{
     // The three.js chunk (~600 kB) is large by nature and loads lazily
     chunkSizeWarningLimit: 1000,
     rollupOptions: {
+      // The page (it loads the app or, on a computer, the landing – src/landing/entry.ts) and Privacy & terms (#355)
       input: {
-        main: resolve(import.meta.dirname, 'index.html')
+        index: resolve(import.meta.dirname, 'index.html'),
+        privacy: resolve(import.meta.dirname, 'privacy.html'),
       },
       output: {
         // Keep @license headers in the chunks (Rolldown drops them by default)
         comments: { legal: true },
         // The AR code (only reached through import("./ar"), loaded on the first scan): three.js in its own chunk
-        manualChunks: (id) => {
-          if (id.includes('/node_modules/three/')) return 'three';
+        // The content contract in a chunk of its own: the landing's fallback (#355) reads the game configuration through
+        // it without the engine's scene and three.js (bundled with it otherwise); its leaves apart from it – the landing's
+        // first code needs them alone
+        codeSplitting: {
+          groups: [
+            { name: 'three', test: /[\\/]node_modules[\\/]three[\\/]/, priority: 3 },
+            { name: 'contract-base', test: /[\\/]shared[\\/](guards[\\/]primitives|types[\\/]content-manifest)\.ts$/, priority: 2, includeDependenciesRecursively: false },
+            { name: 'contract', test: /[\\/]shared[\\/](types|guards|text)[\\/]/, priority: 1, includeDependenciesRecursively: false },
+          ],
         },
         // Built (hashed) files in assets/app/ – served with a long, immutable cache (server/docker/apache.conf);
         // assets/ itself also holds the unhashed content (public/assets/content)
@@ -316,8 +566,8 @@ export default defineConfig(async ({command,mode})=>{
       reportsDirectory: './coverage'
     },
     globals: true,
-    // The engine's tests run here too (engine/ has no test runner of its own; the reader is its first app)
-    include: ['src/**/*.{test,spec}.{js,ts}', '../engine/src/**/*.test.ts'],
+    // The engine's and ui/'s tests run here too (neither has a test runner of its own; the reader is their first app)
+    include: ['src/**/*.{test,spec}.{js,ts}', '../engine/src/**/*.test.ts', '../ui/**/*.test.ts'],
     setupFiles: ['./src/test/setup.ts']
   }
 }});

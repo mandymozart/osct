@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sound design – lap 1 screens (#373)</title>
+<style>
+  :root { --bg: #0f141a; --panel: #161c23; --head: #1d252e; --line: #2c3742; --text: #e8edf2; --muted: #8b98a5;
+    --event: #f3f3f0; --control: #46d36a; --audio: #19b8d8; --clock: #e5484d; --new: #f5a524;
+    --font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; --mono: ui-monospace, Consolas, monospace; color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #0a0e12; color: var(--text); font: 13px/1.4 var(--font); padding: 24px; }
+  h1 { font-size: 18px; margin: 0 0 4px; } .sub { color: var(--muted); margin-bottom: 22px; max-width: 900px; }
+  .frame { width: 1180px; background: var(--bg); border: 1px solid var(--line); margin-bottom: 28px; position: relative; }
+  .frame > h2 { margin: 0; padding: 8px 12px; font-size: 12px; letter-spacing: .06em; text-transform: uppercase; background: var(--head); border-bottom: 1px solid var(--line); }
+  .frame > h2 span { color: var(--muted); text-transform: none; letter-spacing: 0; font-weight: 400; margin-left: 8px; }
+  .cv { position: relative; background: linear-gradient(rgba(120,160,200,.06) 1px, transparent 1px) 0 0/20px 20px, linear-gradient(90deg, rgba(120,160,200,.06) 1px, transparent 1px) 0 0/20px 20px, var(--bg); }
+  .cv svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  .box { position: absolute; background: #1b1f24; border: 1px solid #4a525b; font-size: 11px; min-width: 130px; }
+  .box.new { border-color: var(--new); } .box.ghost { border-style: dashed; opacity: .8; }
+  .box .h { padding: 3px 7px; border-bottom: 1px solid #333b44; } .box .h small { display: block; color: var(--muted); font-size: 10px; } .box .h b { font-size: 12px; }
+  .box.new .h small { color: var(--new); }
+  .rows { display: flex; justify-content: space-between; gap: 14px; padding: 4px 0; } .col { display: flex; flex-direction: column; }
+  .pin { display: flex; align-items: center; gap: 5px; padding: 0 7px; height: 16px; white-space: nowrap; } .col.r .pin { flex-direction: row-reverse; }
+  .pin i { width: 9px; height: 9px; display: inline-block; flex: none; }
+  .ctl { border-radius: 50%; background: var(--control); } .aud { background: var(--audio); } .evt { width: 0 !important; height: 0 !important; border-left: 8px solid var(--event); border-top: 5px solid transparent; border-bottom: 5px solid transparent; }
+  .val { padding: 2px 7px 5px; color: var(--muted); font: 10px var(--mono); }
+  .lg { display: flex; gap: 16px; padding: 8px 12px; border-top: 1px solid var(--line); color: var(--muted); font-size: 11px; align-items: center; flex-wrap: wrap; }
+  .lg i { display: inline-block; width: 9px; height: 9px; margin-right: 5px; vertical-align: -1px; }
+  .note { position: absolute; font-size: 11px; color: var(--new); max-width: 250px; line-height: 1.35; }
+  .note b { color: var(--text); }
+  /* engine frame */
+  .lanes { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 1px; background: var(--line); }
+  .lane { background: var(--bg); padding: 12px 14px 16px; min-height: 330px; }
+  .lane h3 { margin: 0 0 8px; font-size: 12px; } .lane h3 small { color: var(--muted); font-weight: 400; display: block; }
+  .chip { border: 1px solid #4a525b; background: #1b1f24; padding: 5px 8px; margin: 6px 0; font-size: 11px; } .chip.new { border-color: var(--new); }
+  .chip code, .lane code { font: 10.5px var(--mono); color: #b9c4cf; } .chip small { color: var(--muted); display: block; }
+  pre { margin: 6px 0 0; font: 10.5px/1.45 var(--mono); color: #b9c4cf; background: #11161c; border: 1px solid var(--line); padding: 8px; white-space: pre-wrap; }
+  /* phone */
+  .stage { display: grid; grid-template-columns: 330px 1fr; gap: 1px; background: var(--line); }
+  .phone { background: #05070a; padding: 18px; display: flex; justify-content: center; }
+  .scr { width: 270px; height: 540px; border: 2px solid #3a434c; border-radius: 22px; position: relative; overflow: hidden; background: linear-gradient(160deg, #4b463c, #2b2a26 60%, #1c1b19); }
+  .page { position: absolute; left: 18px; top: 150px; width: 234px; height: 250px; background: #e9e4d8; transform: perspective(700px) rotateX(38deg); transform-origin: 50% 100%; box-shadow: 0 20px 40px rgba(0,0,0,.5); }
+  .video { position: absolute; left: 62px; top: 96px; width: 150px; height: 96px; background: linear-gradient(135deg, #1d3a5a, #0f1c2c); border: 2px solid #cfd6dd; display: grid; place-items: center; color: #cfe2f5; font-size: 10px; }
+  .subt { position: absolute; left: 14px; right: 14px; bottom: 62px; text-align: center; font-size: 12px; color: #fff; text-shadow: 0 1px 3px #000; background: rgba(0,0,0,.45); padding: 5px 8px; border-radius: 4px; }
+  .mod { position: absolute; font-size: 9px; color: #fff; text-align: center; }
+  .mod .m3 { width: 44px; height: 44px; margin: 0 auto 2px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #fff, #b9c7e8 40%, #3550a8 75%); border: 1px solid #fff; }
+  .mod.claw .m3 { border-radius: 40% 40% 12% 12%; height: 56px; }
+  .tests { background: var(--bg); padding: 14px 18px; } .tests h3 { margin: 0 0 8px; font-size: 13px; } .tests ol { margin: 0; padding-left: 20px; } .tests li { margin: 6px 0; } .tests li small { color: var(--muted); display: block; }
+  .tag { display: inline-block; border: 1px solid var(--new); color: var(--new); font-size: 10px; padding: 0 5px; margin-left: 6px; vertical-align: 1px; }
+</style>
+</head>
+<body>
+<h1>Sound design – lap 1 (#373)</h1>
+<div class="sub" style="color:#f5a524"><b>Superseded</b> (2026-11-26): a first dark sketch with flat modules on the scene. The model is concept §15; the drawings to use are <code>sound-words.html</code>, <code>sound-levels.html</code>, <code>sound-lap1-editor.html</code>, <code>sound-create-face.html</code>, <code>sound-port-knob.html</code> and <code>shots/</code>.</div>
+<div class="sub">The first lap of the epic: the sound network as part of <b>OSCT Logic</b>, proven on the demo book's scene <b>5–6 · The switch</b> (the video with subtitles):
+two LFOs, one claw, a master that is not in the scene, and the video's voice ducking the claw through wiring. Tested on a <b>local instance</b>; staging is not touched.
+The reference for behaviour and look is the sandbox demo, <code>agents/design/claw-faces/index.html</code>. Orange = new in this lap.</div>
+
+<!-- ===================================================== A · the engine on OSCT Logic -->
+<section class="frame" id="engine">
+  <h2>A · The engine sits on OSCT Logic <span>one more part of <code>logic</code>, beside the rules; the same event bus; the same Logic canvas</span></h2>
+  <div class="lanes">
+    <div class="lane">
+      <h3>Content <small>shared/ – the contract (schema 6.5, a MINOR: one optional field)</small></h3>
+      <div class="chip"><code>scene.logic.rules</code> · <code>experience.logic.rules</code><small>today: on · when · do</small></div>
+      <div class="chip new"><code>logic.sound</code> = modules + links<small>new, in the same place the rules live</small></div>
+<pre>sound:
+  modules:
+    screen: { type: video,    node: screen }
+    lfo1:   { type: lfo,      node: cross-1, params: { freq: 0.6, amp: 0.6 } }
+    lfo2:   { type: lfo,      node: cross-2, params: { freq: 2.1, amp: 0.4 } }
+    claw:   { type: sampler,  node: claw,    params: { sample: tide.mp3 } }
+    voice:  { type: follower }
+    duck:   { type: vca }
+  links:
+    - { from: lfo1.out,   to: claw.pitch, depth: 0.4 }
+    - { from: lfo2.out,   to: claw.pan,   depth: 0.6 }
+    - { from: event:tap@claw, to: claw.trigger }
+    - { from: claw.out,   to: duck.in }
+    - { from: screen.out, to: voice.in }
+    - { from: voice.out,  to: duck.gain,  depth: -0.8 }
+    - { from: duck.out,   to: master.in }
+    - { from: screen.out, to: master.in }</pre>
+    </div>
+    <div class="lane">
+      <h3>Engine <small>engine/src/audio/ – three-free, Web Audio</small></h3>
+      <div class="chip">event bus <code>PluginEvents</code> · rules <code>applyLogic()</code><small>today, engine/src/scene/</small></div>
+      <div class="chip new"><code>applySound(logic.sound, ctx)</code> → <code>SoundInstance { tick(dt), tune(), dispose() }</code><small>built next to applyLogic in ar-scene.ts; ticked in view.onFrame</small></div>
+      <div class="chip new">module registry: <code>registerSoundModule(type, spec, factory)</code><small>built-ins of lap 1: lfo · sampler · video · follower · vca · master (implicit). The later plugin kind uses the same call.</small></div>
+      <div class="chip new">three signal kinds, as in the demo<small><b style="color:var(--control)">control</b>: numbers per frame, summed at an inlet (base + Σ depth × value), smoothed into AudioParams · <b style="color:var(--audio)">audio</b>: Web Audio connections · <b style="color:var(--event)">event</b>: the engine's event bus</small></div>
+      <div class="chip new">one <code>AudioContext</code>, unlocked on the first tap<small>the video's sound enters through createMediaElementSource (the element already has crossOrigin); master = gain → limiter → out; the reader's Sounds switch mutes the master</small></div>
+    </div>
+    <div class="lane">
+      <h3>Editor <small>editor/src/lib/logic/ – the Logic canvas</small></h3>
+      <div class="chip">boxes from specs · wires · signals<small>today; <code>audio</code> is already a signal (cyan square)</small></div>
+      <div class="chip new">sound modules are boxes on the same canvas<small><code>NodeRegistry.register</code> for the lap-1 types; ports from the module's spec; wires write <code>sound.links</code></small></div>
+      <div class="chip new">inspector rows from the module's spec<small>number rows in lap 1 (knobs and the assign are a later lap); a control wire has a depth row</small></div>
+      <div class="chip new">add from the palette: Sound › LFO · Sampler · Video sound · Follower · VCA</div>
+      <h3 style="margin-top:14px">Not in lap 1</h3>
+      <div class="chip ghost" style="border-style:dashed">modules with an inside · presets and instruments · plugin kind · Mix view · HRTF · sample conversion · SCUTOONS</div>
+    </div>
+  </div>
+</section>
+
+<!-- ===================================================== B · the Logic view with the ducking weave -->
+<section class="frame" id="logic">
+  <h2>B · Logic view · scene 5–6 The switch <span>the proof weave: two LFOs move the claw, the screen's voice ducks it; the master is not a box in the scene</span></h2>
+  <div class="cv" style="height:470px">
+    <svg viewBox="0 0 1180 470">
+      <g fill="none" stroke-width="2.2">
+        <path d="M 208 104 C 310 104, 300 158, 404 158" stroke="#46d36a"/><path d="M 208 234 C 310 234, 300 206, 404 206" stroke="#46d36a"/>
+        <path d="M 186 360 C 300 360, 300 126, 404 126" stroke="#f3f3f0" stroke-width="1.6"/>
+        <path d="M 640 126 C 690 126, 690 158, 736 158" stroke="#19b8d8"/>
+        <path d="M 584 360 C 640 360, 640 326, 696 326" stroke="#19b8d8"/>
+        <path d="M 914 326 C 990 326, 990 250, 860 230 S 680 190, 736 174" stroke="#46d36a" stroke-dasharray="5 4"/>
+        <path d="M 896 158 C 950 158, 950 224, 1004 224" stroke="#19b8d8"/>
+        <path d="M 584 360 C 700 450, 960 450, 1004 232" stroke="#19b8d8"/>
+      </g>
+      <text x="262" y="94" fill="#46d36a" font-size="10" font-family="monospace">depth 0.4</text><text x="262" y="252" fill="#46d36a" font-size="10" font-family="monospace">depth 0.6</text>
+      <text x="800" y="262" fill="#46d36a" font-size="10" font-family="monospace">depth −0.8 (duck)</text>
+    </svg>
+    <div class="box new" style="left:56px;top:56px"><div class="h"><small>sound · lfo · node cross-1</small><b>LFO 1</b></div><div class="rows"><div class="col"><div class="pin"><i class="ctl"></i>rate</div></div><div class="col r"><div class="pin"><i class="ctl"></i>out</div></div></div><div class="val">sine · 0.60 Hz · amp 60 %</div></div>
+    <div class="box new" style="left:56px;top:186px"><div class="h"><small>sound · lfo · node cross-2</small><b>LFO 2</b></div><div class="rows"><div class="col"><div class="pin"><i class="ctl"></i>rate</div></div><div class="col r"><div class="pin"><i class="ctl"></i>out</div></div></div><div class="val">sine · 2.10 Hz · amp 40 %</div></div>
+    <div class="box" style="left:56px;top:312px"><div class="h"><small>node · glb</small><b>claw</b></div><div class="rows"><div class="col"></div><div class="col r"><div class="pin"><i class="evt"></i>tap</div></div></div></div>
+    <div class="box new" style="left:404px;top:78px;min-width:180px"><div class="h"><small>sound · sampler · node claw</small><b>Claw</b></div><div class="rows"><div class="col"><div class="pin"><i class="evt"></i>trigger</div><div class="pin"><i class="evt"></i>reverse</div><div class="pin"><i class="ctl"></i>pitch</div><div class="pin"><i class="ctl"></i>start</div><div class="pin"><i class="ctl"></i>length</div><div class="pin"><i class="ctl"></i>pan</div></div><div class="col r"><div class="pin"><i class="aud"></i>out</div></div></div><div class="val">tide.mp3 · attack 10 ms · release 150 ms</div></div>
+    <div class="box" style="left:404px;top:312px;min-width:180px"><div class="h"><small>node · video · subtitles de en fr nl</small><b>screen</b></div><div class="rows"><div class="col"><div class="pin"><i class="evt"></i>play</div><div class="pin"><i class="evt"></i>pause</div></div><div class="col r"><div class="pin" style="color:var(--new)"><i class="aud"></i>out</div></div></div><div class="val" style="color:var(--new)">new: its sound is a port</div></div>
+    <div class="box new" style="left:696px;top:278px;min-width:150px"><div class="h"><small>sound · follower</small><b>Voice</b></div><div class="rows"><div class="col"><div class="pin"><i class="aud"></i>in</div></div><div class="col r"><div class="pin"><i class="ctl"></i>out</div></div></div><div class="val">level · attack 30 ms · release 400 ms</div></div>
+    <div class="box new" style="left:736px;top:110px;min-width:160px"><div class="h"><small>sound · vca</small><b>Duck</b></div><div class="rows"><div class="col"><div class="pin"><i class="aud"></i>in</div><div class="pin"><i class="ctl"></i>gain</div></div><div class="col r"><div class="pin"><i class="aud"></i>out</div></div></div><div class="val">gain 100 %</div></div>
+    <div class="box ghost" style="left:1004px;top:176px;min-width:120px"><div class="h"><small>experience · implicit</small><b>Master</b></div><div class="rows"><div class="col"><div class="pin"><i class="aud"></i>in</div></div><div class="col r"></div></div><div class="val">limiter → out</div></div>
+    <div class="note" style="left:930px;top:340px;max-width:230px"><b>The duck.</b> While the screen speaks, Voice rises to 1 and pulls Duck's gain down by 80 %. When the voice stops, the claw comes back in 0.4 s. Cut the dashed wire: no ducking.</div>
+    <div class="note" style="left:1004px;top:96px"><b>Master</b> lives on the experience, not in the scene. Shown here only as the wire's far end.</div>
+    <div class="note" style="left:56px;top:404px"><b>Tap the claw</b> in AR: its tap is an event wire into trigger, like any Logic event.</div>
+  </div>
+  <div class="lg"><span><i class="ctl"></i>control</span><span><i class="aud"></i>audio</span><span><i class="evt" style="display:inline-block"></i>event</span><span style="color:var(--new)">▢ new in lap 1</span><span>dashed box: lives on the experience</span></div>
+</section>
+
+<!-- ===================================================== C · the reader and the morning test -->
+<section class="frame" id="reader">
+  <h2>C · The proof scene in the reader, and the morning test <span>local instance · experience <code>sound-lab</code> (a copy of the demo book's page 5–6)</span></h2>
+  <div class="stage">
+    <div class="phone"><div class="scr">
+      <div class="page"></div>
+      <div class="video">screen · v1.mp4<br>speaking</div>
+      <div class="mod" style="left:26px;top:228px"><div class="m3"></div>LFO 1</div>
+      <div class="mod" style="left:84px;top:262px"><div class="m3"></div>LFO 2</div>
+      <div class="mod claw" style="left:178px;top:220px"><div class="m3"></div>Claw · tap</div>
+      <div class="subt">Hello. I am a video, standing on a sheet of paper.</div>
+    </div></div>
+    <div class="tests">
+      <h3>What you test in the morning (local only)</h3>
+      <ol>
+        <li><b>Start the local instance</b> with one command from the ticket's recipe, open the reader on <code>localhost</code> and scene 5–6 of <code>sound-lab</code>.<small>Nothing is pushed to develop, nothing deploys, staging is untouched.</small></li>
+        <li><b>The video speaks with subtitles</b>, exactly as today.<small>Its sound now runs through the one mixer; the Sounds switch still silences everything.</small></li>
+        <li><b>Tap the claw</b>: the sample plays. The two LFOs move its pitch and pan – you hear it wobble and wander left/right.</li>
+        <li><b>Ducking</b>: trigger the claw while the video speaks → the claw is clearly quieter; in the pauses and after the video it is full again.<small>The value is visible too: Voice's level and Duck's gain show live in the editor.</small></li>
+        <li><b>In the editor's Logic view</b> (local): the boxes and wires of frame B. Cut the dashed wire → no ducking; plug it back → ducking. Change a depth → you hear it.</li>
+        <li><b>Old content still plays</b>: the demo and the fixture without <code>sound</code> behave as before; all tests green.</li>
+      </ol>
+      <h3 style="margin-top:16px">Not shown in AR in lap 1</h3>
+      <div style="color:var(--muted)">The crosses and the claw stand on the page as plain models. Their hoses, glowing arcs and moving keys from the sandbox demo are the stretch ticket; the sandbox stays the reference for them.</div>
+    </div>
+  </div>
+</section>
+</body>
+</html>

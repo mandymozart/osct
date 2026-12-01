@@ -25,7 +25,7 @@ export * from "./feedback-spec";
  *   – float → half → 8 bits (`byte`, values clamped to 0…1) – with one warning. `type` on the handle says which it got.
  * - **Pause and ownership**: a buffer created while a node builds (a node type's `build`, a component's `apply`, a
  *   material's `build`) belongs to that node: it steps only while the node's object and every parent are visible in the
- *   scene (a lost target's anchor is hidden, another spread's nodes are gone) and is disposed with the node. One made
+ *   scene (a lost target's anchor is hidden, another scene's nodes are gone) and is disposed with the node. One made
  *   elsewhere (in `register`, later in a hook) belongs to the plugin and goes when the plugin is uninstalled. One made in
  *   a post-processing pass's factory belongs to the pass: it steps while the pass runs in a chain
  *   that renders with its passes and goes when the chain drops or rebuilds the pass (`post/chain.ts`). A hidden
@@ -222,12 +222,22 @@ export const setFeedbackRenderer = (renderer: Pick<FeedbackRenderer, "extensions
   probe = renderer;
 };
 
+let feedbacksHeld = false;
+
 /**
- * Step every live buffer once (creation order), before the scene renders; the render target is left unbound (null).
+ * Hold every buffer (the editor's Live switch off – `ArScene.holdClock`, #275): no step, each keeps its last frame and
+ * its time, and goes on from there when the hold ends
+ */
+export const holdFeedbacks = (held: boolean): void => {
+  feedbacksHeld = held;
+};
+
+/**
+ * Step every live buffer once (creation order), before the scene renders – none while they are held; the render target is left unbound (null).
  * Called by the view's loop in each frame it draws.
  */
 export const stepFeedbacks = (renderer: FeedbackRenderer, delta: number): void => {
-  if (!buffers.size) return;
+  if (!buffers.size || feedbacksHeld) return;
   const previous = renderer.getRenderTarget();
   let stepped = false;
   buffers.forEach(buffer => {

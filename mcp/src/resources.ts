@@ -15,7 +15,12 @@ export interface Rule {
   text: () => string;
 }
 
+/** The docs the one-file bundle carries (scripts/bundle.mjs defines it); undefined when run from a checkout */
+declare const OSCT_BUNDLED_DOCS: Record<string, string> | undefined;
+
 const doc = (file: string, fallback: string) => {
+  const bundled = typeof OSCT_BUNDLED_DOCS === "undefined" ? undefined : OSCT_BUNDLED_DOCS[file];
+  if (bundled !== undefined) return bundled;
   const path = resolve(ROOT, file);
   return existsSync(path) ? readFileSync(path, "utf8") : fallback;
 };
@@ -25,7 +30,7 @@ export const RULES: Rule[] = [
     name: "content-model",
     uri: "osct://rules/content-model",
     title: "OSCT: the content model",
-    description: "Node types, placement, filters, components, printed placement, entry categories – what put_entity, put_target and add_entry accept (the shared content contract).",
+    description: "Node types, placement, filters, components, scenes and surfaces, a target's place, entries and their categories – what put_entity, put_target, put_scene and add_entry accept (the shared content contract, schema 3.0).",
     mimeType: "application/json",
     text: () => JSON.stringify(describeContentModel(), null, 1),
   },
@@ -33,7 +38,7 @@ export const RULES: Rule[] = [
     name: "plugins-guide",
     uri: "osct://guides/plugins",
     title: "OSCT: writing a plugin",
-    description: "The authors' guide to the book's own code: a material layer, a component, the Code tab, the content build (docs/plugins.md).",
+    description: "The authors' guide to the experience's own code: a material layer, a component, the Code tab, the content build (docs/plugins.md).",
     mimeType: "text/markdown",
     text: () => doc("docs/plugins.md", "The plugin guide (docs/plugins.md) is not in reach of this server – run it from the repository."),
   },

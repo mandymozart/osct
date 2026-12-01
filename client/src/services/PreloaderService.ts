@@ -1,14 +1,26 @@
 import type { LoadOptions, LoadResult } from "@/types";
-import { contentUrl, getAssets, getContentSizes, getNeighbourSpreads, getSpread, getSpreads, getTargets, isContentUrl } from "@/utils/game-config";
+import { contentUrl, getAssets, getContentSizes, getNeighbourScenes, getScene, getScenes, getSubtitleFiles, getTargets } from "@/utils/game-config";
+import { isPreloadableUrl, loadContentFiles } from "@engine/content/game-config";
 import { compressedUrl } from "@/utils/compressed";
+import { targetRecognition } from "@engine/utils/recognition-setting";
+import { deviceHints, wantedTextureSize } from "@engine/scene/texture-size";
+import { textureSizeFor } from "@shared/types/textures";
+import { isLevelledKind } from "@shared/types/media-levels";
+import type { AssetData } from "@shared/types/game-config";
+import { GraphicsService } from "./GraphicsService";
 
 const DEFAULT_TIMEOUT = 30000;
-/** Whole-book download: timeout per file (large videos on slow connections) and parallel downloads */
-const BOOK_TIMEOUT = 5 * 60000;
-const BOOK_PARALLEL = 3;
+/** Whole-experience download: timeout per file (large videos on slow connections) and parallel downloads */
+const DOWNLOAD_TIMEOUT = 5 * 60000;
+const DOWNLOAD_PARALLEL = 3;
+/**
+ * The window's content preload stops at this many bytes (#300: ≈ 30 s of Slow 4G) – sizes from files.json where known,
+ * else the bytes as they arrive; files already cached cost nothing
+ */
+export const WINDOW_BYTE_CAP = 6 * 1024 * 1024;
 
-/** Whole-book download state (Info page) in bytes; `total` comes from the file sizes recorded at build time */
-export interface BookDownload {
+/** Whole-experience download state (Info page) in bytes; `total` comes from the file sizes recorded at build time */
+export interface ExperienceDownload {
   state: "idle" | "running" | "done" | "failed";
   loaded: number;
   total: number;
@@ -17,31 +29,50 @@ export interface BookDownload {
 }
 
 
-/** A spread's target images: the tracker makes the engine's image targets from them (needed to start AR) */
-const getTargetImages = (spreadId: string): LoadOptions[] =>
-  getTargets(spreadId).map(t => t.imageSrc).filter(isContentUrl).map(src => ({ src, type: "image" }));
+/**
+ * A scene's target images (needed to start AR): a target's recognition frame made ahead when the path in force uses it
+ * (#306, `targetRecognition()` – the engine loads it), else
+ * its printed image (the tracker makes the engine's image target from it)
+ */
+const getTargetImages = (sceneId: string): LoadOptions[] =>
+  getTargets(sceneId).map(t => targetRecognition(t)?.imageSrc ?? t.imageSrc).filter(isPreloadableUrl).map(src => ({ src, type: "image" }));
 
 /**
- * Files a spread uses besides its target images: entity assets (AR models, images, audio, videos) and entry
- * images (consultation). Videos come last since they are the largest.
+ * Files a scene uses besides its target images: entity assets (AR models, images, audio, videos), the subtitle files
+ * of its videos (every language – they are small) and entry images (consultation). Videos come last since they are the
+ * largest. Content files and Library files (`isPreloadableUrl`, #300 – before, Library files and files of an earlier
+ * publish's folder were left out, so the window and the whole-book download fetched none of them). A model with a texture set (#260) brings its
+ * map at the size the reader's texture quality asks for – the one size the AR scene loads, not the whole set.
+ * `window`: what the loading window takes (#300, decided 2026-12-01) – no videos (the scene's video element streams its
+ * own) and no entry pictures (shown only when the reader opens the entry); an asset that is also an entry's picture stays.
  */
-const getSpreadContent = (spreadId: string): LoadOptions[] => {
-  const assets: LoadOptions[] = getAssets(spreadId)
-    .filter(a => isContentUrl(a.src))
-    .map(a => ({ src: compressedUrl(a.src), type: a.assetType })); // the same URL the AR scene loads
-  const images: LoadOptions[] = (getSpread(spreadId)?.entries ?? [])
-    .map(e => e.image)
-    .filter(isContentUrl)
-    .map(src => ({ src, type: "image" }));
+const getSceneContent = (sceneId: string, { window = false } = {}): LoadOptions[] => {
+  const graphics = GraphicsService.getInstance();
+  const wanted = wantedTextureSize(graphics.getSettings().textureQuality, deviceHints());
+  // A picture, video or sound with levels (#331): the level the media quality chooses – the one the AR scene loads
+  const file = (a: AssetData) => (isLevelledKind(a.assetType) ? graphics.mediaSrc(a.assetType, a.src, a.levels) : a.src);
+  const assets: LoadOptions[] = getAssets(sceneId)
+    .filter(a => isPreloadableUrl(file(a)))
+    .flatMap(a => [
+      { src: compressedUrl(file(a)), type: a.assetType }, // the same URL the AR scene loads
+      ...(a.textures ?? []).map(set => textureSizeFor(set, wanted)?.src).filter(isPreloadableUrl).map(src => ({ src, type: "image" as const })),
+    ]);
+  const images: LoadOptions[] = window
+    ? []
+    : (getScene(sceneId)?.entries ?? [])
+        .map(e => (e.image ? graphics.mediaSrc("image", e.image, e.imageLevels) : undefined))
+        .filter(isPreloadableUrl)
+        .map(src => ({ src, type: "image" }));
+  const subtitles: LoadOptions[] = getSubtitleFiles(sceneId).filter(isPreloadableUrl).map(src => ({ src, type: "subtitles" }));
   const isVideo = (o: LoadOptions) => o.type === "video";
-  return [...assets.filter(o => !isVideo(o)), ...images, ...assets.filter(isVideo)];
+  return [...assets.filter(o => !isVideo(o)), ...subtitles, ...images, ...(window ? [] : assets.filter(isVideo))];
 };
 
-/** Every content file of the book – all spreads' target images, entity assets and entry images – each once */
-const getBookContent = (): LoadOptions[] => {
+/** Every content file of the experience – all scenes' target images, entity assets and entry images (Library files too) – each once */
+const getExperienceContent = (): LoadOptions[] => {
   const seen = new Set<string>();
-  return getSpreads()
-    .flatMap(s => [...getTargetImages(s.id), ...getSpreadContent(s.id)])
+  return getScenes()
+    .flatMap(s => [...getTargetImages(s.id), ...getSceneContent(s.id)])
     .filter(o => !seen.has(o.src) && !!seen.add(o.src));
 };
 
@@ -50,6 +81,7 @@ const getBookContent = (): LoadOptions[] => {
  * for content served with the app, generated by vite.config.js `contentSizes` (separate chunk, loaded on demand)
  */
 const loadContentSizes = async (): Promise<Record<string, number>> => {
+  await loadContentFiles();
   const fromCdn = getContentSizes();
   if (fromCdn) return fromCdn;
   const sizes: Record<string, number> = (await import("virtual:osct-content-sizes")).default;
@@ -61,15 +93,15 @@ const loadContentSizes = async (): Promise<Record<string, number>> => {
  * discarded, so the later request by the tracker / three.js for the same URL is served from the cache.
  * Never touches the AR scene. One request per URL; failed ones may be retried.
  * In production the service worker stores what these fetches load (its content cache), which is also how
- * `downloadBook()` puts the whole book on the device.
+ * `downloadExperience()` puts the whole experience on the device.
  */
 export class PreloaderService {
   private static instance: PreloaderService | null = null;
   private loads = new Map<string, Promise<LoadResult>>();
   private done = new Set<string>();
-  private book: BookDownload = { state: "idle", loaded: 0, total: 0, failed: 0 };
-  private bookRun: Promise<BookDownload> | null = null;
-  private bookListeners = new Set<(download: BookDownload) => void>();
+  private download: ExperienceDownload = { state: "idle", loaded: 0, total: 0, failed: 0 };
+  private downloadRun: Promise<ExperienceDownload> | null = null;
+  private downloadListeners = new Set<(download: ExperienceDownload) => void>();
   private windowRun = 0;
 
   static getInstance(): PreloaderService {
@@ -95,76 +127,108 @@ export class PreloaderService {
     return this.done.has(src);
   }
 
-  /** One spread: its target images first (needed to start AR), then entity assets and entry images */
-  async preloadSpread(spreadId: string): Promise<LoadResult[]> {
-    if (!getSpread(spreadId)) return [];
-    const targets = await Promise.all(getTargetImages(spreadId).map(options => this.preload(options)));
-    const content = await Promise.all(getSpreadContent(spreadId).map(options => this.preload(options)));
+  /** One scene: its target images first (needed to start AR), then entity assets and entry images */
+  async preloadScene(sceneId: string): Promise<LoadResult[]> {
+    if (!getScene(sceneId)) return [];
+    const targets = await Promise.all(getTargetImages(sceneId).map(options => this.preload(options)));
+    const content = await Promise.all(getSceneContent(sceneId).map(options => this.preload(options)));
     return [...targets, ...content];
   }
 
   /**
-   * Content of the spreads adjacent to `spreadId` in book order (the ones the spread menu reaches next).
-   * Limited to neighbours: the book has many spreads and their media add up.
+   * Content of the scenes adjacent to `sceneId` in experience order (the ones the scene menu reaches next).
+   * Limited to neighbours: the experience has many scenes and their media add up.
    * Target images first (needed to start AR), then entity assets and entry images.
    */
-  async preloadNeighbours(spreadId: string, range = 1): Promise<LoadResult[]> {
-    const neighbours = getNeighbourSpreads(spreadId, range);
+  async preloadNeighbours(sceneId: string, range = 1): Promise<LoadResult[]> {
+    const neighbours = getNeighbourScenes(sceneId, range);
     const targets = await Promise.all(neighbours.flatMap(s => getTargetImages(s.id)).map(options => this.preload(options)));
-    const content = await Promise.all(neighbours.flatMap(s => getSpreadContent(s.id)).map(options => this.preload(options)));
+    const content = await Promise.all(neighbours.flatMap(s => getSceneContent(s.id)).map(options => this.preload(options)));
     return [...targets, ...content];
   }
 
   /**
-   * Content of the spreads kept ready next to the current one (the tracker's window, nearest first): their target
-   * images first (the tracker needs them), then each spread's assets and entry images, one spread at a time – the
-   * nearest are ready first and a large window does not start every download at once. A newer call (the window
-   * moved) stops the older one between spreads; what it fetched stays cached.
+   * Content of the scenes kept ready next to the current one (the tracker's window, nearest first): each scene's assets
+   * and subtitles, one scene at a time, so the nearest are ready first and a large window does not start every download
+   * at once. Not their target images: the tracker loads those itself when it prepares the window (#300 – the content no
+   * longer waits for the slowest target). No videos and no entry pictures (`getSceneContent`'s `window`, decided
+   * 2026-12-01); the whole-book download keeps both. The run stops at `WINDOW_BYTE_CAP`. A newer call (the window moved)
+   * stops the older one between scenes; what it fetched stays cached. A file cached or still on its way – an older
+   * run's download – is skipped, never awaited: a slow file of an older window does not hold the newer one's scenes.
    */
-  async preloadSpreads(spreadIds: readonly string[]): Promise<LoadResult[]> {
+  async preloadScenes(sceneIds: readonly string[]): Promise<LoadResult[]> {
     const run = ++this.windowRun;
-    const ids = spreadIds.filter(id => getSpread(id));
-    const results = await Promise.all(ids.flatMap(id => getTargetImages(id)).map(options => this.preload(options)));
+    // The sizes come with files.json, which the reader fetches after its first render (#300) – long before scan ready
+    await loadContentFiles();
+    const ids = sceneIds.filter(id => getScene(id));
+    const sizes = getContentSizes() ?? {};
+    const results: LoadResult[] = [];
+    let spent = 0;
+    /** Cached or on its way already (an earlier scene of this run, an older run): costs the window nothing, not awaited */
+    const taken = (options: LoadOptions) => this.done.has(options.src) || this.loads.has(options.src);
     for (const id of ids) {
-      if (run !== this.windowRun) break;
-      results.push(...await Promise.all(getSpreadContent(id).map(options => this.preload(options))));
+      if (run !== this.windowRun || spent >= WINDOW_BYTE_CAP) break;
+      const loads: Promise<LoadResult>[] = [];
+      // Files of unknown size (not in files.json – Library files): one after another, the cap checked before each, so
+      // a scene's unknown files cannot all start before their bytes count
+      const unknown: LoadOptions[] = [];
+      for (const options of getSceneContent(id, { window: true })) {
+        if (taken(options)) continue;
+        const known = sizes[options.src];
+        if (known === undefined) unknown.push(options);
+        else if (spent + known <= WINDOW_BYTE_CAP) {
+          spent += known;
+          loads.push(this.preload(options));
+        }
+      }
+      const oneByOne = async (): Promise<LoadResult[]> => {
+        const loaded: LoadResult[] = [];
+        for (const options of unknown) {
+          if (spent >= WINDOW_BYTE_CAP || run !== this.windowRun) break;
+          if (taken(options)) continue; // started meanwhile by another run
+          loaded.push(await this.preload(options, bytes => { spent += bytes; }));
+        }
+        return loaded;
+      };
+      const [parallel, sequential] = await Promise.all([Promise.all(loads), oneByOne()]);
+      results.push(...parallel, ...sequential);
     }
     return results;
   }
 
   /**
-   * Total book size and how much of it is already on this device (service worker cache, or loaded in
+   * Total size of the experience and how much of it is already on this device (service worker cache, or loaded in
    * this session). State is `done` when everything is stored.
    */
-  async getBookDownload(): Promise<BookDownload> {
-    if (this.book.state === "running") return { ...this.book };
-    const [files, sizes] = [getBookContent(), await loadContentSizes()];
+  async getExperienceDownload(): Promise<ExperienceDownload> {
+    if (this.download.state === "running") return { ...this.download };
+    const [files, sizes] = [getExperienceContent(), await loadContentSizes()];
     const stored = await Promise.all(files.map(f => this.isStored(f.src)));
     const total = files.reduce((sum, f) => sum + (sizes[f.src] ?? 0), 0);
     const loaded = files.reduce((sum, f, i) => sum + (stored[i] ? sizes[f.src] ?? 0 : 0), 0);
-    const state = stored.every(Boolean) ? "done" : this.book.state === "failed" ? "failed" : "idle";
-    this.book = { ...this.book, state, loaded, total };
-    return { ...this.book };
+    const state = stored.every(Boolean) ? "done" : this.download.state === "failed" ? "failed" : "idle";
+    this.download = { ...this.download, state, loaded, total };
+    return { ...this.download };
   }
 
   /**
-   * Downloads the whole book (Info page): every content file not yet on the device, a few in parallel, with
+   * Downloads the whole experience (Info page): every content file not yet on the device, a few in parallel, with
    * progress in bytes. Only one run at a time; it continues after the Info page closes. Requests persistent
    * storage so the browser does not evict it when space runs low.
    */
-  downloadBook(): Promise<BookDownload> {
-    if (!this.bookRun) this.bookRun = this.runBookDownload().finally(() => { this.bookRun = null; });
-    return this.bookRun;
+  downloadExperience(): Promise<ExperienceDownload> {
+    if (!this.downloadRun) this.downloadRun = this.runExperienceDownload().finally(() => { this.downloadRun = null; });
+    return this.downloadRun;
   }
 
-  /** Progress of the whole-book download; returns the unsubscribe function */
-  onBookDownload(listener: (download: BookDownload) => void): () => void {
-    this.bookListeners.add(listener);
-    return () => { this.bookListeners.delete(listener); };
+  /** Progress of the whole-experience download; returns the unsubscribe function */
+  onExperienceDownload(listener: (download: ExperienceDownload) => void): () => void {
+    this.downloadListeners.add(listener);
+    return () => { this.downloadListeners.delete(listener); };
   }
 
-  private async runBookDownload(): Promise<BookDownload> {
-    const [files, sizes] = [getBookContent(), await loadContentSizes()];
+  private async runExperienceDownload(): Promise<ExperienceDownload> {
+    const [files, sizes] = [getExperienceContent(), await loadContentSizes()];
     const size = (src: string) => sizes[src] ?? 0;
     const total = files.reduce((sum, f) => sum + size(f.src), 0);
     void navigator.storage?.persist?.().catch(() => false);
@@ -173,16 +237,16 @@ export class PreloaderService {
     const queue = files.filter((_, i) => !stored[i]);
     let loaded = files.reduce((sum, f, i) => sum + (stored[i] ? size(f.src) : 0), 0);
     let failed = 0;
-    const report = (state: BookDownload["state"]) => {
-      this.book = { state, loaded: Math.min(loaded, total), total, failed };
-      this.bookListeners.forEach(listener => listener({ ...this.book }));
+    const report = (state: ExperienceDownload["state"]) => {
+      this.download = { state, loaded: Math.min(loaded, total), total, failed };
+      this.downloadListeners.forEach(listener => listener({ ...this.download }));
     };
     report("running");
 
     const worker = async () => {
       for (let file = queue.shift(); file; file = queue.shift()) {
         let received = 0;
-        const result = await this.preload({ ...file, timeout: BOOK_TIMEOUT }, bytes => {
+        const result = await this.preload({ ...file, timeout: DOWNLOAD_TIMEOUT }, bytes => {
           received += bytes;
           loaded += bytes;
           report("running");
@@ -193,9 +257,9 @@ export class PreloaderService {
         report("running");
       }
     };
-    await Promise.all(Array.from({ length: BOOK_PARALLEL }, worker));
+    await Promise.all(Array.from({ length: DOWNLOAD_PARALLEL }, worker));
     report(failed ? "failed" : "done");
-    return { ...this.book };
+    return { ...this.download };
   }
 
   /** Stored on this device: in the service worker cache (production) or loaded in this session (HTTP cache) */

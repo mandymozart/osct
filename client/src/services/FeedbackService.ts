@@ -1,3 +1,8 @@
+import { actuateHaptic, dispatchAuthoredHaptic } from "./haptic-adapter";
+import { acquireAudio, type AudioLease } from "@engine/audio/context";
+import { authoredHaptic, invalidateFeedback, routeFeedback } from "@engine/scene/feedback-route";
+import { bindHapticSink } from "@engine/audio/haptic";
+import { getExperience } from "@engine/content/game-config";
 import { isObject } from "@shared/guards/game-config";
 
 /**
@@ -8,7 +13,20 @@ import { isObject } from "@shared/guards/game-config";
  *   Browsers only allow audio after the first user gesture; events before that stay silent.
  * - Haptics: `navigator.vibrate` (Android). iOS has no vibration API; on iOS 18+ toggling a native
  *   `<input type="checkbox" switch>` produces a light tick, but only right after a tap (not while scrolling).
+ * - Authored haptics (#443): before the stock vibration, the experience graph's haptic wired from `ui.<event>` replaces it
+ *   (compiled from the loaded experience's data – sound off, before any AudioContext). It plays inline on the event's stack,
+ *   only after the first trusted gesture; the iOS switch fallback only inside that trusted click. An invalid pattern
+ *   vibrates nothing. A haptic in a running sound graph (other sources) reaches `authoredHaptic` through the haptic sink.
  * - Settings (Info page): sound and vibration on/off, stored per device in localStorage.
+ * - Which sound (#439, #428): after the cooldown and the haptic, the bound sound owner chooses once
+ *   (`engine/src/scene/feedback-route.ts`) – a known target's own find cue (`replaces: "found"`), else the experience
+ *   graph's `ui.<event>` wire: the author's, or (content with sound) the default cue as an in-graph source at this file's
+ *   gain. Without an owner – content without sound never loads the engine (#477) – this file plays the default WAV
+ *   directly. A chosen branch that fails is reported, never replaced by the WAV.
+ * - Cold tap (#428, option A): pointerdown and a trusted click resume the shared AudioContext inside the gesture. An
+ *   admitted cue whose audio is not ready yet waits for that unlock – each on its own, however long the decode takes – and
+ *   is dropped when the unlock fails, Sounds is switched off or its owner retires. Before the page's first trusted gesture
+ *   (or while the context is suspended with no unlock in flight) a cue is unavailable, never queued for later.
  *
  * Standalone (no store dependency) so the store's managers can import it by file.
  */
@@ -57,11 +75,18 @@ export class FeedbackService {
   }
 
   private settings: FeedbackSettings = this.loadSettings();
-  private context: AudioContext | null = null;
-  private buffers = new Map<FeedbackEvent, Promise<AudioBuffer | null>>();
+  private audio?: AudioLease;
   private lastPlayed = new Map<string, number>();
   private switchLabel: HTMLLabelElement | null = null;
   private listening = false;
+  /** A trusted pointerdown or click happened (where `navigator.userActivation` is missing) */
+  private activatedByGesture = false;
+  /** The unlock a trusted gesture started, while it is in flight: the direct path's cues wait for it (#428) */
+  private unlocking?: Promise<void>;
+  /** Raised by Sounds off and a failed unlock: a direct cue waiting from before never starts */
+  private generation = 0;
+  /** The lease whose four WAVs were asked for (decoded once per context, shared with the graph's default cues) */
+  private primed?: AudioLease;
 
   /**
    * Starts listening: unlocks audio on the first pointer-down and plays `tap` on every button, link or
@@ -72,6 +97,14 @@ export class FeedbackService {
     this.listening = true;
     document.addEventListener("pointerdown", this.unlockAudio, { capture: true, passive: true });
     document.addEventListener("click", this.handleClick, { capture: true });
+    bindHapticSink(pattern => this.authoredHaptic(pattern, this.activated()));
+  }
+
+  /** Whether the page has had its first trusted gesture: before it, authored haptics are dropped (never queued) */
+  activated(): boolean {
+    const activation = typeof navigator !== "undefined"
+      ? (navigator as Navigator & { userActivation?: { hasBeenActive: boolean } }).userActivation : undefined;
+    return this.activatedByGesture || !!activation?.hasBeenActive;
   }
 
   getSettings(): FeedbackSettings {
@@ -79,6 +112,11 @@ export class FeedbackService {
   }
 
   setSettings(settings: Partial<FeedbackSettings>): void {
+    if (settings.sound === false && this.settings.sound) {
+      // Sounds off drops every cue still waiting for its unlock – the direct path's and the sound owner's (#428)
+      this.generation++;
+      invalidateFeedback("Sounds was switched off");
+    }
     this.settings = { ...this.settings, ...settings };
     try {
       localStorage.setItem(FEEDBACK_STORAGE_KEY, JSON.stringify(this.settings));
@@ -87,8 +125,11 @@ export class FeedbackService {
     }
   }
 
-  /** Plays an event; `key` scopes the cooldown (e.g. per AR target) */
-  play(event: FeedbackEvent, key = ""): void {
+  /**
+   * Plays an event; `key` scopes the cooldown (e.g. per AR target). `origin` is the trusted click being handled, if any:
+   * only it may borrow the iOS switch fallback for an authored haptic.
+   */
+  play(event: FeedbackEvent, key = "", origin?: Event): void {
     const cooldown = COOLDOWN_MS[event];
     if (cooldown) {
       const id = `${event}:${key}`;
@@ -96,8 +137,15 @@ export class FeedbackService {
       if (now - (this.lastPlayed.get(id) ?? -Infinity) < cooldown) return;
       this.lastPlayed.set(id, now);
     }
-    if (this.settings.haptics) this.vibrate(event);
-    if (this.settings.sound) void this.playSound(event);
+    if (this.settings.haptics) {
+      // One haptic per admitted occurrence: the experience's authored `ui.<event>` haptic, else the stock pattern (#443)
+      const authored = authoredHaptic(event, getExperience()?.logic?.sound);
+      if (authored) this.authoredHaptic(authored.pattern, this.activated(), origin);
+      else this.vibrate(event);
+    }
+    // One sound branch per admitted occurrence (#439): the open stage's placed find cue or authored `ui.*` wire, else the WAV
+    // A cue may wait for the audio's readiness only after the page's trusted gesture (#428): never a pre-gesture backlog
+    if (this.settings.sound && !routeFeedback(event, key, { wait: this.activated() })) void this.playSound(event);
   }
 
   private loadSettings(): FeedbackSettings {
@@ -116,15 +164,17 @@ export class FeedbackService {
   }
 
   private vibrate(event: FeedbackEvent): void {
-    if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
-      try {
-        navigator.vibrate(VIBRATION[event]);
-      } catch {
-        // Rejected before the first user gesture
-      }
-      return;
-    }
-    this.iosHaptic();
+    actuateHaptic(VIBRATION[event], this.nativeVibration(), () => this.iosHaptic());
+  }
+
+  private nativeVibration() {
+    return typeof navigator !== "undefined" && typeof navigator.vibrate === "function"
+      ? navigator.vibrate.bind(navigator) : undefined;
+  }
+
+  /** A prevalidated placement selected by the reader feedback route. No audio acquisition or stock cue. */
+  authoredHaptic(pattern: number[] | null, activated: boolean, event?: Event): void {
+    dispatchAuthoredHaptic(pattern, this.settings.haptics, activated, event, this.nativeVibration(), () => this.iosHaptic());
   }
 
   /** iOS 18+: toggling a hidden native switch plays the system haptic tick (no-op elsewhere) */
@@ -147,63 +197,63 @@ export class FeedbackService {
     this.switchLabel.click();
   }
 
-  private audioContext(): AudioContext | null {
-    if (this.context) return this.context;
-    const Context = typeof window !== "undefined"
-      ? window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
-      : undefined;
-    if (!Context) return null;
-    this.context = new Context();
-    return this.context;
-  }
-
-  /** First pointer-down: creates and resumes the audio context (requires a user gesture) and preloads the sounds */
-  private unlockAudio = (): void => {
-    const context = this.audioContext();
-    if (!context) return;
-    if (context.state === "suspended") void context.resume().catch(() => undefined);
-    FEEDBACK_EVENTS.forEach(event => void this.buffer(event));
-    if (context.state === "running") document.removeEventListener("pointerdown", this.unlockAudio, { capture: true });
+  /**
+   * Every trusted pointerdown and click (#428): resume the shared context synchronously, inside the gesture, and share one
+   * in-flight unlock. The listener stays for good – a context suspended later (iOS interruptions) resumes on the next
+   * gesture. Sounds off: no AudioContext for feedback (#443).
+   */
+  private unlockAudio = (event?: Event): void => {
+    if (event?.isTrusted) this.activatedByGesture = true;
+    if (!this.settings.sound || (event && !event.isTrusted)) return;
+    this.audio ??= acquireAudio();
+    const lease = this.audio;
+    if (!lease) return;
+    if (this.primed !== lease) {
+      this.primed = lease;
+      for (const cue of FEEDBACK_EVENTS) void lease.sample(soundUrl(cue)).catch(error => console.warn("[Feedback]", error));
+    }
+    if (lease.running || this.unlocking) return;
+    const unlocking = this.unlocking = lease.unlock();
+    void unlocking.then(() => {
+      if (this.unlocking === unlocking) this.unlocking = undefined;
+    }, error => {
+      if (this.unlocking !== unlocking) return;
+      this.unlocking = undefined;
+      this.generation++;
+      console.warn("[Feedback] audio unlock failed", error);
+    });
   };
 
-  private buffer(event: FeedbackEvent): Promise<AudioBuffer | null> {
-    let buffer = this.buffers.get(event);
-    if (!buffer) {
-      const context = this.audioContext();
-      buffer = !context
-        ? Promise.resolve(null)
-        : fetch(soundUrl(event))
-            .then(response => (response.ok ? response.arrayBuffer() : Promise.reject(new Error(`${response.status}`))))
-            .then(data => context.decodeAudioData(data))
-            .catch(error => {
-              console.warn(`[Feedback] Sound "${event}" not loaded:`, error);
-              return null;
-            });
-      this.buffers.set(event, buffer);
-    }
-    return buffer;
-  }
-
+  /**
+   * The direct path – content without sound, or a tap before the experience's sound exists. A cue whose context is not
+   * running waits for the gesture's unlock in flight, and only for it: its generation fences Sounds off and a failed
+   * unlock; without an unlock in flight it is unavailable (never a backlog). `play` itself rechecks the context after the
+   * WAV's decode.
+   */
   private async playSound(event: FeedbackEvent): Promise<void> {
-    const context = this.context; // null until the first gesture: stay silent
-    if (!context || context.state !== "running") return;
-    const buffer = await this.buffer(event);
-    if (!buffer) return;
-    const source = context.createBufferSource();
-    const gain = context.createGain();
-    gain.gain.value = VOLUME[event];
-    source.buffer = buffer;
-    source.connect(gain).connect(context.destination);
-    source.start();
+    const lease = this.audio;
+    if (!lease) return;
+    try {
+      if (!lease.running) {
+        const unlocking = this.unlocking;
+        if (!unlocking) return;
+        const generation = this.generation;
+        await unlocking;
+        if (generation !== this.generation || !this.settings.sound || this.audio !== lease) return;
+      }
+      await lease.play(soundUrl(event), VOLUME[event]);
+    } catch (error) { console.warn("[Feedback]", error); }
   }
 
   private handleClick = (event: Event): void => {
+    // A click is a gesture too (keyboard activation has no pointerdown): resume inside it, before its cue is admitted
+    if (event.isTrusted) this.unlockAudio(event);
     const path = event.composedPath().filter((node): node is HTMLElement => node instanceof HTMLElement);
     // `data-feedback="none"` silences an element; clicks on the hidden iOS haptic switch are ignored
     if (path.some(node => node.dataset.feedback === "none" || node === this.switchLabel)) return;
     const tappable = path.some(node =>
       node.tagName === "BUTTON" || node.tagName === "A" || node.getAttribute("role") === "button" || node.dataset.feedback === "tap");
-    if (tappable) this.play("tap");
+    if (tappable) this.play("tap", "", event);
   };
 }
 

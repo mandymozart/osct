@@ -7,16 +7,23 @@ declare const __VITE_SERVER_URL__: string;
 interface ImportMetaEnv {
   /** "true" shows the debug overlay in production builds (dev builds always show it) */
   readonly VITE_DEBUG?: string;
-  /** "true" / "false": list unconsulted entries locked (default: dev only) */
-  readonly VITE_SHOW_LOCKED_ENTRIES?: string;
-  /** Accounts API (server/): "/api" on the production host, the full URL elsewhere; unset = no accounts */
-  readonly VITE_API_URL?: string;
   /**
-   * Content CDN base URL of the environment (`https://…/staging`): the app loads `latest.json` and the current
-   * content version from there (docs/content-cdn.md) and the build reads no content; unset = the content bundled
-   * with the app (dev server, tests)
+   * Content CDN URL of the environment (`https://…/osct/staging` – `<pull zone>/<title>/<env>`): the app loads the
+   * experience's `latest.json` and current content version from `<base>/<experience>/` (docs/content-cdn.md, #87) and
+   * the build reads no content; unset = the content bundled with the app (dev server, tests)
    */
   readonly VITE_CONTENT_BASE_URL?: string;
+  /**
+   * The instance's default experience – the one an address without an experience opens (`/scene/…`, #343 –
+   * utils/experience-path.ts); required
+   * with VITE_CONTENT_BASE_URL
+   */
+  readonly VITE_EXPERIENCE?: string;
+  /**
+   * Font folder of the design font (ABC Areal – `ui/brand/font-face.ts`); read by the build only. Unset = the shared
+   * folder on the CDN, empty = no web font (Arial)
+   */
+  readonly VITE_FONT_BASE_URL?: string;
 }
 
 interface ImportMeta {
@@ -27,6 +34,12 @@ interface ImportMeta {
 declare module "virtual:osct-game-config" {
   const config: unknown;
   export default config;
+}
+
+/** The bundled content's landing.json (#355, the content build writes it beside the configuration); null in a CDN build or without one */
+declare module "virtual:osct-landing" {
+  const landing: unknown;
+  export default landing;
 }
 
 /** Sizes of the content files in bytes by URL (`/assets/content/…`), from the build (vite.config.js) */

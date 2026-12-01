@@ -1,3 +1,4 @@
+import type { Target } from "@engine/types";
 /**
  * The editor's preview (three-free, main chunk): the AR scene runs over a simulated camera picture – the mock
  * tracker and the mock stage (`ar/mock-tracker.ts`, `ar/mock-stage.ts`) stand in for the camera and the engine.
@@ -6,15 +7,31 @@
  *   scene exists rebuilds it). Not stored: the route decides.
  * - The settings the stage toolbar changes, stored on this device (`osct-preview`): the view preset or a free orbit,
  *   the shading, the sky (an HDRI), the desk's top, the hand-shake amount and the origin (the *view* group, #229), the
- *   grid and its vertical axis, and the snapping (the *grid & snap* group: on / off, what it snaps to, the precision
- *   per gizmo mode – `snap.ts`).
- * - `hidden`: targets switched off in the panel – the mock reports them as lost (outro), on again as found (reveal).
- *   Not stored.
+ *   grids – the surfaces' own grid with its vertical axis, the scene's floor grid and the optional vertical grid
+ *   (#316, #319) – and the snapping (the *grid & snap* group: on / off, what it snaps to, the precision per gizmo mode –
+ *   `snap.ts`).
+ * - `surfaceGrids`: the open scene's surfaces' own grids (#316, #314) by surface id – spacing, subdivisions, on / off and
+ *   snap, each left out = the toolbar's (`SurfaceGrid`) – kept per experience and surface in this browser by the page
+ *   (`surface-grids.svelte.ts`), handed to the stage here. Not stored with the settings.
+ * - `hidden`: targets hidden in the scene by the tree's eye – the mock reports them as lost (outro), on again as found
+ *   (reveal), and the stage leaves out their printed images (#250). Not stored.
+ * - `hiddenNodes`: nodes of an entity hidden on the stage by the tree's eye (#311 – to look into a complex tree), by
+ *   target and path (`nodeKey`); the stage stops drawing that node and its children (`node-hiding.ts`). Only the stage
+ *   changes – never the content. Not stored: forgotten when the editor page closes.
  */
 
-import { isOriginId, originLabel, type OriginFrame, type OriginId } from "./origin";
+import { isOriginId, originLabel, type OriginId } from "./origin";
 import { clampSnap, SNAP_TARGETS, type SnapTarget } from "./snap";
 import { readStoredJson, writeStoredJson } from "#lib/storage.js";
+import { isTextureSize, TEXTURE_SIZES } from "@shared/types/textures";
+import type { TextureQuality } from "@engine/types/graphics";
+
+/**
+ * The texture quality the stage shows models with a texture set at (#260): `auto` as a reader's device would choose
+ * (this computer: its memory and connection), or one size – to see what readers on each quality see.
+ */
+export const TEXTURE_QUALITIES: readonly TextureQuality[] = ["auto", ...TEXTURE_SIZES];
+export const isTextureQuality = (value: unknown): value is TextureQuality => value === "auto" || isTextureSize(value);
 
 export const PREVIEW_VIEWS = ["reader", "top", "low", "far"] as const;
 export type PreviewView = (typeof PREVIEW_VIEWS)[number];
@@ -32,6 +49,20 @@ export type HdriId = (typeof HDRIS)[number]["id"];
 export const isHdriId = (value: unknown): value is HdriId => HDRIS.some(h => h.id === value);
 
 /**
+ * The stage's HDRI (#371): a bundled one by its id, or the experience's own – an HDRI of its Library, by the file's URL
+ * (Tilman: *"only thing that can stay is a custom world hdri slot"*). The choice is this device's; the files are the
+ * experience's, so everyone editing it can pick them.
+ */
+export type StageHdri = HdriId | string;
+/** A Library HDRI's URL: an absolute or root-relative address of a `.hdr` file */
+export const isCustomHdri = (value: unknown): value is string =>
+  typeof value === "string" && /^(https?:\/\/|\/)/.test(value) && /\.hdr(\?.*)?$/i.test(value);
+export const isStageHdri = (value: unknown): value is StageHdri => isHdriId(value) || isCustomHdri(value);
+/** An HDRI's name: a bundled one's, else the file's */
+export const hdriName = (hdri: StageHdri): string =>
+  HDRIS.find(h => h.id === hdri)?.name ?? decodeURIComponent(hdri.split("?")[0].split("/").pop() ?? hdri);
+
+/**
  * The stage's desk (our own low-poly model – `editor/static/models/README.md`; designers' furniture, so the designers
  * who use the tool feel at home): Egon Eiermann's table frame with one of two tops of the same size (#226) – its own
  * screen-printed plywood top, or blue-grey linoleum on an oak-faced plywood board. The setting switches only the top.
@@ -45,31 +76,22 @@ export type TopId = (typeof TOPS)[number]["id"];
 export const isTopId = (value: unknown): value is TopId => TOPS.some(t => t.id === value);
 const DEFAULT_TOP: TopId = "plywood";
 
-/**
- * The top from stored settings: `top`, or the desk stored before #226 (`desk`) – the Eiermann desk is its plywood
- * top, Schöpfer's desk (gone) the linoleum top, so nobody's stage breaks; anything else the default
- */
-const LEGACY_DESKS: Readonly<Record<string, TopId>> = { eiermann: "plywood", schoepfer: "linoleum" };
-export const storedTop = (stored: { top?: unknown; desk?: unknown }): TopId =>
-  isTopId(stored.top) ? stored.top
-    : typeof stored.desk === "string" && Object.hasOwn(LEGACY_DESKS, stored.desk) ? LEGACY_DESKS[stored.desk]
-      : DEFAULT_TOP;
+/** The top from stored settings: `top`, else the default */
+export const storedTop = (stored: { top?: unknown }): TopId => (isTopId(stored.top) ? stored.top : DEFAULT_TOP);
 
 /**
  * The stage toolbar's *view* group in a few words (#229 – the Stage tab's closed *stage* head until then): the desk and
  * its top, the origin, the hand shake and the sky – "Eiermann · plywood · origin top left · no shake · sky Wooden
- * Studio 17"; with the book's environment the sky is its world ("· the environment's sky"). The group's tooltip; the
+ * Studio 17". The group's tooltip; the
  * grid and snapping are the *grid & snap* group's own.
  */
 export const viewSummary = (
-  settings: Pick<PreviewSettings, "top" | "wobble" | "origin" | "hdri">,
-  { format = "spread", environment = false }: { format?: OriginFrame["format"]; environment?: boolean } = {},
+  settings: Pick<PreviewSettings, "top" | "wobble" | "origin" | "hdri"> & { desk?: boolean },
 ): string => [
-  DESK_NAME,
-  TOPS.find(t => t.id === settings.top)?.name ?? settings.top,
-  `origin ${originLabel(settings.origin, format)}`,
+  ...(settings.desk === false ? ["no desk"] : [DESK_NAME, TOPS.find(t => t.id === settings.top)?.name ?? settings.top]),
+  `origin ${originLabel(settings.origin)}`,
   settings.wobble > 0 ? `shake ${Math.round(settings.wobble * 100) / 100}` : "no shake",
-  environment ? "the environment's sky" : `sky ${HDRIS.find(h => h.id === settings.hdri)?.name ?? settings.hdri}`,
+  `sky ${hdriName(settings.hdri)}`,
 ].join(" · ");
 
 /** A free view of the stage: distance from the looked-at point in mm, tilt from the vertical and yaw in degrees */
@@ -77,9 +99,27 @@ export interface PreviewOrbit {
   distance: number;
   tilt: number;
   yaw: number;
-  /** The looked-at point moved from the spread's own: mm in the page plane (a pan) */
-  pan?: { x: number; y: number };
+  /** The looked-at point moved from the scene's own (mm, the stage's frame): a pan, a focus; `z` above the table (#335) */
+  pan?: { x: number; y: number; z?: number };
+  /**
+   * What the looked-at point is fixed to (#335): a surface's id – a pan slides it along that surface's plane; none =
+   * the table. `label` names what was focused (the stage's corner says what the camera turns around).
+   */
+  surface?: string;
+  label?: string;
+  /** Free (#335): the looked-at point is fixed to nothing – a pan moves it along the screen, anywhere in the room */
+  free?: boolean;
+  /** Orthographic (#369): a parallel view, the editor's only (the reader always sees in perspective) */
+  ortho?: boolean;
+  /** Ortho came with a snap to a view (Blender's Auto Perspective): orbiting away goes back to perspective */
+  autoOrtho?: boolean;
+  /** The view the gizmo or the numpad snapped to (#369); orbiting away leaves it */
+  axisView?: AxisView;
 }
+
+/** The six views the camera snaps to (#369, Blender's numpad views) */
+export const AXIS_VIEW_NAMES = ["top", "bottom", "front", "back", "right", "left"] as const;
+export type AxisView = (typeof AXIS_VIEW_NAMES)[number];
 
 /**
  * The viewport's shading, after Blender's: **wireframe** (every entity as lines), **solid** (one matte grey, the
@@ -98,17 +138,50 @@ export interface PreviewSettings {
   /** A free orbit (dragged, zoomed) replaces the preset until the next preset is chosen */
   orbit: PreviewOrbit | null;
   /** The HDRI shown as sky and used as light (while the shading is rendered) */
-  hdri: HdriId;
-  /** The desk's top under the book (the frame is always the Eiermann) */
+  hdri: StageHdri;
+  /** The HDRI on (#327): off = no sky and no HDRI light while rendered – the scene's own lights, as in solid / textured */
+  hdriOn: boolean;
+  /** The desk under the scene (#358): off = no table – the scene floats over the sky, for work that lies on none */
+  desk: boolean;
+  /**
+   * The mesh's lines on the selected model (#362), Blender's *Wireframe* overlay: off, a selection shows only its
+   * silhouette – the lines come with the Wire shading, or with this switch in every shading
+   */
+  meshLines: boolean;
+  /** The desk's top under the scene (the frame is always the Eiermann) */
   top: TopId;
+  /** The size models with a texture set show their map at (the reader's texture quality, previewed) */
+  textureQuality: TextureQuality;
+  /**
+   * The listener's output the preview renders spatial sources for (#446, the Output face's Headphones switch): this
+   * person's preview setting, like the reader's own Headphones setting – never written into the experience
+   */
+  headphones: boolean;
   /** 0 = still, 1 = a hand holding a phone */
   wobble: number;
-  /** A grid over the page (the stage), its spacing in mm, and the origin it and the positions are counted from */
+  /**
+   * The surfaces' own grid (the targets' – #316 part 1): on / off, its spacing in mm (a surface may have its own:
+   * `surfaceGrids`), and the origin it and the targets' positions are counted from
+   */
   grid: boolean;
   gridMm: number;
   origin: OriginId;
-  /** The vertical axis: a line for the height through the origin, shown with the grid */
+  /** The vertical axis: a line for the height through the origin, shown with the grid; the scene's axes too */
   axis: boolean;
+  /**
+   * The scene's **floor grid** (#319): a transparent net on the table (y = 0), every `floorMm` – the snap grid of the
+   * surfaces' places and the surface gizmo
+   */
+  floorGrid: boolean;
+  floorMm: number;
+  /** The optional **vertical grid** for wall setups: a plane at the scene's z = `wallZ` mm, the floor grid's spacing */
+  wallGrid: boolean;
+  wallZ: number;
+  /**
+   * The **target marks** (#323): every target's place framed on its surface with its id – green and solid for a target
+   * in the experience, orange and dashed for a switched-off one. A helper, off by default
+   */
+  targetMarks: boolean;
   /** The gizmo and the placement handles snap (Shift or Ctrl held turns it around for a drag) */
   snap: boolean;
   /** What a move snaps to */
@@ -122,35 +195,147 @@ export interface PreviewSettings {
 export interface PreviewState extends PreviewSettings {
   active: boolean;
   hidden: readonly string[];
+  /** Nodes hidden on the stage only, as `nodeKey` writes them ("target:0.2", the root "target:") */
+  hiddenNodes: readonly string[];
+  /** The open scene's surfaces' own grids by surface id; a surface not named – or a field left out – takes the toolbar's (#316) */
+  surfaceGrids: Readonly<Record<string, SurfaceGrid>>;
 }
+
+/** A node of a target's entity as the hidden nodes name it: the target id, a colon, the path ("key:0.2"; the root "key:") */
+export const nodeKey = (targetId: string, path: readonly number[]): string => `${targetId}:${path.join(".")}`;
+
+/**
+ * The most nodes kept hidden; a key is a target id (no spaces, no colon, up to 200 characters) and a path up to 16 deep
+ */
+export const MAX_HIDDEN_NODES = 50;
+const NODE_KEY = /^[^\s:]{1,200}:(?:\d{1,4}(?:\.\d{1,4}){0,15})?$/;
+export const isNodeKey = (value: unknown): value is string => typeof value === "string" && NODE_KEY.test(value);
+
+/** A node key read back: the target and the path, null when it is none */
+export const parseNodeKey = (key: string): { targetId: string; path: number[] } | null => {
+  if (!isNodeKey(key)) return null;
+  const at = key.lastIndexOf(":");
+  const path = key.slice(at + 1);
+  return { targetId: key.slice(0, at), path: path ? path.split(".").map(Number) : [] };
+};
+
+/** Hidden nodes from a stored or sent value: node keys only, each once, at most `MAX_HIDDEN_NODES` */
+export const parseHiddenNodes = (value: unknown): string[] =>
+  Array.isArray(value) ? [...new Set(value.filter(isNodeKey))].slice(0, MAX_HIDDEN_NODES) : [];
+
+/** The node is hidden on the stage, by itself or by a node above it (its parents, its root) */
+export const isNodeHidden = (hidden: readonly string[], targetId: string, path: readonly number[]): boolean =>
+  Array.from({ length: path.length + 1 }, (_, depth) => nodeKey(targetId, path.slice(0, depth))).some(key => hidden.includes(key));
 
 const STORAGE_KEY = "osct-preview";
 
 const DEFAULTS: PreviewSettings = {
-  view: "reader", shading: "rendered", orbit: null, hdri: "wooden_studio_17", top: DEFAULT_TOP, wobble: 0, grid: false, gridMm: 10, origin: "top-left",
-  axis: true, snap: false, snapTo: [...SNAP_TARGETS], snapMove: 1, snapRotate: 15, snapScale: 0.1,
+  view: "reader", shading: "rendered", orbit: null, hdri: "wooden_studio_17", hdriOn: true, desk: true, meshLines: false, top: DEFAULT_TOP, textureQuality: "auto", headphones: false, wobble: 0, grid: false, gridMm: 10, origin: "top-left",
+  axis: true, floorGrid: true, floorMm: 50, wallGrid: false, wallZ: -500, targetMarks: false, snap: false, snapTo: [...SNAP_TARGETS], snapMove: 1, snapRotate: 15, snapScale: 0.1,
 };
 
 /** The grid's spacing stays between 1 mm and the page's size */
 export const clampGrid = (mm: number): number => Math.min(500, Math.max(1, mm));
+
+/** The floor grid's spacing: 1 mm to 1 m */
+export const clampFloorGrid = (mm: number): number => Math.min(1000, Math.max(1, mm));
+
+/** The vertical grid's z: within 10 m of the origin */
+export const clampWallZ = (mm: number): number => Math.min(10000, Math.max(-10000, mm));
+
+/** The most surfaces with a grid of their own the stage takes at once */
+const MAX_SURFACE_GRIDS = 64;
+
+/**
+ * A surface's own grid (#316, #314) – an editing aid, kept in the browser, never content: its spacing (mm), its
+ * **subdivisions** (finer lines between the spacing's, 1 = none; a print snaps to them), whether it is **drawn** and
+ * whether a print on it **snaps** to it. A field left out is the toolbar's (`gridMm`, 1, `grid`, the grid as a snap target).
+ */
+export interface SurfaceGrid {
+  mm?: number;
+  sub?: number;
+  on?: boolean;
+  snap?: boolean;
+}
+
+/** The most subdivisions of a grid step */
+export const MAX_SUBDIVISIONS = 10;
+/** Subdivisions: a whole number from 1 (none) to `MAX_SUBDIVISIONS` */
+export const clampSubdivisions = (n: number): number => Math.min(MAX_SUBDIVISIONS, Math.max(1, Math.round(n)));
+
+/** One surface's grid from a stored or sent value: a number is a spacing (as stored before #314); null when nothing is in it */
+export const parseSurfaceGrid = (value: unknown): SurfaceGrid | null => {
+  if (finite(value)) return { mm: clampGrid(value) };
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const { mm, sub, on, snap } = value as Record<string, unknown>;
+  const grid: SurfaceGrid = {
+    ...(finite(mm) ? { mm: clampGrid(mm) } : {}),
+    ...(finite(sub) ? { sub: clampSubdivisions(sub) } : {}),
+    ...(typeof on === "boolean" ? { on } : {}),
+    ...(typeof snap === "boolean" ? { snap } : {}),
+  };
+  return Object.keys(grid).length ? grid : null;
+};
+
+/** Surface grids from a sent value: surface ids (as the frame protocol's) with their grid each, checked */
+export const parseSurfaceGrids = (value: unknown): Record<string, SurfaceGrid> => {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  const entries = Object.entries(value as Record<string, unknown>)
+    .filter(([id]) => /^[^\s]{1,200}$/.test(id))
+    .map(([id, grid]) => [id, parseSurfaceGrid(grid)] as const)
+    .filter((entry): entry is readonly [string, SurfaceGrid] => entry[1] !== null)
+    .slice(0, MAX_SURFACE_GRIDS);
+  return Object.fromEntries(entries);
+};
+
+/** A surface's grid as it is used: its own fields, the toolbar's for the rest */
+export interface ResolvedGrid {
+  mm: number;
+  sub: number;
+  on: boolean;
+  snap: boolean;
+}
+
+/** The grid a surface has: its own fields, else the toolbar's (spacing, no subdivisions, the grid switch, the grid as a snap target) */
+export const resolveSurfaceGrid = (state: Pick<PreviewState, "grid" | "gridMm" | "snapTo" | "surfaceGrids">, surfaceId: string | undefined): ResolvedGrid => {
+  const own = (surfaceId !== undefined ? state.surfaceGrids[surfaceId] : undefined) ?? {};
+  return { mm: own.mm ?? state.gridMm, sub: own.sub ?? 1, on: own.on ?? state.grid, snap: own.snap ?? state.snapTo.includes("grid") };
+};
+
+/** The step a print snaps to on a grid: the spacing over its subdivisions; null when the grid is no snap target there */
+export const gridSnapStep = (grid: ResolvedGrid): number | null => (grid.snap ? grid.mm / grid.sub : null);
+
+/** The snap step of a print on a surface (`gridSnapStep` of its grid): null = it does not snap to the grid there */
+export const surfaceGridOf = (state: Pick<PreviewState, "grid" | "gridMm" | "snapTo" | "surfaceGrids">, surfaceId: string | undefined): number | null =>
+  gridSnapStep(resolveSurfaceGrid(state, surfaceId));
 
 const finite = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
 
 /** Settings from a stored (or sent) value, each one checked – a missing or wrong one is the default */
 export const parseSettings = (parsed: unknown): PreviewSettings => {
   if (!parsed || typeof parsed !== "object") return { ...DEFAULTS, snapTo: [...DEFAULTS.snapTo] };
-  const stored = parsed as Partial<PreviewSettings> & { desk?: unknown };
+  const stored = parsed as Partial<PreviewSettings>;
   return {
     view: PREVIEW_VIEWS.includes(stored.view as PreviewView) ? (stored.view as PreviewView) : DEFAULTS.view,
     shading: isShadingMode(stored.shading) ? stored.shading : DEFAULTS.shading,
     orbit: isOrbit(stored.orbit) ? stored.orbit : null,
-    hdri: isHdriId(stored.hdri) ? stored.hdri : DEFAULTS.hdri,
+    hdri: isStageHdri(stored.hdri) ? stored.hdri : DEFAULTS.hdri,
+    hdriOn: stored.hdriOn !== false,
+    desk: stored.desk !== false,
+    meshLines: stored.meshLines === true,
     top: storedTop(stored),
+    textureQuality: isTextureQuality(stored.textureQuality) ? stored.textureQuality : DEFAULTS.textureQuality,
+    headphones: stored.headphones === true,
     wobble: typeof stored.wobble === "number" && Number.isFinite(stored.wobble) ? Math.min(1, Math.max(0, stored.wobble)) : 0,
     grid: stored.grid === true,
     gridMm: typeof stored.gridMm === "number" && Number.isFinite(stored.gridMm) ? clampGrid(stored.gridMm) : DEFAULTS.gridMm,
     origin: isOriginId(stored.origin) ? stored.origin : DEFAULTS.origin,
     axis: typeof stored.axis === "boolean" ? stored.axis : DEFAULTS.axis,
+    floorGrid: typeof stored.floorGrid === "boolean" ? stored.floorGrid : DEFAULTS.floorGrid,
+    floorMm: finite(stored.floorMm) ? clampFloorGrid(stored.floorMm) : DEFAULTS.floorMm,
+    wallGrid: stored.wallGrid === true,
+    wallZ: finite(stored.wallZ) ? clampWallZ(stored.wallZ) : DEFAULTS.wallZ,
+    targetMarks: stored.targetMarks === true,
     snap: stored.snap === true,
     snapTo: Array.isArray(stored.snapTo) ? SNAP_TARGETS.filter(target => (stored.snapTo as unknown[]).includes(target)) : [...DEFAULTS.snapTo],
     snapMove: finite(stored.snapMove) ? clampSnap("move", stored.snapMove) : DEFAULTS.snapMove,
@@ -166,14 +351,19 @@ const isOrbit = (value: unknown): value is PreviewOrbit => {
   const orbit = value as Record<string, unknown>;
   if (!["distance", "tilt", "yaw"].every(key => Number.isFinite(orbit[key]))) return false;
   const pan = orbit.pan as Record<string, unknown> | undefined;
-  return pan === undefined || (!!pan && typeof pan === "object" && Number.isFinite(pan.x) && Number.isFinite(pan.y));
+  const panOk = pan === undefined || (!!pan && typeof pan === "object" && Number.isFinite(pan.x) && Number.isFinite(pan.y)
+    && (pan.z === undefined || Number.isFinite(pan.z)));
+  const optional = (key: string, type: string) => orbit[key] === undefined || typeof orbit[key] === type;
+  return panOk && optional("surface", "string") && optional("label", "string") && optional("free", "boolean")
+    && optional("ortho", "boolean") && optional("autoOrtho", "boolean")
+    && (orbit.axisView === undefined || AXIS_VIEW_NAMES.includes(orbit.axisView as AxisView));
 };
 
 const writeSettings = (settings: PreviewSettings): void => {
   writeStoredJson(STORAGE_KEY, settings);
 };
 
-let state: PreviewState = { ...readSettings(), active: false, hidden: [] };
+let state: PreviewState = { ...readSettings(), active: false, hidden: [], hiddenNodes: [], surfaceGrids: {} };
 const listeners = new Set<(state: PreviewState) => void>();
 
 const publish = (): void => {
@@ -185,7 +375,7 @@ export const getPreview = (): PreviewState => state;
 /** The editor page is open (true) or left (false) */
 export const setPreviewActive = (active: boolean): void => {
   if (state.active === active) return;
-  state = { ...state, active, hidden: active ? state.hidden : [] };
+  state = { ...state, active, hidden: active ? state.hidden : [], hiddenNodes: active ? state.hiddenNodes : [], surfaceGrids: active ? state.surfaceGrids : {} };
   publish();
 };
 
@@ -194,7 +384,7 @@ export const updatePreview = (patch: Partial<Omit<PreviewState, "active">>): voi
   const next: PreviewState = { ...state, ...patch };
   if (patch.view !== undefined && patch.orbit === undefined) next.orbit = null;
   state = next;
-  const { active: _active, hidden: _hidden, ...settings } = state;
+  const { active: _active, hidden: _hidden, hiddenNodes: _hiddenNodes, surfaceGrids: _surfaceGrids, ...settings } = state;
   writeSettings(settings);
   publish();
 };
@@ -205,27 +395,33 @@ export const setTargetHidden = (targetId: string, hidden: boolean): void => {
   updatePreview({ hidden: hidden ? [...without, targetId] : without });
 };
 
-/**
- * The preview as the page and the stage frame keep it in step (#234): the settings and the hidden targets, checked
- * and in one order – the same preview gives the same text on both sides. `active` is each side's own.
- */
-export const previewSync = (value: unknown = state): string => {
-  const hidden = (value as { hidden?: unknown } | null)?.hidden;
-  return JSON.stringify({ ...parseSettings(value), hidden: Array.isArray(hidden) ? hidden.filter((id): id is string => typeof id === "string") : [] });
-};
+type PreviewTarget = Pick<Target, "id" | "entity" | "imageSrc">;
 
-/** Take the preview the other side sent (`previewSync`'s text, checked again here); false when it is the one shown already or no JSON */
-export const applyPreviewSync = (sync: string): boolean => {
-  let sent: unknown;
-  try {
-    sent = JSON.parse(sync);
-  } catch {
-    return false;
-  }
-  const checked = previewSync(sent);
-  if (checked === previewSync()) return false;
-  updatePreview(JSON.parse(checked) as Partial<PreviewState>);
-  return true;
+export const isSoundVideoTarget = (target: PreviewTarget): boolean =>
+  target.entity?.type === "video" && !!target.entity.components?.some(c => c.type === "sound" && c.module === "video");
+
+/** The mock tracker emits the event with its target ID after updating the anchor and media. */
+export function simulateTrackingEvent(event: "targetFound" | "targetLost", targets: readonly PreviewTarget[], requested: unknown): string | null {
+  const images = targets.filter(target => target.imageSrc);
+  if (!images.length) return "This scene has no image targets.";
+  const videos = images.filter(isSoundVideoTarget);
+  const candidates = videos.length === 1 ? videos : images;
+  const id = requested ?? (candidates.length === 1 ? candidates[0].id : undefined);
+  if (id === undefined) return "Fire with a payload and choose a targetId from this scene.";
+  if (!images.some(target => target.id === id) || typeof id !== "string") return "Unknown targetId for this scene.";
+  const hidden = event === "targetLost";
+  if (getPreview().hidden.includes(id) === hidden) return hidden ? "The target is already lost." : "The target is already found.";
+  setTargetHidden(id, hidden);
+  return null;
+}
+
+/** Show or hide a node of a target's entity on the stage only (#311): it and its children are not drawn */
+export const setNodeHidden = (targetId: string, path: readonly number[], hidden: boolean): void => {
+  const key = nodeKey(targetId, path);
+  if (!isNodeKey(key)) return;
+  const without = state.hiddenNodes.filter(k => k !== key);
+  if (hidden && without.length >= MAX_HIDDEN_NODES) return;
+  updatePreview({ hiddenNodes: hidden ? [...without, key] : without });
 };
 
 export const subscribePreview = (listener: (state: PreviewState) => void): (() => void) => {

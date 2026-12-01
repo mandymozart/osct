@@ -19,6 +19,7 @@ import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPa
 import { enabledPasses, type PassData } from "../types/index";
 import { PostChain } from "./post/index";
 import { setFeedbackRenderer, stepFeedbacks } from "./feedback";
+import { OVERLAY_LAYER } from "./appearances";
 
 /** Bloom: only what is brighter than white glows; rendered at half resolution */
 const BLOOM_THRESHOLD = 1.0;
@@ -59,7 +60,7 @@ const bloomOverlayMaterial = () => new ShaderMaterial({
 });
 
 /**
- * The layer of objects that stand in for the camera picture (the editor's stage: table, book, printed images, sky).
+ * The layer of objects that stand in for the camera picture (the editor's stage: table, surfaces, printed images, sky).
  * With passes, the image the passes shade holds them: bloom and vignette reach them as they reach the camera picture
  * in the reader, the grade stays on the AR layer (its mask). Without passes they render with everything else.
  */
@@ -112,6 +113,8 @@ export class ArView {
   private looping = false;
   /** The canvas shows nothing (last frame was rendered empty) */
   private cleared = true;
+  /** The pixel ratio the canvas was last sized with (a resize at the same size and ratio is skipped) */
+  private drawnPixelRatio = 0;
   /**
    * Whether a frame needs drawing (something visible or animating). While nothing is found, rendering
    * costs no GPU time and the tracking engine has the GPU to itself (battery, heat).
@@ -120,15 +123,21 @@ export class ArView {
   /** Bloom strength (0 = off – no post-processing cost); set every frame by the scene's animations */
   bloomStrength = 0;
   underlay: Underlay | null = null;
-  /** The content's post-processing over the rendered scene – built only while a spread names passes */
+  /** The content's post-processing over the rendered scene – built only while a scene names passes */
   private post: PostChain | null = null;
   private postProcessing = true;
   /** Follows the container's size */
   private observer: ResizeObserver | null;
   private bloom: { composer: EffectComposer; pass: UnrealBloomPass; quad: FullScreenQuad; material: ShaderMaterial } | null = null;
 
-  constructor(private container: HTMLElement, private onResize: (camera: PerspectiveCamera) => void) {
-    this.renderer = new WebGLRenderer({ antialias: true, alpha: true });
+  /**
+   * `preserveDrawingBuffer` (the editor, #477): the stage draws only while something changes, so between changes the
+   * browser keeps showing its last frame. A layout change over the canvas (a floating panel resized, the Mix's Map, a
+   * hovered fader) can make the compositor take the canvas's buffer again – not preserved, that buffer may be blank, and
+   * it showed as a black rectangle over the stage until the next draw. The reader keeps the default (it draws every frame).
+   */
+  constructor(private container: HTMLElement, private onResize: (camera: PerspectiveCamera) => void, preserveDrawingBuffer = false) {
+    this.renderer = new WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     // The plugins' feedback buffers learn the device's precision from it
     setFeedbackRenderer(this.renderer);
@@ -146,10 +155,12 @@ export class ArView {
     ambient.layers.enable(BACKDROP_LAYER);
     sun.layers.enable(BACKDROP_LAYER);
     this.camera.layers.enable(BACKDROP_LAYER);
+    // A look's own objects (`overlay()`, plugin API 4.2) are in the AR picture; other renders – a contact shadow – leave them out
+    this.camera.layers.enable(OVERLAY_LAYER);
 
-    window.addEventListener("resize", this.resize);
+    window.addEventListener("resize", this.follow);
     // The container can change size without the window (the editor's columns are dragged, #144)
-    this.observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => this.resize());
+    this.observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(this.follow);
     this.observer?.observe(container);
     this.resize();
   }
@@ -201,33 +212,13 @@ export class ArView {
   }
 
   /**
-   * The colours along one row of the canvas (CSS px from its top), each the average of one of `segments` equal parts from
-   * left to right, as `#rrggbb` – drawn and read at once like `sample`; empty while the canvas has no size
-   */
-  sampleRow(y: number, segments: number): string[] {
-    const gl = this.renderer.getContext();
-    const size = this.renderer.getSize(new Vector2());
-    const dpr = this.renderer.getPixelRatio();
-    const width = Math.round(size.x * dpr);
-    const height = Math.round(size.y * dpr);
-    if (!width || !height || segments < 1) return [];
-    this.draw();
-    const row = Math.min(height - 1, Math.max(0, height - 1 - Math.floor(y * dpr)));
-    const pixels = new Uint8Array(width * 4);
-    gl.readPixels(0, row, width, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
-    return Array.from({ length: segments }, (_, i) => {
-      const from = Math.floor((i * width) / segments);
-      const to = Math.max(from + 1, Math.floor(((i + 1) * width) / segments));
-      const sum = [0, 0, 0];
-      for (let x = from; x < to; x++) for (let c = 0; c < 3; c++) sum[c] += pixels[x * 4 + c];
-      return `#${sum.map(v => Math.round(v / (to - from)).toString(16).padStart(2, "0")).join("")}`;
-    });
-  }
-
-  /**
-   * The passes over the rendered scene (`passes` of the spread or the book), in order; an empty list frees the chain
+   * The passes over the rendered scene (`passes` of the scene or the experience), in order; an empty list frees the chain
    * and the scene renders straight to the canvas again – as does a list whose passes are all off (#233)
    */
+  drivePass(pass: PassData, values: Record<string, number>): void {
+    this.post?.drive(pass, values);
+  }
+
   setPasses(passes: readonly PassData[]): void {
     if (!enabledPasses(passes).length) {
       this.post?.dispose();
@@ -254,8 +245,8 @@ export class ArView {
   }
 
   /**
-   * The underlay (the look-around world and sky) and the scene – through the content's passes while a spread or the
-   * book names them, the underlay then inside the chain – plus the bloom over it while an animation wants it
+   * The underlay (the look-around world and sky) and the scene – through the content's passes while a scene or the
+   * experience names them, the underlay then inside the chain – plus the bloom over it while an animation wants it
    */
   private draw(): void {
     const bloom = this.bloomStrength > 0 ? this.ensureBloom() : null;
@@ -277,7 +268,7 @@ export class ArView {
       // of the image they shade, a grade with `reach: ar` is limited to the AR layer by its mask
       this.renderer.clear();
       this.renderer.autoClear = false;
-      post.render(plan.mask ? { arLayers: 1 << AR_LAYER } : null, plan.underlay === "chain" ? this.drawUnderlay : null);
+      post.render(plan.mask ? { arLayers: (1 << AR_LAYER) | (1 << OVERLAY_LAYER) } : null, plan.underlay === "chain" ? this.drawUnderlay : null);
     } else {
       this.renderer.render(this.scene, this.camera);
     }
@@ -314,10 +305,19 @@ export class ArView {
     return this.bloom;
   }
 
-  resize = (): void => {
+  /** The container's size changed (the window or the observer): only when the canvas's size really changes */
+  private follow = (): void => this.resize(false);
+
+  /** Size the canvas to the container and fit the camera; `force` (the default, the scene's own calls) also at the same size */
+  resize = (force = true): void => {
     const width = this.container.clientWidth;
     const height = this.container.clientHeight;
     if (!width || !height) return;
+    // Same size (the window's resize event and the observer both fire; a floating panel moved over the stage, #477): leave the
+    // canvas alone – setting a canvas's width, even to its own value, clears it, and the editor's black flash was such a clear
+    const now = this.renderer.getSize(new Vector2());
+    if (!force && now.x === width && now.y === height && this.drawnPixelRatio === this.renderer.getPixelRatio()) return;
+    this.drawnPixelRatio = this.renderer.getPixelRatio();
     this.renderer.setSize(width, height);
     this.bloom?.composer.setSize(width, height);
     this.post?.setSize(width, height);
@@ -332,7 +332,7 @@ export class ArView {
 
   dispose(): void {
     this.stop();
-    window.removeEventListener("resize", this.resize);
+    window.removeEventListener("resize", this.follow);
     this.observer?.disconnect();
     this.observer = null;
     this.frameListeners.clear();

@@ -1,8 +1,8 @@
 import { readFileSync } from "fs";
-import { resolve } from "path";
+import { resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ErrorCode } from "@/types";
-import { CONTENT_SCHEMA_VERSION, parseContentSchema } from "@shared/types/game-config";
+import { CONTENT_SCHEMA_VERSION, OLDEST_READABLE_SCHEMA_MAJOR, parseContentSchema } from "@shared/types/game-config";
 import { compressedUrl } from "@/utils/compressed";
 import {
   checkContentCompatibility,
@@ -13,16 +13,18 @@ import {
   getContentBaseUrl,
   getContentSizes,
   getEntries,
-  getSpreads,
+  getImpulsePins,
+  getScenes,
   getTargets,
   isContentUrl,
+  loadContentFiles,
   loadGameConfiguration,
 } from "@/utils/game-config";
 
 /** The bundled configuration as data (read, not imported: only utils/game-config.ts imports it – RULES #14) */
 const bundled = JSON.parse(readFileSync(resolve(__dirname, "../../game.config.json"), "utf8")) as {
   version: { version: string; hash: string; schema: string };
-  spreads: unknown[];
+  scenes: unknown[];
 };
 
 /**
@@ -57,7 +59,7 @@ describe("loading the game configuration from a content base URL", () => {
   });
 
   it("follows latest.json to the version folder and turns content paths into its URLs", async () => {
-    const imagePath = getTargets(getSpreads()[0].id)[0].imageSrc as string;
+    const imagePath = getScenes().flatMap(s => getTargets(s.id))[0].imageSrc as string;
     const fetch = cdn({
       [`${BASE}/latest.json`]: manifest,
       [`${VERSION}/game.config.json`]: bundled,
@@ -67,9 +69,9 @@ describe("loading the game configuration from a content base URL", () => {
     expect(getConfigurationError()).toBeNull();
     expect(getContentBaseUrl()).toBe(VERSION);
 
-    const spreads = getSpreads();
-    expect(spreads.length).toBe(bundled.spreads.length);
-    const imageSrc = getTargets(spreads[0].id)[0].imageSrc;
+    const scenes = getScenes();
+    expect(scenes.length).toBe(bundled.scenes.length);
+    const imageSrc = scenes.flatMap(s => getTargets(s.id))[0].imageSrc;
     expect(imageSrc).toBe(`${VERSION}${imagePath}`);
     expect(getAssets().every(a => a.src.startsWith(`${VERSION}/assets/content/`))).toBe(true);
     expect(getEntries().flatMap(e => (e.image ? [e.image] : [])).every(src => src.startsWith(`${VERSION}/assets/content/`))).toBe(true);
@@ -87,12 +89,63 @@ describe("loading the game configuration from a content base URL", () => {
     expect(requests.slice(1).map(([u]) => String(u)).sort()).toEqual([`${VERSION}/files.json`, `${VERSION}/game.config.json`]);
   });
 
+  it("requires the full published digest for an impulse in the current edition", async () => {
+    const digest = "a".repeat(64);
+    const path = `/assets/content/impulses/${digest}.wav`;
+    for (const sha256 of [undefined, "b".repeat(64), digest]) {
+      const fetch = cdn({
+        [`${BASE}/latest.json`]: manifest,
+        [`${VERSION}/game.config.json`]: bundled,
+        [`${VERSION}/files.json`]: { [path]: { size: 16, v: digest.slice(0, 12), sha256 } },
+      });
+      expect(await loadGameConfiguration({ baseUrl: BASE, fetch })).toBeNull();
+      expect(getImpulsePins().get(path)).toEqual(sha256 === digest ? { url: VERSION + path, sha256 } : undefined);
+    }
+  });
+
   it("loads the .gz copy of a CDN model from the same version folder", async () => {
     const model = "/assets/content/entities/x/model.glb";
     await loadGameConfiguration({ baseUrl: BASE, fetch: cdn({ [`${BASE}/latest.json`]: manifest, [`${VERSION}/game.config.json`]: bundled }) });
     vi.stubGlobal("DecompressionStream", class {});
     expect(compressedUrl(contentUrl(model))).toBe(`${VERSION}${model}.gz`);
     vi.unstubAllGlobals();
+  });
+
+  it("deferFiles: files.json only when loadContentFiles() asks for it (the reader, after its first render – #300)", async () => {
+    const imagePath = getScenes().flatMap(s => getTargets(s.id))[0].imageSrc as string;
+    const fetch = cdn({
+      [`${BASE}/latest.json`]: manifest,
+      [`${VERSION}/game.config.json`]: bundled,
+      [`${VERSION}/files.json`]: { [imagePath]: { size: 1234, v: "0123456789ab" } },
+    });
+    const urls = () => (fetch as unknown as ReturnType<typeof vi.fn>).mock.calls.map(([u]) => String(u).split("?")[0]);
+    expect(await loadGameConfiguration({ baseUrl: BASE, fetch, deferFiles: true })).toBeNull();
+    expect(urls()).toEqual([`${BASE}/latest.json`, `${VERSION}/game.config.json`]);
+    expect(getContentSizes()).toEqual({});
+    const loading = loadContentFiles();
+    expect(loadContentFiles()).toBe(loading); // once
+    await loading;
+    expect(urls()).toEqual([`${BASE}/latest.json`, `${VERSION}/game.config.json`, `${VERSION}/files.json`]);
+    expect(getContentSizes()).toEqual({ [`${VERSION}${imagePath}`]: 1234 });
+    await loadContentFiles();
+    expect(urls()).toHaveLength(3);
+  });
+
+  it("deferFiles: a files.json still on its way never lands on a configuration loaded after it", async () => {
+    const imagePath = getScenes().flatMap(s => getTargets(s.id))[0].imageSrc as string;
+    let answer: (response: Response) => void = () => {};
+    const fetch = vi.fn(async (url: string | URL | Request) => {
+      const key = String(url).split("?")[0];
+      if (key === `${VERSION}/files.json`) return new Promise<Response>(resolve => { answer = resolve; });
+      return key === `${BASE}/latest.json` ? json(manifest) : json(bundled);
+    }) as unknown as typeof globalThis.fetch;
+    await loadGameConfiguration({ baseUrl: BASE, fetch, deferFiles: true });
+    const late = loadContentFiles();
+    await vi.waitFor(() => expect((fetch as unknown as ReturnType<typeof vi.fn>).mock.calls).toHaveLength(3));
+    await loadGameConfiguration({ baseUrl: BASE, fetch: cdn({ [`${BASE}/latest.json`]: manifest, [`${VERSION}/game.config.json`]: bundled, [`${VERSION}/files.json`]: {} }) });
+    answer(json({ [imagePath]: { size: 99, v: "x" } }));
+    await late;
+    expect(getContentSizes()).toEqual({});
   });
 
   it("loads without files.json", async () => {
@@ -107,7 +160,7 @@ describe("loading the game configuration from a content base URL", () => {
     await loadGameConfiguration({ baseUrl: "" });
     expect(getContentBaseUrl()).toBe("");
     expect(getContentSizes()).toBeNull();
-    const imageSrc = getTargets(getSpreads()[0].id)[0].imageSrc;
+    const imageSrc = getScenes().flatMap(s => getTargets(s.id))[0].imageSrc;
     expect(imageSrc).toMatch(/^\/assets\/content\//);
     expect(isContentUrl(imageSrc)).toBe(true);
     expect(contentUrl(imageSrc)).toBe(imageSrc);
@@ -118,7 +171,7 @@ describe("loading the game configuration from a content base URL", () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     const missing = await loadGameConfiguration({ baseUrl: BASE, fetch: cdn({}) });
     expect(missing).toMatchObject({ code: ErrorCode.NETWORK_ERROR, type: "critical" });
-    expect(getSpreads()).toEqual([]);
+    expect(getScenes()).toEqual([]);
 
     const bogus = await loadGameConfiguration({ baseUrl: BASE, fetch: cdn({ [`${BASE}/latest.json`]: { build: "../x" } }) });
     expect(bogus).toMatchObject({ code: ErrorCode.NETWORK_ERROR, type: "critical" });
@@ -151,11 +204,12 @@ describe("content compatibility", () => {
   it("refuses another MAJOR: newer content asks for an app update", () => {
     expect(check(schema(app.major + 1, 0))).toMatchObject({ code: ErrorCode.NOT_SUPPORTED, type: "critical" });
     expect(check(schema(app.major + 1, 0))?.details?.[0]).toMatch(/update the app/);
-    // Every MAJOR so far only added: older content (schema 1.x: a tree of one node per entity, 2.x: no lights) is
-    // read as it is; anything older than the oldest readable MAJOR is refused
-    expect(check(schema(1, 9))).toBeNull();
-    expect(check(schema(2, 3))).toBeNull();
-    expect(check(schema(0, 9))?.details?.[0]).toMatch(/newer build/);
+    // Schema 5.0 (#334) reshaped every rule's condition into an expression: content older than MAJOR 5 is refused
+    expect(OLDEST_READABLE_SCHEMA_MAJOR).toBe(6);
+    expect(check(schema(4, 3))?.details?.[0]).toMatch(/newer build/);
+    expect(check(schema(3, 0))?.details?.[0]).toMatch(/newer build/);
+    expect(check(schema(2, 36))?.details?.[0]).toMatch(/newer build/);
+    expect(check(schema(1, 9))?.details?.[0]).toMatch(/newer build/);
   });
 
   it("ignores the app version the content was built with", () => {
@@ -172,14 +226,14 @@ describe("content compatibility", () => {
     });
     expect(newer).toMatchObject({ code: ErrorCode.NOT_SUPPORTED, type: "critical" });
     expect(newer?.msg).not.toBe("");
-    expect(getSpreads()).toEqual([]);
+    expect(getScenes()).toEqual([]);
 
     const minor = await loadGameConfiguration({
       baseUrl: BASE,
       fetch: cdn({ [`${BASE}/latest.json`]: manifest, [`${VERSION}/game.config.json`]: withSchema(schema(app.major, app.minor + 1)) }),
     });
     expect(minor).toBeNull();
-    expect(getSpreads().length).toBe(bundled.spreads.length);
+    expect(getScenes().length).toBe(bundled.scenes.length);
     vi.restoreAllMocks();
     await loadGameConfiguration();
   });

@@ -1,8 +1,9 @@
+@import "../../ui/brand/tokens.css";
 @import "./styles/gold-spinner.css";
 @import "./styles/static-splash.css";
 
 :root {
-  font-family: Inter, system-ui, Avenir, Helvetica, Arial, sans-serif;
+  font-family: var(--font-design);
   line-height: 1.5;
   /* 100 %, not px: respects the reader's text size setting; all sizes are in rem */
   font-size: 100%;
@@ -10,30 +11,19 @@
 
   --offset-top: 4rem;
 
-  /* Design tokens (agents/DESIGN.md) – components use only these */
-  --font-design: Arial, Helvetica, sans-serif;
-  --tracking-design: 0.02em;
-  --text-size: 0.9375rem;
-  --text-size-small: 0.8125rem;
-  --text-line: 1.25;
-  --row-height: 1.5rem;
+  /* Design tokens (agents/DESIGN.md) – components use only these; the brand's own (type, gold, colours, glass,
+     shadows) are ui/brand/tokens.css, imported above */
 
-  /* Gold is always this gradient, clipped to the text, left → right per element (DESIGN.md §1) */
-  --gold-1: #f5e7c8;
-  --gold-2: #7f6032;
-  --gold-3: #d2ae5a;
-  --gold-4: #f3cc94;
-  --gold-gradient: linear-gradient(90deg,
-    var(--gold-1) 0%, var(--gold-1) 3.8%, var(--gold-2) 31.5%,
-    var(--gold-3) 57%, var(--gold-4) 73.6%, var(--gold-4) 100%);
-  --color-accent: var(--gold-3);   /* where a gradient is not possible (borders, focus) */
+  /* Vertical grid (DESIGN.md §3a, #295): the page area – the screen without the safe areas – in six equal rows.
+     The splash and onboarding place their parts on it: icon row 1, illustration row 2, text rows 3–4, button or
+     footer row 5. Rows never get shorter than --grid-row-min (landscape, short screens): the page scrolls instead */
+  --grid-rows: 6;
+  --grid-top: env(safe-area-inset-top, 0px);
+  --grid-bottom: env(safe-area-inset-bottom, 0px);
+  --grid-height: calc(100vh - var(--grid-top) - var(--grid-bottom));
+  --grid-row-min: 6rem;              /* the Mark's height: row 1 always holds it (and the onboarding icon) */
+  --grid-row: max(var(--grid-row-min), calc(var(--grid-height) / var(--grid-rows)));
 
-  --color-muted: #8b8d8c;
-  --color-inactive: #d6d8d8;
-  --color-on-dark: #ffffff;
-  --rule: 0.0625rem solid var(--color-muted);
-
-  --app-background: #000;
   --consultation-background: rgba(0, 0, 0, 0.82);
   --loading-background:
     radial-gradient(ellipse 60% 55% at 50% 50%, rgba(0, 0, 0, 0.94) 0%, rgba(0, 0, 0, 0.82) 100%);
@@ -41,21 +31,25 @@
   --onboarding-background:
     radial-gradient(ellipse farthest-corner at 50% 50%, #000 0%, #000 35%, #070707 52%, #0c0c0c 71%, #1a1a1a 100%);
 
-  /* Glass buttons: alpha must stay non-zero, otherwise backdrop-filter does not blur */
-  --glass-background: rgba(255, 255, 255, 0.001);
-  --glass-blur: blur(0.625rem);
-  --shadow-dark: 0 0.15rem 1.2rem rgba(0, 0, 0, 0.5);
-  --shadow-glow: 0 0 0.95rem rgba(255, 255, 255, 0.6);
-  --shadow-bronze: 0 0.15rem 1.2rem rgba(149, 113, 73, 0.55);
-  --shadow-grey: 0 0.2rem 1.4rem rgba(139, 141, 140, 0.45);
-  --shadow-glow-soft: 0 0 0.5rem rgba(255, 255, 255, 0.25);
+  /* The subtitle line over the camera picture: its backdrop, and how far above the screen's bottom edge it sits (clear of the scene menu) */
+  --subtitle-background: rgba(0, 0, 0, 0.62);
+  /* The coach marks' veil over the first scan, around the hole that shows the scroller or the icon (#282, design p. 15–16) */
+  --coach-veil: rgba(0, 0, 0, 0.8);
+  --subtitle-offset: 7rem;
 
   --category-width: 6.25rem;
 
-  --mark-width: 6.1875rem;
-  --mark-height: 6rem;
-  /* Transparent margin above the drawing in the Mark image; the header offsets it so the visible Mark sits 1rem from the top */
-  --mark-inset-top: calc(var(--mark-height) * 14 / 125);
+  /* The header icon: the onboarding's crocodile eye at the same size (#297, design p. 53: about 182 px wide at 390) */
+  --mark-width: var(--onboarding-icon-width);
+  --mark-height: var(--onboarding-icon-height);
+  /* The glow margin above the eye in its image (15 of 169 px); the header offsets it so the visible eye sits 1rem from the top */
+  --mark-inset-top: calc(var(--mark-height) * 15 / 169);
+
+  /* The splash and onboarding icon (#281, the eye placeholder, DESIGN.md §3a): 102.75 × 44 pt with its glow, centred
+     horizontally, its centre at 24.5 of the 57.3 pt of row 1 */
+  --onboarding-icon-width: 12.33rem;
+  --onboarding-icon-height: 5.28rem;
+  --onboarding-icon-centre: .43;
 
   /* Where consultation content starts below the header: entry and Info pages / entries list (below the counter) */
   --consultation-top: calc(env(safe-area-inset-top) + 8.5rem);
@@ -78,6 +72,28 @@
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+}
+
+/* The visible height where the browser knows it (the address bar comes and goes) */
+@supports (height: 100dvh) {
+  :root { --grid-height: calc(100dvh - var(--grid-top) - var(--grid-bottom)); }
+}
+
+/* Debug overlay of the vertical grid (dev tools → "Grid", or <html data-row-grid>): the six rows over everything */
+html[data-row-grid] body::after {
+  content: "";
+  position: fixed;
+  left: 0;
+  right: 0;
+  top: var(--grid-top);
+  height: calc(var(--grid-rows) * var(--grid-row));
+  z-index: 2147483647;
+  pointer-events: none;
+  background:
+    repeating-linear-gradient(180deg,
+      rgba(0, 255, 255, .08) 0 var(--grid-row), rgba(255, 0, 255, .08) var(--grid-row) calc(2 * var(--grid-row))),
+    repeating-linear-gradient(180deg,
+      rgba(0, 255, 255, .7) 0 .0625rem, transparent .0625rem var(--grid-row));
 }
 
 html, body {
@@ -108,7 +124,7 @@ body {
   background-color: var(--app-background);
 }
 
-book-game {
+reader-app {
   z-index: 1000;
 }
 
@@ -116,28 +132,28 @@ img {
   display: inline-block;
 }
 
-#scene-container {
+#ar-container {
   position: fixed;
   width: 100vw;
   height: 100vh;
 }
 /* ar/tracker.ts sizes and positions the camera video */
-#scene-container video {
+#ar-container video {
   position: absolute;
 }
 
-/* <ar-bridge> sets body.scene-active while AR runs */
+/* <ar-bridge> sets body.ar-active while AR runs */
 #scene {
   opacity: 0;
   transition: opacity .2s linear;
 }
-body.scene-active #scene {
+body.ar-active #scene {
   opacity: 1;
 }
 video {
   opacity: 1;
   transition: opacity .2s linear;
 }
-.scene-active video {
+.ar-active video {
   opacity: 1;
 }

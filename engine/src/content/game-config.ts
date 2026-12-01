@@ -9,37 +9,43 @@
  * app passes the base URL, the bundled copy and the texts of the startup errors.
  * On load it checks that this app can read the content (content schema MAJOR – RULES #10), drops what content of a
  * newer MINOR has that this app does not know (`./forward-compatible.ts` – the list stays for `getSkippedFeatures()`),
- * checks the JSON against the contract (`assertGameConfiguration`), maps `*Data` to the app model (`Spread`, `Entry`,
- * `Target`) and builds in-memory indexes. The configuration's `tutorial` is for older apps and not read (the reader
- * has its own onboarding, #236). Content file paths (`/assets/content/…`) become URLs of the loaded version, so the
+ * checks the JSON against the contract (`assertGameConfiguration`), maps `*Data` to the app model (`Scene`, `Entry`,
+ * `Target`) and builds in-memory indexes. Content file paths (`/assets/content/…`) become URLs of the loaded version, so the
  * rest of the app never knows where the content comes from.
  */
 import { assertGameConfiguration, GameConfigurationError, type GuardOptions, isEntityRef } from '@shared/guards/game-config';
+import { contentHasSound } from './has-sound';
 import { CONTENT_SCHEMA_VERSION, OLDEST_READABLE_SCHEMA_MAJOR, parseContentSchema } from '@shared/types/game-config';
+import { pickSubtitleTrack } from '@shared/types/subtitles';
+import { contentRuleLists, type VariableInfo, variableTypes } from '@shared/types/variables';
+import type { MediaLevelData } from '@shared/types/media-levels';
 import { currentFeatures, describeSkipped, type KnownFeatures, skipUnknownFeatures, type SkippedFeature } from './forward-compatible';
+import { entryPlaceLabel } from './scenes';
 import { type ContentFiles, type ContentManifest, isContentFiles, isContentManifest } from '@shared/types/content-manifest';
 import {
   type AssetData,
-  type BookData,
+  type ExperienceData,
   type ConfigurationVersion,
   type EntityData,
   type EntityRefData,
   type Entry,
+  type GroupData,
   ErrorCode,
   type ErrorInfo,
   type GameConfiguration,
+  isEntryInExperience,
   type PassData,
   type PluginData,
-  type Spread,
+  type Scene,
   type Target,
 } from "../types/index";
 
 /** Used until the configuration is loaded, and when it is invalid, so the app can show the error */
 const EMPTY_CONFIGURATION: GameConfiguration = {
   version: { version: '0.0.0', timestamp: '', schema: CONTENT_SCHEMA_VERSION },
-  book: { id: '', title: '', author: '' },
-  initialSpreadId: '',
-  spreads: [],
+  experience: { id: '', title: '' },
+  initialScene: '',
+  scenes: [],
   entries: [],
   entities: {},
 };
@@ -123,27 +129,31 @@ const fetchWithTimeout = async (fetchFn: typeof fetch, url: string, init: Reques
  * The current content version on the CDN. latest.json is the only file that changes: revalidated by the browser
  * and asked for with a value that changes once a minute (`?t=`, for edges that vary their cache by query string).
  * The version folder never changes – its files are cached like any immutable file. files.json (sizes for the
- * whole-book download) is optional.
+ * whole-experience download and the window's cap, the print layout's folder, the impulses' digests) is optional; with
+ * `deferFiles` it is not fetched here but by `loadContentFiles()`.
  */
 const fetchFromContentBase = async (
   baseUrl: string,
   fetchFn: typeof fetch,
-): Promise<{ raw: unknown; files: ContentFiles; versionUrl: string; manifest: ContentManifest }> => {
+  deferFiles = false,
+): Promise<{ raw: unknown; files: ContentFiles; versionUrl: string; manifest: ContentManifest; loadFiles: () => Promise<ContentFiles> }> => {
   const manifest: unknown = await (
     await fetchWithTimeout(fetchFn, `${baseUrl}/latest.json?t=${Math.floor(Date.now() / 60000)}`, { cache: 'no-cache' })
   ).json();
   if (!isContentManifest(manifest)) throw new Error(`${baseUrl}/latest.json does not name a content version`);
   const versionUrl = `${baseUrl}/${manifest.build}`;
-  const [raw, files] = await Promise.all([
-    fetchWithTimeout(fetchFn, `${versionUrl}/game.config.json`).then(r => r.json() as Promise<unknown>),
+  const loadFiles = (): Promise<ContentFiles> =>
     fetchWithTimeout(fetchFn, `${versionUrl}/files.json`)
       .then(r => r.json() as Promise<unknown>)
-      .catch(error => {
+      .then(files => (isContentFiles(files) ? files : {}), error => {
         console.warn(`[game-config] ${versionUrl}/files.json not loaded (${error instanceof Error ? error.message : error})`);
-        return null;
-      }),
+        return {};
+      });
+  const [raw, files] = await Promise.all([
+    fetchWithTimeout(fetchFn, `${versionUrl}/game.config.json`).then(r => r.json() as Promise<unknown>),
+    deferFiles ? Promise.resolve({}) : loadFiles(),
   ]);
-  return { raw, files: isContentFiles(files) ? files : {}, versionUrl, manifest };
+  return { raw, files, versionUrl, manifest, loadFiles };
 };
 
 export interface LoadOptions {
@@ -160,9 +170,21 @@ export interface LoadOptions {
   assetsBase?: string;
   texts?: LoadTexts;
   /** The editor's stage: nodes may use component types its Code tab's plugins register at Run (`GuardOptions`) */
+  pendingSoundTypes?: readonly string[];
   unknownComponentTypes?: GuardOptions["unknownComponentTypes"];
   /** What this app knows of the contract (default `currentFeatures()`; a test reads content as an older app would) */
   knownFeatures?: KnownFeatures;
+  /**
+   * The editor: targets switched off (`enabled: false`, #249) stay, with their entries, so they can be worked on. The
+   * reader (default) leaves them and their entries out – they are not in its experience.
+   */
+  keepSwitchedOffTargets?: boolean;
+  /**
+   * The reader (#300): files.json is not fetched with the configuration – nothing before the first view reads it, and on
+   * a slow line it held the configuration up. `loadContentFiles()` fetches it (the reader after its first render); every
+   * reader of it waits for that call (`getContentSizes`' callers, the print layout, the impulses' digests).
+   */
+  deferFiles?: boolean;
 }
 
 /** The content's version when it names a content schema – checked before the guard reads a shape it may not know */
@@ -188,8 +210,10 @@ export const loadGameConfiguration = async (options: LoadOptions = {}): Promise<
     let raw: unknown;
     let files: ContentFiles = {};
     let versionUrl = '';
+    let loadFiles: (() => Promise<ContentFiles>) | null = null;
     if (baseUrl) {
-      ({ raw, files, versionUrl } = await fetchFromContentBase(baseUrl, options.fetch ?? fetch));
+      ({ raw, files, versionUrl, loadFiles } = await fetchFromContentBase(baseUrl, options.fetch ?? fetch, options.deferFiles));
+      if (!options.deferFiles) loadFiles = null;
     } else {
       if (!options.bundled) throw new Error('No content base URL and no bundled configuration');
       raw = await options.bundled();
@@ -204,14 +228,15 @@ export const loadGameConfiguration = async (options: LoadOptions = {}): Promise<
       return configurationError;
     }
     const { config: readable, skipped } = skipUnknownFeatures(raw, known, { unknownComponentTypes: options.unknownComponentTypes });
-    assertGameConfiguration(readable, { unknownComponentTypes: options.unknownComponentTypes });
+    assertGameConfiguration(readable, { pendingSoundTypes: options.pendingSoundTypes, unknownComponentTypes: options.unknownComponentTypes, findCues: "runtime" });
     const { version } = readable;
     console.info(`[game-config] Content ${(version.hash ?? '').slice(0, 12)} (schema ${version.schema}, built with app ${version.version}) from ${versionUrl || 'the app'}.`);
     skippedFeatures = skipped;
     if (skipped.length) {
       console.warn(`[game-config] Content schema ${version.schema} is newer than this app's ${known.schema} – skipped what it does not know:\n  - ${skipped.map(describeSkipped).join('\n  - ')}`);
     }
-    apply(readable, (options.assetsBase ?? '').replace(/\/+$/, '') || versionUrl, files);
+    apply(readable, (options.assetsBase ?? '').replace(/\/+$/, '') || versionUrl, files, options.keepSwitchedOffTargets ?? false);
+    pendingFiles = loadFiles;
   } catch (error) {
     const invalid = error instanceof GameConfigurationError;
     const problems = invalid ? error.problems : [String(error instanceof Error ? error.message : error)];
@@ -240,13 +265,40 @@ export const getSkippedFeatures = (): readonly SkippedFeature[] => skippedFeatur
 let config: GameConfiguration = EMPTY_CONFIGURATION;
 /** URL of the loaded content version on the CDN (`<base>/<build>`; '' when the content is served with the app) */
 let contentBase = '';
-/** files.json of the loaded content (empty for content served with the app) */
+/** files.json of the loaded content (empty for content served with the app, and until `loadContentFiles()` when deferred) */
 let contentFiles: ContentFiles = {};
+/** The deferred files.json of the loaded content (`LoadOptions.deferFiles`) until `loadContentFiles()` fetched it */
+let pendingFiles: (() => Promise<ContentFiles>) | null = null;
+let filesLoad: Promise<void> | null = null;
+/** Counts the loads: a files.json of an earlier configuration never lands on a newer one */
+let loadCount = 0;
+
+/**
+ * files.json of the loaded content, when it was deferred (`LoadOptions.deferFiles`): fetched once, now; every later
+ * call gets the same promise. Resolves at once when it came with the configuration or the content has none (served with
+ * the app). Never rejects – a missing files.json leaves the sizes empty, as before.
+ */
+export const loadContentFiles = (): Promise<void> => {
+  if (filesLoad) return filesLoad;
+  const load = pendingFiles;
+  if (!load) return Promise.resolve();
+  const owner = loadCount;
+  filesLoad = load().then(files => {
+    if (owner !== loadCount) return;
+    contentFiles = files;
+    pendingFiles = null;
+  });
+  return filesLoad;
+};
 let entries: Entry[] = [];
-let spreads: Spread[] = [];
-let spreadById = new Map<string, Spread>();
+let scenes: Scene[] = [];
+let sceneById = new Map<string, Scene>();
 let entryById = new Map<string, Entry>();
 let targetById = new Map<string, Target>();
+/** The rules' variables: declared or inferred from their first set (schema 5.0, B7) */
+let variables: ReadonlyMap<string, VariableInfo> = new Map();
+/** The content has sound for the scene's sound engine (#477: the reader loads the engine's chunk only then) */
+let hasSound = false;
 
 /** URL of a content file given its path in the configuration (`/assets/content/…`) */
 export const contentUrl = (path: string): string => (path.startsWith(CONTENT_PATH) && contentBase ? `${contentBase}${path}` : path);
@@ -254,6 +306,33 @@ export const contentUrl = (path: string): string => (path.startsWith(CONTENT_PAT
 /** A URL of the loaded content (same origin or the content CDN) – as opposed to external links */
 export const isContentUrl = (src?: string): src is string =>
   !!src && (src.startsWith(CONTENT_PATH) || (contentBase !== '' && src.startsWith(`${contentBase}${CONTENT_PATH}`)));
+
+/**
+ * A file under an `/assets/` folder of one of the `bases`' origins (pure; `isPreloadableUrl` gives the app's and the
+ * content CDN's): a relative path counts as the first base's
+ */
+export const isAssetFileOf = (src: string, bases: readonly string[]): boolean => {
+  const origins = new Set<string>();
+  for (const base of bases) {
+    try { origins.add(new URL(base).origin); } catch { /* not an absolute URL: no origin of its own */ }
+  }
+  try {
+    const url = new URL(src, bases.find(base => /^[a-z]+:\/\//i.test(base)));
+    // Not the app's own build: its code (`/assets/app/`, `/assets/index-*`) and the tracking engine (`/assets/xr8/`)
+    return origins.has(url.origin) && /\/assets\//.test(url.pathname) && !/^\/assets\/(app\/|xr8\/|index-)/.test(url.pathname);
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * A file the reader may preload (#300 step 5): a content URL, or any file under an `/assets/` folder of the app's origin or
+ * of the content CDN's – the Library (`/assets/<experience>/<id>/v1.glb`) and content an earlier publish placed in another
+ * version folder (the configuration names such files by absolute URL; `isContentUrl` accepts only the loaded version's).
+ * External links and other hosts' files are not.
+ */
+export const isPreloadableUrl = (src?: string): src is string =>
+  !!src && (isContentUrl(src) || isAssetFileOf(src, [globalThis.location?.href ?? '', contentBase]));
 
 /** The path in the configuration (`/assets/content/…`) of a content URL, or null for other URLs */
 export const contentPathOf = (src: string): string | null => {
@@ -265,16 +344,36 @@ export const contentPathOf = (src: string): string | null => {
 /** Where the content files come from: the loaded version's folder on the CDN, '' when served with the app */
 export const getContentBaseUrl = (): string => contentBase;
 
-/** Sizes in bytes by content URL from files.json (CDN content), null for content served with the app */
+/** Edition-local impulse paths embed the digest and require a matching inventory receipt. */
+export function getImpulsePins() {
+  const pins = new Map<string, { url: string; sha256: string }>();
+  for (const [path, receipt] of Object.entries(contentFiles)) {
+    const digest = /^\/assets\/content\/impulses\/([a-f0-9]{64})\.[a-z0-9]+$/.exec(path)?.[1];
+    if (!digest || receipt.sha256 !== digest) continue;
+    const url = contentUrl(path);
+    const pin = { url, sha256: digest };
+    pins.set(path, pin);
+    pins.set(url, pin);
+  }
+  return pins;
+}
+
+/** Sizes in bytes by content URL from files.json (CDN content), null for content served with the app; deferred: after `loadContentFiles()` */
 export const getContentSizes = (): Record<string, number> | null =>
   contentBase ? Object.fromEntries(Object.entries(contentFiles).map(([path, file]) => [contentUrl(path), file.size])) : null;
 
 const withContentUrls = (raw: GameConfiguration, base: string): GameConfiguration => {
   if (!base) return raw;
   const url = (path?: string) => (path === undefined ? undefined : contentUrl(path));
+  const levelUrls = (levels: readonly MediaLevelData[]): MediaLevelData[] => levels.map(level => ({ ...level, src: contentUrl(level.src) }));
   const node = (e: EntityData): EntityData => ({
     ...e,
-    assets: e.assets.map(a => ({ ...a, src: contentUrl(a.src) })),
+    assets: e.assets.map(a => ({
+      ...a,
+      src: contentUrl(a.src),
+      ...(a.textures ? { textures: a.textures.map(set => ({ ...set, sizes: set.sizes.map(size => ({ ...size, src: contentUrl(size.src) })) })) } : {}),
+      ...(a.levels ? { levels: levelUrls(a.levels) } : {}),
+    })),
     ...(e.children ? { children: e.children.map(node) } : {}),
   });
   const entity = (e?: EntityData | EntityRefData): EntityData | EntityRefData | undefined =>
@@ -285,87 +384,112 @@ const withContentUrls = (raw: GameConfiguration, base: string): GameConfiguratio
     entries: raw.entries.map(e => ({
       ...e,
       ...(e.image !== undefined ? { image: url(e.image) } : {}),
-      ...(e.target ? { target: { ...e.target, imageSrc: contentUrl(e.target.imageSrc), entity: entity(e.target.entity) } } : {}),
+      ...(e.imageLevels ? { imageLevels: levelUrls(e.imageLevels) } : {}),
+      ...(e.target ? {
+        target: {
+          ...e.target,
+          imageSrc: contentUrl(e.target.imageSrc),
+          ...(e.target.recognition ? { recognition: { ...e.target.recognition, imageSrc: contentUrl(e.target.recognition.imageSrc) } } : {}),
+          entity: entity(e.target.entity),
+        },
+      } : {}),
     })),
   };
 };
 
-const apply = (raw: GameConfiguration, base: string, files: ContentFiles): void => {
+const apply = (raw: GameConfiguration, base: string, files: ContentFiles, keepSwitchedOff = false): void => {
+  loadCount++;
+  pendingFiles = null;
+  filesLoad = null;
   contentBase = base;
   contentFiles = files;
   config = withContentUrls(raw, base);
+  variables = variableTypes(config.experience?.variables, contentRuleLists(config));
+  hasSound = contentHasSound(config);
 
   const resolveEntity = (entity?: EntityData | EntityRefData): EntityData | undefined =>
     entity && isEntityRef(entity) ? config.entities[entity.ref] : entity;
 
-  const spreadForPage = (page: number): string => {
-    const spread = config.spreads.find(s => page >= s.firstPage && page <= s.lastPage);
-    if (!spread) throw new Error(`[game-config] Page ${page} is not part of any spread`);
-    return spread.id;
-  };
 
-  entries = config.entries.map(({ target, ...data }) => {
-    const spreadId = spreadForPage(data.page);
+  // A switched-off target and its entry are not in the reader's experience: no image target, no list entry, not counted
+  const inExperience = keepSwitchedOff ? config.entries : config.entries.filter(isEntryInExperience);
+  entries = inExperience.map(entry => {
+    const { target, ...data } = entry;
+    const sceneId = entry.scene;
     return {
       ...data,
-      spreadId,
+      sceneId,
       ...(target
-        ? { target: { ...target, entity: resolveEntity(target.entity), entryId: data.id, spreadId } }
+        ? { target: { ...target, entity: resolveEntity(target.entity), entryId: data.id, sceneId } }
         : {}),
     };
   });
 
-  spreads = config.spreads.map(data => {
-    const spreadEntries = entries.filter(e => e.spreadId === data.id);
+  scenes = config.scenes.map(data => {
+    const sceneEntries = entries.filter(e => e.sceneId === data.id);
     return {
       ...data,
-      entries: spreadEntries,
-      targets: spreadEntries.flatMap(e => (e.target ? [e.target] : [])),
+      entries: sceneEntries,
+      targets: sceneEntries.flatMap(e => (e.target ? [e.target] : [])),
     };
   });
 
-  spreadById = new Map(spreads.map(s => [s.id, s]));
+  sceneById = new Map(scenes.map(s => [s.id, s]));
   entryById = new Map(entries.map(e => [e.id, e]));
-  targetById = new Map(spreads.flatMap(s => s.targets.map(t => [t.id, t] as const)));
+  targetById = new Map(scenes.flatMap(s => s.targets.map(t => [t.id, t] as const)));
 };
 
 /** Version of the game configuration (content build): version, timestamp, hash, schema */
 export const getConfigVersion = (): ConfigurationVersion => config.version;
 
-export const getBook = (): BookData => config.book;
+export const getExperience = (): ExperienceData => config.experience;
+
+/** Whether the loaded content has any sound for the scene's sound engine (`contentHasSound`, #477) */
+export const getHasSound = (): boolean => hasSound;
+/** The rules' typed variables (schema 5.0, B7): the experience's declarations, else each one's first set */
+export const getVariableTypes = (): ReadonlyMap<string, VariableInfo> => variables;
 
 /**
- * The passes a spread shows: its own list (an override – `[]` turns the book's off there), else the book's (the master
- * for every spread), else none. Pure, for the tests.
+ * The passes a scene shows: its own list (an override – `[]` turns the experience's off there), else the experience's (the master
+ * for every scene), else none. Pure, for the tests.
  */
-export const passesFor = (spread: { passes?: PassData[] } | undefined, book: { passes?: PassData[] }): PassData[] =>
-  spread?.passes ?? book.passes ?? [];
+export const passesFor = (scene: { passes?: PassData[] } | undefined, experience: { passes?: PassData[] }): PassData[] =>
+  scene?.passes ?? experience.passes ?? [];
 
-/** The post-processing passes over a spread's rendered image: the spread's own list, else the book's, else none */
-export const getPasses = (spreadId: string): PassData[] => passesFor(spreadById.get(spreadId), config.book);
+/** The post-processing passes over a scene's rendered image: the scene's own list, else the experience's, else none */
+export const getPasses = (sceneId: string): PassData[] => passesFor(sceneById.get(sceneId), config.experience);
 
 
-export const getInitialSpreadId = (): string => config.initialSpreadId;
+export const getInitialSceneId = (): string => config.initialScene;
 
-export const getSpreads = (): Spread[] => [...spreads];
+export const getScenes = (): Scene[] => [...scenes];
 
-export const getSpread = (id: string): Spread | undefined => spreadById.get(id);
+export const getScene = (id: string): Scene | undefined => sceneById.get(id);
 
 /**
- * The spreads next to `spreadId` in book order (the ones the spread menu reaches next) – what is preloaded
+ * The scenes next to `sceneId` in experience order (the ones the scene menu reaches next) – what is preloaded
  * ahead of a switch (target images + content, and the tracker's image targets)
  */
-export const getNeighbourSpreads = (spreadId: string, range = 1): Spread[] => {
-  const index = spreads.findIndex(s => s.id === spreadId);
-  return index === -1 ? [] : spreads.filter((_, i) => i !== index && Math.abs(i - index) <= range);
+export const getNeighbourScenes = (sceneId: string, range = 1): Scene[] => {
+  const index = scenes.findIndex(s => s.id === sceneId);
+  return index === -1 ? [] : scenes.filter((_, i) => i !== index && Math.abs(i - index) <= range);
 };
+
+export { entryPlaceLabel, sceneLabel, surfaceOf } from './scenes';
+
+/** The groups scenes name – a label over several scenes */
+export const getGroups = (): GroupData[] => [...(config.groups ?? [])];
+
+/** The place an entry is on as the reader finds it: its surface's label, else its scene's (`./scenes.ts`) */
+export const getEntryPlaceLabel = (entry: Pick<Entry, 'surface' | 'sceneId'>): string =>
+  entryPlaceLabel(entry, sceneById.get(entry.sceneId));
 
 export const getEntries = (): Entry[] => [...entries];
 
 export const getEntry = (id: string): Entry | undefined => entryById.get(id);
 
-/** Targets of a spread in entry order (page → title) */
-export const getTargets = (spreadId: string): Target[] => spreadById.get(spreadId)?.targets ?? [];
+/** Targets of a scene in entry order */
+export const getTargets = (sceneId: string): Target[] => sceneById.get(sceneId)?.targets ?? [];
 
 export const getTarget = (id: string): Target | undefined => targetById.get(id);
 
@@ -377,9 +501,9 @@ export const entityAssets = (entity: EntityData | undefined): AssetData[] =>
 export const entityNodes = (entity: EntityData, path: number[] = []): Array<{ node: EntityData; path: number[] }> =>
   [{ node: entity, path }, ...(entity.children ?? []).flatMap((child, i) => entityNodes(child, [...path, i]))];
 
-/** Assets of all entities (optionally of one spread), deduplicated by id */
-export const getAssets = (spreadId?: string): AssetData[] => {
-  const targets = spreadId ? getTargets(spreadId) : [...targetById.values()];
+/** Assets of all entities (optionally of one scene), deduplicated by id */
+export const getAssets = (sceneId?: string): AssetData[] => {
+  const targets = sceneId ? getTargets(sceneId) : [...targetById.values()];
   const assets = new Map<string, AssetData>();
   targets.forEach(t => entityAssets(t.entity).forEach(a => assets.set(a.id, a)));
   return [...assets.values()];
@@ -387,6 +511,50 @@ export const getAssets = (spreadId?: string): AssetData[] => {
 
 /** The plugins the content declares, their modules as URLs of the loaded version */
 export const getPlugins = (): PluginData[] => (config.plugins ?? []).map(plugin => ({ ...plugin, src: contentUrl(plugin.src) }));
+
+/**
+ * The subtitle file of a video for a language (the video as its asset names it, a URL of the loaded version): the
+ * language's track or its fallback (`pickSubtitleTrack`); undefined for a video without subtitles
+ */
+export const getSubtitleTrack = (media: string, language: string): string | undefined => {
+  const subtitle = config.subtitles?.find(s => contentUrl(s.media) === media);
+  const track = subtitle && pickSubtitleTrack(subtitle.tracks, language);
+  return track === undefined ? undefined : contentUrl(track);
+};
+
+/** Every subtitle file of the experience's videos (optionally of one scene's), as URLs of the loaded version – for preloading */
+export const getSubtitleFiles = (sceneId?: string): string[] => {
+  const media = sceneId === undefined ? null : new Set(getAssets(sceneId).map(asset => asset.src));
+  return (config.subtitles ?? [])
+    .filter(s => !media || media.has(contentUrl(s.media)))
+    .flatMap(s => Object.values(s.tracks).map(contentUrl));
+};
+
+/** A scene's credit lines (#292): the scene and the lines of the files its entries use, in entry order, each once */
+export interface SceneCredits {
+  scene: Scene;
+  lines: string[];
+}
+
+/**
+ * The experience's credit lines per scene (the configuration's `credits`, schema 2.33): a scene lists the line of every file
+ * its entries in the experience name anywhere (in entry order) – the target image, the entry's picture, the entity's files (a shared entity's
+ * too). Scenes without a line are left out; a line a scene repeats is listed once.
+ */
+export const getCredits = (): SceneCredits[] => {
+  const credited = Object.entries(config.credits ?? {}).map(([file, line]) => [contentUrl(file), line] as const);
+  if (!credited.length) return [];
+  return scenes.flatMap(scene => {
+    const lines: string[] = [];
+    for (const entry of scene.entries) {
+      const text = JSON.stringify(entry);
+      for (const [url, line] of credited) {
+        if (!lines.includes(line) && text.includes(JSON.stringify(url))) lines.push(line);
+      }
+    }
+    return lines.length ? [{ scene, lines }] : [];
+  });
+};
 
 /** The shared entity (`content/entities/<id>`) a target refers to with `ref`, or undefined for an inline entity */
 export const getEntityRef = (targetId: string): string | undefined => {

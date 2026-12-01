@@ -1,0 +1,1335 @@
+{
+  "id": "osct",
+  "version": "1.4.0",
+  "author": "Mandy Mozart",
+  "provenance": {
+    "sama": {
+      "repository": "https://github.com/mandymozart/samarecordings",
+      "revision": "093670e787f51124aed2fd28092d275edfaca9e4",
+      "path": "theme/sama/assets/js/motion.js",
+      "author": "Mandy Mozart"
+    }
+  },
+  "plugins": [
+    {
+      "id": "lfo",
+      "type": "lfo",
+      "category": "logic",
+      "label": "LFO",
+      "kind": "plugin",
+      "entry": "plugins/lfo/index.ts",
+      "sourceSha256": "d3309ea48f4f7059b63491b18d9106ca03ed2d651cd75156edd4b0ce18347855",
+      "codeSha256": "5aef461b7fc72ef58ef4da1e3bc490a2b247ac5447205af952bad5ea9a446b93",
+      "spec": {
+        "label": "LFO",
+        "fields": {
+          "wave": {
+            "kind": "choice",
+            "label": "Wave",
+            "options": [
+              "sine",
+              "square",
+              "saw",
+              "random"
+            ]
+          },
+          "invert": {
+            "kind": "toggle",
+            "label": "Invert"
+          }
+        },
+        "description": "Low-frequency oscillator",
+        "interface": {
+          "freq": {
+            "signal": "control",
+            "min": 0.05,
+            "max": 4,
+            "default": 0.6,
+            "unit": "Hz"
+          },
+          "amp": {
+            "signal": "control",
+            "min": 0,
+            "max": 1,
+            "default": 0.6
+          },
+          "phase": {
+            "signal": "control",
+            "min": 0,
+            "max": 1,
+            "default": 0
+          },
+          "offset": {
+            "signal": "control",
+            "min": -1,
+            "max": 1,
+            "default": 0
+          },
+          "rate": {
+            "signal": "control",
+            "min": 0.05,
+            "max": 4,
+            "default": 0.6,
+            "unit": "Hz",
+            "defaultFrom": "freq"
+          },
+          "out": {
+            "signal": "control",
+            "direction": "out",
+            "min": -1,
+            "max": 1
+          }
+        }
+      },
+      "registrationOffset": 1052
+    },
+    {
+      "id": "sampler",
+      "type": "sampler",
+      "category": "audio",
+      "label": "Sampler",
+      "kind": "plugin",
+      "entry": "plugins/sampler/index.ts",
+      "sourceSha256": "cb61641d380c6600a24edf91dff4b1146555b865ef126a52e9c6d8eea726b9ec",
+      "codeSha256": "8e11cc89f35c474eb6141585dd1b199e9901a1caced74f04bea424dacd8300df",
+      "spec": {
+        "label": "Sampler",
+        "src": "audio",
+        "displays": {
+          "waveform": {
+            "kind": "sampleWaveform",
+            "source": "src",
+            "start": "start",
+            "length": "length",
+            "attack": "attack",
+            "release": "release",
+            "pitch": "pitch",
+            "playhead": "playhead",
+            "reverse": "reversed"
+          }
+        },
+        "description": "Plays a sample on each trigger",
+        "interface": {
+          "pitch": {
+            "signal": "control",
+            "min": -24,
+            "max": 24,
+            "default": 0,
+            "unit": "st"
+          },
+          "start": {
+            "signal": "control",
+            "min": 0,
+            "max": 1,
+            "default": 0
+          },
+          "length": {
+            "signal": "control",
+            "min": 0.05,
+            "max": 60,
+            "default": 1.8,
+            "unit": "s"
+          },
+          "pan": {
+            "signal": "control",
+            "min": -1,
+            "max": 1,
+            "default": 0
+          },
+          "volume": {
+            "signal": "control",
+            "min": 0,
+            "max": 1,
+            "default": 0.7
+          },
+          "attack": {
+            "signal": "control",
+            "min": 0.002,
+            "max": 1,
+            "default": 0.01,
+            "unit": "s"
+          },
+          "release": {
+            "signal": "control",
+            "min": 0.01,
+            "max": 2,
+            "default": 0.15,
+            "unit": "s"
+          },
+          "trigger": {
+            "signal": "event"
+          },
+          "reverse": {
+            "signal": "event"
+          },
+          "out": {
+            "signal": "audio",
+            "direction": "out"
+          }
+        }
+      },
+      "registrationOffset": 6280
+    },
+    {
+      "id": "voice-sidechain",
+      "type": "voiceSidechain",
+      "category": "audio",
+      "label": "Voice Sidechain",
+      "kind": "plugin",
+      "entry": "plugins/voice-sidechain/index.ts",
+      "sourceSha256": "5f3e7c060280bc2e6605230e68784eb023a60af04ef3f740200a47f8bb2aaaef",
+      "codeSha256": "5d5df0182c9353f9dcf7d241ab62096c77a4c0d67c95581967e7ebadf469f9c4",
+      "spec": {
+        "label": "Voice sidechain",
+        "description": "Detect voice above the RMS threshold to duck the background mix.",
+        "interface": {
+          "in": {
+            "signal": "audio"
+          },
+          "threshold": {
+            "signal": "control",
+            "min": -60,
+            "max": 0,
+            "default": -30,
+            "unit": "dBFS"
+          },
+          "attack": {
+            "signal": "control",
+            "min": 0.002,
+            "max": 1,
+            "default": 0.02,
+            "unit": "s"
+          },
+          "release": {
+            "signal": "control",
+            "min": 0.01,
+            "max": 2,
+            "default": 0.25,
+            "unit": "s"
+          },
+          "out": {
+            "signal": "control",
+            "direction": "out",
+            "min": 0,
+            "max": 1
+          }
+        }
+      },
+      "registrationOffset": 823
+    },
+    {
+      "id": "sama-voice",
+      "type": "samaVoice",
+      "category": "audio",
+      "provenance": "sama",
+      "kind": "plugin",
+      "label": "Sama Synth",
+      "entry": "plugins/sama-voice/index.ts",
+      "sourceSha256": "ec4aa76bd8535f466710a71a8926044e3ac995a1c19683e209dc3a9ea4838b6d",
+      "codeSha256": "830d2db1ed10899f54a8588f5d111d5d859c38d1e930c583dfbe184d0954fd2a",
+      "spec": {
+        "label": "Sama Synth",
+        "description": "Sama voice selector (0 Noise, 1 Sine, 2 Wind, 3 FM, 4 Pluck, 5 Grain)",
+        "interface": {
+          "trigger": {
+            "signal": "event"
+          },
+          "synth": {
+            "signal": "control",
+            "min": 0,
+            "max": 5,
+            "default": 0,
+            "integer": true
+          },
+          "level": {
+            "signal": "control",
+            "min": 0,
+            "max": 1,
+            "default": 0
+          },
+          "pitch": {
+            "signal": "control",
+            "min": 40,
+            "max": 8000,
+            "default": 1910,
+            "unit": "Hz"
+          },
+          "len": {
+            "signal": "control",
+            "min": 0.03,
+            "max": 2.5,
+            "default": 1.2,
+            "unit": "s"
+          },
+          "vol": {
+            "signal": "control",
+            "min": 0,
+            "max": 0.12,
+            "default": 0.032
+          },
+          "tone": {
+            "signal": "control",
+            "min": 0,
+            "max": 1,
+            "default": 0.49
+          },
+          "shape": {
+            "signal": "control",
+            "min": 0,
+            "max": 1,
+            "default": 0.35
+          },
+          "glitch": {
+            "signal": "control",
+            "min": 0,
+            "max": 1,
+            "default": 0
+          },
+          "semi": {
+            "signal": "control",
+            "min": -24,
+            "max": 24,
+            "default": 0,
+            "unit": "st"
+          },
+          "pan": {
+            "signal": "control",
+            "min": -1,
+            "max": 1,
+            "default": 0
+          },
+          "mul": {
+            "signal": "control",
+            "min": 0,
+            "max": 1,
+            "default": 1
+          },
+          "out": {
+            "signal": "audio",
+            "direction": "out"
+          }
+        }
+      },
+      "registrationOffset": 14995
+    },
+    {
+      "id": "sama-fm",
+      "type": "samaFm",
+      "category": "audio",
+      "provenance": "sama",
+      "kind": "plugin",
+      "label": "Sama FM",
+      "entry": "plugins/sama-fm/index.ts",
+      "sourceSha256": "459ebf705850415d4bc192a5be04b9929d9be8e1b52511324f4a2616bbfc1c4c",
+      "codeSha256": "27b8f5849db5bedd9b20ecce03c9666c97e9c5ce376a262fda357d853a8841c2",
+      "spec": {
+        "label": "Sama FM",
+        "description": "Sama FM voice",
+        "interface": {
+          "trigger": {
+            "signal": "event"
+          },
+          "pitch": {
+            "signal": "control",
+            "min": 40,
+            "max": 8000,
+            "default": 1910,
+            "unit": "Hz"
+          },
+          "len": {
+            "signal": "control",
+            "min": 0.03,
+            "max": 2.5,
+            "default": 1.2,
+            "unit": "s"
+          },
+          "vol": {
+            "signal": "control",
+            "min": 0,
+            "max": 0.12,
+            "default": 0.032
+          },
+          "tone": {
+            "signal": "control",
+            "min": 0,
+            "max": 1,
+            "default": 0.49
+          },
+          "shape": {
+            "signal": "control",
+            "min": 0,
+            "max": 1,
+            "default": 0.35
+          },
+          "glitch": {
+            "signal": "control",
+            "min": 0,
+            "max": 1,
+            "default": 0
+          },
+          "semi": {
+            "signal": "control",
+            "min": -24,
+            "max": 24,
+            "default": 0,
+            "unit": "st"
+          },
+          "pan": {
+            "signal": "control",
+            "min": -1,
+            "max": 1,
+            "default": 0
+          },
+          "mul": {
+            "signal": "control",
+            "min": 0,
+            "max": 1,
+            "default": 1
+          },
+          "out": {
+            "signal": "audio",
+            "direction": "out"
+          }
+        }
+      },
+      "registrationOffset": 14995
+    },
+    {
+      "id": "sama-pluck",
+      "type": "samaPluck",
+      "category": "audio",
+      "provenance": "sama",
+      "kind": "plugin",
+      "label": "Sama Pluck",
+      "entry": "plugins/sama-pluck/index.ts",
+      "sourceSha256": "4d338ccd465e6dc087912c838f965edcfe369dcd6884c19fc932291eea32fdd5",
+      "codeSha256": "36ea04e27790f620718c5c004c3a811ea20cb8f5296d4115ad09e2835ac7a0ba",
+      "spec": {
+        "label": "Sama Pluck",
+        "description": "Sama Pluck voice",
+        "interface": {
+          "trigger": {
+            "signal": "event"
+          },
+          "pitch": {
+            "signal": "control",
+            "min": 40,
+            "max": 8000,
+            "default": 1910,
+            "unit": "Hz"
+          },
+          "len": {
+            "signal": "control",
+            "min": 0.03,
+            "max": 2.5,
+            "default": 1.2,
+            "unit": "s"
+          },
+          "vol": {
+            "signal": "control",
+            "min": 0,
+            "max": 0.12,
+            "default": 0.032
+          },
+          "tone": {
+            "signal": "control",
+            "min": 0,
+            "max": 1,
+            "default": 0.49
+          },
+          "shape": {
+            "signal": "control",
+            "min": 0,
+            "max": 1,
+            "default": 0.35
+          },
+          "glitch": {
+            "signal": "control",
+            "min": 0,
+            "max": 1,
+            "default": 0
+          },
+          "semi": {
+            "signal": "control",
+            "min": -24,
+            "max": 24,
+            "default": 0,
+            "unit": "st"
+          },
+          "pan": {
+            "signal": "control",
+            "min": -1,
+            "max": 1,
+            "default": 0
+          },
+          "mul": {
+            "signal": "control",
+            "min": 0,
+            "max": 1,
+            "default": 1
+          },
+          "out": {
+            "signal": "audio",
+            "direction": "out"
+          }
+        }
+      },
+      "registrationOffset": 14995
+    },
+    {
+      "id": "sama-grain",
+      "type": "samaGrain",
+      "category": "audio",
+      "provenance": "sama",
+      "kind": "plugin",
+      "label": "Sama Grain",
+      "entry": "plugins/sama-grain/index.ts",
+      "sourceSha256": "109d9d75686c2c179318567377611aaa18a8ec4d6b0118729895126d6853b185",
+      "codeSha256": "843a677acd2c869b34e50aa55f2a4033ce80641dd3dfef4a0a87ef4d270f57f4",
+      "spec": {
+        "label": "Sama Grain",
+        "description": "Sama Grain voice",
+        "interface": {
+          "trigger": {
+            "signal": "event"
+          },
+          "pitch": {
+            "signal": "control",
+            "min": 40,
+            "max": 8000,
+            "default": 1910,
+            "unit": "Hz"
+          },
+          "len": {
+            "signal": "control",
+            "min": 0.03,
+            "max": 2.5,
+            "default": 1.2,
+            "unit": "s"
+          },
+          "vol": {
+            "signal": "control",
+            "min": 0,
+            "max": 0.12,
+            "default": 0.032
+          },
+          "tone": {
+            "signal": "control",
+            "min": 0,
+            "max": 1,
+            "default": 0.49
+          },
+          "shape": {
+            "signal": "control",
+            "min": 0,
+            "max": 1,
+            "default": 0.35
+          },
+          "glitch": {
+            "signal": "control",
+            "min": 0,
+            "max": 1,
+            "default": 0
+          },
+          "semi": {
+            "signal": "control",
+            "min": -24,
+            "max": 24,
+            "default": 0,
+            "unit": "st"
+          },
+          "pan": {
+            "signal": "control",
+            "min": -1,
+            "max": 1,
+            "default": 0
+          },
+          "mul": {
+            "signal": "control",
+            "min": 0,
+            "max": 1,
+            "default": 1
+          },
+          "out": {
+            "signal": "audio",
+            "direction": "out"
+          }
+        }
+      },
+      "registrationOffset": 14995
+    },
+    {
+      "id": "sama-wind",
+      "type": "samaWind",
+      "category": "audio",
+      "provenance": "sama",
+      "kind": "plugin",
+      "label": "Sama Wind",
+      "entry": "plugins/sama-wind/index.ts",
+      "sourceSha256": "aafc192fc1d89fe0bafe3c7b8574fad174c8a63670859d3a36104792979fa5fd",
+      "codeSha256": "24d3caedde7315588444550cad5f082707c6f3dd9db6d4125714be59d58ccbf3",
+      "spec": {
+        "label": "Sama Wind",
+        "description": "Sama Wind voice",
+        "interface": {
+          "trigger": {
+            "signal": "event"
+          },
+          "level": {
+            "signal": "control",
+            "min": 0,
+            "max": 1,
+            "default": 0
+          },
+          "pitch": {
+            "signal": "control",
+            "min": 40,
+            "max": 8000,
+            "default": 1910,
+            "unit": "Hz"
+          },
+          "len": {
+            "signal": "control",
+            "min": 0.03,
+            "max": 2.5,
+            "default": 1.2,
+            "unit": "s"
+          },
+          "vol": {
+            "signal": "control",
+            "min": 0,
+            "max": 0.12,
+            "default": 0.032
+          },
+          "tone": {
+            "signal": "control",
+            "min": 0,
+            "max": 1,
+            "default": 0.49
+          },
+          "shape": {
+            "signal": "control",
+            "min": 0,
+            "max": 1,
+            "default": 0.35
+          },
+          "glitch": {
+            "signal": "control",
+            "min": 0,
+            "max": 1,
+            "default": 0
+          },
+          "semi": {
+            "signal": "control",
+            "min": -24,
+            "max": 24,
+            "default": 0,
+            "unit": "st"
+          },
+          "pan": {
+            "signal": "control",
+            "min": -1,
+            "max": 1,
+            "default": 0
+          },
+          "mul": {
+            "signal": "control",
+            "min": 0,
+            "max": 1,
+            "default": 1
+          },
+          "out": {
+            "signal": "audio",
+            "direction": "out"
+          }
+        }
+      },
+      "registrationOffset": 14995
+    },
+    {
+      "id": "sama-noise",
+      "type": "samaNoise",
+      "category": "audio",
+      "provenance": "sama",
+      "kind": "plugin",
+      "label": "Sama Noise",
+      "entry": "plugins/sama-noise/index.ts",
+      "sourceSha256": "97088075623c1459f8fb04fa0b465f0cb8a11d3f53fa9430f0ca778b0052da6a",
+      "codeSha256": "604c337a11f9b0c5696d870b64e9d36cfc5bca065d32b7b14cec5bf66f2df4e9",
+      "spec": {
+        "label": "Sama Noise",
+        "description": "Sama Noise voice",
+        "interface": {
+          "trigger": {
+            "signal": "event"
+          },
+          "pitch": {
+            "signal": "control",
+            "min": 40,
+            "max": 8000,
+            "default": 1910,
+            "unit": "Hz"
+          },
+          "len": {
+            "signal": "control",
+            "min": 0.03,
+            "max": 2.5,
+            "default": 1.2,
+            "unit": "s"
+          },
+          "vol": {
+            "signal": "control",
+            "min": 0,
+            "max": 0.12,
+            "default": 0.032
+          },
+          "tone": {
+            "signal": "control",
+            "min": 0,
+            "max": 1,
+            "default": 0.49
+          },
+          "shape": {
+            "signal": "control",
+            "min": 0,
+            "max": 1,
+            "default": 0.35
+          },
+          "glitch": {
+            "signal": "control",
+            "min": 0,
+            "max": 1,
+            "default": 0
+          },
+          "semi": {
+            "signal": "control",
+            "min": -24,
+            "max": 24,
+            "default": 0,
+            "unit": "st"
+          },
+          "pan": {
+            "signal": "control",
+            "min": -1,
+            "max": 1,
+            "default": 0
+          },
+          "mul": {
+            "signal": "control",
+            "min": 0,
+            "max": 1,
+            "default": 1
+          },
+          "out": {
+            "signal": "audio",
+            "direction": "out"
+          }
+        }
+      },
+      "registrationOffset": 14995
+    },
+    {
+      "id": "sama-sine",
+      "type": "samaSine",
+      "category": "audio",
+      "provenance": "sama",
+      "kind": "plugin",
+      "label": "Sama Sine",
+      "entry": "plugins/sama-sine/index.ts",
+      "sourceSha256": "5e8d8e36573e3639dbfff8dfeba9e128a88d13db4cde8f08f0894a492c04f875",
+      "codeSha256": "d4fb8d7852cb4350b0b907670c5d34df1e488ddfed5d7a274286aa07e295a3eb",
+      "spec": {
+        "label": "Sama Sine",
+        "description": "Sama Sine voice",
+        "interface": {
+          "trigger": {
+            "signal": "event"
+          },
+          "pitch": {
+            "signal": "control",
+            "min": 40,
+            "max": 8000,
+            "default": 1910,
+            "unit": "Hz"
+          },
+          "len": {
+            "signal": "control",
+            "min": 0.03,
+            "max": 2.5,
+            "default": 1.2,
+            "unit": "s"
+          },
+          "vol": {
+            "signal": "control",
+            "min": 0,
+            "max": 0.12,
+            "default": 0.032
+          },
+          "tone": {
+            "signal": "control",
+            "min": 0,
+            "max": 1,
+            "default": 0.49
+          },
+          "shape": {
+            "signal": "control",
+            "min": 0,
+            "max": 1,
+            "default": 0.35
+          },
+          "glitch": {
+            "signal": "control",
+            "min": 0,
+            "max": 1,
+            "default": 0
+          },
+          "semi": {
+            "signal": "control",
+            "min": -24,
+            "max": 24,
+            "default": 0,
+            "unit": "st"
+          },
+          "pan": {
+            "signal": "control",
+            "min": -1,
+            "max": 1,
+            "default": 0
+          },
+          "mul": {
+            "signal": "control",
+            "min": 0,
+            "max": 1,
+            "default": 1
+          },
+          "out": {
+            "signal": "audio",
+            "direction": "out"
+          }
+        }
+      },
+      "registrationOffset": 14995
+    },
+    {
+      "id": "sama-lfo",
+      "type": "samaLfo",
+      "category": "logic",
+      "provenance": "sama",
+      "kind": "plugin",
+      "label": "Sama LFO",
+      "entry": "plugins/sama-lfo/index.ts",
+      "sourceSha256": "b53755dce95bf1b6fe7f196f50ff05b308784a4a14a788bdf3cdd573cb95dbd1",
+      "codeSha256": "0cafb0d0429c081c5225f5c1ac239c493180ebd24d0ef2b2c9f881482c231fa5",
+      "spec": {
+        "label": "Sama LFO",
+        "description": "Sine, triangle, softened square or gliding random modulation with optional retrigger",
+        "interface": {
+          "trigger": {
+            "signal": "event"
+          },
+          "shape": {
+            "signal": "control",
+            "min": 0,
+            "max": 3,
+            "default": 0,
+            "integer": true
+          },
+          "rate": {
+            "signal": "control",
+            "min": 0.05,
+            "max": 20,
+            "default": 1,
+            "unit": "Hz"
+          },
+          "fade": {
+            "signal": "control",
+            "min": 0,
+            "max": 5,
+            "default": 0,
+            "unit": "s"
+          },
+          "amount": {
+            "signal": "control",
+            "min": 0,
+            "max": 1,
+            "default": 1
+          },
+          "retrig": {
+            "signal": "control",
+            "min": 0,
+            "max": 1,
+            "default": 1,
+            "integer": true
+          },
+          "phase": {
+            "signal": "control",
+            "min": 0,
+            "max": 1,
+            "default": 0
+          },
+          "out": {
+            "signal": "control",
+            "direction": "out",
+            "min": -1,
+            "max": 1
+          }
+        }
+      },
+      "registrationOffset": 2356
+    },
+    {
+      "id": "sama-drive",
+      "type": "samaDrive",
+      "category": "audio",
+      "provenance": "sama",
+      "kind": "plugin",
+      "label": "sama Drive",
+      "entry": "plugins/sama-drive/index.ts",
+      "sourceSha256": "4c65a7c08347858cb908a4da571ae770b74616bdc9507565c9c636e6f8ddbcd6",
+      "codeSha256": "41564815d6dccb27e80201094c55843252d9ac9be5319f22ca6e6d52890a7d4a",
+      "spec": {
+        "label": "sama Drive",
+        "description": "Soft saturation from sama, with a clean zero setting and 2× oversampling.",
+        "interface": {
+          "in": {
+            "signal": "audio"
+          },
+          "drive": {
+            "signal": "control",
+            "min": 0,
+            "max": 1,
+            "default": 0
+          },
+          "out": {
+            "signal": "audio",
+            "direction": "out"
+          }
+        }
+      },
+      "registrationOffset": 1242
+    },
+    {
+      "id": "sama-filter",
+      "type": "samaFilter",
+      "category": "audio",
+      "provenance": "sama",
+      "kind": "plugin",
+      "label": "sama Filter",
+      "entry": "plugins/sama-filter/index.ts",
+      "sourceSha256": "4d10a36ad8190ed57ca5ef9fb403cbbc1a713f70ee8822451a1772fde8ce3ec6",
+      "codeSha256": "fb64b79604a5b5ffd3199e715447aa3019ef93da9fe168814b5ef88e0ed69760",
+      "spec": {
+        "label": "sama Filter",
+        "description": "Resonant low-pass with a trigger envelope that sweeps the cutoff by up to four octaves.",
+        "interface": {
+          "in": {
+            "signal": "audio"
+          },
+          "trigger": {
+            "signal": "event"
+          },
+          "cut": {
+            "signal": "control",
+            "min": 200,
+            "max": 12000,
+            "default": 12000,
+            "unit": "Hz",
+            "modulation": "octaves"
+          },
+          "res": {
+            "signal": "control",
+            "min": 0.3,
+            "max": 12,
+            "default": 0.7
+          },
+          "env": {
+            "signal": "control",
+            "min": -1,
+            "max": 1,
+            "default": 0
+          },
+          "edecay": {
+            "signal": "control",
+            "min": 0.02,
+            "max": 2,
+            "default": 0.3,
+            "unit": "s"
+          },
+          "out": {
+            "signal": "audio",
+            "direction": "out"
+          }
+        }
+      },
+      "registrationOffset": 2849
+    },
+    {
+      "id": "sama-delay",
+      "type": "samaDelay",
+      "category": "audio",
+      "provenance": "sama",
+      "kind": "plugin",
+      "label": "sama Delay",
+      "entry": "plugins/sama-delay/index.ts",
+      "sourceSha256": "c34c0beecfa8a7920962ca6db42de35a60cb46b67ffcb32ebbe839e80dd067ba",
+      "codeSha256": "c69d8968667e814a8c34a69f85d34c838092f0bb317ab9d355da4bb94467dd8c",
+      "spec": {
+        "label": "sama Delay",
+        "description": "Stereo ping-pong echo. Wet mode uses an external dry path. Insert mode adds a unity dry path.",
+        "fields": {
+          "mode": {
+            "kind": "choice",
+            "label": "Mode",
+            "options": [
+              "wet",
+              "insert"
+            ]
+          }
+        },
+        "interface": {
+          "in": {
+            "signal": "audio"
+          },
+          "dtime": {
+            "signal": "control",
+            "min": 0.03,
+            "max": 0.9,
+            "default": 0.41,
+            "unit": "s"
+          },
+          "dfb": {
+            "signal": "control",
+            "min": 0,
+            "max": 0.85,
+            "default": 0.3
+          },
+          "dmix": {
+            "signal": "control",
+            "min": 0,
+            "max": 1,
+            "default": 0.32
+          },
+          "dwidth": {
+            "signal": "control",
+            "min": 0,
+            "max": 1,
+            "default": 0.6
+          },
+          "out": {
+            "signal": "audio",
+            "direction": "out"
+          }
+        }
+      },
+      "registrationOffset": 2357
+    },
+    {
+      "id": "sama-reverb",
+      "type": "samaReverb",
+      "category": "audio",
+      "provenance": "sama",
+      "kind": "plugin",
+      "label": "sama Reverb",
+      "entry": "plugins/sama-reverb/index.ts",
+      "sourceSha256": "661d21c822c66136fa2f3aa3b81503b451c537a7be6650c87e060d0e9417f1c7",
+      "codeSha256": "2735f5afb82f195346e4c17d9613480ede53a8489bdedd80e3758a9339346caf",
+      "spec": {
+        "label": "sama Reverb",
+        "description": "Stereo reverb with independent width and room size. Wet mode uses an external dry path. Insert mode adds a unity dry path.",
+        "fields": {
+          "mode": {
+            "kind": "choice",
+            "label": "Mode",
+            "options": [
+              "wet",
+              "insert"
+            ]
+          }
+        },
+        "interface": {
+          "in": {
+            "signal": "audio"
+          },
+          "rsize": {
+            "signal": "control",
+            "min": 0.2,
+            "max": 3,
+            "default": 1.6,
+            "unit": "s"
+          },
+          "rmix": {
+            "signal": "control",
+            "min": 0,
+            "max": 1.5,
+            "default": 1.14
+          },
+          "rwidth": {
+            "signal": "control",
+            "min": 0,
+            "max": 1,
+            "default": 0.8
+          },
+          "out": {
+            "signal": "audio",
+            "direction": "out"
+          }
+        }
+      },
+      "registrationOffset": 3090
+    },
+    {
+      "id": "spatial",
+      "type": "spatial",
+      "category": "audio",
+      "kind": "plugin",
+      "label": "Spatial",
+      "entry": "plugins/spatial/index.ts",
+      "sourceSha256": "1cc2a3270be53de2ea281ac95902011a06ac75b9c4d4a186b05cfa87c55bd727",
+      "codeSha256": "bbf61387d3a3efb95794d40ddc2cb73212412112f0cc0442efe0e6474dec7a4f",
+      "spec": {
+        "label": "Spatial",
+        "description": "Places any audio in the room at the scene node it sits on, with the experience's output mode.",
+        "spatial": true,
+        "interface": {
+          "in": {
+            "signal": "audio"
+          },
+          "width": {
+            "signal": "control",
+            "min": 0,
+            "max": 10,
+            "default": 0.2,
+            "unit": "m"
+          },
+          "out": {
+            "signal": "audio",
+            "direction": "out"
+          }
+        }
+      },
+      "registrationOffset": 1956
+    }
+  ],
+  "instruments": [
+    {
+      "id": "sama-instrument",
+      "kind": "instrument",
+      "label": "Sama",
+      "revision": 1,
+      "entry": "instruments/sama-instrument.json",
+      "sha256": "e334602c4384837b6b173caa3f1a66911b527f15f3febb8e0f344446b091377f",
+      "text": "{\n  \"name\": \"Sama\",\n  \"graph\": {\n    \"modules\": {\n      \"voice\": {\n        \"module\": \"samaVoice\",\n        \"providerRef\": {\n          \"kind\": \"factory\",\n          \"bundle\": \"osct\",\n          \"item\": \"sama-voice\"\n        },\n        \"values\": {\n          \"synth\": 0,\n          \"level\": 0,\n          \"mul\": 1,\n          \"pitch\": 1910,\n          \"len\": 1.2,\n          \"vol\": 0.032,\n          \"tone\": 0.49,\n          \"shape\": 0.35,\n          \"glitch\": 0,\n          \"semi\": 0,\n          \"pan\": 0\n        }\n      },\n      \"drive\": {\n        \"module\": \"samaDrive\",\n        \"providerRef\": {\n          \"kind\": \"factory\",\n          \"bundle\": \"osct\",\n          \"item\": \"sama-drive\"\n        },\n        \"values\": {\n          \"drive\": 0\n        }\n      },\n      \"filter\": {\n        \"module\": \"samaFilter\",\n        \"providerRef\": {\n          \"kind\": \"factory\",\n          \"bundle\": \"osct\",\n          \"item\": \"sama-filter\"\n        },\n        \"values\": {\n          \"cut\": 12000,\n          \"res\": 0.7,\n          \"env\": 0,\n          \"edecay\": 0.3\n        }\n      },\n      \"delay\": {\n        \"module\": \"samaDelay\",\n        \"providerRef\": {\n          \"kind\": \"factory\",\n          \"bundle\": \"osct\",\n          \"item\": \"sama-delay\"\n        },\n        \"values\": {\n          \"dtime\": 0.41,\n          \"dfb\": 0.3,\n          \"dmix\": 0.32,\n          \"dwidth\": 0.6\n        }\n      },\n      \"reverb\": {\n        \"module\": \"samaReverb\",\n        \"providerRef\": {\n          \"kind\": \"factory\",\n          \"bundle\": \"osct\",\n          \"item\": \"sama-reverb\"\n        },\n        \"values\": {\n          \"rsize\": 1.6,\n          \"rmix\": 1.14,\n          \"rwidth\": 0.8\n        }\n      },\n      \"lfo\": {\n        \"module\": \"samaLfo\",\n        \"providerRef\": {\n          \"kind\": \"factory\",\n          \"bundle\": \"osct\",\n          \"item\": \"sama-lfo\"\n        },\n        \"values\": {\n          \"shape\": 0,\n          \"rate\": 1,\n          \"fade\": 0,\n          \"amount\": 1,\n          \"retrig\": 1\n        }\n      },\n      \"sum\": {\n        \"module\": \"bus\",\n        \"values\": {\n          \"gain\": 0.8\n        }\n      }\n    },\n    \"compounds\": {\n      \"root\": {\n        \"members\": [\n          \"voice\",\n          \"drive\",\n          \"filter\",\n          \"delay\",\n          \"reverb\",\n          \"lfo\",\n          \"sum\"\n        ],\n        \"interface\": {\n          \"trigger\": {\n            \"at\": \"voice\",\n            \"item\": \"trigger\"\n          },\n          \"out\": {\n            \"at\": \"sum\",\n            \"item\": \"out\"\n          },\n          \"synth\": {\n            \"at\": \"voice\",\n            \"item\": \"synth\"\n          },\n          \"level\": {\n            \"at\": \"voice\",\n            \"item\": \"level\"\n          },\n          \"mul\": {\n            \"at\": \"voice\",\n            \"item\": \"mul\"\n          },\n          \"pitch\": {\n            \"at\": \"voice\",\n            \"item\": \"pitch\"\n          },\n          \"len\": {\n            \"at\": \"voice\",\n            \"item\": \"len\"\n          },\n          \"vol\": {\n            \"at\": \"voice\",\n            \"item\": \"vol\"\n          },\n          \"tone\": {\n            \"at\": \"voice\",\n            \"item\": \"tone\"\n          },\n          \"shape\": {\n            \"at\": \"voice\",\n            \"item\": \"shape\"\n          },\n          \"glitch\": {\n            \"at\": \"voice\",\n            \"item\": \"glitch\"\n          },\n          \"semi\": {\n            \"at\": \"voice\",\n            \"item\": \"semi\"\n          },\n          \"pan\": {\n            \"at\": \"voice\",\n            \"item\": \"pan\"\n          },\n          \"drive\": {\n            \"at\": \"drive\",\n            \"item\": \"drive\"\n          },\n          \"cut\": {\n            \"at\": \"filter\",\n            \"item\": \"cut\"\n          },\n          \"res\": {\n            \"at\": \"filter\",\n            \"item\": \"res\"\n          },\n          \"env\": {\n            \"at\": \"filter\",\n            \"item\": \"env\"\n          },\n          \"edecay\": {\n            \"at\": \"filter\",\n            \"item\": \"edecay\"\n          },\n          \"dtime\": {\n            \"at\": \"delay\",\n            \"item\": \"dtime\"\n          },\n          \"dfb\": {\n            \"at\": \"delay\",\n            \"item\": \"dfb\"\n          },\n          \"dmix\": {\n            \"at\": \"delay\",\n            \"item\": \"dmix\"\n          },\n          \"dwidth\": {\n            \"at\": \"delay\",\n            \"item\": \"dwidth\"\n          },\n          \"rsize\": {\n            \"at\": \"reverb\",\n            \"item\": \"rsize\"\n          },\n          \"rmix\": {\n            \"at\": \"reverb\",\n            \"item\": \"rmix\"\n          },\n          \"rwidth\": {\n            \"at\": \"reverb\",\n            \"item\": \"rwidth\"\n          },\n          \"lfoShape\": {\n            \"at\": \"lfo\",\n            \"item\": \"shape\"\n          },\n          \"lfoRate\": {\n            \"at\": \"lfo\",\n            \"item\": \"rate\"\n          },\n          \"lfoFade\": {\n            \"at\": \"lfo\",\n            \"item\": \"fade\"\n          },\n          \"lfoAmount\": {\n            \"at\": \"lfo\",\n            \"item\": \"amount\"\n          },\n          \"lfoRetrig\": {\n            \"at\": \"lfo\",\n            \"item\": \"retrig\"\n          }\n        }\n      }\n    },\n    \"links\": [\n      {\n        \"from\": {\n          \"at\": \"voice\",\n          \"item\": \"out\"\n        },\n        \"to\": {\n          \"at\": \"drive\",\n          \"item\": \"in\"\n        }\n      },\n      {\n        \"from\": {\n          \"at\": \"drive\",\n          \"item\": \"out\"\n        },\n        \"to\": {\n          \"at\": \"filter\",\n          \"item\": \"in\"\n        }\n      },\n      {\n        \"from\": {\n          \"at\": \"filter\",\n          \"item\": \"out\"\n        },\n        \"to\": {\n          \"at\": \"sum\",\n          \"item\": \"in\"\n        }\n      },\n      {\n        \"from\": {\n          \"at\": \"filter\",\n          \"item\": \"out\"\n        },\n        \"to\": {\n          \"at\": \"delay\",\n          \"item\": \"in\"\n        }\n      },\n      {\n        \"from\": {\n          \"at\": \"filter\",\n          \"item\": \"out\"\n        },\n        \"to\": {\n          \"at\": \"reverb\",\n          \"item\": \"in\"\n        }\n      },\n      {\n        \"from\": {\n          \"at\": \"delay\",\n          \"item\": \"out\"\n        },\n        \"to\": {\n          \"at\": \"sum\",\n          \"item\": \"in\"\n        }\n      },\n      {\n        \"from\": {\n          \"at\": \"reverb\",\n          \"item\": \"out\"\n        },\n        \"to\": {\n          \"at\": \"sum\",\n          \"item\": \"in\"\n        }\n      }\n    ]\n  },\n  \"root\": \"root\",\n  \"output\": \"out\",\n  \"controls\": {\n    \"synth\": {\n      \"label\": \"Synth (0 Noise · 1 Sine · 2 Wind · 3 FM · 4 Pluck · 5 Grain)\",\n      \"target\": {\n        \"at\": \"voice\",\n        \"item\": \"synth\"\n      },\n      \"spec\": {\n        \"signal\": \"control\",\n        \"min\": 0,\n        \"max\": 5,\n        \"default\": 0,\n        \"integer\": true\n      }\n    },\n    \"level\": {\n      \"label\": \"Wind level\",\n      \"target\": {\n        \"at\": \"voice\",\n        \"item\": \"level\"\n      },\n      \"spec\": {\n        \"signal\": \"control\",\n        \"min\": 0,\n        \"max\": 1,\n        \"default\": 0\n      }\n    },\n    \"mul\": {\n      \"label\": \"Trigger and wind gain\",\n      \"target\": {\n        \"at\": \"voice\",\n        \"item\": \"mul\"\n      },\n      \"spec\": {\n        \"signal\": \"control\",\n        \"min\": 0,\n        \"max\": 1,\n        \"default\": 1\n      }\n    },\n    \"pitch\": {\n      \"label\": \"Pitch\",\n      \"target\": {\n        \"at\": \"voice\",\n        \"item\": \"pitch\"\n      },\n      \"spec\": {\n        \"signal\": \"control\",\n        \"min\": 40,\n        \"max\": 8000,\n        \"default\": 1910,\n        \"unit\": \"Hz\"\n      }\n    },\n    \"len\": {\n      \"label\": \"Length\",\n      \"target\": {\n        \"at\": \"voice\",\n        \"item\": \"len\"\n      },\n      \"spec\": {\n        \"signal\": \"control\",\n        \"min\": 0.03,\n        \"max\": 2.5,\n        \"default\": 1.2,\n        \"unit\": \"s\"\n      }\n    },\n    \"vol\": {\n      \"label\": \"Volume\",\n      \"target\": {\n        \"at\": \"voice\",\n        \"item\": \"vol\"\n      },\n      \"spec\": {\n        \"signal\": \"control\",\n        \"min\": 0,\n        \"max\": 0.12,\n        \"default\": 0.032\n      }\n    },\n    \"tone\": {\n      \"label\": \"Tone\",\n      \"target\": {\n        \"at\": \"voice\",\n        \"item\": \"tone\"\n      },\n      \"spec\": {\n        \"signal\": \"control\",\n        \"min\": 0,\n        \"max\": 1,\n        \"default\": 0.49\n      }\n    },\n    \"shape\": {\n      \"label\": \"Shape\",\n      \"target\": {\n        \"at\": \"voice\",\n        \"item\": \"shape\"\n      },\n      \"spec\": {\n        \"signal\": \"control\",\n        \"min\": 0,\n        \"max\": 1,\n        \"default\": 0.35\n      }\n    },\n    \"glitch\": {\n      \"label\": \"Glitch\",\n      \"target\": {\n        \"at\": \"voice\",\n        \"item\": \"glitch\"\n      },\n      \"spec\": {\n        \"signal\": \"control\",\n        \"min\": 0,\n        \"max\": 1,\n        \"default\": 0\n      }\n    },\n    \"semi\": {\n      \"label\": \"Semitone modulation\",\n      \"target\": {\n        \"at\": \"voice\",\n        \"item\": \"semi\"\n      },\n      \"spec\": {\n        \"signal\": \"control\",\n        \"min\": -24,\n        \"max\": 24,\n        \"default\": 0,\n        \"unit\": \"st\"\n      }\n    },\n    \"pan\": {\n      \"label\": \"Pan\",\n      \"target\": {\n        \"at\": \"voice\",\n        \"item\": \"pan\"\n      },\n      \"spec\": {\n        \"signal\": \"control\",\n        \"min\": -1,\n        \"max\": 1,\n        \"default\": 0\n      }\n    },\n    \"drive\": {\n      \"label\": \"Drive\",\n      \"target\": {\n        \"at\": \"drive\",\n        \"item\": \"drive\"\n      },\n      \"spec\": {\n        \"signal\": \"control\",\n        \"min\": 0,\n        \"max\": 1,\n        \"default\": 0\n      }\n    },\n    \"cut\": {\n      \"label\": \"Cutoff\",\n      \"target\": {\n        \"at\": \"filter\",\n        \"item\": \"cut\"\n      },\n      \"spec\": {\n        \"signal\": \"control\",\n        \"min\": 200,\n        \"max\": 12000,\n        \"default\": 12000,\n        \"unit\": \"Hz\"\n      }\n    },\n    \"res\": {\n      \"label\": \"Resonance\",\n      \"target\": {\n        \"at\": \"filter\",\n        \"item\": \"res\"\n      },\n      \"spec\": {\n        \"signal\": \"control\",\n        \"min\": 0.3,\n        \"max\": 12,\n        \"default\": 0.7\n      }\n    },\n    \"env\": {\n      \"label\": \"Filter envelope\",\n      \"target\": {\n        \"at\": \"filter\",\n        \"item\": \"env\"\n      },\n      \"spec\": {\n        \"signal\": \"control\",\n        \"min\": -1,\n        \"max\": 1,\n        \"default\": 0\n      }\n    },\n    \"edecay\": {\n      \"label\": \"Filter envelope decay\",\n      \"target\": {\n        \"at\": \"filter\",\n        \"item\": \"edecay\"\n      },\n      \"spec\": {\n        \"signal\": \"control\",\n        \"min\": 0.02,\n        \"max\": 2,\n        \"default\": 0.3,\n        \"unit\": \"s\"\n      }\n    },\n    \"dtime\": {\n      \"label\": \"Delay time\",\n      \"target\": {\n        \"at\": \"delay\",\n        \"item\": \"dtime\"\n      },\n      \"spec\": {\n        \"signal\": \"control\",\n        \"min\": 0.03,\n        \"max\": 0.9,\n        \"default\": 0.41,\n        \"unit\": \"s\"\n      }\n    },\n    \"dfb\": {\n      \"label\": \"Delay feedback\",\n      \"target\": {\n        \"at\": \"delay\",\n        \"item\": \"dfb\"\n      },\n      \"spec\": {\n        \"signal\": \"control\",\n        \"min\": 0,\n        \"max\": 0.85,\n        \"default\": 0.3\n      }\n    },\n    \"dmix\": {\n      \"label\": \"Delay gain\",\n      \"target\": {\n        \"at\": \"delay\",\n        \"item\": \"dmix\"\n      },\n      \"spec\": {\n        \"signal\": \"control\",\n        \"min\": 0,\n        \"max\": 1,\n        \"default\": 0.32\n      }\n    },\n    \"dwidth\": {\n      \"label\": \"Delay width\",\n      \"target\": {\n        \"at\": \"delay\",\n        \"item\": \"dwidth\"\n      },\n      \"spec\": {\n        \"signal\": \"control\",\n        \"min\": 0,\n        \"max\": 1,\n        \"default\": 0.6\n      }\n    },\n    \"rsize\": {\n      \"label\": \"Reverb size\",\n      \"target\": {\n        \"at\": \"reverb\",\n        \"item\": \"rsize\"\n      },\n      \"spec\": {\n        \"signal\": \"control\",\n        \"min\": 0.2,\n        \"max\": 3,\n        \"default\": 1.6,\n        \"unit\": \"s\"\n      }\n    },\n    \"rmix\": {\n      \"label\": \"Reverb gain\",\n      \"target\": {\n        \"at\": \"reverb\",\n        \"item\": \"rmix\"\n      },\n      \"spec\": {\n        \"signal\": \"control\",\n        \"min\": 0,\n        \"max\": 1.5,\n        \"default\": 1.14\n      }\n    },\n    \"rwidth\": {\n      \"label\": \"Reverb width\",\n      \"target\": {\n        \"at\": \"reverb\",\n        \"item\": \"rwidth\"\n      },\n      \"spec\": {\n        \"signal\": \"control\",\n        \"min\": 0,\n        \"max\": 1,\n        \"default\": 0.8\n      }\n    },\n    \"lfoShape\": {\n      \"label\": \"LFO shape (0 Sine · 1 Triangle · 2 Square · 3 Random)\",\n      \"target\": {\n        \"at\": \"lfo\",\n        \"item\": \"shape\"\n      },\n      \"spec\": {\n        \"signal\": \"control\",\n        \"min\": 0,\n        \"max\": 3,\n        \"default\": 0,\n        \"integer\": true\n      }\n    },\n    \"lfoRate\": {\n      \"label\": \"LFO rate\",\n      \"target\": {\n        \"at\": \"lfo\",\n        \"item\": \"rate\"\n      },\n      \"spec\": {\n        \"signal\": \"control\",\n        \"min\": 0.05,\n        \"max\": 20,\n        \"default\": 1,\n        \"unit\": \"Hz\"\n      }\n    },\n    \"lfoFade\": {\n      \"label\": \"LFO fade\",\n      \"target\": {\n        \"at\": \"lfo\",\n        \"item\": \"fade\"\n      },\n      \"spec\": {\n        \"signal\": \"control\",\n        \"min\": 0,\n        \"max\": 5,\n        \"default\": 0,\n        \"unit\": \"s\"\n      }\n    },\n    \"lfoAmount\": {\n      \"label\": \"LFO amount\",\n      \"target\": {\n        \"at\": \"lfo\",\n        \"item\": \"amount\"\n      },\n      \"spec\": {\n        \"signal\": \"control\",\n        \"min\": 0,\n        \"max\": 1,\n        \"default\": 1\n      }\n    },\n    \"lfoRetrig\": {\n      \"label\": \"LFO retrigger\",\n      \"target\": {\n        \"at\": \"lfo\",\n        \"item\": \"retrig\"\n      },\n      \"spec\": {\n        \"signal\": \"control\",\n        \"min\": 0,\n        \"max\": 1,\n        \"default\": 1,\n        \"integer\": true\n      }\n    }\n  },\n  \"triggerTargets\": {\n    \"trigger\": [\n      {\n        \"at\": \"filter\",\n        \"item\": \"trigger\"\n      },\n      {\n        \"at\": \"lfo\",\n        \"item\": \"trigger\"\n      }\n    ]\n  }\n}\n",
+      "requires": [
+        {
+          "kind": "factory",
+          "bundle": "osct",
+          "item": "sama-voice"
+        },
+        {
+          "kind": "factory",
+          "bundle": "osct",
+          "item": "sama-drive"
+        },
+        {
+          "kind": "factory",
+          "bundle": "osct",
+          "item": "sama-filter"
+        },
+        {
+          "kind": "factory",
+          "bundle": "osct",
+          "item": "sama-delay"
+        },
+        {
+          "kind": "factory",
+          "bundle": "osct",
+          "item": "sama-reverb"
+        },
+        {
+          "kind": "factory",
+          "bundle": "osct",
+          "item": "sama-lfo"
+        }
+      ],
+      "provenance": "sama"
+    }
+  ],
+  "presets": [
+    {
+      "id": "sama-hiss",
+      "kind": "preset",
+      "label": "Hiss",
+      "revision": 1,
+      "entry": "presets/sama-hiss.json",
+      "sha256": "71338add37c8f9336c566f31c8a7e182c40c618b4244835b8a992eee18dd3259",
+      "text": "{\n  \"name\": \"Hiss\",\n  \"instrument\": {\n    \"kind\": \"factory\",\n    \"bundle\": \"osct\",\n    \"item\": \"sama-instrument\"\n  },\n  \"values\": {}\n}\n",
+      "requires": [
+        {
+          "kind": "factory",
+          "bundle": "osct",
+          "item": "sama-instrument"
+        }
+      ],
+      "target": {
+        "kind": "factory",
+        "bundle": "osct",
+        "item": "sama-instrument"
+      },
+      "provenance": "sama"
+    },
+    {
+      "id": "sama-thud",
+      "kind": "preset",
+      "label": "Thud",
+      "revision": 1,
+      "entry": "presets/sama-thud.json",
+      "sha256": "05c24a5d5f4fbe7967917b3b20d93a2a6b363da3a25c5bc6b45fcf4afc868674",
+      "text": "{\n  \"name\": \"Thud\",\n  \"instrument\": {\n    \"kind\": \"factory\",\n    \"bundle\": \"osct\",\n    \"item\": \"sama-instrument\"\n  },\n  \"values\": {\n    \"synth\": 1,\n    \"pitch\": 870,\n    \"len\": 0.12,\n    \"vol\": 0.038,\n    \"tone\": 0.3,\n    \"shape\": 0.45\n  }\n}\n",
+      "requires": [
+        {
+          "kind": "factory",
+          "bundle": "osct",
+          "item": "sama-instrument"
+        }
+      ],
+      "target": {
+        "kind": "factory",
+        "bundle": "osct",
+        "item": "sama-instrument"
+      },
+      "provenance": "sama"
+    },
+    {
+      "id": "sama-breeze",
+      "kind": "preset",
+      "label": "Breeze",
+      "revision": 1,
+      "entry": "presets/sama-breeze.json",
+      "sha256": "da2bd1c2e6806bf2f4baf0ff6f1c124cec3145f02669297081f32b846dba1400",
+      "text": "{\n  \"name\": \"Breeze\",\n  \"instrument\": {\n    \"kind\": \"factory\",\n    \"bundle\": \"osct\",\n    \"item\": \"sama-instrument\"\n  },\n  \"values\": {\n    \"synth\": 2,\n    \"pitch\": 900,\n    \"len\": 1,\n    \"vol\": 0.03,\n    \"tone\": 0.04,\n    \"shape\": 0.5\n  }\n}\n",
+      "requires": [
+        {
+          "kind": "factory",
+          "bundle": "osct",
+          "item": "sama-instrument"
+        }
+      ],
+      "target": {
+        "kind": "factory",
+        "bundle": "osct",
+        "item": "sama-instrument"
+      },
+      "provenance": "sama"
+    },
+    {
+      "id": "sama-swell",
+      "kind": "preset",
+      "label": "Swell",
+      "revision": 1,
+      "entry": "presets/sama-swell.json",
+      "sha256": "14629892b45d90b7c87fb1472554f7ba97e182f47b4e2cddec407ef0ef8f2854",
+      "text": "{\n  \"name\": \"Swell\",\n  \"instrument\": {\n    \"kind\": \"factory\",\n    \"bundle\": \"osct\",\n    \"item\": \"sama-instrument\"\n  },\n  \"values\": {\n    \"pitch\": 520,\n    \"len\": 0.9,\n    \"vol\": 0.02,\n    \"tone\": 0.15,\n    \"shape\": 0.6,\n    \"cut\": 5000,\n    \"dfb\": 0.25,\n    \"dmix\": 0.25,\n    \"rsize\": 2.2,\n    \"rmix\": 1\n  }\n}\n",
+      "requires": [
+        {
+          "kind": "factory",
+          "bundle": "osct",
+          "item": "sama-instrument"
+        }
+      ],
+      "target": {
+        "kind": "factory",
+        "bundle": "osct",
+        "item": "sama-instrument"
+      },
+      "provenance": "sama"
+    },
+    {
+      "id": "sama-chime",
+      "kind": "preset",
+      "label": "Chime",
+      "revision": 1,
+      "entry": "presets/sama-chime.json",
+      "sha256": "5e4d687a181763e56f89305271fea6c9fc95f72fd6c249faa0f0c3756aadd0d3",
+      "text": "{\n  \"name\": \"Chime\",\n  \"instrument\": {\n    \"kind\": \"factory\",\n    \"bundle\": \"osct\",\n    \"item\": \"sama-instrument\"\n  },\n  \"values\": {\n    \"synth\": 3,\n    \"pitch\": 1320,\n    \"len\": 0.9,\n    \"vol\": 0.022,\n    \"tone\": 0.25,\n    \"cut\": 9000,\n    \"dtime\": 0.33,\n    \"dfb\": 0.35,\n    \"dmix\": 0.3,\n    \"rsize\": 2,\n    \"rmix\": 1\n  }\n}\n",
+      "requires": [
+        {
+          "kind": "factory",
+          "bundle": "osct",
+          "item": "sama-instrument"
+        }
+      ],
+      "target": {
+        "kind": "factory",
+        "bundle": "osct",
+        "item": "sama-instrument"
+      },
+      "provenance": "sama"
+    },
+    {
+      "id": "sama-rise",
+      "kind": "preset",
+      "label": "Rise",
+      "revision": 1,
+      "entry": "presets/sama-rise.json",
+      "sha256": "577bf2762c33d3f091dea39b0b2a5c6fcb5098204ce04051661cd9b3de9ab1d8",
+      "text": "{\n  \"name\": \"Rise\",\n  \"instrument\": {\n    \"kind\": \"factory\",\n    \"bundle\": \"osct\",\n    \"item\": \"sama-instrument\"\n  },\n  \"values\": {\n    \"pitch\": 900,\n    \"len\": 0.28,\n    \"vol\": 0.02,\n    \"tone\": 0.3,\n    \"shape\": 0.8,\n    \"cut\": 9000,\n    \"dtime\": 0.2,\n    \"dfb\": 0.15,\n    \"dmix\": 0.15,\n    \"rsize\": 1.2,\n    \"rmix\": 0.6\n  }\n}\n",
+      "requires": [
+        {
+          "kind": "factory",
+          "bundle": "osct",
+          "item": "sama-instrument"
+        }
+      ],
+      "target": {
+        "kind": "factory",
+        "bundle": "osct",
+        "item": "sama-instrument"
+      },
+      "provenance": "sama"
+    },
+    {
+      "id": "sama-fall",
+      "kind": "preset",
+      "label": "Fall",
+      "revision": 1,
+      "entry": "presets/sama-fall.json",
+      "sha256": "b8748d8fcc7cadcc024bd98b9fabafa0a5892a1bdcd2ebd4b60005fecf8fcf0a",
+      "text": "{\n  \"name\": \"Fall\",\n  \"instrument\": {\n    \"kind\": \"factory\",\n    \"bundle\": \"osct\",\n    \"item\": \"sama-instrument\"\n  },\n  \"values\": {\n    \"synth\": 1,\n    \"pitch\": 520,\n    \"len\": 0.22,\n    \"vol\": 0.022,\n    \"tone\": 0.2,\n    \"shape\": 0.6,\n    \"cut\": 7000,\n    \"dtime\": 0.2,\n    \"dfb\": 0.15,\n    \"dmix\": 0.15,\n    \"rsize\": 1.2,\n    \"rmix\": 0.6\n  }\n}\n",
+      "requires": [
+        {
+          "kind": "factory",
+          "bundle": "osct",
+          "item": "sama-instrument"
+        }
+      ],
+      "target": {
+        "kind": "factory",
+        "bundle": "osct",
+        "item": "sama-instrument"
+      },
+      "provenance": "sama"
+    },
+    {
+      "id": "sama-tick",
+      "kind": "preset",
+      "label": "Tick",
+      "revision": 1,
+      "entry": "presets/sama-tick.json",
+      "sha256": "e054c2243d8b1579b23b4772455e5250f4e80e701a030fcacdbf4821e0ef64b3",
+      "text": "{\n  \"name\": \"Tick\",\n  \"instrument\": {\n    \"kind\": \"factory\",\n    \"bundle\": \"osct\",\n    \"item\": \"sama-instrument\"\n  },\n  \"values\": {\n    \"synth\": 1,\n    \"pitch\": 1800,\n    \"len\": 0.04,\n    \"vol\": 0.016,\n    \"tone\": 0.5,\n    \"shape\": 0.2,\n    \"dtime\": 0.2,\n    \"dfb\": 0.1,\n    \"dmix\": 0.1,\n    \"rsize\": 0.8,\n    \"rmix\": 0.4\n  }\n}\n",
+      "requires": [
+        {
+          "kind": "factory",
+          "bundle": "osct",
+          "item": "sama-instrument"
+        }
+      ],
+      "target": {
+        "kind": "factory",
+        "bundle": "osct",
+        "item": "sama-instrument"
+      },
+      "provenance": "sama"
+    }
+  ]
+}

@@ -28,6 +28,31 @@
   --within-background: #efefef;
   --danger: #c0392b;
   --stage-background: #0c0c0c;
+  /*
+   * The editor is monochrome (Tilman, 2026-11-18): the brand's gold belongs to the reader, not the editor; only an error
+   * has a colour (`--danger`; `--warn` – a group above its loading window – is that colour). The accent is the text's
+   * colour (the open scene, the groups' bands), a pick is grey.
+   */
+  --accent: #1e1e1e;
+  --accent-background: #e0e0e0;
+  --pick: #8a8a8a;
+  --warn: var(--danger);
+  /*
+   * The Logic canvas's signals (#334 L-T8): the SCUTOONS deck's signal colours – RULES #38's one exception, the Logic
+   * canvas's nodes, ports and wires only. One table: `lib/logic/signals.ts` (a test keeps these equal to it).
+   */
+  --signal-event: #22271e;
+  /* The ring round a wire's word (#334): white round the day's dark inks, dark round the night's bright ones */
+  --wire-halo: #ffffff;
+  --signal-control: #2f9e4a;
+  --signal-audio: #0089a8;
+  --signal-picture: #3a63c9;
+  --signal-address: #8a4fd0;
+  --signal-vote: #b07800;
+  --signal-scene: #c8385a;
+  --signal-far: #6b7461;
+  /* A selected box or wire on the Logic canvas (the deck's accent) */
+  --signal-accent: #00728d;
   color-scheme: light;
 }
 /* A finger: the dogma's 44px touch height; every control takes its height from the token */
@@ -51,6 +76,21 @@
     --selected-background: #5e5e5e;
     --within-background: #363636;
     --danger: #ff6b5b;
+    --accent: #ffffff;
+    --accent-background: #4f4f4f;
+    --pick: #8f8f8f;
+    --warn: var(--danger);
+    --signal-event: #f3f3f0;
+    /* The ring round a wire's word (#334): white round the day's dark inks, dark round the night's bright ones */
+    --wire-halo: #141414;
+    --signal-control: #46d36a;
+    --signal-audio: #19b8d8;
+    --signal-picture: #6f9bff;
+    --signal-address: #b46bff;
+    --signal-vote: #ffb020;
+    --signal-scene: #ff6b8a;
+    --signal-far: #a7af9b;
+    --signal-accent: #00d1ff;
     color-scheme: dark;
   }
 }
@@ -67,6 +107,21 @@
   --selected-background: #5e5e5e;
   --within-background: #363636;
   --danger: #ff6b5b;
+  --accent: #ffffff;
+  --accent-background: #4f4f4f;
+  --pick: #8f8f8f;
+  --warn: var(--danger);
+  --signal-event: #f3f3f0;
+  /* The ring round a wire's word (#334): white round the day's dark inks, dark round the night's bright ones */
+  --wire-halo: #141414;
+  --signal-control: #46d36a;
+  --signal-audio: #19b8d8;
+  --signal-picture: #6f9bff;
+  --signal-address: #b46bff;
+  --signal-vote: #ffb020;
+  --signal-scene: #ff6b8a;
+  --signal-far: #a7af9b;
+  --signal-accent: #00d1ff;
   color-scheme: dark;
 }
 
@@ -142,3 +197,15 @@ select:disabled { appearance: none; }
 .section:first-child { margin-top: 0; border-top: none; padding-top: 0; }
 .section-label { color: var(--muted); font-size: var(--text-small); letter-spacing: .08em; text-transform: uppercase; }
 .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(4.75rem, 1fr)); gap: .25rem; min-width: 0; }
+
+/* A Library tile dragged onto the tree (#330, library-drag.svelte.ts): the label follows the pointer – the name, what a
+   drop there does or why it does nothing (monochrome, RULES #38: a refusal dashed, its reason the error colour) */
+html.library-dragging, html.library-dragging * { user-select: none; -webkit-user-select: none; }
+.library-drag-ghost { position: fixed; left: 0; top: 0; z-index: 1000; pointer-events: none; display: flex; flex-direction: column; gap: .125rem;
+  max-width: 18rem; padding: .25rem .5rem; border: 1px solid var(--text); background: var(--surface); color: var(--text);
+  font: var(--text-small) / 1.35 var(--font); box-shadow: 0 2px 8px rgb(0 0 0 / .2); }
+.library-drag-ghost b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.library-drag-ghost span { color: var(--muted); }
+.library-drag-ghost[data-state="ok"] span { color: var(--text); }
+.library-drag-ghost[data-state="no"] { border-style: dashed; }
+.library-drag-ghost[data-state="no"] span { color: var(--danger); }

@@ -1,6 +1,6 @@
 {
-  "pagesActivated": "Pages activated:",
-  "pagesAria": "Pages {{pages}}",
-  "newEntryUnlocked": "New entry unlocked",
+  "scrollToActivate": "Scroll to spread to activate content",
+  "sceneAria": "Scene {{scene}}",
+  "newEntryUnlocked": "New marginalia unlocked",
   "openEntry": "Open entry {{title}}"
 }

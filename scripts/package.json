@@ -1,7 +1,7 @@
 {
   "name": "osct-scripts",
   "private": true,
-  "version": "1.62.1",
+  "version": "6.32.3",
   "engines": {
     "node": ">=22"
   },
@@ -18,14 +18,20 @@
     "start": "npm run build && npm run build:content",
     "sounds": "npm run build && node dist/sounds.js",
     "import": "npm run build && node dist/import-delivery.js",
-    "protocol": "npm run build && node dist/protocol.js",
+    "convert:4": "npm run build && node dist/convert-content-4.js",
+    "convert:5": "npm run build && node dist/convert-content-5.js",
     "layout": "python layout/extract-layout.py",
-    "test": "vitest run"
+    "prepare-delivery": "python layout/prepare-delivery.py",
+    "test": "vitest run",
+    "perf:baseline": "node --experimental-strip-types --no-warnings=ExperimentalWarning perf/baseline.ts",
+    "sound-lab": "node tools-sound-lab.mjs",
+    "sound-lab:assets": "node tools-sound-lab.mjs --assets"
   },
   "dependencies": {
     "@gltf-transform/core": "^4.5.0",
     "@gltf-transform/extensions": "^4.5.0",
     "@gltf-transform/functions": "^4.5.0",
+    "@jsquash/webp": "^1.5.0",
     "fflate": "^0.8.3",
     "jpeg-js": "^0.4.4",
     "js-yaml": "^4.1.0",
@@ -37,7 +43,7 @@
     "@types/node": "^22.14.1",
     "@types/pngjs": "^6.0.5",
     "@types/three": "^0.174.0",
-    "esbuild": "^0.25.2",
+    "esbuild": "0.25.2",
     "three": "^0.174.0",
     "typescript": "~5.7.2",
     "vite": "^6.3.2",

@@ -4,6 +4,17 @@ The general rules are workspace-wide: **`C:\Development\ORCHESTRATION.md`** (rol
 projects, cloud sessions, the worker brief, merging, what needs Tilman, screenshots in the chat, lessons). Read it first.
 This file adds what is special to OSCT. Where the last orchestrator left off: `agents/HANDOFF.md` (sessions are short, §1 "Fresh sessions"). Written after the first night shift, 2026-10-29/30 (1.26.4 → 1.36.x).
 
+## Multi-agent efficiency
+
+Follow the shared [multi-agent-efficiency skill](C:/Development/agents/skills/coding/with-project-management/multi-agent-efficiency/SKILL.md) with the workspace orchestration policy and OSCT's rules below. Use included-credit sessions for epic work and keep any limits and permissions specified for the run.
+
+- Keep the driver context short. Record the approved queue and each handoff's role, ticket, starting commit, worktree, acceptance checks, result, candidate commit, evidence paths, and remaining gates. Use scripts or session and process handles for deterministic dispatch and waits. Wake the driver for completion, failure, a material state change, or an owner check-in. Keep detailed logs in files.
+- Use scripts or ordinary models for routine coordination, implementation, and checks. Use stronger reasoning for high-risk contracts, migrations, data integrity, and reviews that need it. Give the independent reviewer a fresh, bounded brief with the approved scope, exact revisions, acceptance criteria, and evidence.
+- Run one independent plan review and one independent build review per stage. Batch findings from each and allow at most one focused recheck of each. Record any surviving blocker and move to independent approved work. Run required suites at the stage gate and reuse applicable evidence tied to its tested revision. Keep targeted checks in the build loop.
+- Track approved epic work as native GitHub sub-issues. Keep epic board status on the parent and put the current handoffs and blockers on the corresponding issues.
+- When a review lands, post captioned screenshots inline in the review chat for confirmed visible behavior. Give the tested revision and concrete results for nonvisual behavior, and call out any owner decision or remaining gate.
+- Use [COST-TRACKING.md](COST-TRACKING.md) for the usage ledger. At accepted-step and stage boundaries, record included usage by model, reasoning effort, role, and ticket. Record available cached input, uncached input, output, accepted steps, and full-gate runs. Compare usage per accepted step, review count, and elapsed time on similar stages. Mark unavailable usage figures as unavailable and keep subscription usage separate from list-price estimates.
+
 ## Branches, merging, versions
 - No PRs: workers push a branch, the orchestrator merges into `develop` with `--no-ff` after green CI (Tilman,
   2026-10-29). `develop` deploys to staging (osct.porschuetz.de); `main` is production and needs Tilman.
@@ -48,7 +59,8 @@ This file adds what is special to OSCT. Where the last orchestrator left off: `a
 - Headless Edge over CDP (`--headless=new --remote-debugging-port=<93xx> --user-data-dir=<temp>`) and a small Node 22
   script: `Page.addScriptToEvaluateOnNewDocument` for the token, `Emulation.setDeviceMetricsOverride` (and touch) per
   width (360 / 768 / 1280).
-- Don't save edits to the demo draft; undo with *Back to the draft*. Re-importing book `demo` from
+- Edits save themselves (#259): take every trial edit of the demo draft back with *Undo edits* before leaving the page
+  (a reload forgets what it goes back to), or type the old value back. Re-importing book `demo` from
   `https://buildingfictions.b-cdn.net/demo` is allowed (local test data).
 - The S22: `adb` (PowerShell), `adb forward tcp:9444 localabstract:chrome_devtools_remote` (Chrome or Brave), CDP
   `Input.dispatchTouchEvent` for gestures; the local editor reaches it through `adb reverse` (the editor dev server

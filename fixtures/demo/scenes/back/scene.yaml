@@ -1,0 +1,6 @@
+label: Back cover
+order: 8
+surfaces:
+  - id: surface
+    widthMm: 230
+    heightMm: 320

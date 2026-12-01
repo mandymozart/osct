@@ -1,0 +1,21 @@
+{
+  "name": "Rise",
+  "instrument": {
+    "kind": "factory",
+    "bundle": "osct",
+    "item": "sama-instrument"
+  },
+  "values": {
+    "pitch": 900,
+    "len": 0.28,
+    "vol": 0.02,
+    "tone": 0.3,
+    "shape": 0.8,
+    "cut": 9000,
+    "dtime": 0.2,
+    "dfb": 0.15,
+    "dmix": 0.15,
+    "rsize": 1.2,
+    "rmix": 0.6
+  }
+}

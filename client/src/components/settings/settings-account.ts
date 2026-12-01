@@ -3,10 +3,9 @@ import { t } from "i18next";
 import { UserService } from "@/services";
 import type { UserData, UserNotice, UserOption, UserOptions, UserSnapshot } from "@/types";
 import { escapeHtml } from "@/utils";
-import { getBook } from "@/utils/game-config";
 import { SettingsSection } from "./settings-section";
 
-const OPTIONS: UserOption[] = ["bookUpdates", "artistUpdates", "publisherUpdates"];
+const OPTIONS: UserOption[] = ["buildingfictions"];
 
 const NOTICES = {
   "confirmed": "account:confirmed",
@@ -21,7 +20,7 @@ const NOTICES = {
  * readers who set one, email + password. Signed in: update opt-ins as `<gold-switch>`, the optional password
  * (set, change), progress sync status, sign-out and deletion. Renders from `UserService` snapshots
  * (signed-out / pending / signed-in). Update options are opt-in: off until the reader enables them.
- * Removed when no accounts API (`VITE_API_URL`) is configured.
+ * Removed when the accounts API is disabled (`ApiService.isEnabled`).
  *
  * Password managers: the fields carry `autocomplete` (`username`, `current-password`, `new-password`) and
  * names; the set-password form has the email as a hidden `username` field so a saved password is stored
@@ -41,7 +40,7 @@ export class SettingsAccount extends SettingsSection {
   /** Signed in: the set / change password form is open */
   private editingPassword = false;
   /** Update options chosen in the sign-up form; sent with the login request */
-  private choices: UserOptions = { bookUpdates: false, artistUpdates: false, publisherUpdates: false };
+  private choices: UserOptions = { buildingfictions: false };
 
   connectedCallback() {
     // Removed rather than hidden: an empty section would still draw its separator rule
@@ -199,9 +198,7 @@ export class SettingsAccount extends SettingsSection {
   /** One `<gold-switch>` per update option; `mode` decides whether a change is a sign-up choice or a saved user option */
   private toggle(option: UserOption, on: boolean, mode: "choose" | "change", busy: boolean): string {
     const labels: Record<UserOption, string> = {
-      bookUpdates: t("account:bookUpdates", { title: getBook().title, interpolation: { escapeValue: false } }),
-      artistUpdates: t("account:artistUpdates", { author: getBook().author, interpolation: { escapeValue: false } }),
-      publisherUpdates: t("account:publisherUpdates"),
+      buildingfictions: t("account:buildingfictions"),
     };
     return `<gold-switch label="${escapeHtml(labels[option])}" data-option="${option}" data-mode="${mode}"${on ? " checked" : ""}${busy ? " disabled" : ""}></gold-switch>`;
   }

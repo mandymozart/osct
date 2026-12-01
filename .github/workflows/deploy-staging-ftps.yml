@@ -5,13 +5,18 @@
 # GitHub → Settings → Environments → "staging" (each may be a secret or a variable):
 #   secrets:   FTP_USER, FTP_PASS, DB_USER, DB_PASS, SECRET (SMTP_HOST, SMTP_USER, SMTP_PASS once smtp)
 #   variables: FTP_HOST, FTP_ROOT, DB_HOST, DB_NAME, APP_URL, ALLOWED_ORIGINS, MAIL_TRANSPORT, MAIL_FROM, EDITORS, ADMINS
-#              (optional: SMTP_PORT, SMTP_SECURE)
+#              (optional: SMTP_PORT, SMTP_SECURE); the content CDN: OSCT_CONTENT_BASE_URL (`<pull zone>/<title>/<env>`),
+#              OSCT_EXPERIENCE and OSCT_TITLE (default osct, #87), OSCT_BUNNY_STORAGE_ZONE, OSCT_BUNNY_STORAGE_ENDPOINT,
+#              secret OSCT_BUNNY_STORAGE_PASSWORD (docs/content-cdn.md)
 # Like qr.scutoons.com (config written in the build), but uploaded over FTPS with lftp.
 name: Deploy staging over FTPS (temporary)
 
 on:
   push:
     branches: [develop]
+    # The FTPS upload is not atomic – the API answers 500 while it runs: a push that changes only notes, docs or the
+    # agents' files deploys nothing
+    paths-ignore: ['agents/**', 'docs/**', '**/*.md']
   workflow_dispatch:
 
 concurrency:
@@ -41,13 +46,15 @@ jobs:
             client/package-lock.json
             scripts/package-lock.json
             editor/package-lock.json
+            mcp/package-lock.json
       - name: Build the content and the app (prebuild runs the content build)
         working-directory: client
         env:
-          VITE_API_URL: /api
           VITE_DEBUG: "true"
           # Content from the CDN (docs/content-cdn.md); empty = the commit's content is built and uploaded
-          VITE_CONTENT_BASE_URL: ${{ vars.CONTENT_BASE_URL }}
+          VITE_CONTENT_BASE_URL: ${{ vars.OSCT_CONTENT_BASE_URL }}
+          # The experience an address without one opens (/scene/…, a code without a known source – every experience is at /<experience>/, #343)
+          VITE_EXPERIENCE: ${{ vars.OSCT_EXPERIENCE || 'osct' }}
         run: |
           npm ci
           npm run build
@@ -58,6 +65,13 @@ jobs:
         run: |
           npm ci
           npm run build
+
+      # The MCP server as one file (#272, docs/mcp.md): served at /mcp/osct-mcp.mjs, the editor's AI guide links it
+      - name: Bundle the MCP server
+        working-directory: mcp
+        run: |
+          npm ci --omit=dev
+          node scripts/bundle.mjs ../site-mcp/osct-mcp.mjs
 
       - name: Write the server configuration
         env:
@@ -78,11 +92,14 @@ jobs:
           OSCT_SMTP_PASS: ${{ secrets.SMTP_PASS || vars.SMTP_PASS }}
           # The editor's content store and assets (docs/server.md "Editor data", "Assets"): the CDN's storage zone
           # whenever its access key is set (CONTENT_STORE overrides), the local folder otherwise
-          OSCT_CONTENT_STORE: ${{ vars.CONTENT_STORE || (secrets.BUNNY_STORAGE_PASSWORD && 'bunny') || 'local' }}
-          OSCT_CONTENT_BASE_URL: ${{ vars.CONTENT_BASE_URL }}
-          OSCT_BUNNY_STORAGE_ZONE: ${{ vars.BUNNY_STORAGE_ZONE }}
-          OSCT_BUNNY_STORAGE_ENDPOINT: ${{ vars.BUNNY_STORAGE_ENDPOINT || vars.BUNNY_STORAGE_ZONE_ENDPOINT || 'storage.bunnycdn.com' }}
-          OSCT_BUNNY_STORAGE_PASSWORD: ${{ secrets.BUNNY_STORAGE_PASSWORD }}
+          # (#33: the names without OSCT_ are still read as a fallback until the environment is renamed – then drop the `|| …`)
+          OSCT_CONTENT_STORE: ${{ vars.CONTENT_STORE || (secrets.OSCT_BUNNY_STORAGE_PASSWORD && 'bunny') || 'local' }}
+          OSCT_CONTENT_BASE_URL: ${{ vars.OSCT_CONTENT_BASE_URL }}
+          OSCT_EXPERIENCE: ${{ vars.OSCT_EXPERIENCE || 'osct' }}
+          OSCT_TITLE: ${{ vars.OSCT_TITLE || 'osct' }}
+          OSCT_BUNNY_STORAGE_ZONE: ${{ vars.OSCT_BUNNY_STORAGE_ZONE }}
+          OSCT_BUNNY_STORAGE_ENDPOINT: ${{ vars.OSCT_BUNNY_STORAGE_ENDPOINT || vars.BUNNY_STORAGE_ENDPOINT || vars.BUNNY_STORAGE_ZONE_ENDPOINT || 'storage.bunnycdn.com' }}
+          OSCT_BUNNY_STORAGE_PASSWORD: ${{ secrets.OSCT_BUNNY_STORAGE_PASSWORD }}
           # The first editors and admins (docs/server.md "Roles"): these addresses get the role when they sign in
           OSCT_EDITORS: ${{ vars.EDITORS }}
           OSCT_ADMINS: ${{ vars.ADMINS }}
@@ -93,6 +110,7 @@ jobs:
           mkdir -p site/api site/editor
           cp -r client/dist/. site/
           cp -r editor/build/. site/editor/
+          mkdir -p site/mcp && cp site-mcp/osct-mcp.mjs site/mcp/
           cp -r server/api/. site/api/
           rm -f site/api/config.local.php.example site/api/db/*.sqlite site/api/db/*.log
           # The host's content store and var/ (published content, uploads, the error log) live in the API's folder there –

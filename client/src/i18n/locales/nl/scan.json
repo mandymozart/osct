@@ -1,6 +1,6 @@
 {
-  "pagesActivated": "Geactiveerde pagina's:",
-  "pagesAria": "Pagina's {{pages}}",
-  "newEntryUnlocked": "Nieuw item ontgrendeld",
+  "scrollToActivate": "Scroll naar de dubbele pagina om de inhoud te activeren",
+  "sceneAria": "Scène {{scene}}",
+  "newEntryUnlocked": "Nieuwe marginalia ontgrendeld",
   "openEntry": "Item {{title}} openen"
 }

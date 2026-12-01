@@ -1,3 +1,4 @@
+import type { PeakMeter } from "../audio/peak-meter";
 import type { Camera, Object3D, Scene } from "three";
 import type { EntityData, PassData } from "./content";
 import type { ArError } from "./errors";
@@ -8,7 +9,7 @@ import type { ArError } from "./errors";
  * STOPPED: camera released · PAUSED: tracking + video paused, camera stream kept (instant resume,
  * last frame frozen behind the UI) · RUNNING: camera, tracking and rendering.
  */
-export enum SceneState {
+export enum ArState {
   STOPPED = 0,
   PAUSED = 1,
   RUNNING = 2,
@@ -16,36 +17,42 @@ export enum SceneState {
 
 /**
  * What the AR scene is doing, reported to the app.
- * idle: no scene · loading: building the spread's scene · ready: scene loaded, camera off ·
+ * idle: no scene · loading: building the scene's scene · ready: scene loaded, camera off ·
  * starting: camera requested, targets loading · running: tracking · paused: tracking + camera video
  * paused (stream kept) · error: camera or AR failed (an `ArError` – its code and message – comes with it).
  */
 export type ArStatus = "idle" | "loading" | "ready" | "starting" | "running" | "paused" | "error";
 
 /**
- * Duration of an entity's unlock animation (scene/celebration.ts); the reader's found indicator stays up as long.
+ * Duration of the default look's reveal (the first find – shared/types/appearance.ts): how long the reader's found
+ * indicator stays up where the experience's look for the reveal is a plugin's, whose duration only its code knows.
  * Defined here so an app does not import the lazily loaded scene for it.
  */
-export const ENTITY_UNLOCK_MS = 3000;
+export const ENTITY_UNLOCK_MS = 3470;
 
 export type ArSceneEvents = {
   targetFound: (targetId: string) => void;
   targetLost: (targetId: string) => void;
   status: (status: ArStatus, error?: ArError) => void;
-  /** A found target's AR entity was tapped (scan mode) */
-  targetTapped: (targetId: string) => void;
-  /** The spread's targets are loaded and tracking began */
-  ready: (spreadId: string) => void;
-  /** A neighbouring spread's page is in view instead of the current spread (the reader turned the page) */
-  spreadSeen: (spreadId: string) => void;
+  /**
+   * A found target's AR entity was tapped (scan mode); `used`: the entity used the tap itself – a video paused, played
+   * or got its sound (#290) – so the app does not act on it too
+   */
+  targetTapped: (targetId: string, used: boolean) => void;
+  /** The scene's targets are loaded and tracking began */
+  ready: (sceneId: string) => void;
+  /** A neighbouring scene's page is in view instead of the current scene (the reader turned the page) */
+  sceneSeen: (sceneId: string) => void;
   /** Tracking runs and no target is found (true), or a target is found or tracking stopped (false) – the app's scanning indicator */
   scanning: (scanning: boolean) => void;
+  /** The subtitle line of the video that plays – its cue at the video's time, null when there is none; the app draws it */
+  subtitle: (text: string | null) => void;
 };
 
 /**
  * The only code that touches three.js and the tracking engine (`ArScene`; the reader loads it lazily via its
  * `LazyArScene`). No store access – the app connects it to its state (the reader's `<ar-bridge>`). Calls are queued and the latest request wins
- * (switching spreads while loading builds only the newest spread).
+ * (switching scenes while loading builds only the newest scene).
  */
 /** A model node's animation as the editor's timeline sees it (the `animation` component plays it) */
 export interface NodeTimeline {
@@ -55,6 +62,8 @@ export interface NodeTimeline {
   play(clip?: string): void;
   pause(): void;
   seek(time: number): void;
+  drive?(name: string, fraction: number): void;
+  triggerDrive?(name: string): void;
 }
 
 /** The running scene opened for editor tools: three.js objects, the canvas, a frame hook, a hit test */
@@ -64,26 +73,57 @@ export interface SceneInspection {
   domElement: HTMLElement;
   /** Every rendered frame */
   onFrame(listener: (delta: number) => void): () => void;
-  /** The placement group of a node of a target's entity (`[]` = the root), null when the spread has no such node */
+  /** The placement group of a node of a target's entity (`[]` = the root), null when the scene has no such node */
   nodeObject(targetId: string, path: number[]): Object3D | null;
   /** The found entity under a point of the screen (client px), as a tap would report it */
   hitTest(clientX: number, clientY: number): string | null;
   /** Tap a found target's entity without aiming at it – the same path as the reader's tap (`onTap`, `targetTapped`); false when nothing was tapped (not found, no entity, the scene not running) */
   tap(targetId: string): boolean;
+  unlockSound?(): Promise<void>;
+  fireSound?(at: string, item: string, experience?: boolean): Promise<void>;
+  soundValue?(at: string, item: string, experience?: boolean, samples?: Float32Array<ArrayBuffer>): number | undefined;
+  /**
+   * A peak meter (#435, the Mix): on the bus at `at` of the scene's (or the experience's) graph, after its fader, or with
+   * `at` null on the output after the limiter. Undefined while that graph is not built (sound locked, no such bus); a graph
+   * rebuilt closes it (its `read` then gives undefined).
+   */
+  soundMeter?(at: string | null, experience: boolean, windowFrames: number): Promise<PeakMeter | undefined>;
+  /**
+   * Whether the bus at `at` of the scene's (or the experience's) graph is heard now (#435, the Mix's dimming): the engine's
+   * solo and mute rule (`busEligible`). Undefined while that graph is not built or has no such bus.
+   */
+  soundBusHeard?(at: string, experience: boolean): boolean | undefined;
+  /** The placed sources of the open scene the host renders spatially */
+  soundSpatialSources?(): string[];
+  /** The output setting the preview renders with: the experience's one mode (#458 reconcile) */
+  soundOutputMode?(): "speakers" | "headphones";
+  /** Set the experience's one output mode on the open stage (#446's Output face writes it) */
+  setSoundOutputMode?(mode: "speakers" | "headphones"): void;
+  /** Each spatial source's pose relative to the listener, read on demand (#474) */
+  soundSpatialPoses?(): import("../scene/scene-sound").SpatialSourcePose[];
+  /** The spatial renderer's distance model (#474) */
+  soundSpatialDistanceModel?(): typeof import("../audio/claw-spatial-audio").CLAW_DISTANCE_MODEL;
   /** The timeline of a model node (its clips), null for other nodes or before it is built */
   nodeTimeline(targetId: string, path: number[]): NodeTimeline | null;
 }
 
 export interface IArScene {
   readonly status: ArStatus;
-  readonly spreadId: string | null;
-  /** Build the scene for a spread (camera stays as wanted by `setState`) */
-  load(spreadId: string): Promise<void>;
+  readonly sceneId: string | null;
+  /** Build the scene for a scene (camera stays as wanted by `setState`) */
+  load(sceneId: string, visitGeneration?: number): Promise<void>;
   /** RUNNING = camera + tracking, PAUSED = frozen frame, stream kept, STOPPED = camera released */
-  setState(state: SceneState): Promise<void>;
+  setState(state: ArState): Promise<void>;
   /** Play the discovery animation on a found target's entity (first find = unlock) */
   celebrate(targetId: string): void;
-  /** The content changed under the current spread (the editor saved): build the spread again from it */
+  /**
+   * The marginalia card (#285): the printed picture `front` peels off the found target's page, rises, spins (`back`,
+   * a default pattern without one) and slaps against the screen dead centre, where it becomes `reveal` (the entry's
+   * own picture). True once it landed; false at once when there
+   * is nothing to fly from (target not found, scene not running, picture not loaded) or the flight was cut short.
+   */
+  flyCard(targetId: string, card: { front: string; reveal?: string; back?: string }): Promise<boolean>;
+  /** The content changed under the current scene (the editor saved): build the scene again from it */
   refresh(): Promise<void>;
   /** The colour under a point of the scene's canvas (CSS px from its top left) as `#rrggbb`, null while nothing renders */
   sampleColor(x: number, y: number): string | null;
@@ -91,10 +131,10 @@ export interface IArScene {
   inspect(): SceneInspection | null;
   /**
    * Show a target's entity with these values instead of the content's (the editor's live edit) – kept across
-   * spread switches until `null` restores the content
+   * scene switches until `null` restores the content
    */
   overrideEntity(targetId: string, entity: EntityData | null): void;
-  /** Show the current spread with these post-processing passes instead of the content's (the editor's live edit); `null` restores the content's */
+  /** Show the current scene with these post-processing passes instead of the content's (the editor's live edit); `null` restores the content's */
   overridePasses(passes: PassData[] | null): void;
   /** Post-processing on (the default) or off – the editor's viewport shows passes under *rendered* only; nothing is rendered twice while off */
   setPostProcessing(enabled: boolean): void;

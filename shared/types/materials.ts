@@ -20,23 +20,27 @@
  * the recorded specs (`PluginData.registered.materials` / `.textures`).
  */
 
-import { paramProblem, paramSpecProblems, type ComponentParamSpec } from "./components";
+import { paramProblem, paramSpecProblems, specLogicProblems, type ComponentParamSpec, type SpecLogic } from "./components";
 import { CAMEL_CASE_NAME, isObject } from "../guards/primitives";
 
 /** A material's or a procedural texture's type: `camelCase`, letters and digits */
 export const MATERIAL_TYPE_PATTERN = CAMEL_CASE_NAME;
 
-export interface MaterialSpec {
+/** Schema 5.1: `actions`, `events`, `uses` (`SpecLogic`) as a component's @since 1.4 */
+export interface MaterialSpec extends SpecLogic {
+  /** @since 1.4 */
   description: string;
-  /** The node types it applies to (none = every node with meshes) – built-in types or a plugin's */
+  /** The node types it applies to (none = every node with meshes) – built-in types or a plugin's @since 1.4 */
   nodeTypes?: readonly string[];
-  /** Its parameters, set in the node's `material.params` */
+  /** Its parameters, set in the node's `material.params` @since 1.4 */
   params: Record<string, ComponentParamSpec>;
 }
 
-export interface TextureSpec {
+/** @since 1.4 */
+export interface TextureSpec extends SpecLogic {
+  /** @since 1.4 */
   description: string;
-  /** Its parameters, set in a texture value `{ type, …parameters }` (a plain type takes the defaults) */
+  /** Its parameters, set in a texture value `{ type, …parameters }` (a plain type takes the defaults) @since 1.4 */
   params: Record<string, ComponentParamSpec>;
 }
 
@@ -86,6 +90,7 @@ const specProblems = (what: string, type: string, spec: unknown, nodeTypes: bool
   if (nodeTypes && spec.nodeTypes !== undefined && !(Array.isArray(spec.nodeTypes) && spec.nodeTypes.every(t => typeof t === "string"))) {
     problems.push(`${type}: nodeTypes must be a list of node types`);
   }
+  problems.push(...specLogicProblems(type, spec));
   if (!isObject(spec.params)) return [...problems, `${type}: params must be an object`];
   return [...problems, ...paramSpecProblems(type, spec.params)];
 };
@@ -122,7 +127,7 @@ export const materialProblems = (raw: unknown, path: string, nodeType?: string, 
   if (!spec) {
     if (options.unknownTypes === "allow") return problems;
     const known = [...new Set([...materialTypes(), ...(options.specs?.keys() ?? [])])];
-    return [...problems, `${path}.type: "${type}" is not a material ${known.length ? `of the book's plugins (${known.join(", ")})` : "– the book's plugins register none"}`];
+    return [...problems, `${path}.type: "${type}" is not a material ${known.length ? `of the experience's plugins (${known.join(", ")})` : "– the experience's plugins register none"}`];
   }
   if (nodeType && spec.nodeTypes && !spec.nodeTypes.includes(nodeType)) problems.push(`${path}: ${type} applies to ${spec.nodeTypes.join(", ")} nodes, not to a ${nodeType}`);
   if (isObject(params)) {

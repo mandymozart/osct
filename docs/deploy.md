@@ -7,17 +7,25 @@ switch) and keeps **MariaDB** next to it as an accessory. Nothing is uploaded fi
 
 | | Branch | Site | Kamal destination | GitHub environment |
 |---|---|---|---|---|
-| **Staging** | `develop` | https://osct.porschuetz.de (debug bar on) – a staging VM on the production server | `staging` | `staging` |
-| **Production** | `main` | https://osct.buildingfictions.com | `production` | `production` |
+| **Development** | `develop` | https://osct.porschuetz.de – all-inkl shared host, FTPS upload (`deploy-staging-ftps.yml`), where the editorial work happens today | – | `staging` |
+| **Staging** | `develop` | https://staging-osct.buildingfictions.com (debug bar on) – next to production on the Building Fictions server; not deployed yet (#8) | `staging` | `staging` (shared with development until #8) |
+| **Production** | `main` | https://osct.buildingfictions.com – the Building Fictions server | `production` | `production` |
 
-A push to `develop` runs `.github/workflows/deploy-staging.yml`, a push to `main` `deploy-production.yml`; both
-call `deploy.yml` (API tests → `kamal deploy -d <destination>` → `/api/health`). `main` only changes when Tilman
-says so (`agents/RULES.md` #11). `tag-version.yml` still tags every version on `main`.
+Domains: Tilman, 2026-12-01.
+
+A push to `main` runs `.github/workflows/deploy-production.yml`; `deploy-staging.yml` runs by hand only for now (see
+Transition). Both call `deploy.yml` (API tests → `kamal setup -d <destination>` → `/api/health`). `main` only changes
+when the project owner says so (`agents/RULES.md` #11). `tag-version.yml` still tags every version on `main`.
 
 **Transition:** while a GitHub environment has no `SSH_HOST`, its Kamal deploy is skipped with a warning. Staging
-runs on the all-inkl shared host (no Docker) until the staging VM exists – `deploy-staging-ftps.yml` keeps
-uploading `develop` there over FTPS in the meantime (the old way: `server/deploy/write-config.php` writes
-`config.local.php`). Once the VM is live and DNS points at it, delete that workflow and the script. On that host the
+stays on the all-inkl shared host (no Docker) until it is moved to the server (decided 2026-11-05) –
+`deploy-staging-ftps.yml` uploads `develop` there over FTPS (the old way: `server/deploy/write-config.php` writes
+`config.local.php`), and the Kamal `deploy-staging.yml` has no push trigger, since the repository's `SSH_HOST` would
+otherwise send every `develop` push to the server. **osct.porschuetz.de stays** (Tilman, 2026-12-01: "make sure we
+preserve osct.porschuetz.de since our editorial work happens there atm"): never delete the FTPS workflow, the script or
+the site while editors work there. A Kamal staging on the production server would need a domain of its own
+(`config/deploy.staging.yml` still names osct.porschuetz.de): osct.porschuetz.de becomes the third, *development*
+instance (Tilman, 2026-12-01 – MEMORY.md). On that host the
 content store and the API's logs live in the API's folder – `api/content-store`, `api/var` ([server, "Content store and
 var"](server.md#content-store-and-var)): the upload never contains them and deletes nothing, so they survive every
 deploy; the first request after the deploy that brought them moved the older `api/db/content` and `api/db/error.log`
@@ -29,16 +37,22 @@ there once. Bring them along when staging moves to the VM (into the volume below
 
 1. **Build** (Node 22): `npm ci` in `client/` and `scripts/`, then `npm run build` in `client/` – the translation
    check, Vite, the type checks, and the content build of this commit unless the content comes from the CDN. Build
-   flags: `VITE_API_URL=/api` always, `VITE_DEBUG=true` only for staging (`config/deploy.staging.yml` →
-   `builder.args`), `VITE_CONTENT_BASE_URL` = the environment's `CONTENT_BASE_URL` (`config/deploy.yml`): the app
-   then loads the current content version from the CDN at startup and the image holds no content
+   flags: `VITE_DEBUG=true` only for staging (`config/deploy.staging.yml` → `builder.args`), `VITE_CONTENT_BASE_URL` =
+   the environment's `OSCT_CONTENT_BASE_URL` (`<pull zone>/<title>/<env>`) and `VITE_EXPERIENCE` = `OSCT_EXPERIENCE`
+   (the default experience, default `osct` – `config/deploy.yml`): the app then loads that experience's current content
+   version from the CDN at startup (every experience at its own path `/<experience>/`, #87, #343) and the image holds no content
    ([content-cdn](content-cdn.md)). Without it the commit's content is built into the image – only while `content/`
-   is still in git ([content-out-of-git](content-out-of-git.md)).
+   is still in git ([content-out-of-git](content-out-of-git.md)). The reader and the editor call the API at the fixed
+   path `/api` on their own origin – no build flag (`VITE_API_URL` went with #33).
 2. **Serve** (PHP 8.3 + Apache): `client/dist` at the document root, `server/api` as `/api`. The two `.htaccess`
-   files do what they do on a shared host (SPA fallback, API routing); `server/docker/apache.conf` adds the cache
-   headers (`assets/app/*` immutable, `index.html` / service worker / manifest `no-cache`), the MIME types the
+   files do what they do on a shared host (SPA fallback, API routing, Privacy & terms – `privacy.html` for `/privacy`
+   and `/<experience>/privacy`, #355); `server/docker/apache.conf` adds the cache headers (`assets/app/*` immutable,
+   `index.html` / `privacy.html` / service worker / manifest `no-cache`), the MIME types the
    PWA needs, gzip for text, and takes the client IP from kamal-proxy's `X-Forwarded-For` (the API rate-limits
-   per IP). API errors go to the container log.
+   per IP). API errors go to the container log. PHP has `pdo_mysql` and **GD with WebP, JPEG and PNG** (#298): the
+   API converts every uploaded picture to WebP ([server](server.md) "The image rule at upload"). A host without GD –
+   the FTPS shared host while staging is still there, if its PHP lacks it – stores pictures as they come
+   (`converted: false`), nothing fails.
 
 At every start `server/docker/entrypoint.sh` runs `server/deploy/migrate.php` – the same additive migration as
 `POST /api/admin/migrate` (missing tables and columns only; a deploy never resets data) – waits for the database
@@ -48,7 +62,7 @@ Apache, then hands over to Apache. A failing migration fails the start, and kama
 Local check of the image, without a MariaDB (the API falls back to SQLite):
 
 ```bash
-docker build -t osct --build-arg VITE_DEBUG=true --build-arg VITE_CONTENT_BASE_URL=https://buildingfictions.b-cdn.net/staging .
+docker build -t osct --build-arg VITE_DEBUG=true --build-arg VITE_CONTENT_BASE_URL=https://buildingfictions.b-cdn.net/osct/staging --build-arg VITE_EXPERIENCE=osct .
 docker run --rm -p 8080:80 -e OSCT_DB_SQLITE_PATH=/data/osct.sqlite -e OSCT_SECRET=$(openssl rand -hex 32) osct
 ```
 
@@ -70,12 +84,20 @@ variables (`server/api/src/Config.php`); there is no `config.local.php` in the c
 The files are ERB: the server and the mail settings come from environment variables, the secrets through
 `.kamal/secrets` (committed – it only references variables, never holds values).
 
+The content CDN's settings carry the `OSCT_` prefix like every other (#33): `OSCT_CONTENT_BASE_URL`,
+`OSCT_BUNNY_STORAGE_ZONE`, `OSCT_BUNNY_STORAGE_ENDPOINT`, `OSCT_BUNNY_STORAGE_PASSWORD` – in the GitHub environments, in
+`scripts/.env` and in a local `server/.env` for Kamal. The GitHub environments (staging, production) were renamed on
+2026-11-20 and the workflows read only these names; the old ones (`CONTENT_BASE_URL`, `BUNNY_STORAGE_ZONE`,
+`BUNNY_STORAGE_ZONE_ENDPOINT`, `BUNNY_STORAGE_PASSWORD`) are gone.
+
 | Where | Name | Meaning |
 |---|---|---|
 | variable | `SSH_HOST` | the server (host name or IP) – both destinations may use the same server |
 | variable | `SSH_USER` | SSH user with Docker access, default `root` |
 | variable | `SSH_KNOWN_HOSTS` | the server's host key as a `known_hosts` line (`<SSH_HOST> ssh-ed25519 AAAA…`) – the deploy refuses to run without it, and SSH refuses a server that answers with another key |
-| variable | `CONTENT_BASE_URL` | the environment's content CDN (`https://buildingfictions.b-cdn.net/staging` / `…/production`, [content-cdn](content-cdn.md)); the same variable feeds `content.yml`. Empty: the commit's content is built into the image |
+| variable | `OSCT_CONTENT_BASE_URL` | the environment's content CDN, `<pull zone>/<title>/<env>` (`https://buildingfictions.b-cdn.net/osct/staging` / `…/osct/production`, [content-cdn](content-cdn.md), #87); the same variable feeds `content.yml` and `demo.yml`. Empty: the commit's content is built into the image |
+| variable | `OSCT_EXPERIENCE` | the instance's default experience (default `osct`): the reader build's `VITE_EXPERIENCE` – the one an address without an experience opens (`/scene/…`, a code's unknown source; #343 – on osct.buildingfictions.com always `osct`, RULES #39) – and the server's `EXPERIENCE`; `content.yml` purges and moves it when no experience is given |
+| variable | `OSCT_TITLE` | the title in the storage zone (default `osct`), the first segment of every store path – the server's `TITLE` and the CLI's; set it only for another white-label title |
 | variable | `ALLOWED_ORIGINS` | other origins allowed to call the API (comma separated; staging default `https://localhost:5173`) |
 | variable | `MAIL_TRANSPORT` | `smtp` (default) or `log` – the container has no `mail()`; with `smtp` the workflow refuses to deploy while `SMTP_USER` / `SMTP_PASS` are missing |
 | variable | `MAIL_FROM` | sender of the sign-in mails, default `no-reply@buildingfictions.com` – any address at the domain verified in SES ([Mail](#mail-aws-ses)) |
@@ -83,14 +105,14 @@ The files are ERB: the server and the mail settings come from environment variab
 | variable | `SMTP_USER` | the SES SMTP user name (an IAM access key ID) |
 | variable | `EDITORS` | e-mail addresses (comma-separated) that get the role `editor` when they sign in – the instance's first editors; more on the admin page ([admin](admin.md), [server, "Roles"](server.md#roles)) |
 | variable | `ADMINS` | e-mail addresses (comma-separated) that get the role `admin` when they sign in – the instance's first admin, who then grants roles at `/editor/admin`; set it on `staging` and `production` |
-| variable | `CONTENT_STORE` | where the editor's publishes and uploaded assets go ([server, "Editor data"](server.md#editor-data), ["Assets"](server.md#assets)): `bunny` (the content CDN's storage zone, the same the osct CLI syncs to – a connected CDN has priority) or `local` (the content store on the server's volume, served at `/api/content/{env}/…`; the editor then warns that no CDN is connected). Each instance publishes to its own environment (`OSCT_ENV`) only. Default: `bunny` as soon as `BUNNY_STORAGE_PASSWORD` is set (the FTPS staging), `local` in the Kamal configuration |
-| variable | `BUNNY_STORAGE_ZONE`, `BUNNY_STORAGE_ENDPOINT` (or `BUNNY_STORAGE_ZONE_ENDPOINT`) | the storage zone (`osct`) and its endpoint host (default `storage.bunnycdn.com`) – only read with the bunny store |
-| secret | `SSH_PRIVATE_KEY` | a deploy key whose public key is in the server user's `authorized_keys` |
+| variable | `CONTENT_STORE` | where the editor's publishes and uploaded assets go ([server, "Editor data"](server.md#editor-data), ["Assets"](server.md#assets)): `bunny` (the content CDN's storage zone, the same the osct CLI syncs to – a connected CDN has priority) or `local` (the content store on the server's volume, served at `/api/content/{env}/…`; the editor then warns that no CDN is connected). Each instance publishes to its own environment (`OSCT_ENV`) only. Default: `bunny` as soon as `OSCT_BUNNY_STORAGE_PASSWORD` is set (the FTPS staging), `local` in the Kamal configuration |
+| variable | `OSCT_BUNNY_STORAGE_ZONE`, `OSCT_BUNNY_STORAGE_ENDPOINT` | the storage zone (`osct`) and its endpoint host (default `storage.bunnycdn.com`) – only read with the bunny store |
+| secret | `SSH_PRIVATE_KEY` | a deploy key whose public key is in the server user's `authorized_keys`. Without it in the environment, the deploy takes the repository secret of its destination: `SSH_PRIVATE_KEY_PRODUCTION` / `SSH_PRIVATE_KEY_STAGING` (how the server's keys were handed over, #7) |
 | secret | `DB_PASS` | the API's database password (also the MariaDB user `osct`) |
 | secret | `DB_ROOT_PASS` | MariaDB root password |
 | secret | `SECRET` | 32+ random characters (`openssl rand -hex 32`) – hashes codes and IPs |
 | secret | `SMTP_PASS` | the SES SMTP password (derived from the IAM secret key – not the key itself) |
-| secret | `BUNNY_STORAGE_PASSWORD` | the storage zone's access key (read/write), with `CONTENT_STORE=bunny` – the key `scripts/.env` holds for `osct content sync` |
+| secret | `OSCT_BUNNY_STORAGE_PASSWORD` | the storage zone's access key (read/write), with `CONTENT_STORE=bunny` – the key `scripts/.env` holds for `osct content sync` |
 | secret | `KAMAL_REGISTRY_PASSWORD` | ghcr.io: `GITHUB_TOKEN` in the workflow; locally a personal access token with `write:packages` |
 
 In GitHub: Settings → Environments → `staging` / `production`. Locally: `server/.env` (not committed) with the same
@@ -153,13 +175,18 @@ Once per server – Debian or Ubuntu with Docker (Kamal installs Docker itself w
    `docker network create --internal osct` and `docker network create --internal osct-staging`.
 4. The GitHub environment's variables and secrets (table above). `SSH_KNOWN_HOSTS` comes from the server itself, so it
    cannot be faked on the way: `ssh-keyscan -t ed25519 localhost` there, with `localhost` replaced by `SSH_HOST`.
-5. The first deploy from a laptop (it boots the proxy and the database, then the app):
+5. The first deploy is the workflow's: it runs `kamal setup`, which boots the database the first time and leaves an
+   existing one alone, then deploys the app. From a laptop the same (Kamal 2.10.1, see below):
    ```bash
-   gem install kamal
+   gem install kamal -v 2.10.1
    set -a; . server/.env; set +a
    kamal setup -d staging        # or -d production
    ```
    Every later deploy is a push to the branch – or `kamal deploy -d staging` by hand.
+
+**Kamal 2.10.1, pinned:** the production server's kamal-proxy (v0.9.0) belongs to the Building Fictions server and is
+shared with its apps. Kamal 2.11 and later need kamal-proxy v0.9.2 and stop with "run `kamal proxy reboot`" – never
+on that server (`agents/RULES.md` #28). The pin in `deploy.yml` goes up once asger has upgraded the proxy.
 
 ### A shared server
 
@@ -197,7 +224,7 @@ open on a phone) never makes. So the reader asks itself (#231, `client/src/servi
   the four languages (`update` namespace). Shown only at a calm moment (`components/common/new-version.ts`): the start
   and the consultation pages (entries, entry, Info) and the overlays – never while the camera or AR loads, starts or
   runs, and not during the onboarding. In the scan view only once AR has failed: a missing AR chunk shows the notice
-  above the spread menu instead of a dead camera view. Hidden mid-scan, it comes back when the reader leaves the scan.
+  above the scene menu instead of a dead camera view. Hidden mid-scan, it comes back when the reader leaves the scan.
   It **never reloads by itself**; *Later* hides it until a code file fails again or another version takes over.
 
 To see it locally: two builds of the reader served one after the other from the same origin (`127.0.0.1` counts as
@@ -209,7 +236,7 @@ The editor has its own check (the reader's worker leaves its pages alone): [Edit
 ## Day to day
 
 ```bash
-kamal deploy -d staging                        # what the workflow does
+kamal setup -d staging                         # what the workflow does (the app, and the database on the first run)
 kamal app logs -d staging -f                   # Apache access log + API errors
 kamal rollback -d production <git sha>         # back to an earlier image still on the server
 kamal app exec -d staging --reuse 'php /opt/osct/migrate.php'   # migrate by hand (also POST /api/admin/migrate)
@@ -256,7 +283,7 @@ or the temporary FTPS upload) or **Deployed** (production), with a comment namin
 
 - Deployed commits = since the previous successful run of the same deploy workflow on that branch. A Kamal run that
   skipped its Deploy step (no `SSH_HOST`) does not count.
-- Only forward: an issue that is already Deployed or Done stays. `Refs #N` (a step) moves nothing. Done is Tilman's.
+- Only forward: an issue that is already Deployed or Done stays. `Refs #N` (a step) moves nothing. Done is the project owner's.
 - **Repo secret `PROJECT_TOKEN`** (Settings → Secrets → Actions): a classic personal access token with the scope
   `project` – the workflow token cannot write to a user-owned project. Without it the run notes that and stays green.
 - GitHub starts `workflow_run` workflows only from the default branch: it runs once `board-status.yml` is on `main`.

@@ -10,21 +10,38 @@
 import type { EntryCategory } from "./entry";
 import type { FilterData } from "./filters";
 import type { ComponentData } from "./components";
+import type { ExperienceAppearance } from "./appearance";
 import type { EnvironmentData } from "./environment";
 import type { LightData } from "./lights";
+import type { TextureSetData } from "./textures";
+import type { MediaLevelData } from "./media-levels";
 import type { PassData } from "./passes";
 import type { PluginData } from "./plugins";
 import type { MaterialData } from "./materials";
+import type { SubtitleData } from "./subtitles";
+import type { LogicData } from "./logic";
+import type { VariableDeclaration } from "./variables";
+import type { ExperienceLanding } from "./landing";
 
 export * from "./filters";
 export * from "./placement";
 export * from "./components";
 export * from "./behaviour";
+export * from "./address";
+export * from "./logic";
+export * from "./variables";
 export * from "./lights";
+export * from "./textures";
+export * from "./media-levels";
 export * from "./passes";
+export * from "./appearance";
+export * from "./card-look";
 export * from "./plugins";
 export * from "./node-types";
+export * from "./subtitles";
+export * from "./landing";
 export * from "./materials";
+export * from "./spec-builders";
 
 /**
  * Node types of an entity (extensible, RULES #7): what is seen – a model, a video or image plane, a line of text,
@@ -45,47 +62,124 @@ export type AssetType = (typeof ASSET_TYPES)[number];
  * Content schema version `MAJOR.MINOR`: the version of this contract (shared/), the only compatibility rule
  * between content and app (RULES #10). The app version a content build was made with is information only.
  * - MAJOR: a change an older app cannot read – a new required field, a renamed or removed field, a changed
- *   type, a new enum value (asset type, category, step action, spread format). The app refuses content of a
- *   newer MAJOR at startup; it reads every MAJOR from `OLDEST_READABLE_SCHEMA_MAJOR` on as it is (so far the one
- *   MAJOR, the node tree, only added).
+ *   type, a new enum value (asset type, category). The app refuses content of a newer MAJOR at startup and of a MAJOR
+ *   before `OLDEST_READABLE_SCHEMA_MAJOR`.
  * - MINOR: an addition an older app of the same MAJOR still loads (RULES #10): what it does not know of a kind it knows
- *   is skipped with a warning (`engine/src/content/forward-compatible.ts`), never refused. Apps before #220 refused
- *   some of it (2.17, 2.19 and 2.21 below). The MINORs so far: a new optional field (the book's `environment` since 2.8,
- *   its world and sky assets since 2.10), and since 2.6 a new node type (the guard lets an unknown one pass; a 2.5 app
- *   refuses it), and since 2.9 a new pass parameter
- *   (the grade's `reach`: the guard ignores a parameter it does not know; a 2.8 app refuses it), and since 2.11 the
- *   content manifest's `book`, and since 2.12 a node's `name`, and since 2.13 a plugin's node type
- *   (`registerNodeType`, its parameters in the node's `params`; a 2.12 app renders nothing for it and keeps its
- *   children), and since 2.14 a plugin's recorded `registered` (the specs of what it registers; a 2.13 app ignores
- *   it), and since 2.15 a parameter spec's optional `label` (the words the editor's row shows, plugin API 1.3 – in the
- *   content only inside a plugin's recorded specs; a 2.14 app ignores it), and 2.16 adds nothing to the content (shared/
- *   imports its types type-only, verbatimModuleSyntax – #176), and since 2.17 a node's optional `material` (a plugin's
- *   `registerMaterial`, plugin API 1.4 – a 2.16 app keeps the node's own material), and a plugin's recorded materials and
- *   textures (a 2.16 app ignores them) – but a recorded spec with a parameter of the new kind `texture` is refused by a
- *   2.16 guard (it knows no such kind): a book whose plugins take textures needs a 2.17 app, and 2.18 adds nothing to the
- *   content (plugin API 1.5: `api.loadText`, a declared plugin built against it carries `api: "1.5"`), and since 2.19 the
- *   built-in component `behaviour` (rules without code, `./behaviour.ts`) – a 2.18 guard refuses a node that carries one
- *   (it knows no such component, as a 2.16 guard a `texture` parameter): a book with behaviours needs a 2.19 app, and 2.20
- *   adds nothing to the content (plugin API 1.6: `api.feedback`, a GPU feedback buffer, and `api.shadertoy` – a declared
- *   plugin built against it carries `api: "1.6"`; a 2.19 app's engine has no `api.feedback`, so a build that calls it
- *   fails and its node renders nothing), and since 2.21 a `passes` entry may name a pass a plugin of the book registers
- *   (`registerPass`, its parameters checked against the recorded spec – `./passes.ts`) – a 2.20 guard refuses a pass type
- *   it does not know: a book whose spreads name a plugin's pass needs a 2.21 app, and since 2.22 a pass's optional `enabled`
- *   (`false` = off: it keeps its place and values, the chain skips it, #233) – a 2.21 app skips the field as an unknown
- *   parameter (a 2.20 one ignores it) and runs the pass, and 2.23 changes no field but what an entry's `body` means: Markdown
- *   (paragraphs, emphasis, strong, links) with the book's variables in braces (`../text/entry-text.ts`) – plain text is
- *   valid Markdown and reads as before; an older app shows the source as it is, the stars, brackets and braces included,
- *   and 2.24 adds nothing to the content (shared/ tidied: one `isObject`, one camelCase name pattern, unused types
- *   removed – #214), and since 2.25 the configuration's `tutorial` is optional: the reader owns its onboarding (its steps
- *   and their texts in its translations, #236) and reads none from the content; the content build and a publish still
- *   write the steps older apps require (`../compat/tutorial.ts`) until the next MAJOR – and the book's optional
- *   `sourceOfTruth` (print | digital: which side the spreads come from, #238; an older app ignores it).
+ *   is skipped with a warning (`engine/src/content/forward-compatible.ts`), never refused.
+ * The history of the 1.x and 2.x MINORs is the table in docs/content.md ("Schema and app versions").
+ *
+ * **3.0** (#319, `agents/SCENES.md` "Schema 3.0" – the first release, no reader of 2.x was shipped): one clean model of
+ * scenes. The configuration's `scenes` (was `spreads`) and `initialScene` (was `initialSpreadId`); a scene has a `label`,
+ * an optional `group` and its `surfaces` (at least one, each placed in the scene – `place`); an entry names its `scene`
+ * (and a `surface` when the scene has several); a target's `place` lies on a surface (was `print`). Gone: page numbers
+ * everywhere (`page`, `firstPage`, `lastPage`, `print.page`), a spread's `title`, `format`, `matter` and `layout`, a
+ * surface's `side`, and the configuration's `tutorial` (the onboarding of 2.24 apps).
+ *
+ * **4.0** (#320, `agents/REFACTOR-EXPERIENCE.md`): the experience is the top-level object – the configuration's
+ * `experience` (was `book`); the printed book is optional data on it, `experience.book` (`BookData`: `author`,
+ * `publisher` – these were on the top level). `sourceOfTruth` is gone: every experience adds and removes its scenes. Behaviour scope and plugin variable scope `experience`
+ * (was `book`), text nodes' `{{experience.title}}` (was `{{book.title}}`); `latest.json` / `versions.json` name the
+ * `experience` (was `book`).
+ *
+ * **4.1** (#306): a target's optional `recognition` – the image tracker's data made ahead from its printed image
+ * (`osct targets prepare`); an older app ignores it and makes that data from the image itself, as before.
+ *
+ * **4.2** (#306): the switch between both paths – the experience's optional `recognition` (`"original"`, the default:
+ * every target's data is made from its printed image on the device, as before; `"prepared"`: a target's `recognition`
+ * is used where it has one) and a target's optional `recognitionOff` (`true`: always its printed image, even when the
+ * experience says prepared). An app of 4.1 ignores both and uses a target's `recognition` wherever it has one.
+ *
+ * **4.3** (#331): media in quality levels (`./media-levels.ts`) – an image, video or audio asset's optional `levels` and an
+ * entry's optional `imageLevels`; the reader loads the level its media quality chooses. An app of 4.2 ignores both and
+ * loads the medium's own `src`, as before.
+ *
+ * **5.0** (#334, agents/research/2026-11-20-logic-nodes-shared-concept.md §5.4): logic beyond the nodes. A rule's `when`
+ * is an expression of the experience's expression language (`hasKey && tries > 2`, `../text/expressions.ts`) – the
+ * object form (`{ hasKey: true }`, `{ any: … }`, `{ not: … }`) is gone; a scene's and the experience's optional `logic`
+ * (`{ rules, canvas? }`, `./logic.ts`) hold rules in the behaviour's grammar that listen to the bus and name nodes by address
+ * (`target:<targetId>/<node name>`, `./address.ts`); every rule gains the action `goto` (`scene:<id>`). The canvas is
+ * authoring data and never in a reader's configuration. A `set` value is an expression (`tries + 1`; a text is the
+ * language's literal `"calm"`), and variables are typed – declared in the experience's optional `variables` or inferred
+ * from their first set (`./variables.ts`). 4.x content is not read (its conditions have the old shape):
+ * the content build converts a content folder (`npm run convert:5`), the server migrates its rows (`Migration5.php`).
+ *
+ * **5.1** (#334 L-T6, §5.9 – plugin API 3.1): ports from the specs. A spec a plugin registers (component, node type, pass,
+ * material, texture, look) may declare `actions` (the rule verbs it answers), `events` (the scene events it emits) and
+ * `uses` (what its code listens to, emits, reads and sets – `SpecLogic`, `./components.ts`); the build records them in the
+ * plugin's `registered`. A number parameter may carry `slider` (its soft range) and `integer`. A logic canvas may carry
+ * `exposed` (the ports an author exposed per box, `./logic.ts`). The built-in node types have specs for the Logic view
+ * (`BUILT_IN_NODE_SPECS`, `./node-types.ts`). An app of 5.0 ignores the new spec fields (it reads a recorded spec's
+ * kinds and params only) and never sees a canvas (a reader's configuration carries none).
+ *
+ * **5.2** (#334 L-T7): the Logic canvas as the SCUTOONS deck draws it – a logic canvas may carry `positions` (box id →
+ * `{ x, y }`: boxes pinned over the automatic layout) and a canvas group `colour` (`#rrggbb`) and `folded` (`./logic.ts`).
+ * Authoring data only: a reader's configuration carries no canvas, so an app of 5.1 is not touched.
+ *
+ * **5.3** (#334): notes on the Logic canvas as the deck's – a canvas note may carry `box` (it stands beside that box, its
+ * `x`, `y` an offset), `author` and `view` (the target's view of a scene's canvas it is drawn in, `./logic.ts`). Authoring
+ * data only, like 5.2: an app of 5.2 is not touched.
+ *
+ * **6.0** (#341, plugin API 4.0 – Tilman, 2026-11-21: "you use the word hear for events. i think it is listen"): a
+ * recorded spec's bus use is `uses.listens` (was `uses.hears`, `./components.ts`). A rename, so a MAJOR: an app of 6.0
+ * reads 6.x only (`OLDEST_READABLE_SCHEMA_MAJOR` 6) and a 5.x app refuses 6.0 – a content source's plugin sources are
+ * rewritten (`osct plugins listen --dir`), the server's rows by `Migration6.php`, the stored plugin sources by
+ * `osct plugins listen`; every published experience is published again.
+ *
+ * **6.1** (#355): the experience's optional `landing` – the target with AR content (a model, a video, a component) the
+ * desktop landing's hero shows,
+ * `{ scene, target }` by id, with the hero (`LandingHeroData`) and the print layout's `cover` extracted when the person
+ * picked it (`./landing.ts`); publish writes the version's `landing.json` from it. An app of 6.0 ignores the field.
+ *
+ * **6.2** (#352): a plugin is a folder of files – `index.ts` and the TypeScript and shader files next to it
+ * (`./plugins.ts` PluginFile, the names and limits, `./plugin-shader-files.d.ts` the shader imports' types). The content
+ * build and the editor bundle the folder; the configuration's `plugins` list is unchanged – an app of 6.1 reads 6.2 as
+ * it is, nothing to skip.
+ *
+ * **6.3** (#361): the experience's `appearance.card` – the card look the marginalia card is picked up with
+ * (`./card-look.ts`): the built-in `cardFlight` with its values, or a plugin's (`registered.cardLooks`, plugin API 4.1
+ * `registerCardLook`). An app of 6.2 drops the field (forward compatibility) and flies its own card.
+ *
+ * **6.4** (#365): the landing's own texts and shop – `experience.landing.texts` (by language: `intro`, `getApp`,
+ * `openOnPhone`, `shop`) and `experience.landing.shop` (up to 4 items: `label`, `url`, `image?`, `cover?`), and a landing
+ * may hold them without a pick (`./landing.ts`). An app of 6.3 ignores both fields; it would refuse a landing without a
+ * pick, which publish therefore leaves out of the readers' configuration (`landing.json` carries the texts and shop).
+ *
+ * **6.5** (#376): plugin API 4.2 (`PLUGIN_API_VERSION`) – a plugin of the content may be built against it (a look that
+ * reads its target, `shown()`, `overlay()`). No field of the content changed; an app of 6.4 runs a 4.2 plugin as long as
+ * the look does not call what 4.1 does not have.
+ *
+ * **6.6** (#378): plugin API 4.3 – three's types under the API's name, `@since` / `@deprecated` per member and
+ * `PLUGIN_API_HISTORY` / `PLUGIN_API_DEPRECATED`. Types and documentation only: no field of the content changed, and a
+ * plugin built against 4.3 runs on a 6.5 app (the types are gone once bundled).
  * Every change in shared/ needs a bump: shared/content-schema.json locks the checksum of shared/ to this
  * version (scripts: `npm run schema:lock`, checked by a test).
  */
-export const CONTENT_SCHEMA_VERSION = "2.25";
-/** The oldest content schema MAJOR this contract still reads as it is (nothing it had was renamed or removed) */
-export const OLDEST_READABLE_SCHEMA_MAJOR = 1;
+/**
+ * **7.0** (#435 – Tilman, 2026-11-29: "major bump please. of course."): a `bus` module's `mute` and `solo` values
+ * (toggles), the Mix's M and S buttons; and its `pan` (a control inlet, −1 … 1, default 0 – the Mix's balance bar), folded
+ * into 7.0 before it was released (slice 3; slice 3's `strip` colour was dropped again in slice 4 – a strip takes its card's
+ * colour). Planned as 6.19, but a 6.18 reader's guard refuses them as unknown settings (it has no
+ * skip for a sound module's values), so a MAJOR (RULES #10): a 6.x app refuses 7.0 at startup. Nothing was renamed or
+ * removed – the change only adds optional values; #458's Spatial Source (a group's `spatialAudio`, reserved as 6.11) was
+ * folded in and then replaced before release by #478's Spatial insert – a sound module spec's optional `spatial` (the
+ * factory bundle's Spatial, placed on a scene node; drafts are rewritten by `Migration7.php`) – and so was #446's Output: the `master` module's `ceiling`
+ * control inlet (−24 … 0 dB, default −1 – the shared output limiter's ceiling) – #442's follower binding: a sound module may carry `videoPlacement` (`{ scene, target, nodeId }`, the video node a follower follows); and #441's effect providers: a sound module spec's field may be a `number` (`min`, `max`, `default` – an IR length, a room size) and a version's `files.json` entry may carry its `sha256` (a published impulse response); and #437's sample levels: a sound module with an audio source may carry `levels` (MP3 quality levels, `./media-levels.ts`, beside its fallback `src`); and #444/#445's Assign routes: a sound link may carry `assign` (its immutable route ID), `phase` (turns) and `offset` beside its signed `depth` (`./sound.ts` SoundLink); and #440's sources and controls: the built-in `osc` and `env` modules, a `vca`'s `cv` audio inlet and `amount`, an `lfo`'s `fade` and `retrigger` – so a 7.0 app reads 6.x content as it is (`OLDEST_READABLE_SCHEMA_MAJOR`
+ * stays 6) and no content needs rewriting: the server's `Migration7.php` only marks its 6.x experiences 7.0, an import
+ * of a 6.x configuration is stored as 7.0, and a published 6.x version stays readable by a 7.0 app.
+ *
+ * History of 7.0: the sound work behind it was developed as 6.5 … 6.18 (6.5 #379 optional `logic.sound` and node sound
+ * components; 6.6 #386 compound interfaces, control mappings, body gestures and editable faces; 6.7–6.10 #402/#404/#405/#410
+ * sound plugins, audio sources, knob defaults, waveform displays; 6.12–6.17 #430/#431/#459/#472 Library instruments,
+ * presets, provider refs, trigger targets, octave modulation; 6.18 #435 a bus's stable `id`) while develop released its own
+ * 6.5 and 6.6 (plugin API 4.2 / 4.3, above). Those sound labels were never released; all of it ships as 7.0
+ * (docs/content.md "History of 7.0"). */
+export const CONTENT_SCHEMA_VERSION = "7.0";
+/**
+ * The oldest content schema MAJOR this contract reads – 6: no 5.x content is read (6.0 renamed a spec's `uses.hears` to
+ * `uses.listens`). 7.0 only added a bus's optional `mute`, `solo` and `pan`, a module spec's optional `spatial` and Master's `ceiling`,
+ * so 6.x content is read unchanged.
+ */
+export const OLDEST_READABLE_SCHEMA_MAJOR = 6;
 
 export interface ContentSchema {
   major: number;
@@ -107,54 +201,130 @@ export interface ConfigurationVersion {
   schema: string;
 }
 
-export interface BookData {
-  id: string; // e.g. "osct" – identifies the book (storage keys)
+/**
+ * The experience: the top-level object of the content – a book's companion, a wall, a room, an exhibition. Schema 4.0
+ * (#320): was `book`; the print data moved into the optional `book`.
+ */
+export interface ExperienceData {
+  id: string; // e.g. "osct" – identifies the experience (storage keys, progress, the Library folder, the editor's URL)
   title: string;
-  author: string;
-  /** Shown on the home page above "Start" (optional) */
-  publisher?: string;
-  /** Optional (schema 2.5): the post-processing passes of every spread without a list of its own (`./passes.ts`) */
+  /** Optional (schema 2.5): the post-processing passes of every scene without a list of its own (`./passes.ts`) */
   passes?: PassData[];
   /** Optional (schema 2.8; world and sky assets 2.9): the world around the reader and the onion sky (`./environment.ts`); none = the default */
   environment?: EnvironmentData;
   /**
-   * Optional (schema 2.25): the book's source of truth (#238) – `print` (print first: the printed book is the truth, its
-   * spreads, pages and printed placements come from an import of the layout) or `digital` (digital first: the editor is
-   * the truth, spreads are added and removed there). None = print (`sourceOfTruthOf`). The reader does not read it.
+   * Optional (schema 2.29): the look an entity appears with on reveal, found and lost (`./appearance.ts`); none = the default
+   * look. Since 6.3 also `card`: the card look of the marginalia card (`./card-look.ts`)
    */
-  sourceOfTruth?: SourceOfTruth;
+  appearance?: ExperienceAppearance;
+  /** Optional (schema 4.0): the printed book this experience accompanies – none: not a book (a wall, a room, an exhibition) */
+  book?: BookData;
+  /**
+   * Optional (schema 4.2, #306): how the reader gets its targets' recognition data – `"original"` (none = the default):
+   * made from each printed image on the device, the path tested with every target; `"prepared"`: a target's
+   * `recognition` made ahead where it has one (and no `recognitionOff`), else its printed image. A device's debug switch
+   * may override it (`engine/src/utils/recognition-setting.ts`). Any other text reads as `"original"`.
+   */
+  recognition?: RecognitionMode;
+  /**
+   * Optional (schema 5.0, #334): the experience's rules – live for the whole session, across scene switches
+   * (`./logic.ts`); its canvas never reaches a reader
+   */
+  logic?: LogicData;
+  /**
+   * Optional (schema 5.0, #334 B7): the rules' variables declared – name → `{ type, scope?, default? }` (`./variables.ts`);
+   * an undeclared variable takes the type of its first set
+   */
+  variables?: Record<string, VariableDeclaration>;
+  /**
+   * Optional (schema 6.1, #355): the target with AR content the desktop landing's hero shows – `{ scene, target }` by id
+   * (the target's surface is the hero's), with the hero and the layout's cover extracted when it was picked (`./landing.ts`);
+   * since 6.4 (#365) also the landing's own `texts` and `shop`, with or without a pick
+   */
+  landing?: ExperienceLanding;
 }
 
-/** Where a book's spreads come from (`BookData.sourceOfTruth`, #238) */
-export const SOURCES_OF_TRUTH = ["print", "digital"] as const;
-export type SourceOfTruth = (typeof SOURCES_OF_TRUTH)[number];
+/** How the reader gets its targets' recognition data (schema 4.2, #306): `ExperienceData.recognition` */
+export const RECOGNITION_MODES = ["original", "prepared"] as const;
+export type RecognitionMode = (typeof RECOGNITION_MODES)[number];
 
-/** A book's source of truth: `digital` only when it says so – none (or a value this contract does not know) is print */
-export const sourceOfTruthOf = (book: Pick<BookData, "sourceOfTruth"> | null | undefined): SourceOfTruth =>
-  book?.sourceOfTruth === "digital" ? "digital" : "print";
+/** The printed book an experience accompanies (schema 4.0, #320): print data only */
+export interface BookData {
+  author: string;
+  /** Shown on the home page above "Start" (optional) */
+  publisher?: string;
+}
 
 /**
- * What a spread is in the book: a double page (`spread`, the default), the front **cover** or the **back** cover – the
- * covers have no page number: the cover spread is page 0, the back spread the page after the last printed one.
+ * Where a surface lies in its scene (schema 3.0) – the **scene's coordinate system**, one for the whole scene, not per
+ * surface: millimetres, the origin on the table at the middle of the scene's first row of surfaces (a double page: its
+ * spine), +x to the right, +y up, +z towards the reader (three.js' axes). `x`, `y`, `z` are the surface's centre;
+ * unrotated (`rx`, `ry`, `rz` 0, degrees, Euler XYZ) a surface lies flat, face up, its top edge away from the reader
+ * (−z) – a page on the table. A wall ahead stands up: `rx` 90, its face towards the reader.
  */
-export const SPREAD_FORMATS = ["spread", "cover", "back"] as const;
-export type SpreadFormat = (typeof SPREAD_FORMATS)[number];
+export interface SurfacePlace {
+  x: number;
+  y: number;
+  z: number;
+  rx: number;
+  ry: number;
+  rz: number;
+}
 
-export interface SpreadData {
+/** The six numbers of a `SurfacePlace`, all required */
+export const SURFACE_PLACE_KEYS = ["x", "y", "z", "rx", "ry", "rz"] as const;
+
+/**
+ * One physical area of a scene (schema 3.0): a double page (one surface, twice the page's width), a cover, a wall, a
+ * poster. Surfaces are free areas next to each other – no left / right, no front / back.
+ */
+export interface SurfaceData {
+  /** Unique within its scene; an entry names it (`EntryData.surface`), a target's place too (`TargetPlace.surface`) */
   id: string;
-  title: string;
-  firstPage: number;
-  lastPage: number;
-  /** Optional (schema 2.3): `cover` or `back` for the covers, `spread` or none for a double page */
-  format?: SpreadFormat;
-  /** Optional (schema 2.5): the post-processing passes over this spread's rendered image, in order; replaces the book's (`[]` = none) */
+  /** Optional: what is printed on it (`186–187`, `Cover`) – free text, never arithmetic */
+  label?: string;
+  widthMm: number;
+  heightMm: number;
+  /** Where it lies in the scene (`SurfacePlace`) */
+  place: SurfacePlace;
+}
+
+/** Several scenes under one label (`Front matter`, a chapter, a room) – a scene names it (`SceneData.group`) */
+export interface GroupData {
+  id: string;
+  label: string;
+}
+
+/**
+ * A scene: one step of the experience (#307, `agents/SCENES.md`) – a double page, a cover, a wall, a room. Its place in
+ * the experience is its position in `GameConfiguration.scenes`; nothing derives order from a number.
+ */
+export interface SceneData {
+  /** Stable and invisible: links (`/scene/<id>`), progress and entries name it */
+  id: string;
+  /** What the reader's switcher and lists show for it – free text (`186–187`, `Cover`, `Studio wall`) */
+  label: string;
+  /** Optional: the id of the group the scene belongs to (`GameConfiguration.groups`) */
+  group?: string;
+  /** Its physical areas, in order – at least one */
+  surfaces: SurfaceData[];
+  /** Optional (schema 2.5): the post-processing passes over this scene's rendered image, in order; replaces the experience's (`[]` = none) */
   passes?: PassData[];
+  /** Optional (schema 5.0, #334): the scene's rules – live while the scene is open (`./logic.ts`); its canvas never reaches a reader */
+  logic?: LogicData;
 }
 
 export interface AssetData {
   id: string; // unique per scene, referenced by entities (`#id`)
   assetType: AssetType;
   src: string;
+  /** Optional (schema 2.27), a model file only (glb / gltf): its maps in several sizes */
+  textures?: TextureSetData[];
+  /**
+   * Optional (schema 4.3, #331), an image, video or audio file only: the medium in several quality levels (image px,
+   * video height, audio kbps – `MEDIA_LEVELS`); `src` stays the file an older app loads
+   */
+  levels?: MediaLevelData[];
 }
 
 /**
@@ -189,7 +359,7 @@ export interface EntityData {
   material?: MaterialData;
   /** Child nodes, placed relative to this one */
   children?: EntityData[];
-  /** `text` nodes: the line shown; `{{entry.title}}` and `{{book.title}}` are replaced */
+  /** `text` nodes: the line shown; `{{entry.title}}` and `{{experience.title}}` are replaced */
   text?: string;
   /** `text` nodes: the colour, `#rrggbb` (default white) */
   color?: string;
@@ -202,18 +372,13 @@ export interface EntityRefData {
   ref: string;
 }
 
-/** The surfaces a target can be printed on: a page of a double page, the front or the back cover */
-export const PRINT_SURFACES = ["left", "right", "front", "back"] as const;
-export type PrintSurface = (typeof PRINT_SURFACES)[number];
-
 /**
- * Where a target is printed: on which page and surface, and its box in mm from the surface's top left corner – the
- * editor's stage lays the target there (before the book's layout from the designed PDFs, which the content build
- * knows); the reader does not need it.
+ * Where a target is printed (schema 3.0): its box in mm from the top left corner of a surface of its entry's scene –
+ * the editor's stage lays the target there; the reader does not need it.
  */
-export interface PrintPlacement {
-  page?: number;
-  surface: PrintSurface;
+export interface TargetPlace {
+  /** The surface it lies on, by id (`SurfaceData.id`) – required when the scene has several */
+  surface?: string;
   x: number;
   y: number;
   width: number;
@@ -224,69 +389,91 @@ export interface TargetData {
   id: string; // defaults to the entry id
   imageSrc: string;
   entity?: EntityData | EntityRefData;
-  /** Where it is printed (optional, schema 2.1 – targets made in the editor carry it) */
-  print?: PrintPlacement;
+  /** Optional: where it is printed (`TargetPlace`) – targets made in the editor carry it */
+  place?: TargetPlace;
+  /**
+   * Optional (schema 2.26): `false` = switched off (#249) – the target keeps its values and its entry in the content, the
+   * reader leaves both out (no image target, no entry in the list, not counted); none or `true` = in the experience
+   */
+  enabled?: boolean;
+  /**
+   * Optional (schema 4.1, #306): the image tracker's recognition data, made ahead from `imageSrc` (`osct targets prepare`)
+   * – none = the reader makes it from `imageSrc` when the scene opens. The API drops it whenever `imageSrc` changes.
+   */
+  recognition?: TargetRecognitionData;
+  /**
+   * Optional (schema 4.2, #306): `true` = this target always uses its printed image, even when the experience says
+   * `recognition: "prepared"` – the target keeps its `recognition`; none or `false` = the experience decides
+   */
+  recognitionOff?: boolean;
 }
+
+/**
+ * A target's recognition data (#306) in the format of 8th Wall's image-target CLI, flat (`PLANAR`): the printed image in
+ * a 3:4 portrait frame (landscape images turned 90° clockwise, the rest filled with the image's edge colour), grey,
+ * 480 × 640 px. The frame's geometry follows from the printed image's size.
+ */
+export interface TargetRecognitionData {
+  /** The grey 480 × 640 frame (a Library file) */
+  imageSrc: string;
+  /** Width and height in px of the printed image it was made from */
+  width: number;
+  height: number;
+}
+
+/** The target is in the experience: anything but `enabled: false` */
+export const isTargetEnabled = (target: Pick<TargetData, "enabled">): boolean => target.enabled !== false;
+
+/** The entry is in the reader's experience: no target, or a target that is switched on */
+export const isEntryInExperience = (entry: Pick<EntryData, "target">): boolean => !entry.target || isTargetEnabled(entry.target);
 
 export interface EntryData {
   id: string;
   category: EntryCategory;
   title: string;
-  page: number; // access page – decides the spread
+  /** The id of the entry's scene (`SceneData.id`) – where the reader finds it */
+  scene: string;
+  /** Optional: the id of one of its scene's `surfaces` the entry lies on – only when the scene has several */
+  surface?: string;
   /**
-   * The text (schema 2.23: Markdown – paragraphs, *emphasis*, **strong**, [links](https://…) – with the book's variables
-   * in braces, `{hasKey}`; `../text/entry-text.ts` renders it). Plain text reads as before.
+   * The text (schema 2.23: Markdown – paragraphs, *emphasis*, **strong**, [links](https://…) – with the experience's
+   * variables in braces, `{hasKey}`; `../text/entry-text.ts` renders it). Plain text reads as before.
    */
   body: string;
   author?: string; // texts
   image?: string;
+  /** Optional (schema 4.3, #331), with `image` only: the picture in several sizes (longest side 512 / 1024 / 2048 px) */
+  imageLevels?: MediaLevelData[];
+  /** Optional (schema 2.34, #289): the line under the picture ("Image: … by …"), plain text */
+  caption?: string;
   media?: string; // links: external URL
   tags: string[];
   target?: TargetData;
 }
 
-/** What a tutorial step's button does (onboarding) */
-export const STEP_ACTIONS = ["next", "camera", "scan"] as const;
-export type StepAction = (typeof STEP_ACTIONS)[number];
-
-/**
- * Onboarding / tutorial step, as apps of schema 2.24 and before read it from the content (`tutorial`); since 2.25 the
- * reader owns its onboarding and the content carries the steps only for those apps (`../compat/tutorial.ts`). Without
- * `button` the step advances by itself after `advance` ms (or on tap). `description` may use `*emphasis*` and blank
- * lines for paragraphs; `{{title}}`, `{{author}}` and `{{publisher}}` are the book's.
- */
-export interface StepData {
-  id: string;
-  index: number;
-  title?: string;
-  description?: string;
-  /** Small line near the bottom (e.g. the publisher) */
-  footer?: string;
-  illustration?: string;
-  /** Button label; with `action` (default `next`) */
-  button?: string;
-  action?: StepAction;
-  /** Fade-in duration of the step's parts (ms; default in the app) */
-  fadeIn?: number;
-  /** Delay between its parts fading in one after the other (ms). Set on the splash: Mark, then title,
-   *  author and publisher. Without it the parts follow with a short default delay and Mark stays still. */
-  stagger?: number;
-  /** Auto-advance after ms (steps without button) */
-  advance?: number;
-}
-
 export interface GameConfiguration {
   version: ConfigurationVersion;
-  book: BookData;
-  initialSpreadId: string;
-  spreads: readonly SpreadData[];
+  experience: ExperienceData;
+  /** The scene the reader starts on (`SceneData.id`) */
+  initialScene: string;
+  /** The experience: its scenes in order */
+  scenes: readonly SceneData[];
   entries: readonly EntryData[];
   entities: Readonly<Record<string, EntityData>>; // shared entities, referenced by `EntityRefData`
-  /**
-   * Optional (schema 2.25; required before): the onboarding for apps of schema 2.24 and before – the reader since 2.25
-   * shows its own and ignores it
-   */
-  tutorial?: readonly StepData[];
-  /** The book's own code (schema 2.4, optional): compiled plugins the engine loads before the first spread */
+  /** The experience's own code (schema 2.4, optional): compiled plugins the engine loads before the first scene */
   plugins?: readonly PluginData[];
+  /**
+   * Optional (schema 2.31, #257): the subtitle files of the experience's videos, per language (`./subtitles.ts`) – read from the
+   * files' names by the content build and the editor's API, never filled in by hand
+   */
+  subtitles?: readonly SubtitleData[];
+  /**
+   * Optional (schema 2.33, #292): the credit line of each file the experience uses that has one (`"Book Golem by TER-JAN /
+   * DeviantArt"`), keyed by the file's path or URL exactly as the configuration names it – written in the editor's
+   * Library, filled in by the editor's API when it assembles the experience, never by hand. The reader lists them per scene
+   * on its image credits page
+   */
+  credits?: Readonly<Record<string, string>>;
+  /** Optional: the groups scenes name (`SceneData.group`) – a label over several scenes */
+  groups?: readonly GroupData[];
 }

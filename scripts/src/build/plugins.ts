@@ -1,3 +1,4 @@
+import { pluginSoundSpecs, soundSpecProblems, type SoundModuleSpec } from "../../../shared/types/sound";
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -6,21 +7,29 @@ import * as esbuild from 'esbuild';
 import ts from 'typescript';
 import * as THREE from 'three';
 import { componentSpecProblems, registerComponentSpec, type ComponentSpec } from '../../../shared/types/components';
-import { PLUGIN_API_VERSION, PLUGIN_ID_PATTERN, type PluginData, type PluginRegistrations } from '../../../shared/types/plugins';
+import { PARAM_BUILDERS } from '../../../shared/types/spec-builders';
+import {
+  PLUGIN_API_VERSION, PLUGIN_BUNDLE_WARN_BYTES, PLUGIN_FILE_PATTERN, PLUGIN_ID_PATTERN, pluginFilesProblems, sortPluginFiles,
+  type PluginData, type PluginFile, type PluginRegistrations,
+} from '../../../shared/types/plugins';
 import { nodeTypeSpecProblems, registerNodeTypeSpec, type NodeTypeSpec } from '../../../shared/types/node-types';
 import {
   materialSpecProblems, registerMaterialSpec, registerTextureSpec, textureSpecProblems, type MaterialSpec, type TextureSpec,
 } from '../../../shared/types/materials';
 import type { EntityData } from '../../../shared/types/game-config';
 import { isBuiltInPassType } from '../../../shared/types/passes';
+import { isBuiltInAppearanceType, registerAppearanceSpec } from '../../../shared/types/appearance';
+import { isBuiltInCardLookType, registerCardLookSpec } from '../../../shared/types/card-look';
 import { CLIENT_PUBLIC_ASSETS_DIR, CONTENT_DIR, projectRoot } from '../config';
 import { buildErrors, buildWarnings, messageOf } from '../lib/errors';
 import type { PluginApi } from '../../../engine/src/scene/plugins';
 import { type Feedback, feedbackProblems, type FeedbackOptions, shadertoyFragment } from '../../../engine/src/scene/feedback-spec';
 
 /**
- * The book's own code (content schema 2.4, docs/plugins.md "Shipping it: the content build"): every folder
- * `content/plugins/<id>/` with an `index.ts` is a plugin. The build
+ * The experience's own code (content schema 2.4, docs/plugins.md "Shipping it: the content build"): every folder
+ * `content/plugins/<id>/` with an `index.ts` is a plugin – a folder of files (#352): `index.ts`, the TypeScript it
+ * imports by `./name` and shader files it imports as strings (`.frag`, `.vert`, `.glsl`, `.wgsl` – esbuild's text
+ * loader, the same rules as the editor's bundle in the browser; `shared/types/plugins.ts` the names and limits). The build
  *   1. type-checks it against the plugin API (`engine/src/scene/plugins.ts`, imported as `osct-plugin-api`) –
  *      every error with its file and line, like any other content error;
  *   2. bundles it with esbuild into one ES module (`plugin.js`, next to the source in the build output – the
@@ -29,7 +38,7 @@ import { type Feedback, feedbackProblems, type FeedbackOptions, shadertoyFragmen
  *      registry, so the nodes that use them are checked like the built-in `animation`; the node types it registers
  *      join the node type registry, so nodes of that type pass (their parameters and file checked); its materials and
  *      procedural textures (API 1.4) join theirs, so a node's `material` and a `texture` parameter are checked; its
- *      passes are recorded, so the book's and the spreads' `passes` may name them (schema 2.21, `build/book.ts`).
+ *      passes are recorded, so the experience's and the scenes' `passes` may name them (schema 2.21, `build/experience.ts`).
  *      A feedback buffer (API 1.6, `api.feedback`) is no registration: the recording run checks its options and hands
  *      out a dummy handle (a texture that never changes), so a plugin that makes one in `register` records like any;
  *   4. declares it in `game.config.json`: `plugins: [{ id, src, api, registered }]` – `registered` (schema 2.14) the
@@ -41,7 +50,11 @@ import { type Feedback, feedbackProblems, type FeedbackOptions, shadertoyFragmen
 const PLUGINS_DIR = 'plugins';
 const ENTRY = 'index.ts';
 /** A bundle above this is reported (the reader downloads it with the AR chunk) */
-const WARN_BYTES = 256 * 1024;
+const WARN_BYTES = PLUGIN_BUNDLE_WARN_BYTES;
+/** The shader imports' declarations, in every type check of plugins */
+const SHADER_FILES_DTS = path.join(projectRoot, 'shared', 'types', 'plugin-shader-files.d.ts');
+/** A plugin's shader files come in as strings */
+const SHADER_LOADERS = { '.frag': 'text', '.vert': 'text', '.glsl': 'text', '.wgsl': 'text' } as const;
 /** A node with more layers than this is reported (every layer runs on every pixel of its plane) */
 export const MAX_LAYERS_UNWARNED = 3;
 
@@ -52,6 +65,8 @@ export interface PluginBuild {
   data: PluginData;
   /** The bundled module */
   code: string;
+  /** The plugin's file names, the entry first (#352) */
+  files?: string[];
 }
 
 /** The compiler options of the plugin type check: the engine's own types, three's types from scripts/ */
@@ -93,6 +108,9 @@ export function pluginFolders(): Array<{ id: string; entry: string }> {
         buildErrors.push(`plugins/${id}: missing ${ENTRY}`);
         return [];
       }
+      // Its files as the editor takes them (#352): names, sizes; anything else in the folder is no part of the plugin
+      const files = pluginFilesOf(path.join(dir, id));
+      for (const problem of pluginFilesProblems(files)) buildErrors.push(`plugins/${id}: ${problem}`);
       return [{ id, entry }];
     });
 }
@@ -100,7 +118,7 @@ export function pluginFolders(): Array<{ id: string; entry: string }> {
 /** Type-check every plugin against the plugin API; the diagnostics become content errors */
 export function typeCheckPlugins(entries: string[]): void {
   if (!entries.length) return;
-  const program = ts.createProgram(entries, compilerOptions());
+  const program = ts.createProgram([...entries, SHADER_FILES_DTS], compilerOptions());
   for (const diagnostic of ts.getPreEmitDiagnostics(program)) {
     const message = ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n');
     if (diagnostic.file && diagnostic.start !== undefined) {
@@ -119,6 +137,7 @@ export async function bundlePlugin(id: string, entry: string): Promise<string | 
     const result = await esbuild.build({
       entryPoints: [entry],
       bundle: true,
+      loader: SHADER_LOADERS,
       format: 'esm',
       target: 'es2020',
       write: false,
@@ -163,6 +182,14 @@ export const dummyFeedback = (options: Partial<FeedbackOptions> | undefined): Fe
   };
 };
 
+/** A pass's or a look's recorded spec: its description and parameters, and what it declares for the Logic view (schema 5.1) */
+const passSpec = (spec: ComponentSpec): ComponentSpec => ({
+  description: spec.description, params: spec.params,
+  ...(spec.actions !== undefined ? { actions: spec.actions } : {}),
+  ...(spec.events !== undefined ? { events: spec.events } : {}),
+  ...(spec.uses !== undefined ? { uses: spec.uses } : {}),
+});
+
 /** A recorded spec as the configuration holds it: plain JSON (a plugin's spec object may carry more than data) */
 const plain = <T>(spec: T): T => JSON.parse(JSON.stringify(spec)) as T;
 
@@ -181,7 +208,7 @@ export async function recordPlugin(id: string, code: string, taken: Map<string, 
   const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'osct-plugin-')), `${id}.mjs`);
   fs.writeFileSync(file, code);
   const types: string[] = [];
-  const registered: Required<PluginRegistrations> = { components: {}, nodeTypes: {}, passes: {}, materials: {}, textures: {} };
+  const registered: Required<PluginRegistrations> = { soundModules: {}, components: {}, nodeTypes: {}, passes: {}, materials: {}, textures: {}, appearances: {}, cardLooks: {} };
   const record: PluginRecord = { types, registered };
   const take = (type: string, spec: ComponentSpec) => {
     const problems = componentSpecProblems(type, spec);
@@ -202,10 +229,11 @@ export async function recordPlugin(id: string, code: string, taken: Map<string, 
       buildErrors.push(`plugins/${id}: ${ENTRY} exports no register(api) function`);
       return record;
     }
-    // The engine's own API type: a method the engine adds or changes fails here first, not in a book's build
+    // The engine's own API type: a method the engine adds or changes fails here first, not in an experience's build
     const recording: PluginApi = {
       version: PLUGIN_API_VERSION,
       three: THREE,
+      p: PARAM_BUILDERS,
       registerComponent: (type: string, spec: ComponentSpec, apply: unknown) => {
         if (typeof apply !== 'function') buildErrors.push(`plugins/${id}: ${type} needs an apply(context) function`);
         take(type, spec);
@@ -215,7 +243,7 @@ export async function recordPlugin(id: string, code: string, taken: Map<string, 
         take(type, spec);
         if (types.includes(type)) layerTypes.add(type);
       },
-      // A pass: its spec and factory checked and recorded – the book and a spread name it in `passes` (schema 2.21,
+      // A pass: its spec and factory checked and recorded – the experience and a scene name it in `passes` (schema 2.21,
       // checked against the recorded spec); a built-in pass's name or one another plugin took is an error
       registerPass: (type: string, spec: ComponentSpec, factory: unknown) => {
         const problems = componentSpecProblems(type, spec).filter(problem => !problem.endsWith('is a built-in component'));
@@ -229,7 +257,41 @@ export async function recordPlugin(id: string, code: string, taken: Map<string, 
         }
         taken.set(key, id);
         types.push(type);
-        registered.passes[type] = plain({ description: spec.description, params: spec.params });
+        registered.passes[type] = plain(passSpec(spec));
+      },
+      // A look (API 1.8): its spec and factory checked and recorded – the experience names it in `appearance` (schema 2.29,
+      // checked against the recorded spec); a built-in look's name or one another plugin took is an error
+      registerAppearance: (type: string, spec: ComponentSpec, factory: unknown) => {
+        const problems = componentSpecProblems(type, spec).filter(problem => !problem.endsWith('is a built-in component'));
+        const key = `look:${type}`;
+        if (isBuiltInAppearanceType(type)) problems.push(`the look "${type}" is a built-in look`);
+        if (taken.has(key) && taken.get(key) !== id) problems.push(`the look "${type}" is registered by the plugin ${taken.get(key)} too`);
+        if (typeof factory !== 'function') problems.push(`the look ${type} needs a factory`);
+        if (problems.length) {
+          problems.forEach(problem => buildErrors.push(`plugins/${id}: ${problem}`));
+          return;
+        }
+        taken.set(key, id);
+        types.push(type);
+        registered.appearances[type] = plain(passSpec(spec));
+        // The entities' own looks (`reveal`, `found`, `lost` components) are checked against it
+        registerAppearanceSpec(type, registered.appearances[type]);
+      },
+      // A card look (API 4.1, #361): as a look – the experience names it in `appearance.card` (schema 6.3)
+      registerCardLook: (type: string, spec: ComponentSpec, factory: unknown) => {
+        const problems = componentSpecProblems(type, spec).filter(problem => !problem.endsWith('is a built-in component'));
+        const key = `card:${type}`;
+        if (isBuiltInCardLookType(type)) problems.push(`the card look "${type}" is a built-in card look`);
+        if (taken.has(key) && taken.get(key) !== id) problems.push(`the card look "${type}" is registered by the plugin ${taken.get(key)} too`);
+        if (typeof factory !== 'function') problems.push(`the card look ${type} needs a factory`);
+        if (problems.length) {
+          problems.forEach(problem => buildErrors.push(`plugins/${id}: ${problem}`));
+          return;
+        }
+        taken.set(key, id);
+        types.push(type);
+        registered.cardLooks[type] = plain(passSpec(spec));
+        registerCardLookSpec(type, registered.cardLooks[type]);
       },
       // A node type (API 1.2): its spec joins the registry, so the nodes of that type are checked (params, src)
       registerNodeType: (type: string, spec: NodeTypeSpec, build: unknown) => {
@@ -262,6 +324,16 @@ export async function recordPlugin(id: string, code: string, taken: Map<string, 
         registered.materials[type] = plain(spec);
       },
       // A procedural texture (API 1.4): its spec joins the registry, so a `texture` parameter that names it is checked
+      registerSoundModule(type: string, spec: SoundModuleSpec, factory: unknown) {
+        const problems = soundSpecProblems(type, spec);
+        if (taken.has(`sound:${type}`)) problems.push(`duplicate sound module ${type}`);
+        if (typeof factory !== "function") problems.push("expected a sound factory");
+        if (problems.length) { buildErrors.push(...problems.map(problem => `plugins/${id}: ${problem}`)); return; }
+        taken.set(`sound:${type}`, id);
+        types.push(type);
+        registered.soundModules[type] = plain(spec);
+        pluginSoundSpecs.set(type, spec);
+      },
       registerTexture: (type: string, spec: TextureSpec, draw: unknown) => {
         const problems = textureSpecProblems(type, spec);
         const key = `texture:${type}`;
@@ -276,13 +348,14 @@ export async function recordPlugin(id: string, code: string, taken: Map<string, 
         types.push(type);
         registered.textures[type] = plain(spec);
       },
-      // The runtime (events, variables, progress, the spread) belongs to a running scene: here nothing happens
+      // The runtime (events, variables, progress, the scene) belongs to a running scene: here nothing happens
       events: { on: () => () => undefined, emit: () => undefined },
       vars: { get: () => undefined, set: () => undefined, on: () => () => undefined, all: () => ({}) },
       progress: { unlocked: () => false, consulted: () => false, completion: () => 0, counts: () => ({ unlocked: 0, targets: 0 }) },
-      spread: { current: null, get: () => undefined },
+      scene: { current: null, get: () => undefined },
       // A file is loaded where a build runs (a material, a pass, a node type) – never while recording
       loadText: () => Promise.resolve(''),
+      loadModel: () => new Promise<never>(() => undefined),
       // A feedback buffer (API 1.6) runs on a renderer: here its options are checked and a dummy stands in
       feedback: (options: FeedbackOptions) => {
         const problems = feedbackProblems(options);
@@ -331,19 +404,34 @@ export async function buildPlugins(): Promise<PluginBuild[]> {
     if (code === null) continue;
     const { types, registered } = await recordPlugin(id, code, taken);
     console.log(`   ${id}: ${Math.round(code.length / 1024)} KB${types.length ? ` – ${types.join(', ')}` : ''}`);
-    // Materials and textures (API 1.4) only when the plugin registers some
-    const { materials, textures, ...kinds } = registered;
-    const recorded: PluginRegistrations = { ...kinds, ...(Object.keys(materials).length ? { materials } : {}), ...(Object.keys(textures).length ? { textures } : {}) };
-    builds.push({ data: { id, src: `/assets/content/${PLUGINS_DIR}/${id}/plugin.js`, api: PLUGIN_API_VERSION, registered: recorded }, code });
+    // Materials and textures (API 1.4), looks (API 1.8) and card looks (API 4.1) only when the plugin registers some
+    const { materials, textures, appearances, cardLooks, soundModules, ...kinds } = registered;
+    const recorded: PluginRegistrations = {
+      ...kinds, ...(Object.keys(soundModules).length ? { soundModules } : {}), ...(Object.keys(materials).length ? { materials } : {}), ...(Object.keys(textures).length ? { textures } : {}),
+      ...(Object.keys(appearances).length ? { appearances } : {}),
+      ...(Object.keys(cardLooks).length ? { cardLooks } : {}),
+    };
+    builds.push({ data: { id, src: `/assets/content/${PLUGINS_DIR}/${id}/plugin.js`, api: PLUGIN_API_VERSION, registered: recorded }, code, files: pluginFilesOf(path.dirname(entry)).map(f => f.name) });
   }
   return builds;
 }
 
-/** The bundles into the build output, next to their sources (after the content was copied) */
+/**
+ * The bundles into the build output, next to their sources (after the content was copied), and `files.json` – the
+ * plugin's file names, the entry first (#352): the editor's Code tab opens a compiled plugin with all its files
+ */
 export function writePluginBundles(builds: PluginBuild[]): void {
-  for (const { data, code } of builds) {
+  for (const { data, code, files } of builds) {
     const file = path.join(CLIENT_PUBLIC_ASSETS_DIR, PLUGINS_DIR, data.id, 'plugin.js');
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, code);
+    fs.writeFileSync(path.join(path.dirname(file), 'files.json'), JSON.stringify(files ?? [ENTRY]));
   }
+}
+
+/** A plugin folder's files (#352): the names a plugin's file may have, the entry first – others in the folder are not its */
+export function pluginFilesOf(folder: string): PluginFile[] {
+  return sortPluginFiles(fs.readdirSync(folder, { withFileTypes: true })
+    .filter(dirent => dirent.isFile() && PLUGIN_FILE_PATTERN.test(dirent.name))
+    .map(dirent => ({ name: dirent.name, text: fs.readFileSync(path.join(folder, dirent.name), 'utf8') })));
 }

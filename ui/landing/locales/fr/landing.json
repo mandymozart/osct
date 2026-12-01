@@ -1,0 +1,14 @@
+{
+  "label": "À propos de l'app",
+  "intro": "L'app compagnon de <em>{{title}}</em> de {{author}}. Pointe ton téléphone vers les pages du livre imprimé pour découvrir vidéos, textes et références en réalité augmentée.",
+  "getApp": "Obtenir l'app",
+  "openOnPhone": "L'app est faite pour les téléphones et les tablettes – elle ne s'ouvre pas sur un ordinateur. Ouvre cette adresse dans le navigateur de ton téléphone ou de ta tablette.",
+  "shop": "En boutique",
+  "shopBook": "Le livre",
+  "shopShirt": "Le T-shirt",
+  "toShop": "Boutique",
+  "previewAlt": "Un téléphone scanne le livre ouvert – la sculpture apparaît sur son écran",
+  "scan": "Scanne avec ton téléphone",
+  "qrAlt": "QR code qui ouvre l'app sur ton téléphone",
+  "privacy": "Confidentialité & conditions"
+}

@@ -17,6 +17,16 @@ import { outline, SELECTION_COLOR, type Outline } from "./shading";
 export type GizmoMode = "translate" | "rotate" | "scale";
 export const GIZMO_MODES: readonly GizmoMode[] = ["translate", "rotate", "scale"];
 export const GIZMO_KEYS: Record<string, GizmoMode> = { w: "translate", e: "rotate", r: "scale" };
+/**
+ * The tool in hand (#308): **select**, a plain pointer – a click picks, the selection is outlined, no gizmo – or one of
+ * the gizmo's modes – or **surface** (#314, the Surface mode): the scene's surfaces outlined, a click selects a surface
+ * (no target, no node), the selected one highlighted (in a free scene with its own gizmo). Q / W / E / R / S.
+ */
+export type StageTool = "select" | GizmoMode | "surface";
+export const STAGE_TOOLS: readonly StageTool[] = ["select", ...GIZMO_MODES, "surface"];
+export const TOOL_KEYS: Record<string, StageTool> = { q: "select", ...GIZMO_KEYS, s: "surface" };
+/** The tool is one of the gizmo's modes (the node's handles show) */
+export const isGizmoTool = (tool: StageTool): tool is GizmoMode => (GIZMO_MODES as readonly string[]).includes(tool);
 /** A click this soon after a drag ended is the drag's own click, not a tap */
 const DRAG_CLICK_MS = 300;
 
@@ -74,6 +84,8 @@ export class Gizmo {
   private controls: TransformControls;
   private helper: Object3D;
   private selectionOutline: Outline | null = null;
+  /** The selection's mesh lines with its outline (#362): the Wire shading, or the view settings' *wire* switch */
+  private meshLines = false;
   private selection: GizmoSelection | null = null;
   private attached: Object3D | null = null;
   private dragging = false;
@@ -111,7 +123,7 @@ export class Gizmo {
       this.snapDrag(this.attached);
       this.onchange(this.selection, placementOf(this.attached));
     });
-    // A rebuilt node (the scene built the spread again) is attached and outlined again
+    // A rebuilt node (the scene built the scene again) is attached and outlined again
     this.offFrame = inspection.onFrame(() => {
       if (this.selection && this.attached && !this.attached.parent) this.sync();
     });
@@ -147,6 +159,20 @@ export class Gizmo {
     return this.dragging || performance.now() - this.dragEndedAt < DRAG_CLICK_MS;
   }
 
+  /** The handles show (a gizmo mode); off (the select tool) the selected node is only outlined */
+  get handles(): boolean {
+    return this.showHandles;
+  }
+
+  set handles(on: boolean) {
+    if (on === this.showHandles) return;
+    this.showHandles = on;
+    if (on && this.attached) this.controls.attach(this.attached);
+    else this.controls.detach();
+  }
+
+  private showHandles = true;
+
   /** Put the gizmo on a node (null = none) */
   select(selection: GizmoSelection | null): void {
     this.selection = selection;
@@ -156,18 +182,25 @@ export class Gizmo {
   /** Attach the selected node's current object (the scene may have rebuilt it) and outline it */
   sync(): void {
     const object = this.selection ? this.inspection.nodeObject(this.selection.targetId, this.selection.path) : null;
-    if (object === this.attached && (object ? this.controls.object === object : true)) return;
+    if (object === this.attached && (object && this.showHandles ? this.controls.object === object : true)) return;
     this.attached = object;
     this.selectionOutline?.remove();
-    this.selectionOutline = object ? outline(object, SELECTION_COLOR) : null;
-    if (object) this.controls.attach(object);
+    this.selectionOutline = object ? outline(object, SELECTION_COLOR, { grid: this.meshLines }) : null;
+    if (object && this.showHandles) this.controls.attach(object);
     else this.controls.detach();
   }
 
   /** The selection's outline drawn again (a node's meshes changed, the shading swapped materials) */
   refreshOutline(): void {
     this.selectionOutline?.remove();
-    this.selectionOutline = this.attached ? outline(this.attached, SELECTION_COLOR) : null;
+    this.selectionOutline = this.attached ? outline(this.attached, SELECTION_COLOR, { grid: this.meshLines }) : null;
+  }
+
+  /** The selection's mesh lines on or off (drawn again when that changes) */
+  setMeshLines(on: boolean): void {
+    if (on === this.meshLines) return;
+    this.meshLines = on;
+    this.refreshOutline();
   }
 
   dispose(): void {

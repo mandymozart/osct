@@ -4,7 +4,6 @@
  * Folder names are the ids; nested objects (entry.target, entity assets) are checked in the build.
  */
 import { ENTRY_CATEGORIES } from "../../../shared/types/entry";
-import { SOURCES_OF_TRUTH, SPREAD_FORMATS } from "../../../shared/types/game-config";
 
 /** `List`: an array of texts, or the texts in one comma-separated string */
 export type FieldType = "String" | "Number" | "Array" | "List" | "Boolean" | "Object";
@@ -23,29 +22,40 @@ interface Schema {
 }
 
 export const schemas = {
-  // content/book.yaml
-  book: {
+  // content/experience.yaml (schema 4.0)
+  experience: {
     fields: {
       id: { type: "String", required: true },
       title: { type: "String", required: true },
-      author: { type: "String", required: true },
-      publisher: { type: "String", required: false },
-      passes: { type: "Array", required: false }, // post-processing of every spread without its own: [{ type, ...parameters }], see shared/types/passes.ts
+      book: { type: "Object", required: false }, // the printed book it accompanies: { author, publisher? } – none: not a book
+      passes: { type: "Array", required: false }, // post-processing of every scene without its own: [{ type, ...parameters }], see shared/types/passes.ts
       environment: { type: "Object", required: false }, // the world around the reader and the onion sky: { world, onionSky, worldSrc?, skySrc? }, see shared/types/environment.ts
-      sourceOfTruth: { type: "String", required: false, enum: SOURCES_OF_TRUTH }, // print (default: spreads from the layout) | digital (spreads made in the editor)
+      recognition: { type: "String", required: false }, // how the reader gets its targets' recognition data: "original" (default) or "prepared" (#306, schema 4.2)
+      appearance: { type: "Object", required: false }, // the look an entity appears with: { reveal?, found?, lost? }, each { type, ...parameters }, see shared/types/appearance.ts
+      variables: { type: "Object", required: false }, // the rules' typed variables: { name: { type, scope?, default? } } (schema 5.0, #334 B7), see shared/types/variables.ts
+      logic: { type: "Object", required: false }, // the experience's rules: { rules: [{ on, when?, do }], canvas? } – the canvas stays out of the build (schema 5.0, #334), see shared/types/logic.ts
+      landing: { type: "Object", required: false }, // the desktop landing's hero: { scene, target } – a target with AR content (a model, a video, a component); the build extracts the hero (schema 6.1, #355), see shared/types/landing.ts
     },
   },
 
-  // content/spreads/<id>/spread.yaml
-  spread: {
+  // experience.yaml's `book`: the printed book (print data only)
+  book: {
+    fields: {
+      author: { type: "String", required: true },
+      publisher: { type: "String", required: false },
+    },
+  },
+
+  // content/scenes/<id>/scene.yaml (schema 3.0)
+  scene: {
     orderBy: "order",
     fields: {
-      title: { type: "String", required: true },
-      order: { type: "Number", required: false, default: 0 },
-      firstPage: { type: "Number", required: true },
-      lastPage: { type: "Number", required: true },
-      format: { type: "String", required: false, enum: SPREAD_FORMATS }, // the covers: page 0, and the page after the last
+      label: { type: "String", required: true }, // what the reader shows for the scene: "186–187", "Cover", "Studio wall"
+      order: { type: "Number", required: false, default: 0 }, // its position among the scenes (only the order counts)
+      group: { type: "String", required: false }, // the id of one of the groups in groups.yaml (`[{ id, label }]`) – several scenes under one label
+      surfaces: { type: "Array", required: true }, // [{ id, label?, widthMm, heightMm, place? { x, y, z, rx?, ry?, rz? } }] – none placed: a row
       passes: { type: "Array", required: false }, // post-processing over the rendered image: [{ type, ...parameters }], see shared/types/passes.ts
+      logic: { type: "Object", required: false }, // the scene's rules: { rules: [{ on, when?, do }], canvas? } – the canvas stays out of the build (schema 5.0, #334), see shared/types/logic.ts
     },
   },
 
@@ -58,10 +68,13 @@ export const schemas = {
         enum: ENTRY_CATEGORIES,
       },
       title: { type: "String", required: true },
-      page: { type: "Number", required: true },
+      scene: { type: "String", required: true }, // the id of its scene (content/scenes/<id>)
+      surface: { type: "String", required: false }, // the id of the scene's surface it lies on – only when the scene has several
       author: { type: "String", required: false },
       body: { type: "String", required: false, default: "" },
       image: { type: "String", required: false },
+      imageLevels: { type: "Object", required: false }, // the picture in several sizes: { 512: x_512.webp, 1024: … } (schema 4.3, #331)
+      caption: { type: "String", required: false }, // the line under the image (schema 2.34, #289)
       media: { type: "String", required: false },
       tags: { type: "List", required: false, default: [] },
       target: { type: "Object", required: false }, // { id?, image, entity? }
@@ -74,7 +87,10 @@ export const schemas = {
       id: { type: "String", required: false }, // defaults to the entry id
       image: { type: "String", required: true },
       entity: { type: "Object", required: false }, // inline { type, src?, params?, filters? } or { ref }
-      print: { type: "Object", required: false }, // where it is printed: { surface, x, y, width, height? } in mm
+      place: { type: "Object", required: false }, // where it is printed: { surface?, x, y, width, height? } in mm on a surface of its scene
+      enabled: { type: "Boolean", required: false }, // false = switched off: the reader leaves the target and its entry out
+      recognition: { type: "Object", required: false }, // the recognition data made ahead (#306): { image, width, height } – an export writes it
+      recognitionOff: { type: "Boolean", required: false }, // true = always its printed image, even when the experience says prepared (#306)
     },
   },
 
