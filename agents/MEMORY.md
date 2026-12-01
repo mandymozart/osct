@@ -16,9 +16,10 @@ outcome in the line (or move it into a dated decision block).
 - **The workflow runs `kamal setup`**: Kamal's accessory boot skips a database whose container exists, and the
   bootstrap finds Docker installed – so every deploy can use it, and the first one creates `osct-db`.
 - **osct.porschuetz.de is preserved** (Tilman, 2026-12-01: "make sure we presever osct.porschuetz.de since our
-  editorial work happens there atm") – #10's "delete the FTPS workflow / all-inkl site" no longer holds. Asked whether
-  a Kamal staging next to production on asger's server is still needed (osct.porschuetz.de would then become a third,
-  development instance; the Kamal staging would need its own domain): open, no decision. Note: editors' work on the
+  editorial work happens there atm") – #10's "delete the FTPS workflow / all-inkl site" no longer holds. **Decided
+  (Tilman, 2026-12-01: "so the all inkl server becomes development")**: osct.porschuetz.de on all-inkl becomes the
+  *development* instance; a Kamal staging next to production on asger's server gets a domain of its own – three
+  instances. The move is its own issue (domain, GitHub environment names, `OSCT_ENV` and CDN folder of each). Note: editors' work on the
   staging instance (its database, its content store / CDN folder) does not reach production by itself.
 - [ ] Open before production goes live: DNS `osct.buildingfictions.com` → 49.13.13.159 plus asger's AWS (SES) records
   (ask asger for the list); SES region – `SMTP_HOST` defaults to eu-west-1, confirm from asger's 1Password entry; the
