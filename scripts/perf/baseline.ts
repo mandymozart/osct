@@ -15,7 +15,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { blockingTime, classify, contentKey, contentScenes, contentSteps, firstWindowContent, formatBytes, KINDS, median, startedWithin, stepRanges, stepsFoundLoaded, totalsUntil, transferOf, xrJsStart, type Kind, type RequestRecord, type StepRecord, type Totals } from "./kinds.ts";
+import { blockingTime, classify, CPU_PROBE, cpuSlowdown, contentKey, contentScenes, contentSteps, firstWindowContent, formatBytes, KINDS, median, startedWithin, stepRanges, stepsFoundLoaded, totalsUntil, transferOf, weakThrottle, xrJsStart, type Kind, type RequestRecord, type StepRecord, type Totals } from "./kinds.ts";
 
 // ---------------------------------------------------------------- settings
 
@@ -306,6 +306,11 @@ interface RunResult {
   notes: string[];
   console: string[];
   environment: Record<string, unknown>;
+  /**
+   * The CPU probe (`CPU_PROBE`, ms) before the throttle and at the end of the run, and their ratio: the slowdown the page ran
+   * with (×4 set). Absent in runs recorded before 6.33.1
+   */
+  cpu?: { referenceMs: number | null; endMs: number | null; slowdown: number | null };
   /** Content keys of the experience's target images (`game.config.json`) – what `target` means; absent in older runs */
   targetKeys?: string[];
   requests: (RequestRecord & { kind: Kind; source: string })[];
@@ -502,6 +507,10 @@ const run = async (n: number): Promise<RunResult> => {
     await enableNetwork(page);
     await cdp.send("Network.clearBrowserCache", {}, page);
     await cdp.send("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: true, flatten: true }, page);
+    // The CPU probe before any throttle: the reference the end of the run is compared with
+    const probe = () => cdp.send<{ result: { value: number } }>("Runtime.evaluate", { expression: CPU_PROBE, returnByValue: true }, page)
+      .then(r => (typeof r.result.value === "number" && r.result.value > 0 ? r.result.value : null)).catch(() => null);
+    const cpuReference = await probe();
     if (settings.device === "emulated") {
       await cdp.send("Emulation.setDeviceMetricsOverride", DEVICE, page);
       await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 }, page);
@@ -612,6 +621,11 @@ const run = async (n: number): Promise<RunResult> => {
       await shot("after-steps");
     } else if (!scanSnap) notes.push("no scene steps: scan ready was not reached");
 
+    // The same probe in the page, still throttled: a run whose page ran faster than the rate set is flagged
+    const cpuEnd = await probe();
+    const slowdown = cpuSlowdown(cpuReference, cpuEnd);
+    const rate = settings.device === "emulated" && settings.throttle ? CPU_SLOWDOWN : 1;
+    if (weakThrottle(slowdown, rate)) notes.push(`CPU throttle ×${slowdown!.toFixed(1)} measured, ×${rate} set – CPU-bound figures (TBT, app ready) not comparable`);
     const final = await perf();
     const version = await evaluate<string | null>("window.READER ? window.READER.version.version : null").catch(() => null);
     const fcp = await evaluate<number | null>("(performance.getEntriesByName('first-contentful-paint')[0] || {}).startTime ?? null").catch(() => null);
@@ -659,7 +673,7 @@ const run = async (n: number): Promise<RunResult> => {
       // filled in by score()
       atAppReady: totalsUntil([], 0), atScanReady: null, all: totalsUntil([], 0), windowRequests: [], windowTotals: null,
       snapshots: { scanReady: scanSnap, afterSteps: afterSnap },
-      steps, notes, console: consoleLines.slice(0, 60), environment, targetKeys: [...targets], contentScenes: withContent, requests,
+      steps, notes, console: consoleLines.slice(0, 60), environment, cpu: { referenceMs: cpuReference, endMs: cpuEnd, slowdown }, targetKeys: [...targets], contentScenes: withContent, requests,
     });
   } finally {
     await close();
@@ -690,7 +704,7 @@ const summarize = (results: RunResult[]) => {
     vaosAtScanReady: m(r => r.snapshots.scanReady?.gl.vertexArrays), vaosAfterSteps: m(r => r.snapshots.afterSteps?.gl.vertexArrays),
     stepsTransfer: m(r => r.afterWindow?.all.transfer), stepsRequests: m(r => r.afterWindow?.all.requests),
     xrJsStart: m(r => r.xrJsStart), firstWindowContent: m(r => r.firstWindowContent), stepsFoundLoaded: m(r => r.stepsFoundLoaded), stepsWithContent: m(r => r.stepsWithContent),
-    perRun: results.map(r => ({ run: r.run, xrJsStart: r.xrJsStart ?? null, firstWindowContent: r.firstWindowContent ?? null, stepsFoundLoaded: r.stepsFoundLoaded ?? null, stepsWithContent: r.stepsWithContent ?? null, steps: r.steps.length })),
+    perRun: results.map(r => ({ run: r.run, cpuSlowdown: r.cpu?.slowdown ?? null, xrJsStart: r.xrJsStart ?? null, firstWindowContent: r.firstWindowContent ?? null, stepsFoundLoaded: r.stepsFoundLoaded ?? null, stepsWithContent: r.stepsWithContent ?? null, steps: r.steps.length })),
     atAppReady: kindTable(r => r.atAppReady), atScanReady: kindTable(r => r.atScanReady), window: kindTable(r => r.windowTotals), all: kindTable(r => r.all),
     lcpElement: results.map(r => r.lcp?.element ?? r.lcp?.url ?? null),
     cameraShim: results.map(r => r.environment?.cameraShim ?? null),
@@ -704,6 +718,7 @@ const printTables = (s: ReturnType<typeof summarize>) => {
     md(["FCP", ms(s.fcp)]), md(["LCP", ms(s.lcp)]), md(["App ready", ms(s.appReady)]), md(["Scan ready", ms(s.scanReady)]),
     md(["TBT-like, FCP → app ready", ms(s.tbtToAppReady)]), md(["TBT-like, FCP → scan ready", ms(s.tbtToScanReady)]),
     md(["Long tasks total → scan ready", ms(s.longTaskTotalToScanReady)]),
+    md(["CPU slowdown measured per run (×4 set)", s.perRun.map(p => (p.cpuSlowdown === null ? "–" : `×${p.cpuSlowdown.toFixed(1)}`)).join(" / ")]),
     md(["xr.js request start", ms(s.xrJsStart)]),
     md(["First window content request (after scan ready, before the first step)", s.firstWindowContent === null ? "none" : `+${ms(s.firstWindowContent)}`]),
     md(["Steps found loaded (of the steps with content)", s.perRun.map(p => `${p.stepsFoundLoaded ?? "–"} of ${p.stepsWithContent ?? `${p.steps} (all steps)`}`).join(" / ")]),
@@ -750,7 +765,7 @@ const main = async () => {
     console.log(`run ${i}/${settings.runs}: ${settings.url}`);
     const result = await run(i);
     writeFileSync(join(settings.out, `run-${i}.json`), JSON.stringify(result, null, 2));
-    console.log(`  FCP ${ms(result.fcp)} · LCP ${ms(result.lcp?.t ?? null)} · app ready ${ms(result.appReady)} · scan ready ${ms(result.scanReady)}${result.notes.length ? ` · ${result.notes.join("; ")}` : ""}`);
+    console.log(`  FCP ${ms(result.fcp)} · LCP ${ms(result.lcp?.t ?? null)} · app ready ${ms(result.appReady)} · scan ready ${ms(result.scanReady)} · CPU ×${result.cpu?.slowdown?.toFixed(1) ?? "–"}${result.notes.length ? ` · ${result.notes.join("; ")}` : ""}`);
     results.push(result);
   }
   const summary = { settings: { ...settings, device: settings.device, emulation: DEVICE, cpu: CPU_SLOWDOWN, network: NETWORK }, ...summarize(results) };

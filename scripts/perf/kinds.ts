@@ -260,6 +260,21 @@ export const median = (values: readonly (number | null | undefined)[]): number |
   return xs.length % 2 ? xs[mid] : (xs[mid - 1] + xs[mid]) / 2;
 };
 
+/**
+ * The CPU probe (#302, 2026-12-01): a fixed loop, the fastest of five rounds, in ms. Run in the page's target before the CPU
+ * throttle is set (the reference) and again at the end of the run: their ratio is the slowdown the page actually ran with.
+ * Two 6.32.1 runs on 2026-12-01 ran the same code markedly faster (game.config.json → plugins chunk 52 and 122 ms against
+ * 170–230 ms in every other run; TBT-like to app ready 0.33 s against ≈ 1.0 s) – a weaker throttle, not a faster app.
+ */
+export const CPU_PROBE = `(() => { let best = Infinity, x = 1; for (let round = 0; round < 5; round++) { const t = performance.now(); for (let i = 0; i < 3e6; i++) x = (x * 31 + i) % 1000003; best = Math.min(best, performance.now() - t); } return x < 0 ? -1 : best; })()`;
+
+/** The slowdown a run's page had: the end probe ÷ the reference (both ms of `CPU_PROBE`); null when either is missing */
+export const cpuSlowdown = (referenceMs: number | null | undefined, endMs: number | null | undefined): number | null =>
+  typeof referenceMs === "number" && typeof endMs === "number" && referenceMs > 0 && endMs > 0 ? endMs / referenceMs : null;
+
+/** A throttle weaker than the one set: under three quarters of the rate (×4 set, under ×3 measured) */
+export const weakThrottle = (slowdown: number | null, rate: number): boolean => slowdown !== null && rate > 1 && slowdown < rate * 0.75;
+
 /** Total Blocking Time-like: the part of each long task beyond 50 ms, for tasks starting in `[from, to]` */
 export const blockingTime = (tasks: readonly { start: number; duration: number }[], from: number, to: number): number =>
   tasks.filter(t => t.start >= from && t.start <= to).reduce((sum, t) => sum + Math.max(0, t.duration - 50), 0);

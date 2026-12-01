@@ -59,6 +59,12 @@ page is in front of the fake camera, so **no target is ever tracked** (see "What
 | Loading window | requests started from 300 ms before scan ready to 10 s after it. `startTracking()` calls `prepareWindow()` (the neighbours' targets) 110–130 ms before the status turns "running", so the window opens slightly early and "→ scan ready" ends there |
 | TBT-like | the sum of (long task − 50 ms) for long tasks between FCP and the boundary (`longtask` entries, 4× CPU) |
 
+**CPU probe (since 6.33.1).** The 4× CPU throttle is not always as strong as set: two of the three 6.32.1 runs
+(2026-12-01) ran the same code markedly faster (see "6.33.0 against 6.32.1"). Each run now times a fixed loop
+(`CPU_PROBE` in `kinds.ts`, the fastest of five rounds) in the page's target before the throttle is set and again in the
+page at the end of the run; the ratio is the run's measured slowdown (`cpu` in `run-N.json`, "CPU ×4.0" per run, a row in
+the table). A run under ×3 gets a note: its CPU-bound figures (TBT-like, app ready, LCP) do not compare with other runs.
+
 **Bytes.** For each boundary, the totals count requests **started** by then, each with its full size even when it
 finished later: the downloads the boundary set in motion. *Transfer* is `encodedDataLength` (headers and the
 compressed body). An aborted request (a video range request the element stopped) counts what arrived until the abort:
@@ -326,7 +332,7 @@ keeps both. Built after 6.32.0 (the table below).
 ## After the #300 fixes (6.32.1)
 
 Same harness and settings (`npm run perf:baseline`, 3 runs against staging 6.32.1, 2026-12-01; raw runs
-`%TEMP%\osct-shotsÀ-fixes\`). What changed since 6.32.0 (see "Why the four misses"): `xr-tracking.js` starts only
+`%TEMP%\osct-shots\300-fixes\`). What changed since 6.32.0 (see "Why the four misses"): `xr-tracking.js` starts only
 once `game.config.json` and `files.json` are in, `files.json` waits for the first render, the AR chunk starts at config
 done when the book has plugins; a newer window run no longer waits for an older run's download; the window preloads no
 videos and no entry pictures (Tilman, 2026-12-01 – the whole-book download keeps them); `stepsFoundLoaded` counts only a
@@ -356,6 +362,36 @@ step's own downloads (started ≤ 300 ms after its switch).
 Left for the S22 session: the phone column, the 1024 maps by eye, the *Prepared* recognition test, `GROUP_WINDOW_TARGETS`
 (#480). Not covered by a decision: the warm-up `preloadScene()` of the current scene still fetches its videos and entry
 pictures in idle time after app ready.
+
+**Correction (2026-12-01, #302):** the medians above for app ready, LCP and both TBT-like rows are flattered. Runs 1 and 3
+ran with a weaker CPU throttle than the 4× set (see the next section); run 2, at full throttle, had app ready 5.44 s and
+TBT-like 1.14 s to app ready – in line with 6.32.0 and 6.33.0.
+
+### 6.33.0 against 6.32.1 (2026-12-01, #302)
+
+Staging 6.33.0 measured app ready 5.36 / 5.45 s and TBT-like ≈ 1.03 s to app ready against 6.32.1's 4.89 s and 0.35 s,
+with the same bytes. **That is not a regression of 6.33.0. It is two 6.32.1 runs whose CPU throttle was weaker.**
+
+- **Same build setup, both versions:** each version was built against the staging content CDN (`vite build`) and served by
+  `vite preview`. Each had three runs with a CPU profile (`Profiler`, 250 µs) from navigation to app ready.
+  - 6.32.1 (`0a887f6a`): app ready 5.38 / 5.33 / 5.34 s, TBT-like 1.04 / 1.08 / 1.09 s.
+  - 6.33.0: app ready 5.21 / 5.23 / 5.22 s, TBT-like 0.97 / 1.09 / 1.02 s.
+- **Profiles:** both versions spend the same main-thread time before app ready (1.30–1.38 s of throttled samples). The
+  largest item in both is the credits page's `getCredits()`, at 415–457 ms. 6.33.0's new code (`ktx2-switch`, the
+  preloader's variant lookups) costs about 20 ms there, and with no `variants` in the content it returns early.
+  `getExperienceDownload()` takes 74–92 ms in 6.33.0 and 82 ms in 6.32.1.
+- **The CPU-bound step:** the gap between the end of `game.config.json` and the request for the plugins chunk is the same
+  code in both versions (parse, guard, first state).
+  - 170–290 ms in all 17 other runs: 6.32.0 staging, 6.33.0 staging, and both local builds.
+  - 6.32.1 staging run 2: 196 ms.
+  - 6.32.1 staging runs 1 and 3: **122 and 52 ms**.
+
+  Those two runs also had 2.9 and 1.6 s of long tasks up to scan ready, against 3.1–4.1 s in every other run.
+
+The harness now measures the slowdown of each run ("CPU probe" under Method). The first staging run with it (6.33.0) had
+×4.0, app ready 5.43 s and TBT-like 1.06 s to app ready. The largest main-thread cost before app ready is
+`getCredits()`: it serialises every entry once per credited file. Making it cheaper (or rendering the credits page only
+when it opens) is the next lever for TBT and LCP. That is not part of #302.
 
 ## Loading policy
 
