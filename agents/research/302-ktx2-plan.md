@@ -418,6 +418,13 @@ Split: **#302a** = steps 0, 1, 2a, 2b (now with the card flight, card looks, sta
   the bench), `client/perf/textures.html`, committed fixtures `client/perf/fixtures/` (a valid KTX2 at 1024 and 512, a
   corrupted one – condition 4; the page's own fixture configuration carries their variants).
 - [ ] #302b: steps 4, 5, 6 (the model preview), 8, 9b, encode on upload.
+- [ ] #302b (build review of #302a): `Experiences::store()` (`Experiences.php:327`) stores the current schema for a readable
+  older import – store `max(import, current)` instead, so a newer MINOR's import is not marked older.
+- [x] Build review of #302a (fix needed, 2026-12-01) – fixed: KTX2Loader, WorkerPool, ktx-parse and zstddec in a `ktx2`
+  chunk of their own (`vite.config.js`), checked on the built output (`client/check-chunks.mjs`, CI); the placeholder
+  has one transparent 1 × 1 level (`--check` sets `needsUpdate` before the fill); the latest renderer registration wins
+  and a disposed view unregisters, RGBA32 warns once; a plain texture's swap to another size disposes first; a failed
+  swap keeps `url` for a retry; the first load's catch checks its run.
 
 **Plugin pixel reads (decision 4):** staging's 17 plugins (`get_plugin`, read-only, 2026-12-01) – none draws a texture's
 `image` to a canvas or reads its pixels; flipcard, peel, peelfloat and wind read `image.width / height` (still there on a

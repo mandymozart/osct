@@ -15,7 +15,7 @@ import {
 } from "three";
 import { loadGameConfiguration } from "@engine/content/game-config";
 import { registerKtx2Renderer, setWebglTextureSize } from "@engine/scene/ktx2-switch";
-import { refreshTextureFiles, useTexture } from "@engine/scene/textures";
+import { holdFileLoads, refreshTextureFiles, useTexture } from "@engine/scene/textures";
 import { loadKtx2 } from "@engine/scene/ktx2";
 import { gpuBytes } from "./gl-bytes";
 
@@ -123,6 +123,7 @@ const check = async (): Promise<Result> => {
   const configError = await loadGameConfiguration({
     bundled: async () => fixtureConfiguration({
       [`${F}picture.png`]: { ktx2: { flipY: true, levels: levels("picture") } },
+      [`${F}picture.png?early`]: { ktx2: { flipY: true, levels: levels("picture") } },
       [`${F}picture.png#broken`]: { ktx2: { flipY: true, levels: [{ level: 1024, src: `${F}broken.1024.ktx2` }] } },
     }),
   });
@@ -134,6 +135,27 @@ const check = async (): Promise<Result> => {
     const e = gl.getError();
     if (e) errors.push(e);
   };
+
+  // 0. A plugin that sets needsUpdate on the parameter before its KTX2 arrived (held): the placeholder's one transparent
+  // level is uploaded – no exception, no GL error – and the fill after the release replaces it
+  const release = holdFileLoads();
+  const early = useTexture(`${F}picture.png?early`, "check");
+  const placeholder = early.texture!;
+  let threw = "";
+  try {
+    placeholder.needsUpdate = true;
+    draw(placeholder);
+  } catch (error) {
+    threw = String(error);
+  }
+  glError();
+  expect(!threw, `needsUpdate on an unfilled placeholder does not throw (${threw})`);
+  release();
+  expect(await until(() => (placeholder.image as { width: number }).width === 1024), "the early-updated placeholder is filled after the release");
+  const earlyFill = { width: (placeholder.image as { width: number }).width, brightness: draw(placeholder) };
+  glError();
+  expect(earlyFill.brightness > 40, `it draws after the fill (${earlyFill.brightness.toFixed(1)})`);
+  early.dispose();
 
   // 1. A plugin's texture parameter: the object it got stays, the KTX2 fills it, it draws
   const use = useTexture(`${F}picture.png`, "check");
@@ -172,7 +194,7 @@ const check = async (): Promise<Result> => {
   use.dispose();
   brokenUse.dispose();
   return {
-    ok: failures.length === 0, failures, format, filled, swaps, morph, glErrors: errors,
+    ok: failures.length === 0, failures, format, earlyFill, filled, swaps, morph, glErrors: errors,
     renderer: gl.getParameter(gl.getExtension("WEBGL_debug_renderer_info")?.UNMASKED_RENDERER_WEBGL ?? gl.RENDERER),
     extensions: (gl.getSupportedExtensions() ?? []).filter(e => /compress/i.test(e)),
   };

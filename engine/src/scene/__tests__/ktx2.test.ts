@@ -100,6 +100,41 @@ describe("ktx2-switch: one choice for the preloader and the engine", () => {
     expect(webglFile("/a.webp", 1024, true).ktx2).toBe(false);
   });
 
+  it("the latest renderer registration wins; a disposed renderer unregisters; the loader asks the new one and warns once on RGBA32", async () => {
+    vi.resetModules();
+    const asked: unknown[] = [];
+    const disposed: unknown[] = [];
+    vi.doMock("three/examples/jsm/loaders/KTX2Loader.js", () => ({
+      KTX2Loader: class {
+        renderer: unknown = null;
+        setTranscoderPath() { return this; }
+        setCrossOrigin() { return this; }
+        detectSupport(renderer: unknown) { this.renderer = renderer; asked.push(renderer); return this; }
+        init() { return Promise.resolve(); }
+        loadAsync() { return Promise.resolve({ format: 1023 }); } // RGBAFormat: no compressed format offered
+        dispose() { disposed.push(this.renderer); }
+      },
+    }));
+    const switches = await import("../ktx2-switch");
+    const { loadKtx2 } = await import("../ktx2");
+    const first = { name: "first" };
+    const second = { name: "second" };
+    const unregisterFirst = switches.registerKtx2Renderer({ transcoderPath: "/assets/basis/", renderer: first });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    await loadKtx2("/k/a.ktx2");
+    const unregisterSecond = switches.registerKtx2Renderer({ transcoderPath: "/assets/basis/", renderer: second });
+    unregisterFirst(); // an older renderer's teardown does not drop the newer one
+    expect(switches.ktx2Support()?.renderer).toBe(second);
+    await loadKtx2("/k/b.ktx2");
+    expect(asked).toEqual([first, second]);
+    expect(disposed).toEqual([first]);
+    expect(warn).toHaveBeenCalledTimes(1);
+    unregisterSecond();
+    expect(switches.ktx2Support()).toBeNull();
+    expect(switches.webglFile("/a.webp", 1024, true).ktx2).toBe(false);
+    vi.doUnmock("three/examples/jsm/loaders/KTX2Loader.js");
+  });
+
   it("the transcoder's failed init (ktx2.ts) turns KTX2 off; a renderer-less page never starts it", async () => {
     vi.resetModules();
     vi.doMock("three/examples/jsm/loaders/KTX2Loader.js", () => ({
@@ -178,6 +213,46 @@ describe("WebglTextureFile: the object a use holds stays (plan 3a)", () => {
     await settle("/k/a.1024.ktx2", compressed(64, 32));
     await back;
     expect(file.texture.image).toEqual({ width: 64, height: 32 });
+  });
+
+  it("the placeholder has one transparent 1 × 1 level (a needsUpdate before the fill uploads that, never an empty list)", () => {
+    variants = { "/a.webp": PLANE };
+    fakeLoaders();
+    const file = new WebglTextureFile("/a.webp", { flipY: true, wanted: 1024 });
+    expect(file.texture.mipmaps).toEqual([{ data: new Uint8Array(4), width: 1, height: 1 }]);
+  });
+
+  it("a failed swap keeps what the texture shows, and the same level can be asked again", async () => {
+    variants = { "/a.webp": PLANE };
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { requests, settle, fail } = fakeLoaders();
+    const file = new WebglTextureFile("/a.webp", { flipY: true, wanted: 1024 });
+    await settle("/k/a.1024.ktx2", compressed(64, 32));
+    const failing = file.swap("/a.webp", 512);
+    await fail("/k/a.512.ktx2");
+    await failing;
+    expect(file.texture.image).toEqual({ width: 64, height: 32 });
+    expect(file.url).toBe("/k/a.1024.ktx2");
+    const again = file.swap("/a.webp", 512);
+    await settle("/k/a.512.ktx2", compressed(32, 16));
+    await again;
+    expect(requests.filter(url => url === "/k/a.512.ktx2")).toHaveLength(2);
+    expect(file.texture.image).toEqual({ width: 32, height: 16 });
+  });
+
+  it("a plain texture's level swap frees its GPU copy when the size changes (immutable storage), not when it stays", async () => {
+    const { settle } = fakeLoaders();
+    const file = new WebglTextureFile("/b-1024.webp", { flipY: true, wanted: 1024 });
+    await settle("/b-1024.webp", image(64, 32));
+    const dispose = vi.spyOn(file.texture, "dispose");
+    const smaller = file.swap("/b-512.webp", 512);
+    await settle("/b-512.webp", image(32, 16));
+    await smaller;
+    expect(dispose).toHaveBeenCalledTimes(1);
+    const same = file.swap("/b-512b.webp", 512);
+    await settle("/b-512b.webp", image(32, 16));
+    await same;
+    expect(dispose).toHaveBeenCalledTimes(1);
   });
 
   it("without a variant: a plain texture of the original, as before", async () => {

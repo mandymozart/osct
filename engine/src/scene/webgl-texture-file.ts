@@ -11,14 +11,16 @@ import { ktx2Enabled, webglFile } from "./ktx2-switch";
  *
  * **The object a use holds stays** (plan 3a): `makeFile()` hands one `Texture` to every user at once, `swapImageSrc` swaps
  * a level in place, materials and plugins keep the object. `KTX2Loader` returns a new `CompressedTexture`, so:
- * 1. With a variant the use gets a **`CompressedTexture` placeholder** (no mipmaps, a 1 × 1 image, version 0 – three
- *    uploads nothing at version 0 and samples nothing, as an empty `Texture` today). Without one, a plain `Texture`.
+ * 1. With a variant the use gets a **`CompressedTexture` placeholder** (one transparent 1 × 1 RGBA level, version 0 –
+ *    three uploads nothing at version 0 and samples nothing, as an empty `Texture` today; a plugin that sets
+ *    `needsUpdate` before the fill uploads that one level, never an empty mipmap list). Without one, a plain `Texture`.
  * 2. **Fill** (`fillCompressed`): the loaded texture's mipmaps, size (the picture's own – aspects hold), format, type,
  *    filters and alpha go into the placeholder, which is updated; the loader's object is dropped, never uploaded.
  * 3. **Fallback morph** (the variant failed, or the transcoder could not start): the placeholder becomes a plain texture
  *    in place (`isCompressedTexture` false – three reads it at upload) with the decoded original. Once; never back.
  * 4. **Level swap**: the next level loads into a fresh object, then the target is disposed (an immutable GPU texture
- *    cannot change size) and filled again. The materials keep the target.
+ *    cannot change size) and filled again – a plain texture too, when its new image has another size. The materials keep
+ *    the target. A failed swap leaves the texture as it was, and the same level can be asked again.
  *
  * KTX2 files wait for the hold (`file-hold.ts`, the first scene until scan ready); originals only when the use holds
  * them anyway (`holdOriginal`: texture parameters). The transcoder module (`ktx2.ts`) is `import()`ed at the first KTX2
@@ -60,7 +62,7 @@ type Sized = { width?: number; height?: number };
 
 /** A `CompressedTexture` with nothing in it yet: three uploads nothing at version 0 */
 export const compressedPlaceholder = (): CompressedTexture => {
-  const texture = new CompressedTexture([], 1, 1, RGBAFormat as unknown as CompressedPixelFormat, UnsignedByteType);
+  const texture = new CompressedTexture([{ data: new Uint8Array(4), width: 1, height: 1 }], 1, 1, RGBAFormat as unknown as CompressedPixelFormat, UnsignedByteType);
   texture.colorSpace = SRGBColorSpace;
   texture.flipY = false;
   texture.generateMipmaps = false;
@@ -104,9 +106,18 @@ export const morphToImage = (target: Texture, image: HTMLImageElement | ImageBit
 
 const isCompressed = (texture: Texture): boolean => (texture as Texture & { isCompressedTexture?: boolean }).isCompressedTexture === true;
 
+/** A plain texture takes another image; its GPU copy is freed first when the size differs (immutable storage, WebGL 2) */
+const replaceImage = (target: Texture, image: HTMLImageElement | ImageBitmap): void => {
+  const old = target.image as { width?: number; height?: number } | null;
+  if (target.version > 0 && (old?.width !== image.width || old?.height !== image.height)) target.dispose();
+  target.image = image;
+  target.needsUpdate = true;
+};
+
 /**
  * One file in one texture object that stays. `texture` is handed out at once; `ready` resolves when it has its pixels
- * (true) or nothing could be loaded (false, warned). `swap()` changes the level (or the file) in place.
+ * (true) or nothing could be loaded (false, warned) – also false when a `swap()` overtook the first load before it
+ * arrived: the swap then fills the texture (await `swap()` for that). `swap()` changes the level (or the file) in place.
  */
 export class WebglTextureFile {
   readonly texture: Texture;
@@ -153,7 +164,7 @@ export class WebglTextureFile {
         loaded.dispose();
         return true;
       } catch (error) {
-        if (this.disposed) return false;
+        if (this.disposed || run !== this.run) return false;
         console.warn(`[webgl-texture] ${this.url} could not be used – the original ${this.src} instead:`, error);
         this.ktx2 = false;
         this.url = this.src;
@@ -163,10 +174,7 @@ export class WebglTextureFile {
       const image = await loaders.image(this.url);
       if (this.disposed || run !== this.run) return false;
       if (isCompressed(this.texture)) morphToImage(this.texture, image, flipY, mipmaps !== false);
-      else {
-        this.texture.image = image;
-        this.texture.needsUpdate = true;
-      }
+      else replaceImage(this.texture, image);
       return true;
     } catch (error) {
       if (!this.disposed) console.warn(`[webgl-texture] Could not load ${this.url}:`, error);
@@ -185,6 +193,7 @@ export class WebglTextureFile {
     const file = isCompressed(this.texture) ? webglFile(src, wanted, this.options.flipY, this.options.gpuVariants) : { url: src, ktx2: false };
     if (file.url === this.url) return;
     const run = ++this.run;
+    const shown = this.url;
     this.url = file.url;
     if (!this.started) {
       this.ktx2 = file.ktx2; // still held: the first load takes the new file
@@ -203,12 +212,11 @@ export class WebglTextureFile {
       const image = await loaders.image(file.url);
       if (this.disposed || run !== this.run) return;
       if (isCompressed(this.texture)) morphToImage(this.texture, image, flipY, mipmaps !== false);
-      else {
-        this.texture.image = image;
-        this.texture.needsUpdate = true;
-      }
+      else replaceImage(this.texture, image);
       this.ktx2 = false;
     } catch (error) {
+      if (run !== this.run) return;
+      this.url = shown; // the texture keeps what it shows; the same level can be asked again
       console.warn(`[webgl-texture] Could not load ${file.url} – the texture keeps what it shows:`, error);
     }
   }

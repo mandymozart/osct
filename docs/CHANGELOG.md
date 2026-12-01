@@ -22,7 +22,8 @@ Sections per version: *Added*, *Changed*, *Fixed*, *Removed* (only those that ap
     originals; the desktop landing's scan stage stays on originals and never loads the transcoder.
   - **The transcoder** (three's Basis Universal, ≈ 260 KB gzip) is served from `assets/basis/`, fetched at the first KTX2
     texture (after scan ready – the first scene's KTX2 files wait for the scan like the texture parameters, #300), cached
-    by the service worker per build, not precached. Its loader is `import()`ed then – not in the AR chunk.
+    by the service worker per build, not precached. Its loader (three's KTX2Loader with its helpers, 22.8 KB gzip) is a
+    chunk of its own, `import()`ed then – not in three's chunk or the AR chunk (`client/check-chunks.mjs` checks the build).
   - **Debug overlay**: *KTX2 Auto / Off* per device. A failed transcoder start turns KTX2 off for the page.
   - **Preloader**: the window and the whole-book download fetch the `.ktx2` the scene loads; the download adds the
     card's `.ktx2` files and the transcoder.

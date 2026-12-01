@@ -9,7 +9,8 @@ import { deviceHints, wantedTextureSize } from "./texture-size";
  * - `ktx2Enabled()`: the page can use KTX2 at all – WebAssembly exists, the debug overlay's switch is not *off*, and no
  *   transcoder init failed. A failed init turns it off for the page (warned once); a single broken file does not.
  * - A renderer must have registered (`registerKtx2Renderer`: the reader's AR scene, the editor's stage): the transcoder
- *   asks it which compressed formats the GPU takes. **No renderer registered means "use the original"** – it is not a
+ *   asks it which compressed formats the GPU takes. The latest registration counts, and a renderer that is disposed
+ *   unregisters (a lost context would answer "no formats", and every file would transcode to RGBA32). **No renderer registered means "use the original"** – it is not a
  *   failure: the desktop landing's scan stage never registers, so it never loads the transcoder and never turns KTX2 off
  *   for a page that registers later.
  * - `webglFile()`: the file one WebGL use loads – the variant at the wanted level when both hold and the configuration has
@@ -45,9 +46,15 @@ export interface Ktx2Support {
 
 let support: Ktx2Support | null = null;
 
-/** A renderer that draws KTX2 textures registers here; the first one is the one the transcoder asks (one loader per page) */
-export const registerKtx2Renderer = (next: Ktx2Support): void => {
-  support ??= next;
+/**
+ * A renderer that draws KTX2 textures registers here; the latest one is the one the transcoder asks (`ktx2.ts` makes its
+ * loader again when it changes). The returned function unregisters it – call it before the renderer is disposed.
+ */
+export const registerKtx2Renderer = (next: Ktx2Support): (() => void) => {
+  support = next;
+  return () => {
+    if (support === next) support = null;
+  };
 };
 
 export const ktx2Support = (): Ktx2Support | null => support;

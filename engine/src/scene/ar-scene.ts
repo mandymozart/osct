@@ -179,6 +179,8 @@ export class ArScene implements IArScene {
   private cameraStart: Promise<void> | null = null;
   /** The first start's hold on file textures (`holdFirstTextures`, #300): taken once, released at ready / failure / teardown */
   private textureHold: { release: (() => void) | null } | null = null;
+  /** Gives the view's renderer back from the KTX2 loader (#302), before the view is disposed */
+  private unregisterKtx2: (() => void) | null = null;
   private _status: ArStatus = "idle";
   /** Running appear / disappear animation per target id (reveal, found, lost), removed when done */
   private animations = new Map<string, Celebration>();
@@ -606,7 +608,7 @@ export class ArScene implements IArScene {
       this.tracker =this.options.createTracker({ container: this.container, options: this.trackerOptions, scene: view.scene });
       // KTX2 (#302): the transcoder asks this renderer for the GPU's formats; textures without levels of their own follow
       // the reader's Model detail
-      if (this.options.ktx2) registerKtx2Renderer({ transcoderPath: this.options.ktx2.transcoderPath, renderer: view.renderer });
+      if (this.options.ktx2) this.unregisterKtx2 = registerKtx2Renderer({ transcoderPath: this.options.ktx2.transcoderPath, renderer: view.renderer });
       setWebglTextureSize(() => wantedTextureSize(this.textureQuality, deviceHints(this.view?.renderer.capabilities.maxTextureSize)));
       view.resize();
       this.lookAround = new LookAround(view.renderer, () => this.tracker?.cameraVideo ?? null, this.options.graphics, this.environment());
@@ -961,6 +963,9 @@ export class ArScene implements IArScene {
     this.tracker?.stop();
     this.lookAround?.dispose();
     this.lookAround = null;
+    // The renderer goes (its context is lost): the KTX2 loader must not ask it for formats any more
+    this.unregisterKtx2?.();
+    this.unregisterKtx2 = null;
     this.view?.dispose();
     this.tracker = null;
     this.view = null;

@@ -201,6 +201,7 @@ const main = async () => {
   console.log(`GPU: ${result.renderer}`);
   if (check) {
     console.log(`Transcode format: ${result.format}`);
+    console.log(`needsUpdate before the fill, then filled: ${JSON.stringify(result.earlyFill)}`);
     console.log(`Filled: ${JSON.stringify(result.filled)} · swaps: ${JSON.stringify(result.swaps)} · fallback: ${JSON.stringify(result.morph)}`);
     console.log(`Compressed formats offered: ${(result.extensions ?? []).join(", ")}`);
   } else {

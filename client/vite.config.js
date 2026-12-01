@@ -562,6 +562,9 @@ export default defineConfig(async ({command,mode})=>{
         // first code needs them alone
         codeSplitting: {
           groups: [
+            // The KTX2 loader and its helpers (#302) travel with the import()ed engine/src/scene/ktx2.ts, not in three's
+            // chunk: no reader pays for them before a KTX2 texture loads (check-chunks.mjs checks dist/ in CI)
+            { name: 'ktx2', test: /[\\/]node_modules[\\/]three[\\/]examples[\\/]jsm[\\/](loaders[\\/]KTX2Loader|utils[\\/]WorkerPool|libs[\\/](ktx-parse|zstddec))/, priority: 4, includeDependenciesRecursively: false },
             { name: 'three', test: /[\\/]node_modules[\\/]three[\\/]/, priority: 3 },
             { name: 'contract-base', test: /[\\/]shared[\\/](guards[\\/]primitives|types[\\/]content-manifest)\.ts$/, priority: 2, includeDependenciesRecursively: false },
             { name: 'contract', test: /[\\/]shared[\\/](types|guards|text)[\\/]/, priority: 1, includeDependenciesRecursively: false },
