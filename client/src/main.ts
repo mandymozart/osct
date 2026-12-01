@@ -17,9 +17,9 @@ import {
   releaseStaticSplash, waitForDOMReady,
 } from "@/utils";
 import { applyExperienceMeta } from "@/utils/experience-meta";
-import { getExperience, getConfigurationError, loadGameConfiguration } from "@/utils/game-config";
-import { prefetchSceneSound } from "@/components/ar-bridges/lazy-ar-scene";
-import { prefetchTrackingEngine } from "@/components/ar-bridges/xr8-base";
+import { getExperience, getConfigurationError, loadContentFiles, loadGameConfiguration } from "@/utils/game-config";
+import { loadArModule, prefetchSceneSound } from "@/components/ar-bridges/lazy-ar-scene";
+import { prefetchTrackingEngineAfter } from "@/components/ar-bridges/xr8-base";
 import i18next, { t } from "i18next";
 import { DEFAULT_LANGUAGE } from "@/i18n";
 import { setDeviceStorage } from "@engine/utils/device-storage";
@@ -55,6 +55,13 @@ if (isIOS || isSafari) {
   console.log('[ReaderApp] iOS/Safari detected, applying compatibility fixes');
 }
 
+/**
+ * files.json (file sizes, the print layout's folder, the impulses' digests) waits for the first render (#300): nothing
+ * before it reads it, and on a slow line it took the configuration's share of it. `firstRendered()` releases it.
+ */
+let firstRendered: () => void = () => {};
+const contentFiles = new Promise<void>(resolve => { firstRendered = resolve; }).then(() => loadContentFiles());
+
 export class ReaderApp extends HTMLElement {
   private game: Readonly<IGame>;
   private connection?: AbortController;
@@ -73,6 +80,7 @@ export class ReaderApp extends HTMLElement {
     const configurationError = getConfigurationError();
     if (configurationError) {
       this.renderCriticalError(configurationError);
+      firstRendered();
       return;
     }
 
@@ -217,6 +225,7 @@ export class ReaderApp extends HTMLElement {
       // App ready (the AR scene loads with the first scan): end startup loading and fade the splash out –
       // immediately for a link, else when the splash step's duration has elapsed
       this.game.finishLoading();
+      firstRendered();
       void releaseStaticSplash({ wait: !linked });
       // PWA: installable, offline app shell and seen content (production builds only); new versions under the open page
       ServiceWorkerService.register();
@@ -238,6 +247,7 @@ export class ReaderApp extends HTMLElement {
 
   private handleError(error: unknown) {
     this.game.finishLoading();
+    firstRendered();
     void hideStaticSplash();
     const message =
       error instanceof Error ? error.message : t("startup:unknownError");
@@ -250,16 +260,24 @@ export class ReaderApp extends HTMLElement {
   }
 }
 
-// A scan link (`/scene…`): the tracking engine is the first scan's critical path – its download starts now, at default
-// priority, beside the configuration (#300; any other start fetches it at app ready, `ArBridge`)
-if (isScanLink(window.location.pathname, window.location.search)) void prefetchTrackingEngine();
-
-// The game configuration is loaded first (content CDN or the bundled copy); the static splash shows meanwhile.
-// The element is defined afterwards, so nothing reads the configuration before it is there.
+// The game configuration is loaded first (content CDN or the bundled copy; files.json after the first render); the
+// static splash shows meanwhile. The element is defined afterwards, so nothing reads the configuration before it is there.
 // Once it loaded, the page takes the experience's title (another experience than the default) and the browser remembers
 // it – the installed app's `/` opens it next time.
-void loadGameConfiguration().then(() => {
+const configuration = loadGameConfiguration({ deferFiles: true });
+
+// A scan link (`/scene…`): the tracking engine is the first scan's critical path (#300; any other start fetches it at app
+// ready, `ArBridge`). `xr.js` starts now, at default priority beside the configuration; the large `xr-tracking.js` once the
+// configuration and files.json are in, so it does not take the line from them.
+const scanLink = isScanLink(window.location.pathname, window.location.search);
+if (scanLink) void prefetchTrackingEngineAfter(Promise.all([configuration, contentFiles]));
+
+void configuration.then(() => {
   if (!getConfigurationError()) {
+    // A scan link: the AR chunk as soon as the configuration is in – beside the plugins, which bring three.js at the same
+    // moment – not when the scan view first renders (#300: it was requested last, and the first big paint waits for it).
+    // A failure is the scan's to report: it loads the chunk again.
+    if (scanLink) void loadArModule().catch(() => {});
     const experience = getExperience();
     applyExperienceMeta(document, { experience: activeExperience(), fallback: defaultExperience(), title: experience.title, author: experience.book?.author });
     rememberExperience(activeExperience());

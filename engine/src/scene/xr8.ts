@@ -4,7 +4,7 @@ import { LUMINANCE_HEIGHT, LUMINANCE_WIDTH, luma, targetFrame, type XrCrop } fro
 import { XR8_FILES } from "./xr8-files";
 
 export { targetFrame, type TargetFrame, type XrCrop } from "./target-frame";
-export { prefetchXr8, XR8_FILES, type Xr8Priority } from "./xr8-files";
+export { prefetchXr8, XR8_FILES, type Xr8File, type Xr8Priority } from "./xr8-files";
 
 /**
  * The 8th Wall engine (`@8thwall/engine`, MIT, image targets only – no SLAM): loader, the few types the app

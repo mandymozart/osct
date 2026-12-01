@@ -129,27 +129,31 @@ const fetchWithTimeout = async (fetchFn: typeof fetch, url: string, init: Reques
  * The current content version on the CDN. latest.json is the only file that changes: revalidated by the browser
  * and asked for with a value that changes once a minute (`?t=`, for edges that vary their cache by query string).
  * The version folder never changes – its files are cached like any immutable file. files.json (sizes for the
- * whole-experience download) is optional.
+ * whole-experience download and the window's cap, the print layout's folder, the impulses' digests) is optional; with
+ * `deferFiles` it is not fetched here but by `loadContentFiles()`.
  */
 const fetchFromContentBase = async (
   baseUrl: string,
   fetchFn: typeof fetch,
-): Promise<{ raw: unknown; files: ContentFiles; versionUrl: string; manifest: ContentManifest }> => {
+  deferFiles = false,
+): Promise<{ raw: unknown; files: ContentFiles; versionUrl: string; manifest: ContentManifest; loadFiles: () => Promise<ContentFiles> }> => {
   const manifest: unknown = await (
     await fetchWithTimeout(fetchFn, `${baseUrl}/latest.json?t=${Math.floor(Date.now() / 60000)}`, { cache: 'no-cache' })
   ).json();
   if (!isContentManifest(manifest)) throw new Error(`${baseUrl}/latest.json does not name a content version`);
   const versionUrl = `${baseUrl}/${manifest.build}`;
-  const [raw, files] = await Promise.all([
-    fetchWithTimeout(fetchFn, `${versionUrl}/game.config.json`).then(r => r.json() as Promise<unknown>),
+  const loadFiles = (): Promise<ContentFiles> =>
     fetchWithTimeout(fetchFn, `${versionUrl}/files.json`)
       .then(r => r.json() as Promise<unknown>)
-      .catch(error => {
+      .then(files => (isContentFiles(files) ? files : {}), error => {
         console.warn(`[game-config] ${versionUrl}/files.json not loaded (${error instanceof Error ? error.message : error})`);
-        return null;
-      }),
+        return {};
+      });
+  const [raw, files] = await Promise.all([
+    fetchWithTimeout(fetchFn, `${versionUrl}/game.config.json`).then(r => r.json() as Promise<unknown>),
+    deferFiles ? Promise.resolve({}) : loadFiles(),
   ]);
-  return { raw, files: isContentFiles(files) ? files : {}, versionUrl, manifest };
+  return { raw, files, versionUrl, manifest, loadFiles };
 };
 
 export interface LoadOptions {
@@ -175,6 +179,12 @@ export interface LoadOptions {
    * reader (default) leaves them and their entries out – they are not in its experience.
    */
   keepSwitchedOffTargets?: boolean;
+  /**
+   * The reader (#300): files.json is not fetched with the configuration – nothing before the first view reads it, and on
+   * a slow line it held the configuration up. `loadContentFiles()` fetches it (the reader after its first render); every
+   * reader of it waits for that call (`getContentSizes`' callers, the print layout, the impulses' digests).
+   */
+  deferFiles?: boolean;
 }
 
 /** The content's version when it names a content schema – checked before the guard reads a shape it may not know */
@@ -200,8 +210,10 @@ export const loadGameConfiguration = async (options: LoadOptions = {}): Promise<
     let raw: unknown;
     let files: ContentFiles = {};
     let versionUrl = '';
+    let loadFiles: (() => Promise<ContentFiles>) | null = null;
     if (baseUrl) {
-      ({ raw, files, versionUrl } = await fetchFromContentBase(baseUrl, options.fetch ?? fetch));
+      ({ raw, files, versionUrl, loadFiles } = await fetchFromContentBase(baseUrl, options.fetch ?? fetch, options.deferFiles));
+      if (!options.deferFiles) loadFiles = null;
     } else {
       if (!options.bundled) throw new Error('No content base URL and no bundled configuration');
       raw = await options.bundled();
@@ -224,6 +236,7 @@ export const loadGameConfiguration = async (options: LoadOptions = {}): Promise<
       console.warn(`[game-config] Content schema ${version.schema} is newer than this app's ${known.schema} – skipped what it does not know:\n  - ${skipped.map(describeSkipped).join('\n  - ')}`);
     }
     apply(readable, (options.assetsBase ?? '').replace(/\/+$/, '') || versionUrl, files, options.keepSwitchedOffTargets ?? false);
+    pendingFiles = loadFiles;
   } catch (error) {
     const invalid = error instanceof GameConfigurationError;
     const problems = invalid ? error.problems : [String(error instanceof Error ? error.message : error)];
@@ -252,8 +265,31 @@ export const getSkippedFeatures = (): readonly SkippedFeature[] => skippedFeatur
 let config: GameConfiguration = EMPTY_CONFIGURATION;
 /** URL of the loaded content version on the CDN (`<base>/<build>`; '' when the content is served with the app) */
 let contentBase = '';
-/** files.json of the loaded content (empty for content served with the app) */
+/** files.json of the loaded content (empty for content served with the app, and until `loadContentFiles()` when deferred) */
 let contentFiles: ContentFiles = {};
+/** The deferred files.json of the loaded content (`LoadOptions.deferFiles`) until `loadContentFiles()` fetched it */
+let pendingFiles: (() => Promise<ContentFiles>) | null = null;
+let filesLoad: Promise<void> | null = null;
+/** Counts the loads: a files.json of an earlier configuration never lands on a newer one */
+let loadCount = 0;
+
+/**
+ * files.json of the loaded content, when it was deferred (`LoadOptions.deferFiles`): fetched once, now; every later
+ * call gets the same promise. Resolves at once when it came with the configuration or the content has none (served with
+ * the app). Never rejects – a missing files.json leaves the sizes empty, as before.
+ */
+export const loadContentFiles = (): Promise<void> => {
+  if (filesLoad) return filesLoad;
+  const load = pendingFiles;
+  if (!load) return Promise.resolve();
+  const owner = loadCount;
+  filesLoad = load().then(files => {
+    if (owner !== loadCount) return;
+    contentFiles = files;
+    pendingFiles = null;
+  });
+  return filesLoad;
+};
 let entries: Entry[] = [];
 let scenes: Scene[] = [];
 let sceneById = new Map<string, Scene>();
@@ -322,7 +358,7 @@ export function getImpulsePins() {
   return pins;
 }
 
-/** Sizes in bytes by content URL from files.json (CDN content), null for content served with the app */
+/** Sizes in bytes by content URL from files.json (CDN content), null for content served with the app; deferred: after `loadContentFiles()` */
 export const getContentSizes = (): Record<string, number> | null =>
   contentBase ? Object.fromEntries(Object.entries(contentFiles).map(([path, file]) => [contentUrl(path), file.size])) : null;
 
@@ -362,6 +398,9 @@ const withContentUrls = (raw: GameConfiguration, base: string): GameConfiguratio
 };
 
 const apply = (raw: GameConfiguration, base: string, files: ContentFiles, keepSwitchedOff = false): void => {
+  loadCount++;
+  pendingFiles = null;
+  filesLoad = null;
   contentBase = base;
   contentFiles = files;
   config = withContentUrls(raw, base);
