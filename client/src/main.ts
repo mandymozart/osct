@@ -17,8 +17,8 @@ import {
   releaseStaticSplash, waitForDOMReady,
 } from "@/utils";
 import { applyExperienceMeta } from "@/utils/experience-meta";
-import { getExperience, getConfigurationError, loadContentFiles, loadGameConfiguration } from "@/utils/game-config";
-import { loadArModule, prefetchSceneSound } from "@/components/ar-bridges/lazy-ar-scene";
+import { getExperience, getConfigurationError, getPlugins, loadContentFiles, loadGameConfiguration } from "@/utils/game-config";
+import { prefetchSceneSound, startArChunk } from "@/components/ar-bridges/lazy-ar-scene";
 import { prefetchTrackingEngineAfter } from "@/components/ar-bridges/xr8-base";
 import i18next, { t } from "i18next";
 import { DEFAULT_LANGUAGE } from "@/i18n";
@@ -60,7 +60,9 @@ if (isIOS || isSafari) {
  * before it reads it, and on a slow line it took the configuration's share of it. `firstRendered()` releases it.
  */
 let firstRendered: () => void = () => {};
-const contentFiles = new Promise<void>(resolve => { firstRendered = resolve; }).then(() => loadContentFiles());
+/** The reader's first render (app ready, or the startup error shown) – what waits for it: files.json, the sound's prefetch */
+const rendered = new Promise<void>(resolve => { firstRendered = resolve; });
+const contentFiles = rendered.then(() => loadContentFiles());
 
 export class ReaderApp extends HTMLElement {
   private game: Readonly<IGame>;
@@ -274,15 +276,15 @@ if (scanLink) void prefetchTrackingEngineAfter(Promise.all([configuration, conte
 
 void configuration.then(() => {
   if (!getConfigurationError()) {
-    // A scan link: the AR chunk as soon as the configuration is in – beside the plugins, which bring three.js at the same
-    // moment – not when the scan view first renders (#300: it was requested last, and the first big paint waits for it).
-    // A failure is the scan's to report: it loads the chunk again.
-    if (scanLink) void loadArModule().catch(() => {});
+    // A scan link: the AR chunk before the scan view asks for it (#300: it was requested last, and the first big paint
+    // waits for it) – at once beside the plugins, which bring three.js too; without plugins at the first render
+    if (scanLink) void startArChunk(getPlugins().length > 0, rendered);
     const experience = getExperience();
     applyExperienceMeta(document, { experience: activeExperience(), fallback: defaultExperience(), title: experience.title, author: experience.book?.author });
     rememberExperience(activeExperience());
-    // Content with sound: the sound engine's chunk now, before the first gesture (#477); without sound it never loads
-    prefetchSceneSound();
+    // Content with sound: the sound engine's chunk after the first render, before the first gesture (#477, #300 – it
+    // waits for files.json); without sound it never loads
+    prefetchSceneSound(rendered);
   }
   customElements.define("reader-app", ReaderApp);
 });

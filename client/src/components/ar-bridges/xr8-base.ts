@@ -17,7 +17,8 @@ let trackingAfter: Promise<void> | null = null;
 
 /**
  * Fetch the tracking engine's files into the HTTP cache (once; later calls share the first one). After
- * `prefetchTrackingEngineAfter` the tracking chunk keeps its trigger: this call fetches `xr.js` and waits for it.
+ * `prefetchTrackingEngineAfter` the tracking chunk keeps its trigger and its default priority: this call fetches `xr.js`
+ * (at `priority`, if not yet started) and waits for the tracking chunk – `priority` does not apply to it.
  */
 export const prefetchTrackingEngine = (priority: Xr8Priority = "auto"): Promise<void> =>
   trackingAfter ? Promise.all([prefetchXr8(XR8_BASE, priority, ["xr.js"]), trackingAfter]).then(() => {}) : prefetchXr8(XR8_BASE, priority);

@@ -22,17 +22,20 @@ const AR_EVENTS = Object.keys({
 } satisfies Record<keyof ArSceneEvents, true>) as Array<keyof ArSceneEvents>;
 
 /**
- * Fetch the sound engine's chunk ahead and open the experience's sound (#477, #428) – right after the configuration loaded,
- * for content with sound only. In the first idle moment (at the latest after 1.5 s): the chunk should not hold up the
- * first page. From then on the experience graph runs headless (`@/services/reader-sound`) – long before the scanner. The
- * audio context itself is resumed by the first tap anywhere (FeedbackService), inside the gesture; a tap before the chunk
- * is there plays its cue through FeedbackService's direct path.
+ * Fetch the sound engine's chunk ahead and open the experience's sound (#477, #428) – for content with sound only, once
+ * `after` settled (the reader: its first render – the sound waits for files.json, which must not start before it, #300),
+ * then in the first idle moment (at the latest after 1.5 s): the chunk should not hold up the first page. From then on
+ * the experience graph runs headless (`@/services/reader-sound`) – long before the scanner. The audio context itself is
+ * resumed by the first tap anywhere (FeedbackService), inside the gesture; a tap before the chunk is there plays its cue
+ * through FeedbackService's direct path.
  */
-export const prefetchSceneSound = (): void => {
+export const prefetchSceneSound = (after: Promise<unknown> = Promise.resolve()): void => {
   if (!getHasSound()) return;
   const load = () => void experienceSound().catch(error => console.warn("[ArScene] Could not preload the sound engine:", error));
-  if (typeof window.requestIdleCallback === "function") window.requestIdleCallback(load, { timeout: 1500 });
-  else window.setTimeout(load, 0);
+  void after.then(() => {
+    if (typeof window.requestIdleCallback === "function") window.requestIdleCallback(load, { timeout: 1500 });
+    else window.setTimeout(load, 0);
+  });
 };
 
 /**
@@ -49,6 +52,14 @@ export const loadArModule = (): Promise<ArModule> => {
   }
   return arModule;
 };
+
+/**
+ * A scan link's AR chunk ahead of the scan view (#300). It imports three.js: with plugins, which bring three.js at the
+ * same moment, it starts as soon as the configuration is in (`hasPlugins`); without them it would be an extra 785 KB
+ * against app ready, so it waits for the first render (`rendered`). A failure is the scan's to report: it loads again.
+ */
+export const startArChunk = (hasPlugins: boolean, rendered: Promise<unknown>, load: () => Promise<unknown> = loadArModule): Promise<void> =>
+  (hasPlugins ? Promise.resolve() : rendered.then(() => {}, () => {})).then(() => load()).then(() => {}, () => {});
 
 /**
  * The experience's variables in every scope the scene's runtime keeps – scene, stage, session and experience (`allVars()`, the
