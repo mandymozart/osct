@@ -5,6 +5,8 @@
 # and the public settings. Secrets come from the environment through .kamal/secrets (never from a file in git).
 # The file is ERB: SSH_HOST (the server), SSH_USER (default root) and the MAIL_* / SMTP_* values are
 # environment variables (GitHub environment variables in the workflows, server/.env locally).
+# Each value is written `(ENV["X"].presence || "default").to_json`: the workflow passes a setting the environment does not
+# have as an empty string, and Kamal refuses an empty entry ("should be a string") – so empty takes the default.
 # Mail goes out through AWS SES in eu-west-1 (SMTP interface, STARTTLS on 587): SMTP_HOST defaults to its
 # endpoint, SMTP_USER / SMTP_PASS are SES SMTP credentials, MAIL_FROM any address at the verified domain
 # (docs/deploy.md "Mail").
@@ -12,7 +14,7 @@ image: mandymozart/osct
 
 registry:
   server: ghcr.io
-  username: <%= ENV.fetch("KAMAL_REGISTRY_USERNAME", "mandymozart") %>
+  username: <%= (ENV["KAMAL_REGISTRY_USERNAME"].presence || "mandymozart").to_json %>
   password:
     - KAMAL_REGISTRY_PASSWORD
 
@@ -24,11 +26,11 @@ registry:
 builder:
   arch: amd64
   args:
-    VITE_CONTENT_BASE_URL: <%= ENV.fetch("OSCT_CONTENT_BASE_URL", "") %>
-    VITE_EXPERIENCE: <%= ENV.fetch("OSCT_EXPERIENCE", "osct") %>
+    VITE_CONTENT_BASE_URL: <%= (ENV["OSCT_CONTENT_BASE_URL"].presence || "").to_json %>
+    VITE_EXPERIENCE: <%= (ENV["OSCT_EXPERIENCE"].presence || "osct").to_json %>
 
 ssh:
-  user: <%= ENV.fetch("SSH_USER", "root") %>
+  user: <%= (ENV["SSH_USER"].presence || "root").to_json %>
 
 proxy:
   ssl: true
@@ -48,27 +50,27 @@ env:
     OSCT_DB_USER: osct
     # Errors go to the container's log (`kamal app logs`)
     OSCT_LOG_PATH: /dev/stderr
-    OSCT_MAIL_TRANSPORT: <%= ENV.fetch("MAIL_TRANSPORT", "smtp") %>
-    OSCT_MAIL_FROM: <%= ENV.fetch("MAIL_FROM", "no-reply@buildingfictions.com") %>
-    OSCT_SMTP_HOST: <%= ENV.fetch("SMTP_HOST", "email-smtp.eu-west-1.amazonaws.com") %>
-    OSCT_SMTP_PORT: "<%= ENV.fetch("SMTP_PORT", "587") %>"
-    OSCT_SMTP_SECURE: <%= ENV.fetch("SMTP_SECURE", "tls") %>
-    OSCT_SMTP_USER: <%= ENV.fetch("SMTP_USER", "") %>
+    OSCT_MAIL_TRANSPORT: <%= (ENV["MAIL_TRANSPORT"].presence || "smtp").to_json %>
+    OSCT_MAIL_FROM: <%= (ENV["MAIL_FROM"].presence || "no-reply@buildingfictions.com").to_json %>
+    OSCT_SMTP_HOST: <%= (ENV["SMTP_HOST"].presence || "email-smtp.eu-west-1.amazonaws.com").to_json %>
+    OSCT_SMTP_PORT: <%= (ENV["SMTP_PORT"].presence || "587").to_json %>
+    OSCT_SMTP_SECURE: <%= (ENV["SMTP_SECURE"].presence || "tls").to_json %>
+    OSCT_SMTP_USER: <%= (ENV["SMTP_USER"].presence || "").to_json %>
     # The editor publishes content versions to its own environment (OSCT_ENV, docs/server.md "Editor data"):
     # CONTENT_STORE=bunny sends them to the storage zone the osct CLI syncs to (a connected CDN has priority); local
     # (default) keeps them in the content store on the server's volume (the destination file), served under /api/content.
     # OSCT_CONTENT_BASE_URL (the same variable as the build flag) lets the editor import the CDN's current version.
-    OSCT_CONTENT_STORE: <%= ENV.fetch("CONTENT_STORE", "local") %>
+    OSCT_CONTENT_STORE: <%= (ENV["CONTENT_STORE"].presence || "local").to_json %>
     # The store layout `<title>/<env>/<experience>/` (docs/content-cdn.md, #87): the title of this instance in the storage
     # zone, and its default experience (the reader's, and what `{ "source": "cdn" }` previews when none is named)
-    OSCT_TITLE: <%= ENV.fetch("OSCT_TITLE", "osct") %>
-    OSCT_EXPERIENCE: <%= ENV.fetch("OSCT_EXPERIENCE", "osct") %>
+    OSCT_TITLE: <%= (ENV["OSCT_TITLE"].presence || "osct").to_json %>
+    OSCT_EXPERIENCE: <%= (ENV["OSCT_EXPERIENCE"].presence || "osct").to_json %>
     # The first editors and admins (docs/server.md "Roles"): these addresses get the role when they sign in
-    OSCT_EDITORS: <%= ENV.fetch("EDITORS", "") %>
-    OSCT_ADMINS: <%= ENV.fetch("ADMINS", "") %>
-    OSCT_CONTENT_BASE_URL: <%= ENV.fetch("OSCT_CONTENT_BASE_URL", "") %>
-    OSCT_BUNNY_STORAGE_ZONE: <%= ENV.fetch("OSCT_BUNNY_STORAGE_ZONE", "") %>
-    OSCT_BUNNY_STORAGE_ENDPOINT: <%= ENV.fetch("OSCT_BUNNY_STORAGE_ENDPOINT", "storage.bunnycdn.com") %>
+    OSCT_EDITORS: <%= (ENV["EDITORS"].presence || "").to_json %>
+    OSCT_ADMINS: <%= (ENV["ADMINS"].presence || "").to_json %>
+    OSCT_CONTENT_BASE_URL: <%= (ENV["OSCT_CONTENT_BASE_URL"].presence || "").to_json %>
+    OSCT_BUNNY_STORAGE_ZONE: <%= (ENV["OSCT_BUNNY_STORAGE_ZONE"].presence || "").to_json %>
+    OSCT_BUNNY_STORAGE_ENDPOINT: <%= (ENV["OSCT_BUNNY_STORAGE_ENDPOINT"].presence || "storage.bunnycdn.com").to_json %>
   secret:
     - OSCT_DB_PASS
     - OSCT_SECRET

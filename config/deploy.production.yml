@@ -26,7 +26,7 @@ env:
     OSCT_ENV: production
     OSCT_DB_HOST: osct-db
     OSCT_APP_URL: https://osct.buildingfictions.com
-    OSCT_ALLOWED_ORIGINS: <%= ENV.fetch("ALLOWED_ORIGINS", "") %>
+    OSCT_ALLOWED_ORIGINS: <%= (ENV["ALLOWED_ORIGINS"].presence || "").to_json %>
 
 # The database only on `osct`, so other containers on the server cannot reach it
 accessories:

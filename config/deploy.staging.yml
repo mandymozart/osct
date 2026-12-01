@@ -32,7 +32,7 @@ env:
     OSCT_DB_HOST: osct-staging-db
     OSCT_APP_URL: https://staging-osct.buildingfictions.com
     # The dev server on a laptop or phone may use the staging API
-    OSCT_ALLOWED_ORIGINS: <%= ENV.fetch("ALLOWED_ORIGINS", "https://localhost:5173") %>
+    OSCT_ALLOWED_ORIGINS: <%= (ENV["ALLOWED_ORIGINS"].presence || "https://localhost:5173").to_json %>
 
 # The database only on `osct-staging`, so other containers on the server cannot reach it
 accessories:
