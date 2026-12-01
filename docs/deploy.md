@@ -11,7 +11,7 @@ switch) and keeps **MariaDB** next to it as an accessory. Nothing is uploaded fi
 | **Production** | `main` | https://osct.buildingfictions.com | `production` | `production` |
 
 A push to `main` runs `.github/workflows/deploy-production.yml`; `deploy-staging.yml` runs by hand only for now (see
-Transition). Both call `deploy.yml` (API tests → `kamal deploy -d <destination>` → `/api/health`). `main` only changes
+Transition). Both call `deploy.yml` (API tests → `kamal setup -d <destination>` → `/api/health`). `main` only changes
 when the project owner says so (`agents/RULES.md` #11). `tag-version.yml` still tags every version on `main`.
 
 **Transition:** while a GitHub environment has no `SSH_HOST`, its Kamal deploy is skipped with a warning. Staging
@@ -169,13 +169,18 @@ Once per server – Debian or Ubuntu with Docker (Kamal installs Docker itself w
    `docker network create --internal osct` and `docker network create --internal osct-staging`.
 4. The GitHub environment's variables and secrets (table above). `SSH_KNOWN_HOSTS` comes from the server itself, so it
    cannot be faked on the way: `ssh-keyscan -t ed25519 localhost` there, with `localhost` replaced by `SSH_HOST`.
-5. The first deploy from a laptop (it boots the proxy and the database, then the app):
+5. The first deploy is the workflow's: it runs `kamal setup`, which boots the database the first time and leaves an
+   existing one alone, then deploys the app. From a laptop the same (Kamal 2.10.1, see below):
    ```bash
-   gem install kamal
+   gem install kamal -v 2.10.1
    set -a; . server/.env; set +a
    kamal setup -d staging        # or -d production
    ```
    Every later deploy is a push to the branch – or `kamal deploy -d staging` by hand.
+
+**Kamal 2.10.1, pinned:** the production server's kamal-proxy (v0.9.0) belongs to the Building Fictions server and is
+shared with its apps. Kamal 2.11 and later need kamal-proxy v0.9.2 and stop with "run `kamal proxy reboot`" – never
+on that server (`agents/RULES.md` #28). The pin in `deploy.yml` goes up once asger has upgraded the proxy.
 
 ### A shared server
 
@@ -225,7 +230,7 @@ The editor has its own check (the reader's worker leaves its pages alone): [Edit
 ## Day to day
 
 ```bash
-kamal deploy -d staging                        # what the workflow does
+kamal setup -d staging                         # what the workflow does (the app, and the database on the first run)
 kamal app logs -d staging -f                   # Apache access log + API errors
 kamal rollback -d production <git sha>         # back to an earlier image still on the server
 kamal app exec -d staging --reuse 'php /opt/osct/migrate.php'   # migrate by hand (also POST /api/admin/migrate)

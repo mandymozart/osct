@@ -7,6 +7,15 @@ are the same for the app, the content build, the server and the MCP server. What
 Sections per version: *Added*, *Changed*, *Fixed*, *Removed* (only those that apply). Versions before
 1.1.2 are in the git history.
 
+## 6.32.2 – 2026-12-01
+
+### Fixed
+- **The production deploy works on the shared server** (#6): the deploy installs Kamal 2.10.1. The server's kamal-proxy
+  (v0.9.0) is shared with Building Fictions, and Kamal 2.11 and later refuse to deploy until it is upgraded – which
+  is not osct's to do.
+- **The first deploy creates the database**: the workflow runs `kamal setup` instead of `kamal deploy`. On the first
+  run it boots the MariaDB accessory; later runs leave the running database alone and deploy the app as before.
+
 ## 6.32.1 – 2026-12-01
 
 ### Changed
