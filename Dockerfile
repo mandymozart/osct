@@ -16,8 +16,10 @@ WORKDIR /src
 COPY client/package.json client/package-lock.json client/
 COPY scripts/package.json scripts/package-lock.json scripts/
 COPY editor/package.json editor/package-lock.json editor/
+COPY mcp/package.json mcp/package-lock.json mcp/
 RUN cd client && npm ci --no-audit --no-fund && cd ../scripts && npm ci --no-audit --no-fund \
-    && cd ../editor && npm ci --no-audit --no-fund --ignore-scripts
+    && cd ../editor && npm ci --no-audit --no-fund --ignore-scripts \
+    && cd ../mcp && npm ci --no-audit --no-fund --ignore-scripts
 
 # Everything the build reads: the shared types, the engine, the reader-facing UI both apps show (ui/, #356), the content
 # build, the reader and the editor (the book content is not in git – it comes from the CDN, VITE_CONTENT_BASE_URL)
@@ -39,9 +41,10 @@ ARG VITE_DEBUG=
 ARG VITE_CONTENT_BASE_URL=
 ARG VITE_EXPERIENCE=
 ENV VITE_DEBUG=$VITE_DEBUG VITE_CONTENT_BASE_URL=$VITE_CONTENT_BASE_URL VITE_EXPERIENCE=$VITE_EXPERIENCE
-# prebuild runs the content build (unless the content comes from the CDN) and the translation check, then vite +
-# the type checks
-RUN cd client && npm run build && find dist -name '*.map' -delete
+# build:image = prebuild (the content build unless the content comes from the CDN, and the translation check) + vite.
+# Not `npm run build`: its type checks cover the tests too, which import fixtures/ and server/api/ – not in this stage.
+# Checks (checks.yml) type-checks every commit before it can reach main.
+RUN cd client && npm run build:image && find dist -name '*.map' -delete
 # The editor: a SvelteKit single-page app at /editor (its API is the same /api)
 RUN cd editor && npx svelte-kit sync && npm run build
 # The MCP server as one file (#272, docs/mcp.md): served at /mcp/osct-mcp.mjs, the editor's AI guide links it
