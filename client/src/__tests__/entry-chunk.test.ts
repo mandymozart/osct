@@ -65,4 +65,36 @@ describe("entry chunk (#300)", () => {
     expect([...graph.packages]).not.toContain("three");
     expect([...graph.files].map(rel).filter(f => f.startsWith("/client/src/components/ar-bridges/ar/") || f === "/engine/src/scene/xr8.ts")).toEqual([]);
   });
+
+  it("reaches no KTX2 code but the three-free switch (#302)", () => {
+    expect([...graph.files].map(rel).filter(f => /ktx2|webgl-texture-file/.test(f) && f !== "/engine/src/scene/ktx2-switch.ts")).toEqual([]);
+  });
+});
+
+/**
+ * #302 (KTX2): `engine/src/scene/ktx2.ts` – three's `KTX2Loader` with its transcoder glue (≈ 30 KB gzip) – is `import()`ed
+ * at the first KTX2 texture, so neither the AR chunk nor the desktop landing's scan stage carries it statically; the
+ * landing never loads the transcoder at all (its `AssetStore` takes originals, it registers no renderer). The tracker's
+ * targets never come near a variant: its modules reach no KTX2 code.
+ */
+describe("KTX2 loader outside the static graphs (#302)", () => {
+  const rel = (f: string) => f.slice(join(client, "..").length).replace(/\\/g, "/");
+  const ktx2Code = (files: Set<string>) =>
+    [...files].filter(f => rel(f) === "/engine/src/scene/ktx2.ts" || /from\s+["']three\/examples\/jsm\/loaders\/KTX2Loader/.test(readFileSync(f, "utf8"))).map(rel);
+
+  it("the AR chunk (components/ar-bridges/ar) reaches the KTX2 machinery, but not ktx2.ts / KTX2Loader statically", () => {
+    const ar = staticGraph(resolveFile(join(client, "src/components/ar-bridges/ar/index"))!);
+    expect([...ar.files].map(rel)).toContain("/engine/src/scene/webgl-texture-file.ts");
+    expect(ktx2Code(ar.files)).toEqual([]);
+  });
+
+  it("the landing's scan stage does not reach it either", () => {
+    expect(ktx2Code(staticGraph(join(client, "../ui/landing/scan-stage.ts")).files)).toEqual([]);
+  });
+
+  it("the tracker's image targets (xr8.ts, tracker.ts) never reach the KTX2 code", () => {
+    for (const file of ["xr8.ts", "tracker.ts"]) {
+      expect(readFileSync(join(client, "../engine/src/scene", file), "utf8")).not.toMatch(/ktx2|webgl-texture-file|getKtx2File/i);
+    }
+  });
 });

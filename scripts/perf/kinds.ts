@@ -3,7 +3,7 @@
  * request totals up to a boundary, and the median of several runs. No I/O – unit-tested in `test/perf-kinds.test.ts`.
  */
 
-export const KINDS = ["js", "css", "font", "image", "target", "model", "video", "audio", "plugin", "config", "other"] as const;
+export const KINDS = ["js", "css", "font", "image", "texture", "target", "model", "video", "audio", "plugin", "config", "other"] as const;
 export type Kind = (typeof KINDS)[number];
 
 /** One finished (or failed) request as the baseline records it; times in ms from navigation start */
@@ -91,7 +91,10 @@ export const classify = (record: Pick<RequestRecord, "url" | "resourceType" | "m
   if (e === "mind" || targets.has(contentKey(url))) return "target";
   if (/\/plugins?\//.test(url) && (e === "js" || e === "mjs" || mime.includes("javascript"))) return "plugin";
   if (/(^|\/)(game\.config|files|latest|landing)\.json$/.test(new URL(url, "https://x").pathname)) return "config";
-  if (["glb", "gltf", "bin", "ktx2", "drc"].includes(e) || mime.startsWith("model/")) return "model";
+  // A KTX2 file (#302): a WebGL texture of its own kind; the transcoder (`assets/basis/`) is code
+  if (e === "ktx2" || mime === "image/ktx2") return "texture";
+  if (/\/assets\/basis\//.test(url)) return "js";
+  if (["glb", "gltf", "bin", "drc"].includes(e) || mime.startsWith("model/")) return "model";
   if (["mp4", "webm", "mov", "m4v", "m3u8"].includes(e) || mime.startsWith("video/")) return "video";
   if (["mp3", "wav", "ogg", "opus", "m4a", "aac", "flac"].includes(e) || mime.startsWith("audio/")) return "audio";
   if (["woff", "woff2", "ttf", "otf"].includes(e) || resourceType === "Font" || mime.startsWith("font/")) return "font";
@@ -146,7 +149,7 @@ export const startedWithin = <T extends RequestRecord>(records: readonly T[], fr
 // ---------------------------------------------------------------- #300 loading policy fields
 
 /** Content a scene shows (what "found loaded" and the window's first content look at); targets are not content */
-export const CONTENT_KINDS: ReadonlySet<Kind> = new Set<Kind>(["model", "image", "video", "audio"]);
+export const CONTENT_KINDS: ReadonlySet<Kind> = new Set<Kind>(["model", "image", "texture", "video", "audio"]);
 
 /** One scene step of a run: `first` is the index of its first request in the run's request list (absent in older runs) */
 export interface StepRecord {

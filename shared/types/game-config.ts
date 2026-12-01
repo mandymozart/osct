@@ -15,6 +15,7 @@ import type { EnvironmentData } from "./environment";
 import type { LightData } from "./lights";
 import type { TextureSetData } from "./textures";
 import type { MediaLevelData } from "./media-levels";
+import type { VariantMap } from "./variants";
 import type { PassData } from "./passes";
 import type { PluginData } from "./plugins";
 import type { MaterialData } from "./materials";
@@ -173,7 +174,12 @@ export type AssetType = (typeof ASSET_TYPES)[number];
  * presets, provider refs, trigger targets, octave modulation; 6.18 #435 a bus's stable `id`) while develop released its own
  * 6.5 and 6.6 (plugin API 4.2 / 4.3, above). Those sound labels were never released; all of it ships as 7.0
  * (docs/content.md "History of 7.0"). */
-export const CONTENT_SCHEMA_VERSION = "7.0";
+/**
+ * **7.1** (#302): the configuration's optional `variants` – per file the configuration names, its other encodings; for
+ * now the KTX2 file per level for WebGL (`./variants.ts`, `ktx2For`). Additive: an app of 7.0 ignores the map and loads
+ * the originals it always loaded; the server's `Migration7_1` marks stored 7.0 experiences 7.1.
+ */
+export const CONTENT_SCHEMA_VERSION = "7.1";
 /**
  * The oldest content schema MAJOR this contract reads – 6: no 5.x content is read (6.0 renamed a spec's `uses.hears` to
  * `uses.listens`). 7.0 only added a bus's optional `mute`, `solo` and `pan`, a module spec's optional `spatial` and Master's `ceiling`,
@@ -474,6 +480,12 @@ export interface GameConfiguration {
    * on its image credits page
    */
   credits?: Readonly<Record<string, string>>;
+  /**
+   * Optional (schema 7.1, #302): other encodings of the files the configuration names, keyed by the file's path or URL
+   * exactly as the configuration names it – the KTX2 file per level for WebGL (`./variants.ts`). Filled in by the content
+   * build and the editor's API, never by hand; an app of 7.0 ignores it
+   */
+  variants?: VariantMap;
   /** Optional: the groups scenes name (`SceneData.group`) – a label over several scenes */
   groups?: readonly GroupData[];
 }

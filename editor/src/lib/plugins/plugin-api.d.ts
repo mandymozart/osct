@@ -1205,7 +1205,9 @@ export type MaterialBuild<P = Record<string, unknown>> = (context: MaterialConte
  * three.js `Texture` first (`resolveTextures`): the code never loads a file itself.
  *
  * A **file** texture is shared by every use of the same file (counted, disposed with its last use) – change its wrap or
- * repeat once, never dispose it. A video plays muted in a loop while it is used (unless the editor holds the scene's
+ * repeat once, never dispose it. A picture is a **GPU texture** (#302): with a KTX2 variant in the configuration it is a
+ * compressed texture at the reader's *Model detail* level (512 / 1024 / 2048 – `webglTextureSize()`), swapped in place
+ * when the setting changes (`refreshTextureFiles`); its `image` then has a size but no pixels a canvas could read. A video plays muted in a loop while it is used (unless the editor holds the scene's
  * media, `media.ts`). A **procedural** texture is drawn per
  * use: the use owns it (its `update` runs every frame, it is disposed with the node).
  */

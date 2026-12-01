@@ -1,8 +1,13 @@
 import * as THREE from "three";
-import { ImageLoader, SRGBColorSpace, Texture, VideoTexture } from "three";
+import { SRGBColorSpace, Texture, VideoTexture } from "three";
 import { type ComponentParamSpec, resolveSpecParams, textureSource, type TextureSpec } from "../types/index";
 import { contentUrl } from "../content/game-config";
 import { playMedia } from "./media";
+import { afterFileHold } from "./file-hold";
+import { webglFile, webglTextureSize } from "./ktx2-switch";
+import { WebglTextureFile } from "./webgl-texture-file";
+
+export { holdFileLoads } from "./file-hold";
 
 /**
  * Texture parameters: a spec's parameter of kind `texture` takes a file – a Library
@@ -12,7 +17,9 @@ import { playMedia } from "./media";
  * three.js `Texture` first (`resolveTextures`): the code never loads a file itself.
  *
  * A **file** texture is shared by every use of the same file (counted, disposed with its last use) – change its wrap or
- * repeat once, never dispose it. A video plays muted in a loop while it is used (unless the editor holds the scene's
+ * repeat once, never dispose it. A picture is a **GPU texture** (#302): with a KTX2 variant in the configuration it is a
+ * compressed texture at the reader's *Model detail* level (512 / 1024 / 2048 – `webglTextureSize()`), swapped in place
+ * when the setting changes (`refreshTextureFiles`); its `image` then has a size but no pixels a canvas could read. A video plays muted in a loop while it is used (unless the editor holds the scene's
  * media, `media.ts`). A **procedural** texture is drawn per
  * use: the use owns it (its `update` runs every frame, it is disposed with the node).
  */
@@ -66,32 +73,14 @@ export interface TextureUse {
 
 const VIDEO_FILE = /\.(mp4|webm|mov|m4v)([?#].*)?$/i;
 
-interface FileTexture { texture: Texture; element?: HTMLVideoElement; users: number; start: () => void }
-const files = new Map<string, FileTexture>();
-
-/** Holds on now (`holdFileLoads`) and the files waiting for their release, in the order they were asked for */
-let holds = 0;
-const waiting = new Set<FileTexture>();
-
 /**
- * Hold the fetching of file textures (#300 step 4: the reader's AR scene holds from its first scene until the scan is
- * ready). While held, a file texture is made at once but its file is not fetched – an image's request starts, a video
- * gets its `src`, when the last hold is released; one disposed while held is never fetched. The returned function
- * releases this hold (once).
+ * A file texture in use: a video's element, or a picture's `WebglTextureFile` (KTX2 or the original). `cancel` drops a
+ * fetch still waiting for the hold (`holdFileLoads`, #300 step 4: while held a file texture is made at once, its file is
+ * fetched – an image's request, a video's `src` – when the last hold is released; one disposed while held never is).
  */
-export const holdFileLoads = (): (() => void) => {
-  holds += 1;
-  let released = false;
-  return () => {
-    if (released) return;
-    released = true;
-    holds -= 1;
-    if (holds > 0) return;
-    const queued = [...waiting];
-    waiting.clear();
-    queued.forEach(file => file.start());
-  };
-};
+interface FileTexture { texture: Texture; element?: HTMLVideoElement; webgl?: WebglTextureFile; users: number; cancel: () => void }
+/** By the file and the choice made for it (#302: a KTX2 use and an original use of one file are two textures) */
+const files = new Map<string, FileTexture>();
 
 /** Hidden home for the video elements of video textures (iOS decodes frames more reliably for elements in the DOM) */
 const videoHome = (): HTMLElement => {
@@ -106,7 +95,7 @@ const videoHome = (): HTMLElement => {
   return el;
 };
 
-/** A file texture, its file not fetched yet: `start` fetches it (an image's request, a video's `src` and play) */
+/** A file texture; its file is fetched now or, while held, at the release */
 const makeFile = (src: string): FileTexture => {
   const url = contentUrl(src);
   if (VIDEO_FILE.test(src)) {
@@ -119,34 +108,27 @@ const makeFile = (src: string): FileTexture => {
     videoHome().appendChild(element);
     const texture = new VideoTexture(element);
     texture.colorSpace = SRGBColorSpace;
-    return { texture, element, users: 0, start: () => {
+    const cancel = afterFileHold(() => {
       element.src = url;
       void playMedia(element).catch(() => undefined);
-    } };
+    });
+    return { texture, element, users: 0, cancel };
   }
-  // What three's TextureLoader does, with the request started later
-  const texture = new Texture();
-  texture.colorSpace = SRGBColorSpace;
-  return { texture, users: 0, start: () => {
-    new ImageLoader().setCrossOrigin("anonymous").load(url, image => {
-      texture.image = image;
-      texture.needsUpdate = true;
-    }, undefined, error => console.warn(`[textures] Could not load ${src}:`, error));
-  } };
+  // A picture: the KTX2 variant at the Model detail level, else the original (as three's TextureLoader: flipped, sRGB)
+  const webgl = new WebglTextureFile(url, { flipY: true, wanted: webglTextureSize(), holdOriginal: true });
+  return { texture: webgl.texture, webgl, users: 0, cancel: () => webgl.dispose() };
 };
 
-const loadFile = (src: string): FileTexture => {
-  const file = makeFile(src);
-  if (holds > 0) waiting.add(file);
-  else file.start();
-  return file;
-};
+/** The key of a file texture: the file and whether its use takes the KTX2 variant (a landing never does, plan row 9) */
+const fileKey = (src: string): string =>
+  VIDEO_FILE.test(src) ? src : `${src}\n${webglFile(contentUrl(src), webglTextureSize(), true).ktx2 ? "ktx2" : "file"}`;
 
 const useFile = (src: string): TextureUse => {
-  let file = files.get(src);
+  const key = fileKey(src);
+  let file = files.get(key);
   if (!file) {
-    file = loadFile(src);
-    files.set(src, file);
+    file = makeFile(src);
+    files.set(key, file);
   }
   file.users += 1;
   const used = file;
@@ -158,8 +140,8 @@ const useFile = (src: string): TextureUse => {
       released = true;
       used.users -= 1;
       if (used.users > 0) return;
-      files.delete(src);
-      waiting.delete(used); // disposed while held: never fetched
+      files.delete(key);
+      used.cancel(); // disposed while held: never fetched
       used.texture.dispose();
       if (used.element) {
         used.element.pause();
@@ -169,6 +151,15 @@ const useFile = (src: string): TextureUse => {
       }
     },
   };
+};
+
+/**
+ * The reader's Model detail changed (#302): every picture file texture with a KTX2 variant takes the level it asks for
+ * now – in place, so materials and plugins keep the object
+ */
+export const refreshTextureFiles = (): void => {
+  const wanted = webglTextureSize();
+  files.forEach(file => void file.webgl?.swap(file.webgl.src, wanted));
 };
 
 /** The videos file textures show now – the scene holds them with its other media */

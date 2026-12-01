@@ -1,6 +1,8 @@
-import { type CubeTexture, LinearFilter, SRGBColorSpace, type Texture, TextureLoader, type WebGLRenderer } from "three";
+import type { CubeTexture, Texture, WebGLRenderer } from "three";
 import type { EnvironmentData } from "@shared/types/environment";
 import { contentUrl } from "../../content/game-config";
+import { webglTextureSize } from "../ktx2-switch";
+import { loadWebglTexture } from "../webgl-texture-file";
 
 /** How the files are fetched – the tests pass their own */
 export interface EnvironmentLoaders {
@@ -9,14 +11,9 @@ export interface EnvironmentLoaders {
 }
 
 export const DEFAULT_ENVIRONMENT_LOADERS: EnvironmentLoaders = {
-  sky: async url => {
-    const texture = await new TextureLoader().setCrossOrigin("anonymous").loadAsync(url);
-    texture.colorSpace = SRGBColorSpace;
-    // Sampled by direction in the pass: no mipmaps, so the image's seam (behind the reader) shows no line
-    texture.generateMipmaps = false;
-    texture.minFilter = LinearFilter;
-    return texture;
-  },
+  // Sampled by direction in the pass: no mipmaps, so the image's seam (behind the reader) shows no line. Its KTX2 variant
+  // (#302) at the Model detail level (512 … 4096, never above the source), else the original
+  sky: url => loadWebglTexture(url, { flipY: true, wanted: webglTextureSize(), mipmaps: false }),
 };
 
 

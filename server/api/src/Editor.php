@@ -28,9 +28,9 @@ final class Editor
     /**
      * The content schema the editor reads and the draft writes (shared/types/game-config.ts `CONTENT_SCHEMA_VERSION`): an
      * experience of an older MAJOR is refused (`Db::migrate` turns every stored 4.x experience into the current schema –
-     * `Migration5`, #334 –, every 5.x one – `Migration6`, #341 – and every 6.x one – `Migration7`, #435)
+     * `Migration5`, #334 –, every 5.x one – `Migration6`, #341 – and every 6.x one – `Migration7`, #435; an older 7.x one is marked current by `Migration7_1`, #302)
      */
-    public const CONTENT_SCHEMA = '7.0';
+    public const CONTENT_SCHEMA = '7.1';
     /**
      * The levels a picture, video or sound may hold (shared/types/media-levels.ts `MEDIA_LEVELS`, schema 4.3, #331): image
      * px (longest side), video height, audio kbps

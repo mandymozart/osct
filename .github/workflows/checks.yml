@@ -187,3 +187,6 @@ jobs:
       # Includes the one-version checks (client + scripts package.json, game.config.json)
       - name: Tests
         run: npx vitest run
+      # #302: the built chunks – the KTX2 loader only in chunks reached through import(), never in three's (check-chunks.mjs)
+      - name: Build and check the chunks
+        run: npx vite build && node check-chunks.mjs

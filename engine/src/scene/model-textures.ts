@@ -1,5 +1,6 @@
-import { type Material, type Mesh, type Object3D, SRGBColorSpace, type Texture, TextureLoader } from "three";
+import { type Material, type Mesh, type Object3D, SRGBColorSpace, type Texture } from "three";
 import { textureSizeFor, type TextureSetData } from "@shared/types/textures";
+import { loadWebglTexture } from "./webgl-texture-file";
 
 /**
  * A model's maps by the reader's texture quality (#260, content schema 2.27). The model file carries its smallest
@@ -9,7 +10,8 @@ import { textureSizeFor, type TextureSetData } from "@shared/types/textures";
  * Rules: a set without `material` is the map of every material that has one; the size shown is the largest one not
  * above the wanted size, else the set's smallest; a size the material already shows is not loaded again; the map
  * that leaves is disposed (GPU memory); a map that arrives after a newer request, or after the model was released,
- * is dropped.
+ * is dropped. The material keeps its map until the new one is filled (#302: a KTX2 map – loaded by the `AssetStore`'s
+ * loader, after the hold – arrives complete, never as an empty placeholder).
  */
 
 export { deviceHints, type DeviceHints, wantedTextureSize } from "./texture-size";
@@ -28,9 +30,9 @@ const materialsOf = (root: Object3D): Mapped[] => {
 const widthOf = (texture: Texture | null | undefined): number | undefined =>
   (texture?.image as { width?: number } | undefined)?.width;
 
-/** Loads one map file; replaced in tests */
-export type TextureFileLoader = (src: string) => Promise<Texture>;
-const loadFile: TextureFileLoader = src => new TextureLoader().setCrossOrigin("anonymous").loadAsync(src);
+/** Loads one map file at its size (px) – the `AssetStore`'s KTX2-or-original loader; replaced in tests */
+export type TextureFileLoader = (src: string, size?: number) => Promise<Texture>;
+const loadFile: TextureFileLoader = (src, size) => loadWebglTexture(src, { flipY: false, wanted: size ?? 1024 });
 
 /** The run of `applyTextureSets` that counts for a model: a newer call, or the model's release, ends the older one */
 const runs = new WeakMap<Object3D, number>();
@@ -52,7 +54,7 @@ export async function applyTextureSets(root: Object3D, sets: readonly TextureSet
     if (!size || !targets.length || targets.every(material => widthOf(material.map) === size.size)) return;
     let texture: Texture;
     try {
-      texture = await load(size.src);
+      texture = await load(size.src, size.size);
     } catch (error) {
       console.warn(`[model-textures] Could not load ${size.src}:`, error);
       return;
@@ -63,7 +65,8 @@ export async function applyTextureSets(root: Object3D, sets: readonly TextureSet
       const old = material.map as Texture;
       // As the loader set the file's own map: sRGB colour, the glTF orientation, its wrapping and UV channel
       texture.colorSpace = SRGBColorSpace;
-      texture.flipY = old.flipY;
+      // A compressed map is stored unflipped – the glTF orientation already (a variant of the other one is never taken)
+      if (!(texture as Texture & { isCompressedTexture?: boolean }).isCompressedTexture) texture.flipY = old.flipY;
       texture.wrapS = old.wrapS;
       texture.wrapT = old.wrapT;
       texture.channel = old.channel;

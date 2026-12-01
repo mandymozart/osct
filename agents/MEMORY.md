@@ -4,6 +4,14 @@ Decisions and context that are not obvious from the code. Newest first.
 Add new entries at the top with a date. Tick `[x]` open items when resolved and note the
 outcome in the line (or move it into a dated decision block).
 
+## 2026-12-01 – #302a built (6.33.0): the reader takes KTX2, nothing encodes yet
+- Schema 7.1 (`variants`), the engine's KTX2 path for every WebGL texture, the preloader, `npm run perf:textures`. Dormant
+  until #302b writes variants. Step 0 chose ETC1S q 128 for every role (text included – UASTC 4–8× the bytes).
+- [ ] Open for #302b: on staging's texture-set maps ETC1S 128 is **1.29 × the WebP bytes** at 1024 (plan target ≤ 1.10 ×);
+  the flip card drops 836 → 122 KB. Decide with the measurement: q 96 (1.19 ×), or accept for the GPU and upload gain.
+- Staging's 17 plugins read no texture pixels (decision 4 needs no fix); four load the target's `imageSrc` themselves,
+  which stays the original.
+
 ## 2026-12-01 – #302 KTX2 decisions (Tilman)
 All WebGL textures go KTX2 (ETC1S/UASTC via `ktx2-encoder` 0.6.0, pure WASM) – card flight, card looks, stage prints and the
 sky included; only the tracker's reads and the landing scan stage keep originals. Encode on upload too (browser worker

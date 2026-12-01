@@ -6,6 +6,8 @@ import {
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { RGBELoader } from "three/examples/jsm/loaders/RGBELoader.js";
 import { BACKDROP_LAYER } from "@engine/scene/view";
+import { webglTextureSize } from "@engine/scene/ktx2-switch";
+import { loadWebglTexture } from "@engine/scene/webgl-texture-file";
 import type { StageScene, StageGrids, StageSurface, StageTarget, StageView } from "./mock-tracker";
 import { frameFor, placeHeight } from "./placement";
 import { frameBox, gridLines, originGizmo, subdivisionLines, ORIGIN_SPOTS, originPoint, type OriginFrame } from "./origin";
@@ -240,6 +242,13 @@ export class MockStage implements StageView {
   private pages = new Group();
   private textures: Texture[] = [];
   private loader = new TextureLoader();
+  /**
+   * A print or ghost: the target image as a GPU texture (#302) – its KTX2 variant where the content has one, else the
+   * original; `done` gets it (replaced in tests)
+   */
+  private loadPrint = (src: string, done: (texture: Texture) => void): void => {
+    void loadWebglTexture(src, { flipY: true, wanted: webglTextureSize() }).then(done, error => console.warn(`[stage] ${src} could not be loaded:`, error));
+  };
   private layoutRun = 0;
   private desk: DeskTextures | null = null;
   /** The drawn textures, each drawn once on first use: the boards' plies (both tops), the linoleum and the oak */
@@ -433,13 +442,11 @@ export class MockStage implements StageView {
       plane.userData.targetId = target.id;
       this.placePrint(plane, target);
       this.pages.add(plane);
-      this.loader.setCrossOrigin("anonymous");
-      this.loader.load(target.imageSrc, texture => {
+      this.loadPrint(target.imageSrc, texture => {
         if (run !== this.layoutRun) {
           texture.dispose();
           return;
         }
-        texture.colorSpace = SRGBColorSpace;
         this.textures.push(texture);
         // The printed width is known; the height follows the image, as the print does
         this.aspects.set(target.imageSrc, texture.image.height / texture.image.width);
@@ -883,9 +890,7 @@ export class MockStage implements StageView {
       apply(cached);
       return;
     }
-    this.loader.setCrossOrigin("anonymous");
-    this.loader.load(ghost.imageSrc, texture => {
-      texture.colorSpace = SRGBColorSpace;
+    this.loadPrint(ghost.imageSrc, texture => {
       this.ghostTextures.set(ghost.imageSrc, texture);
       apply(texture);
     });

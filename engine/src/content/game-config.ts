@@ -19,6 +19,7 @@ import { CONTENT_SCHEMA_VERSION, OLDEST_READABLE_SCHEMA_MAJOR, parseContentSchem
 import { pickSubtitleTrack } from '@shared/types/subtitles';
 import { contentRuleLists, type VariableInfo, variableTypes } from '@shared/types/variables';
 import type { MediaLevelData } from '@shared/types/media-levels';
+import { ktx2For } from '@shared/types/variants';
 import { currentFeatures, describeSkipped, type KnownFeatures, skipUnknownFeatures, type SkippedFeature } from './forward-compatible';
 import { entryPlaceLabel } from './scenes';
 import { type ContentFiles, type ContentManifest, isContentFiles, isContentManifest } from '@shared/types/content-manifest';
@@ -318,8 +319,9 @@ export const isAssetFileOf = (src: string, bases: readonly string[]): boolean =>
   }
   try {
     const url = new URL(src, bases.find(base => /^[a-z]+:\/\//i.test(base)));
-    // Not the app's own build: its code (`/assets/app/`, `/assets/index-*`) and the tracking engine (`/assets/xr8/`)
-    return origins.has(url.origin) && /\/assets\//.test(url.pathname) && !/^\/assets\/(app\/|xr8\/|index-)/.test(url.pathname);
+    // Not the app's own build: its code (`/assets/app/`, `/assets/index-*`), the tracking engine (`/assets/xr8/`) and the
+    // KTX2 transcoder (`/assets/basis/`, #302)
+    return origins.has(url.origin) && /\/assets\//.test(url.pathname) && !/^\/assets\/(app\/|xr8\/|basis\/|index-)/.test(url.pathname);
   } catch {
     return false;
   }
@@ -361,6 +363,22 @@ export function getImpulsePins() {
 /** Sizes in bytes by content URL from files.json (CDN content), null for content served with the app; deferred: after `loadContentFiles()` */
 export const getContentSizes = (): Record<string, number> | null =>
   contentBase ? Object.fromEntries(Object.entries(contentFiles).map(([path, file]) => [contentUrl(path), file.size])) : null;
+
+/**
+ * The KTX2 file of a WebGL use of `src` (schema 7.1, #302 – `variants`, keyed by the file as the configuration names it: a
+ * content path or a Library URL) at `wanted` px in the use's orientation, as a URL; undefined – load `src` – when the
+ * configuration has none. `src` may be the URL the app loads (a content path resolved by `contentUrl`).
+ */
+export const getKtx2File = (src: string, wanted: number, flipY: boolean): string | undefined => {
+  const variants = config.variants;
+  if (!variants) return undefined;
+  const key = variants[src] ? src : (contentPathOf(src) ?? src);
+  const file = ktx2For(variants, key, wanted, flipY);
+  return file === undefined ? undefined : contentUrl(file);
+};
+
+/** How many files the configuration has variants for (schema 7.1, #302) – 0: no `.ktx2` anywhere */
+export const getVariantCount = (): number => Object.keys(config.variants ?? {}).length;
 
 const withContentUrls = (raw: GameConfiguration, base: string): GameConfiguration => {
   if (!base) return raw;

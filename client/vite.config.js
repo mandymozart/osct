@@ -421,6 +421,32 @@ function xr8Engine() {
 }
 
 /**
+ * Basis Universal's transcoder (#302, three's `examples/jsm/libs/basis/`, Apache-2.0): `basis_transcoder.js` and `.wasm`
+ * served as they are from `assets/basis/` – fetched by the engine's KTX2 loader at the first KTX2 texture, never at
+ * startup. Not precached (it would compete with the startup line): the service worker keeps it in a cache named with the
+ * build once fetched. Dev: from node_modules; build: copied. The editor's stage uses the reader's copy (one site).
+ */
+function basisTranscoder() {
+  const basis = resolve(import.meta.dirname, 'node_modules/three/examples/jsm/libs/basis');
+  const files = { 'basis_transcoder.js': 'text/javascript', 'basis_transcoder.wasm': 'application/wasm' };
+  return {
+    name: 'osct-basis-transcoder',
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        const name = req.url?.split('?')[0].replace(/^\/assets\/basis\//, '');
+        if (!name || !(name in files) || !req.url.startsWith('/assets/basis/')) return next();
+        res.setHeader('Content-Type', files[name]);
+        res.end(readFileSync(resolve(basis, name)));
+      });
+    },
+    generateBundle() {
+      Object.keys(files).forEach(name =>
+        this.emitFile({ type: 'asset', fileName: `assets/basis/${name}`, source: readFileSync(resolve(basis, name)) }));
+    },
+  };
+}
+
+/**
  * The documentation site (`public/docs/`, served at `/docs/`): its pages are folders with an `index.html`, which the
  * web server answers for the folder's address (`/docs/guide/`). The dev and preview servers answer a folder with the
  * app's own page instead, so here a folder under `/docs/` gets its `index.html`.
@@ -475,7 +501,7 @@ export default defineConfig(async ({command,mode})=>{
   return {
   plugins: [
     legacyRedirect(experience), staticLanding(experience, shellConfig, shellContentBase), privacyPage(experience, shellConfig, contentBaseUrl),
-    designFont(fontUrl), staticSplash(shellConfig), gameConfigModule(contentBaseUrl), landingModule(contentBaseUrl), contentSizes(contentBaseUrl), xr8Engine(), ...pwa(shellConfig),
+    designFont(fontUrl), staticSplash(shellConfig), gameConfigModule(contentBaseUrl), landingModule(contentBaseUrl), contentSizes(contentBaseUrl), xr8Engine(), basisTranscoder(), ...pwa(shellConfig),
     manifestLink(), entryPreload(), contentFromCdn(contentBaseUrl), docsIndex(), ...(https ? [basicSsl()] : []),
   ],
   define: {
@@ -536,6 +562,9 @@ export default defineConfig(async ({command,mode})=>{
         // first code needs them alone
         codeSplitting: {
           groups: [
+            // The KTX2 loader and its helpers (#302) travel with the import()ed engine/src/scene/ktx2.ts, not in three's
+            // chunk: no reader pays for them before a KTX2 texture loads (check-chunks.mjs checks dist/ in CI)
+            { name: 'ktx2', test: /[\\/]node_modules[\\/]three[\\/]examples[\\/]jsm[\\/](loaders[\\/]KTX2Loader|utils[\\/]WorkerPool|libs[\\/](ktx-parse|zstddec))/, priority: 4, includeDependenciesRecursively: false },
             { name: 'three', test: /[\\/]node_modules[\\/]three[\\/]/, priority: 3 },
             { name: 'contract-base', test: /[\\/]shared[\\/](guards[\\/]primitives|types[\\/]content-manifest)\.ts$/, priority: 2, includeDependenciesRecursively: false },
             { name: 'contract', test: /[\\/]shared[\\/](types|guards|text)[\\/]/, priority: 1, includeDependenciesRecursively: false },
