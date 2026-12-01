@@ -1,4 +1,4 @@
-# Staging https://osct.porschuetz.de with Kamal (deploy.yml, GitHub environment "staging") – app + API in one
+# Staging https://staging-osct.buildingfictions.com with Kamal (deploy.yml, GitHub environment "staging") – app + API in one
 # container. By hand only for now: staging stays on the FTPS host (deploy-staging-ftps.yml uploads every push to
 # `develop`) until Tilman moves it to the server (Tilman, 2026-11-05); then `push: branches: [develop]` comes back.
 # Production: deploy-production.yml.

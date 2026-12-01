@@ -1,6 +1,6 @@
 # Kamal (kamal-deploy.org): the whole site as one container (Dockerfile) on a server reached over SSH, behind
 # kamal-proxy (TLS from Let's Encrypt), with MariaDB as an accessory on the same host – docs/deploy.md.
-# Always with a destination – `-d staging` (develop → osct.porschuetz.de) or `-d production`
+# Always with a destination – `-d staging` (develop → staging-osct.buildingfictions.com) or `-d production`
 # (main → osct.buildingfictions.com): config/deploy.<destination>.yml carries the service name, the server
 # and the public settings. Secrets come from the environment through .kamal/secrets (never from a file in git).
 # The file is ERB: SSH_HOST (the server), SSH_USER (default root) and the MAIL_* / SMTP_* values are

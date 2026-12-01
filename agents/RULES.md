@@ -341,7 +341,8 @@ issues cite them (`RULES #10`), so a new rule gets the next free number and a re
 
 28. **Deployment** (Kamal – docs/deploy.md, owned by #6): one Docker image (`Dockerfile`: content build + app +
     `server/api` as `/api`, Apache + PHP) deployed with Kamal over SSH behind kamal-proxy; MariaDB as a Kamal
-    accessory per destination. Staging: `develop` → https://osct.porschuetz.de (`deploy-staging.yml`) ·
+    accessory per destination. Development: `develop` → https://osct.porschuetz.de (all-inkl, FTPS) · Staging: `develop` →
+    https://staging-osct.buildingfictions.com (`deploy-staging.yml`, Kamal) ·
     Production: `main` → https://osct.buildingfictions.com (`deploy-production.yml`); both call `deploy.yml`.
     Staging stays on the FTPS upload (`deploy-staging-ftps.yml`) – `deploy-staging.yml` runs by hand only (#10).
     **osct.porschuetz.de is preserved** (Tilman, 2026-12-01 – the editorial work happens there): never delete its FTPS

@@ -35,14 +35,14 @@ jobs:
     runs-on: ubuntu-latest
     environment:
       name: ${{ inputs.destination }}
-      url: ${{ inputs.destination == 'production' && 'https://osct.buildingfictions.com' || 'https://osct.porschuetz.de' }}
+      url: ${{ inputs.destination == 'production' && 'https://osct.buildingfictions.com' || 'https://staging-osct.buildingfictions.com' }}
     permissions:
       contents: read
       packages: write
     env:
       SSH_HOST: ${{ vars.SSH_HOST }}
       SSH_USER: ${{ vars.SSH_USER || 'root' }}
-      APP_URL: ${{ inputs.destination == 'production' && 'https://osct.buildingfictions.com' || 'https://osct.porschuetz.de' }}
+      APP_URL: ${{ inputs.destination == 'production' && 'https://osct.buildingfictions.com' || 'https://staging-osct.buildingfictions.com' }}
     steps:
       - name: Server configured?
         id: configured

@@ -7,8 +7,11 @@ switch) and keeps **MariaDB** next to it as an accessory. Nothing is uploaded fi
 
 | | Branch | Site | Kamal destination | GitHub environment |
 |---|---|---|---|---|
-| **Staging** | `develop` | https://osct.porschuetz.de (debug bar on) – a staging VM on the production server | `staging` | `staging` |
-| **Production** | `main` | https://osct.buildingfictions.com | `production` | `production` |
+| **Development** | `develop` | https://osct.porschuetz.de – all-inkl shared host, FTPS upload (`deploy-staging-ftps.yml`), where the editorial work happens today | – | `staging` |
+| **Staging** | `develop` | https://staging-osct.buildingfictions.com (debug bar on) – next to production on the Building Fictions server; not deployed yet (#8) | `staging` | `staging` (shared with development until #8) |
+| **Production** | `main` | https://osct.buildingfictions.com – the Building Fictions server | `production` | `production` |
+
+Domains: Tilman, 2026-12-01.
 
 A push to `main` runs `.github/workflows/deploy-production.yml`; `deploy-staging.yml` runs by hand only for now (see
 Transition). Both call `deploy.yml` (API tests → `kamal setup -d <destination>` → `/api/health`). `main` only changes

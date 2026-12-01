@@ -1,4 +1,5 @@
-# Staging: `develop` → https://osct.porschuetz.de (debug bar on). `kamal deploy -d staging`
+# Staging: `develop` → https://staging-osct.buildingfictions.com (debug bar on), next to production on the Building
+# Fictions server. `kamal deploy -d staging`. (osct.porschuetz.de is the development instance on all-inkl – FTPS.)
 service: osct-staging
 
 # The server is shared with production and other apps (docs/deploy.md "A shared server"): the app joins the
@@ -13,7 +14,7 @@ servers:
       cpus: 0.5
 
 proxy:
-  host: osct.porschuetz.de
+  host: staging-osct.buildingfictions.com
 
 # The content store (docs/server.md "Content store and var"): published content and the Library's uploads wherever the
 # directory store is the backend (an environment without a CDN) – a named volume on the server, so no deploy loses it.
@@ -29,7 +30,7 @@ env:
   clear:
     OSCT_ENV: staging
     OSCT_DB_HOST: osct-staging-db
-    OSCT_APP_URL: https://osct.porschuetz.de
+    OSCT_APP_URL: https://staging-osct.buildingfictions.com
     # The dev server on a laptop or phone may use the staging API
     OSCT_ALLOWED_ORIGINS: <%= ENV.fetch("ALLOWED_ORIGINS", "https://localhost:5173") %>
 

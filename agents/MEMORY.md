@@ -19,11 +19,14 @@ outcome in the line (or move it into a dated decision block).
   editorial work happens there atm") – #10's "delete the FTPS workflow / all-inkl site" no longer holds. **Decided
   (Tilman, 2026-12-01: "so the all inkl server becomes development")**: osct.porschuetz.de on all-inkl becomes the
   *development* instance; a Kamal staging next to production on asger's server gets a domain of its own – three
-  instances. The move is its own issue (domain, GitHub environment names, `OSCT_ENV` and CDN folder of each). Note: editors' work on the
+  instances. The move is its own issue (#8: GitHub environment names, `OSCT_ENV` and CDN folder of each). **Domains**
+  (Tilman, 2026-12-01): development osct.porschuetz.de · staging staging-osct.buildingfictions.com · production
+  osct.buildingfictions.com (6.32.3 puts the staging one into `config/deploy.staging.yml`). Note: editors' work on the
   staging instance (its database, its content store / CDN folder) does not reach production by itself.
 - [ ] Open before production goes live: DNS `osct.buildingfictions.com` → 49.13.13.159 plus asger's AWS (SES) records
   (ask asger for the list); SES region – `SMTP_HOST` defaults to eu-west-1, confirm from asger's 1Password entry; the
-  first release `develop` → `main` (Tilman's call, RULES #11 – main is still 1.62.1).
+  first release `develop` → `main` – Tilman, 2026-12-01: "merge down all our changes to main before deploying to
+  production. we can just start with the status quo" (develop as it is, no open feature branch; develop stays).
 
 ## 2026-12-01 · #300 the window preload skips entry pictures and videos
 
