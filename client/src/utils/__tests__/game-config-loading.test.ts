@@ -17,6 +17,7 @@ import {
   getScenes,
   getTargets,
   isContentUrl,
+  loadContentFiles,
   loadGameConfiguration,
 } from "@/utils/game-config";
 
@@ -108,6 +109,43 @@ describe("loading the game configuration from a content base URL", () => {
     vi.stubGlobal("DecompressionStream", class {});
     expect(compressedUrl(contentUrl(model))).toBe(`${VERSION}${model}.gz`);
     vi.unstubAllGlobals();
+  });
+
+  it("deferFiles: files.json only when loadContentFiles() asks for it (the reader, after its first render – #300)", async () => {
+    const imagePath = getScenes().flatMap(s => getTargets(s.id))[0].imageSrc as string;
+    const fetch = cdn({
+      [`${BASE}/latest.json`]: manifest,
+      [`${VERSION}/game.config.json`]: bundled,
+      [`${VERSION}/files.json`]: { [imagePath]: { size: 1234, v: "0123456789ab" } },
+    });
+    const urls = () => (fetch as unknown as ReturnType<typeof vi.fn>).mock.calls.map(([u]) => String(u).split("?")[0]);
+    expect(await loadGameConfiguration({ baseUrl: BASE, fetch, deferFiles: true })).toBeNull();
+    expect(urls()).toEqual([`${BASE}/latest.json`, `${VERSION}/game.config.json`]);
+    expect(getContentSizes()).toEqual({});
+    const loading = loadContentFiles();
+    expect(loadContentFiles()).toBe(loading); // once
+    await loading;
+    expect(urls()).toEqual([`${BASE}/latest.json`, `${VERSION}/game.config.json`, `${VERSION}/files.json`]);
+    expect(getContentSizes()).toEqual({ [`${VERSION}${imagePath}`]: 1234 });
+    await loadContentFiles();
+    expect(urls()).toHaveLength(3);
+  });
+
+  it("deferFiles: a files.json still on its way never lands on a configuration loaded after it", async () => {
+    const imagePath = getScenes().flatMap(s => getTargets(s.id))[0].imageSrc as string;
+    let answer: (response: Response) => void = () => {};
+    const fetch = vi.fn(async (url: string | URL | Request) => {
+      const key = String(url).split("?")[0];
+      if (key === `${VERSION}/files.json`) return new Promise<Response>(resolve => { answer = resolve; });
+      return key === `${BASE}/latest.json` ? json(manifest) : json(bundled);
+    }) as unknown as typeof globalThis.fetch;
+    await loadGameConfiguration({ baseUrl: BASE, fetch, deferFiles: true });
+    const late = loadContentFiles();
+    await vi.waitFor(() => expect((fetch as unknown as ReturnType<typeof vi.fn>).mock.calls).toHaveLength(3));
+    await loadGameConfiguration({ baseUrl: BASE, fetch: cdn({ [`${BASE}/latest.json`]: manifest, [`${VERSION}/game.config.json`]: bundled, [`${VERSION}/files.json`]: {} }) });
+    answer(json({ [imagePath]: { size: 99, v: "x" } }));
+    await late;
+    expect(getContentSizes()).toEqual({});
   });
 
   it("loads without files.json", async () => {

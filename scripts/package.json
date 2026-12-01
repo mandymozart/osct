@@ -1,7 +1,7 @@
 {
   "name": "osct-scripts",
   "private": true,
-  "version": "6.32.0",
+  "version": "6.32.1",
   "engines": {
     "node": ">=22"
   },

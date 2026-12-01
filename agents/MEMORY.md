@@ -4,6 +4,13 @@ Decisions and context that are not obvious from the code. Newest first.
 Add new entries at the top with a date. Tick `[x]` open items when resolved and note the
 outcome in the line (or move it into a dated decision block).
 
+## 2026-12-01 · #300 the window preload skips entry pictures and videos
+
+- **Decided (Tilman, 2026-12-01):** the loading window (`PreloaderService.preloadScenes`) fetches neither the window
+  scenes' **entry pictures** nor their **videos**; the whole-book download (Info) keeps everything. Why: in 6.32.0 the two
+  added 2.68 MB + 0.98 MB to the 20 steps (docs/performance.md "Why the four misses" (c)) – entry pictures show only when
+  an entry is opened, and the preloader fetched videos whole where the element streams a range.
+
 ## 2026-11-30 · #475 one trigger to several placements: the scheduled start is the batch decision
 
 - **Decision by evidence, not an AudioWorklet gate:** a batch is accepted or rolled back in one synchronous prepare pass

@@ -63,14 +63,18 @@ describe("PreloaderService", () => {
     expect(own.slice(firstVideo).every(url => videos.has(url))).toBe(true);
   });
 
+  /** What the window takes of a scene: its assets without videos (#300, 2026-12-01: no videos, no entry pictures) */
+  const windowContentOf = (sceneId: string) =>
+    getAssets(sceneId).filter(a => a.assetType !== "video").map(a => compressedUrl(a.src)).filter(src => !/^https?:\/\//.test(src));
+
   it("preloads a window: the content scene by scene in the given order, not the target images (the tracker loads those)", async () => {
-    const withContent = scenes.filter(s => contentOf(s.id).length && targetsOf(s.id).length).slice(0, 2);
+    const withContent = scenes.filter(s => windowContentOf(s.id).length && targetsOf(s.id).length).slice(0, 2);
     const window = [withContent[1].id, withContent[0].id];
     await preloader.preloadScenes(window);
     const urls = fetchedUrls();
-    const targets = window.flatMap(targetsOf).filter(src => !window.some(id => contentOf(id).includes(src)));
+    const targets = window.flatMap(targetsOf).filter(src => !window.some(id => windowContentOf(id).includes(src)));
     expect(urls.filter(url => targets.includes(url))).toEqual([]);
-    const firstOf = (id: string) => urls.findIndex(url => contentOf(id).includes(url));
+    const firstOf = (id: string) => urls.findIndex(url => windowContentOf(id).includes(url));
     expect(firstOf(window[0])).toBe(0);
     expect(firstOf(window[0])).toBeLessThan(firstOf(window[1]));
     expect(await new PreloaderService().preloadScenes(["unknown"])).toEqual([]);
@@ -87,23 +91,55 @@ describe("PreloaderService", () => {
       onTestFinished(() => { target.entity = before; });
     };
 
-    it("videos only of the scenes at distance 1 (scenes with targets counted), the rest of their content still", async () => {
+    it("takes no videos and no entry pictures (decided 2026-12-01); the whole-book download keeps both", async () => {
       const window = getPreparedWindow(from, 2).map(scene => scene.id);
-      const [near, far] = [withTargets[1].id, withTargets[2].id];
-      expect(window.slice(0, 2)).toEqual([near, far]);
-      withAssets(near, [{ assetType: "video", src: "/assets/content/entries/near/clip.mp4" }]);
-      withAssets(far, [{ assetType: "image", src: "/assets/content/entries/far/still.webp" }, { assetType: "video", src: "/assets/content/entries/far/clip.mp4" }]);
-      await preloader.preloadScenes(window, from);
+      const [near, far] = window;
+      withAssets(near, [{ assetType: "video", src: "/assets/content/entries/near/clip.mp4" }, { assetType: "glb", src: "/assets/content/entries/near/model.glb" }]);
+      withAssets(far, [{ assetType: "image", src: "/assets/content/entries/far/still.webp" }]);
+      const entry = getScene(near)!.entries[0];
+      const picture = entry.image;
+      entry.image = "/assets/content/entries/near/image.jpg";
+      onTestFinished(() => { entry.image = picture; });
+      await preloader.preloadScenes(window);
       const urls = fetchedUrls();
-      expect(urls).toContain("/assets/content/entries/near/clip.mp4");
+      expect(urls).toContain(compressedUrl("/assets/content/entries/near/model.glb"));
       expect(urls).toContain("/assets/content/entries/far/still.webp");
-      expect(urls).not.toContain("/assets/content/entries/far/clip.mp4");
+      expect(urls).not.toContain("/assets/content/entries/near/clip.mp4");
+      expect(urls).not.toContain("/assets/content/entries/near/image.jpg");
+      expect(urls.filter(url => window.some(id => getScene(id)!.entries.some(e => e.image === url)))).toEqual([]);
+      await preloader.downloadExperience();
+      expect(fetchedUrls()).toContain("/assets/content/entries/near/clip.mp4");
+      expect(fetchedUrls()).toContain("/assets/content/entries/near/image.jpg");
+    });
+
+    it("a newer window does not wait for an older run's file still on its way (#300)", async () => {
+      const [first, second] = withTargets.slice(1, 3).map(scene => scene.id);
+      withAssets(first, [{ assetType: "glb", src: "/assets/content/entries/slow/a.glb" }, { assetType: "image", src: "/assets/content/entries/later/c.webp" }]);
+      withAssets(second, [{ assetType: "image", src: "/assets/content/entries/fast/b.webp" }]);
+      let releaseSlow: () => void = () => {};
+      const slow = new Promise<void>(resolve => { releaseSlow = resolve; });
+      fetchMock.mockImplementation(async url => {
+        if (url.includes("/slow/")) await slow;
+        return new Response(new ArrayBuffer(8), { status: 200 });
+      });
+      // The older run: its scene's files hang on the line
+      const older = preloader.preloadScenes([first]);
+      await vi.waitFor(() => expect(fetchedUrls()).toContain(compressedUrl("/assets/content/entries/slow/a.glb")));
+      // The newer run's window starts with the same scene: its files are on their way, so it goes on to the next scene
+      const newer = preloader.preloadScenes([first, second]);
+      let done = false;
+      void newer.then(() => { done = true; });
+      await vi.waitFor(() => expect(done).toBe(true));
+      expect(fetchedUrls()).toContain("/assets/content/entries/fast/b.webp");
+      expect(fetchedUrls().filter(url => url.includes("/slow/"))).toHaveLength(1); // not fetched twice
+      releaseSlow();
+      await older;
     });
 
     it("Library files of the app's or the CDN's origin are preloaded; other hosts' files are not", async () => {
       const library = `${location.origin}/assets/osct/ba7c9f19/v1.webp`;
       withAssets(withTargets[1].id, [{ assetType: "image", src: library }, { assetType: "image", src: "https://elsewhere.example/assets/x.webp" }]);
-      await preloader.preloadScenes([withTargets[1].id], from);
+      await preloader.preloadScenes([withTargets[1].id]);
       expect(fetchedUrls()).toContain(library);
       expect(fetchedUrls()).not.toContain("https://elsewhere.example/assets/x.webp");
     });
@@ -114,10 +150,10 @@ describe("PreloaderService", () => {
       const capped = () => fetchedUrls().filter(url => url.includes("/cap/"));
       const window = withTargets.slice(1, 4).map(scene => scene.id);
       window.forEach((id, i) => withAssets(id, [{ assetType: "image", src: `/assets/content/entries/cap/${i}.webp` }]));
-      await preloader.preloadScenes(window, from);
+      await preloader.preloadScenes(window);
       expect(capped()).toEqual(["/assets/content/entries/cap/0.webp", "/assets/content/entries/cap/1.webp"]);
       // A new window: what is cached is free, so the next scene still gets its turn
-      await preloader.preloadScenes(window.slice(1), from);
+      await preloader.preloadScenes(window.slice(1));
       expect(capped()).toEqual(["/assets/content/entries/cap/0.webp", "/assets/content/entries/cap/1.webp", "/assets/content/entries/cap/2.webp"]);
     });
 
@@ -134,7 +170,7 @@ describe("PreloaderService", () => {
       });
       const sceneId = withTargets[1].id;
       withAssets(sceneId, Array.from({ length: 5 }, (_, i) => ({ assetType: "glb" as const, src: `${location.origin}/assets/osct/many/${i}.glb` })));
-      await preloader.preloadScenes([sceneId], from);
+      await preloader.preloadScenes([sceneId]);
       const many = fetchedUrls().filter(url => url.includes("/many/"));
       expect(many).toEqual([0, 1, 2].map(i => `${location.origin}/assets/osct/many/${i}.glb`)); // 0.4 + 0.4 + 0.4 ≥ the cap
       expect(most).toBe(1);

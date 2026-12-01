@@ -1,4 +1,4 @@
-import { getHasSound } from "@engine/content/game-config";
+import { getHasSound, loadContentFiles } from "@engine/content/game-config";
 import { loadSceneSound } from "@engine/scene/sound-loader";
 import { chooseMediaSrc, mediaHints } from "@engine/scene/media-levels";
 import type { SceneSound, SoundHost } from "@engine/scene/scene-sound";
@@ -38,11 +38,14 @@ const headless = (): SoundHost => ({
   visit: () => readerVisits.current,
 });
 
-/** The experience's sound, created once per experience; null for content without sound */
+/**
+ * The experience's sound, created once per experience; null for content without sound. It waits for files.json (the
+ * impulses' digests – `getImpulsePins`; the reader fetches it after its first render, #300).
+ */
 export function experienceSound(): Promise<SceneSound | null> {
   if (!getHasSound()) return Promise.resolve(null);
   const owner = generation;
-  pending ??= loadSceneSound().then(module => {
+  pending ??= Promise.all([loadSceneSound(), loadContentFiles()]).then(([module]) => {
     if (owner !== generation) return null;
     current = new module.SceneSound(headless(), undefined, { defaultCues: import.meta.env.BASE_URL });
     current.openExperience();

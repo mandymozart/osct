@@ -198,9 +198,30 @@ export const firstWindowContent = (records: readonly (RequestRecord & { kind: Ki
   return first === null ? null : first - scanReady;
 };
 
-/** Steps found loaded: no `model` / `image` / `video` / `audio` request of the step moved bytes (targets excluded) */
-export const stepsFoundLoaded = (records: readonly (RequestRecord & { kind: Kind })[], ranges: readonly [number, number][]): number =>
-  ranges.filter(([from, to]) => !records.slice(from, to).some(r => CONTENT_KINDS.has(r.kind) && transferOf(r) > 0)).length;
+/**
+ * A download belongs to the step when it started within this many ms of the step's `switchScene()` (#300): the AR scene
+ * asks for the scene's own files at once; what starts later is the preload of the next window (`ready` → `preloadScenes`,
+ * ≈ +0.4 s), which the harness's wait for a quiet line also catches
+ */
+export const STEP_OWN_MS = 300;
+
+/**
+ * Steps found loaded: none of the step's own `model` / `image` / `video` / `audio` downloads moved bytes (targets
+ * excluded) – its own are those that started within `STEP_OWN_MS` of the step's start (`starts[i]`; a run recorded
+ * without step starts takes the step's first request). Without `starts` every request of the step counts (the definition
+ * before #300's follow-up).
+ */
+export const stepsFoundLoaded = (
+  records: readonly (RequestRecord & { kind: Kind })[],
+  ranges: readonly [number, number][],
+  starts?: readonly (number | undefined)[],
+): number =>
+  ranges.filter(([from, to], i) => {
+    const step = records.slice(from, to);
+    const start = starts ? (starts[i] ?? Math.min(...step.map(r => r.start))) : Infinity;
+    const own = starts ? step.filter(r => r.start <= start + STEP_OWN_MS) : step;
+    return !own.some(r => CONTENT_KINDS.has(r.kind) && transferOf(r) > 0);
+  }).length;
 
 interface RawEntity { ref?: string; assets?: unknown[]; children?: RawEntity[] }
 interface RawConfig { entries?: { scene?: string; target?: { entity?: RawEntity } }[]; entities?: Record<string, RawEntity> }
@@ -220,11 +241,12 @@ export const contentScenes = (config: RawConfig): string[] => {
 
 /**
  * Steps with content and those of them found loaded (the target of #300, docs/performance.md): a step counts when its
- * scene has content of its own; one without content would count as found loaded by definition and is left out
+ * scene has content of its own; one without content would count as found loaded by definition and is left out. Only the
+ * step's own downloads count (`STEP_OWN_MS`)
  */
 export const contentSteps = (records: readonly (RequestRecord & { kind: Kind })[], steps: readonly StepRecord[], ranges: readonly [number, number][], withContent: ReadonlySet<string>) => {
-  const kept = ranges.filter((_, i) => withContent.has(steps[i].scene));
-  return { stepsWithContent: kept.length, stepsFoundLoaded: stepsFoundLoaded(records, kept) };
+  const kept = ranges.map((range, i) => ({ range, start: steps[i].start })).filter((_, i) => withContent.has(steps[i].scene));
+  return { stepsWithContent: kept.length, stepsFoundLoaded: stepsFoundLoaded(records, kept.map(k => k.range), kept.map(k => k.start)) };
 };
 
 /** The median of the finite numbers (mean of the two middle ones for an even count); null when there are none */

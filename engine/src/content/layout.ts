@@ -1,5 +1,5 @@
 import { LAYOUT_PATH, type LayoutSheet } from "@shared/api/landing-extract";
-import { contentUrl, getContentSizes } from "./game-config";
+import { contentUrl, getContentSizes, loadContentFiles } from "./game-config";
 
 /**
  * The print layout of the loaded content (`layout/layout.json`, written by the delivery's layout step): its sheets, the
@@ -12,9 +12,10 @@ export const layoutFileUrl = (file: string): string => {
   return Object.keys(getContentSizes() ?? {}).find(url => url.endsWith(path)) ?? contentUrl(path);
 };
 
-/** The layout's sheets in print order, read now; [] when the content has no layout or the fetch fails */
+/** The layout's sheets in print order, read now (after files.json, which names the layout's folder); [] when the content has no layout or the fetch fails */
 export const fetchLayoutSheets = async (fetchFn: typeof globalThis.fetch = globalThis.fetch.bind(globalThis)): Promise<LayoutSheet[]> => {
   try {
+    await loadContentFiles();
     const response = await fetchFn(layoutFileUrl("layout.json"));
     const data = response?.ok ? ((await response.json()) as { sheets?: unknown }) : null;
     return Array.isArray(data?.sheets) ? (data.sheets as LayoutSheet[]) : [];
