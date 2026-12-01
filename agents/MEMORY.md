@@ -20,6 +20,16 @@ per-parameter opt-out – a plugin that reads pixels gets fixed instead. Model f
 Library is backfilled after a dry run; Tilman publishes. Plan: `agents/research/302-ktx2-plan.md`, built as #302a
 (reader + contract) and #302b (encoding + Library).
 
+## 2026-12-01 – production's content store: the CDN, its own folder (#485, #6)
+- Found: the `production` environment's `OSCT_CONTENT_BASE_URL` was `https://buildingfictions.b-cdn.net/production` (the
+  layout before #87, 404) – the reader said "This book is not published here yet". Tilman, 2026-12-01: *"yes we need to do
+  that"* → set `OSCT_CONTENT_BASE_URL=https://buildingfictions.b-cdn.net/osct/production` and `CONTENT_STORE=bunny`
+  (explicit; deploy.yml already chose bunny when `OSCT_BUNNY_STORAGE_PASSWORD` is set), production redeployed by hand.
+- Production now publishes to `osct/production/<experience>/`. Content gets there by an import on production (export
+  file, or *From an export → URL* with development's content base – media then still point at that folder, #486) and
+  Publish there. Follow-ups: #485 (transfer between installations, import log), #486 (files per experience and
+  environment, copied on move).
+
 ## 2026-12-01 – production runs on the Building Fictions server (#6)
 - Tilman: "merge down all our changes to main before deploying to production. we can just stat with the status quo" –
   `develop` released to `main` as it was (no open feature branch), `develop` stays. Four attempts, each fix a release:
