@@ -29,7 +29,7 @@ Library is backfilled after a dry run; Tilman publishes. Plan: `agents/research/
   kamal-proxy routes osct.buildingfictions.com, `/api/health` inside the container: version 6.32.6, db ok. Kamal only
   `docker container start`ed the running proxy and pruned `service=osct` images – nothing of building_fictions touched.
 - The workflow's last step (`curl https://osct.buildingfictions.com/api/health`) fails until DNS exists, so the run is
-  red and the board does not move. [x] Tilman added the `A` records `osct` and `staging-osct` → 49.13.13.159 at IONOS
+  red and the board does not move. [x] Tilman added the `A` records `osct` and `osct-staging` (not `staging-osct`, checked 2026-12-01; the name stays `staging-osct` – Tilman, 2026-12-01 – so the record is to be renamed at IONOS) → 49.13.13.159 at IONOS
   (2026-12-01); https://osct.buildingfictions.com is **live** – Let's Encrypt certificate (until 2027-03-01), health
   6.32.6 db ok, reader + editor 200; the re-run of "Deploy production" is green. [ ] asger's SES records for the
   identity osct.buildingfictions.com (the existing `_amazonses` / `*.dkim.amazonses.com` records belong to an older
