@@ -4,6 +4,21 @@ Decisions and context that are not obvious from the code. Newest first.
 Add new entries at the top with a date. Tick `[x]` open items when resolved and note the
 outcome in the line (or move it into a dated decision block).
 
+## 2026-12-01 – production deploy: SSH works, Kamal pinned to 2.10.1, `kamal setup` (#6, #7)
+- asger added both keys (2026-11-30): Tilman's `osct_ed25519` and the deploy key `osct_deploy_ed25519` log in as `osct`
+  (groups `osct users docker`). Checked read-only: the internal networks `osct` / `osct-staging` exist, kamal-proxy
+  `basecamp/kamal-proxy:v0.9.0` runs, no osct container yet. Tilman set the `production` environment: `DB_PASS`,
+  `DB_ROOT_PASS`, `SECRET`, `SMTP_PASS`, `SSH_PRIVATE_KEY`, `SMTP_USER`, `MAIL_FROM` = no-reply@osct.buildingfictions.com
+  (asger's SES identity is the domain `osct.buildingfictions.com`, not `buildingfictions.com`).
+- **Kamal 2.11+ needs kamal-proxy v0.9.2** (`Kamal::Configuration::Proxy::Run::MINIMUM_VERSION`) and refuses with "run
+  `kamal proxy reboot`" – forbidden on the shared server (RULES #28). 2.6.0–2.10.1 accept v0.9.0; #151 was checked with
+  2.10.1 → `deploy.yml` pins 2.10.1 (6.32.2). Raise it once asger upgrades the proxy.
+- **The workflow runs `kamal setup`**: Kamal's accessory boot skips a database whose container exists, and the
+  bootstrap finds Docker installed – so every deploy can use it, and the first one creates `osct-db`.
+- [ ] Open before production goes live: DNS `osct.buildingfictions.com` → 49.13.13.159 plus asger's AWS (SES) records
+  (ask asger for the list); SES region – `SMTP_HOST` defaults to eu-west-1, confirm from asger's 1Password entry; the
+  first release `develop` → `main` (Tilman's call, RULES #11 – main is still 1.62.1).
+
 ## 2026-12-01 · #300 the window preload skips entry pictures and videos
 
 - **Decided (Tilman, 2026-12-01):** the loading window (`PreloaderService.preloadScenes`) fetches neither the window

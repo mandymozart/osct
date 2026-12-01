@@ -1,5 +1,5 @@
 # The deploy itself, shared by deploy-staging.yml (develop → staging) and deploy-production.yml (main →
-# production): API tests, then `kamal deploy -d <destination>` – the image is built here from the commit
+# production): API tests, then `kamal setup -d <destination>` – the image is built here from the commit
 # (content build included), pushed to ghcr.io and started on the server (config/deploy.yml, docs/deploy.md).
 # While the GitHub environment has no SSH_HOST, the deploy is skipped with a warning (staging until its VM exists).
 #
@@ -84,7 +84,10 @@ jobs:
           ruby-version: "3.4"
       - name: Install Kamal
         if: steps.configured.outputs.ok == 'true'
-        run: gem install kamal -v "~> 2.0" --no-document
+        # Pinned: the server's kamal-proxy (v0.9.0) is shared with Building Fictions and is asger's – Kamal 2.11+ needs
+        # v0.9.2 and refuses to deploy until `kamal proxy reboot`, which osct never runs there (agents/RULES.md #28).
+        # Raise the pin only after asger has upgraded the proxy.
+        run: gem install kamal -v "2.10.1" --no-document
 
       # The environment's SSH_PRIVATE_KEY, else the repository's key of this destination (SSH_PRIVATE_KEY_PRODUCTION /
       # SSH_PRIVATE_KEY_STAGING – how the server's keys were handed over, #7)
@@ -129,7 +132,9 @@ jobs:
           OSCT_BUNNY_STORAGE_PASSWORD: ${{ secrets.OSCT_BUNNY_STORAGE_PASSWORD }}
           EDITORS: ${{ vars.EDITORS }}
           ADMINS: ${{ vars.ADMINS }}
-        run: kamal deploy -d "${{ inputs.destination }}"
+        # `setup`, not `deploy`: the first run boots the database accessory (Kamal skips one whose container exists);
+        # Docker is already on the server, so its bootstrap step changes nothing
+        run: kamal setup -d "${{ inputs.destination }}"
 
       # The container ran the migration before Apache started; this confirms the site answers through the proxy
       - name: Check the API
