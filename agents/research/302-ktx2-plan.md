@@ -449,3 +449,10 @@ stood in.
 - **Bytes**: ETC1S 128 is 1.29 × the WebP maps at 1024 (1.42 × at 2048) – over the ≤ 1.10 × target; the flip card falls
   from 836 KB to 122 KB at the phone's 1024. To be settled with the #302b measurement (q 96: 1.19 ×; or maps keep WebP on
   the wire).
+
+### From the #302a build recheck (Fable, PASS) – for #302b
+- A. In-flight transcodes hang on a loader rebuild (`ktx2.ts`): count pending loads per loader, dispose at zero.
+- B. Unregistering the latest renderer neither falls back to a still-live earlier one nor frees idle workers: keep a
+  registration list, dispose the loader when the last leaves.
+- C. `client/check-chunks.mjs` misses a leak into an entry chunk (`main-*`): fail any carrier but the `import()`-only
+  `ktx2` chunk.
