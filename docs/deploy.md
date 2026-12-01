@@ -82,7 +82,8 @@ publishes to –, `OSCT_APP_URL`, `OSCT_ALLOWED_ORIGINS`,
 variables (`server/api/src/Config.php`); there is no `config.local.php` in the container.
 
 The files are ERB: the server and the mail settings come from environment variables, the secrets through
-`.kamal/secrets` (committed – it only references variables, never holds values).
+`.kamal/secrets-common` (committed – it only references variables, never holds values; with `-d <destination>` Kamal
+reads `.kamal/secrets-common` and `.kamal/secrets.<destination>`, never a plain `.kamal/secrets`).
 
 The content CDN's settings carry the `OSCT_` prefix like every other (#33): `OSCT_CONTENT_BASE_URL`,
 `OSCT_BUNNY_STORAGE_ZONE`, `OSCT_BUNNY_STORAGE_ENDPOINT`, `OSCT_BUNNY_STORAGE_PASSWORD` – in the GitHub environments, in

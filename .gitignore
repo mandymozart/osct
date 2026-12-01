@@ -43,9 +43,10 @@ logs
 *.sw?
 .venv
 
-# Kamal: only .kamal/secrets (references to environment variables) is committed
+# Kamal: only .kamal/secrets-common (references to environment variables) is committed – the one file Kamal reads
+# for every destination (with `-d <destination>` it never reads a plain .kamal/secrets)
+.kamal/secrets
 .kamal/secrets.*
-.kamal/secrets-common
 # Trial/final content videos stay out of git – synced to the CDN separately; a build without
 # them gives those targets no AR video (warning, not an error)
 content/entries/*/video.mp4

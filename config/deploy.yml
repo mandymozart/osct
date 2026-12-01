@@ -2,7 +2,7 @@
 # kamal-proxy (TLS from Let's Encrypt), with MariaDB as an accessory on the same host – docs/deploy.md.
 # Always with a destination – `-d staging` (develop → staging-osct.buildingfictions.com) or `-d production`
 # (main → osct.buildingfictions.com): config/deploy.<destination>.yml carries the service name, the server
-# and the public settings. Secrets come from the environment through .kamal/secrets (never from a file in git).
+# and the public settings. Secrets come from the environment through .kamal/secrets-common (never from a file in git).
 # The file is ERB: SSH_HOST (the server), SSH_USER (default root) and the MAIL_* / SMTP_* values are
 # environment variables (GitHub environment variables in the workflows, server/.env locally).
 # Each value is written `(ENV["X"].presence || "default").to_json`: the workflow passes a setting the environment does not
