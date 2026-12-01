@@ -7,6 +7,17 @@ are the same for the app, the content build, the server and the MCP server. What
 Sections per version: *Added*, *Changed*, *Fixed*, *Removed* (only those that apply). Versions before
 1.1.2 are in the git history.
 
+## 6.32.6 – 2026-12-01
+
+### Fixed
+- **The site's Docker image builds again** (#6) – the third production deploy stopped in the image build:
+  - the reader's build in the image is now `npm run build:image` (content build, translations, vite) – `npm run build`
+    also type-checks the tests, which import `fixtures/` and `server/api/`, both not in the image's build stage. Checks
+    still type-checks every commit.
+  - the MCP server's dependencies are installed in the image, so its one-file bundle (`/mcp/osct-mcp.mjs`) builds.
+  Checked by building the image locally and running it against MariaDB 11.4: `/api/health` answers with the database,
+  the reader, the editor and the MCP bundle are served.
+
 ## 6.32.5 – 2026-12-01
 
 ### Fixed
