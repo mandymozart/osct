@@ -349,7 +349,7 @@ issues cite them (`RULES #10`), so a new rule gets the next free number and a re
     workflow, `server/deploy/write-config.php`, the site or its database. It becomes the *development* instance; a Kamal
     staging on the production server gets a domain of its own.
     Settings are `OSCT_*` environment variables (`config/deploy.yml` + `config/deploy.<destination>.yml`), secrets
-    through `.kamal/secrets` from the GitHub environments `staging` / `production` – never values in git.
+    through `.kamal/secrets-common` from the GitHub environments `staging` / `production` – never values in git.
     Server-side HTTP behaviour (cache headers, MIME types, SPA fallback, client IP) lives in
     `server/docker/apache.conf` and the two `.htaccess` files – not at a hosting provider.
     **The server is shared** with Building Fictions (asger, 2026-11-17): the user `osct` can run Docker, which is

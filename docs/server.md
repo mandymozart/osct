@@ -1229,7 +1229,7 @@ removes it with its data.
 The API ships inside the site's Docker image (`server/api` as `/api`, next to the app) and is deployed with Kamal –
 `develop` → staging https://osct.porschuetz.de, `main` → production https://osct.buildingfictions.com:
 [Deploy](deploy.md). Every setting comes from `OSCT_*` environment variables (`config/deploy.yml` and the
-destination files; secrets through `.kamal/secrets` from the GitHub environment). The container runs the migration
+destination files; secrets through `.kamal/secrets-common` from the GitHub environment). The container runs the migration
 (`server/deploy/migrate.php`, the same as `POST /admin/migrate`) before Apache starts, and the workflow checks
 `/api/health` afterwards.
 
