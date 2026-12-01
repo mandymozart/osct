@@ -1,6 +1,6 @@
 {
   "name": "osct-book-game",
-  "version": "6.32.5",
+  "version": "6.32.6",
   "engines": {
     "node": ">=22.12"
   },
@@ -17,6 +17,7 @@
     "content": "npm --prefix ../scripts install --no-audit --no-fund && npm --prefix ../scripts start",
     "prebuild": "node content-prebuild.mjs && npm run i18n:build",
     "build": "vite build && tsc --noEmit && tsc -p sw",
+    "build:image": "npm run prebuild && vite build",
     "preview": "vite preview",
     "prepublishOnly": "npm run build",
     "watch": "vitest watch",
