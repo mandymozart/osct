@@ -7,7 +7,7 @@ are the same for the app, the content build, the server and the MCP server. What
 Sections per version: *Added*, *Changed*, *Fixed*, *Removed* (only those that apply). Versions before
 1.1.2 are in the git history.
 
-## Unreleased
+## 6.32.1 – 2026-12-01
 
 ### Changed
 - On a scan link the tracking engine no longer takes the line from the configuration (#300): `xr.js` still starts when `main.js` runs, the large `xr-tracking.js` (1.05 MB) once `game.config.json` and `files.json` are in. `files.json` is fetched after the first render (nothing before it reads it; the print layout, the sizes and the sound's impulses wait for it – `loadContentFiles()`), and the AR chunk is requested as soon as the configuration is in when the experience has plugins (they bring three.js at the same moment), else at the first render. The experience's sound chunk is prefetched after the first render (it waits for `files.json`). Aimed at app ready and the first big paint, which measured 6.63 s / 7.47 s in 6.32.0 (targets 5.5 s / 6.3 s); not measured yet.
