@@ -15,6 +15,11 @@ outcome in the line (or move it into a dated decision block).
   2.10.1 → `deploy.yml` pins 2.10.1 (6.32.2). Raise it once asger upgrades the proxy.
 - **The workflow runs `kamal setup`**: Kamal's accessory boot skips a database whose container exists, and the
   bootstrap finds Docker installed – so every deploy can use it, and the first one creates `osct-db`.
+- **osct.porschuetz.de is preserved** (Tilman, 2026-12-01: "make sure we presever osct.porschuetz.de since our
+  editorial work happens there atm") – #10's "delete the FTPS workflow / all-inkl site" no longer holds. Asked whether
+  a Kamal staging next to production on asger's server is still needed (osct.porschuetz.de would then become a third,
+  development instance; the Kamal staging would need its own domain): open, no decision. Note: editors' work on the
+  staging instance (its database, its content store / CDN folder) does not reach production by itself.
 - [ ] Open before production goes live: DNS `osct.buildingfictions.com` → 49.13.13.159 plus asger's AWS (SES) records
   (ask asger for the list); SES region – `SMTP_HOST` defaults to eu-west-1, confirm from asger's 1Password entry; the
   first release `develop` → `main` (Tilman's call, RULES #11 – main is still 1.62.1).
