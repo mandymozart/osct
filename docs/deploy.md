@@ -21,8 +21,8 @@ stays on the all-inkl shared host (no Docker) until it is moved to the server (d
 otherwise send every `develop` push to the server. **osct.porschuetz.de stays** (Tilman, 2026-12-01: "make sure we
 preserve osct.porschuetz.de since our editorial work happens there atm"): never delete the FTPS workflow, the script or
 the site while editors work there. A Kamal staging on the production server would need a domain of its own
-(`config/deploy.staging.yml` still names osct.porschuetz.de) – then osct.porschuetz.de could become a third, development
-instance; not decided (MEMORY.md 2026-12-01). On that host the
+(`config/deploy.staging.yml` still names osct.porschuetz.de): osct.porschuetz.de becomes the third, *development*
+instance (Tilman, 2026-12-01 – MEMORY.md). On that host the
 content store and the API's logs live in the API's folder – `api/content-store`, `api/var` ([server, "Content store and
 var"](server.md#content-store-and-var)): the upload never contains them and deletes nothing, so they survive every
 deploy; the first request after the deploy that brought them moved the older `api/db/content` and `api/db/error.log`

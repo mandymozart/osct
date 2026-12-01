@@ -345,7 +345,8 @@ issues cite them (`RULES #10`), so a new rule gets the next free number and a re
     Production: `main` → https://osct.buildingfictions.com (`deploy-production.yml`); both call `deploy.yml`.
     Staging stays on the FTPS upload (`deploy-staging-ftps.yml`) – `deploy-staging.yml` runs by hand only (#10).
     **osct.porschuetz.de is preserved** (Tilman, 2026-12-01 – the editorial work happens there): never delete its FTPS
-    workflow, `server/deploy/write-config.php`, the site or its database; a Kamal staging gets a domain of its own.
+    workflow, `server/deploy/write-config.php`, the site or its database. It becomes the *development* instance; a Kamal
+    staging on the production server gets a domain of its own.
     Settings are `OSCT_*` environment variables (`config/deploy.yml` + `config/deploy.<destination>.yml`), secrets
     through `.kamal/secrets` from the GitHub environments `staging` / `production` – never values in git.
     Server-side HTTP behaviour (cache headers, MIME types, SPA fallback, client IP) lives in
