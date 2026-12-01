@@ -4,6 +4,21 @@ Decisions and context that are not obvious from the code. Newest first.
 Add new entries at the top with a date. Tick `[x]` open items when resolved and note the
 outcome in the line (or move it into a dated decision block).
 
+## 2026-12-01 – production runs on the Building Fictions server (#6)
+- Tilman: "merge down all our changes to main before deploying to production. we can just stat with the status quo" –
+  `develop` released to `main` as it was (no open feature branch), `develop` stays. Four attempts, each fix a release:
+  6.32.3 (first), 6.32.4 (empty settings → Kamal "should be a string"), 6.32.5 (`.kamal/secrets-common` – with `-d`
+  Kamal never reads `.kamal/secrets`), 6.32.6 (image build: `build:image` without the test type checks; `mcp/`
+  dependencies). 6.32.6 deployed: `osct-db` (MariaDB 11.4, `~/osct-db/data`) and `osct-web-production-<sha>` run,
+  kamal-proxy routes osct.buildingfictions.com, `/api/health` inside the container: version 6.32.6, db ok. Kamal only
+  `docker container start`ed the running proxy and pruned `service=osct` images – nothing of building_fictions touched.
+- The workflow's last step (`curl https://osct.buildingfictions.com/api/health`) fails until DNS exists, so the run is
+  red and the board does not move. [ ] DNS `A` osct.buildingfictions.com → 49.13.13.159 (+ asger's SES records), then
+  re-run "Deploy production" (or the next release) – the TLS certificate comes on the first request.
+- Locally the image can be checked before a release: `docker build --build-arg VITE_CONTENT_BASE_URL=… .`, then run it
+  next to `mariadb:11.4` on a Docker network with the `OSCT_DB_*` settings (SQLite at a /tmp path does not open).
+- Release flow with staging as release candidate: proposal #482.
+
 ## 2026-12-01 – production deploy: SSH works, Kamal pinned to 2.10.1, `kamal setup` (#6, #7)
 - asger added both keys (2026-11-30): Tilman's `osct_ed25519` and the deploy key `osct_deploy_ed25519` log in as `osct`
   (groups `osct users docker`). Checked read-only: the internal networks `osct` / `osct-staging` exist, kamal-proxy
