@@ -323,6 +323,40 @@ it lands between.
 **Decided (2026-12-01):** the window preload takes **no videos and no entry pictures**; the whole-book download (Info)
 keeps both. Built after 6.32.0 (the table below).
 
+## After the #300 fixes (6.32.1)
+
+Same harness and settings (`npm run perf:baseline`, 3 runs against staging 6.32.1, 2026-12-01; raw runs
+`%TEMP%\osct-shotsÀ-fixes\`). What changed since 6.32.0 (see "Why the four misses"): `xr-tracking.js` starts only
+once `game.config.json` and `files.json` are in, `files.json` waits for the first render, the AR chunk starts at config
+done when the book has plugins; a newer window run no longer waits for an older run's download; the window preloads no
+videos and no entry pictures (Tilman, 2026-12-01 – the whole-book download keeps them); `stepsFoundLoaded` counts only a
+step's own downloads (started ≤ 300 ms after its switch).
+
+**All 13 targets headless can confirm are met**; target transfer waits for *Prepared* (S22 session).
+
+| Metric | Baseline 6.31.0 | 6.32.0 | **6.32.1** | Target | Result |
+|---|---|---|---|---|---|
+| FCP | 1.46 s | 1.38 s | **1.33 s** | ≤ 1.6 s | met |
+| App ready | 7.48 s | 6.63 s | **4.89 s** | ≤ 5.5 s | met |
+| LCP | 8.34 s | 7.47 s | **5.76 s** | ≤ 6.3 s | met |
+| `xr.js` request start | 8.89 s | 2.69 s | **2.47 s** | ≤ 3.0 s | met |
+| Scan ready | 24.13 s | 17.36 s | **17.61 s** | ≤ 18 s | met (thin margin) |
+| Transfer → scan ready | 3.47 MB, 57 req. | 2.66 MB, 56 | **2.66 MB, 56** | ≤ 2.7 MB, ≤ 57 | met |
+| Transfer → app ready | – | 2.18 MB, 37 | **1.18 MB, 36** | – | the engine no longer before app ready |
+| TBT-like, FCP → app ready | 0.89 s | 0.98 s | **0.35 s** | ≤ 1.0 s | met |
+| TBT-like, FCP → scan ready | 3.53 s | 2.56 s | **2.16 s** | ≤ 3.5 s | met |
+| First window content request | none | +3.99 s | **+3.45 s** | ≤ +4 s | met |
+| Steps found loaded, of 11 with content | 0 | 10 (rescored) | **8** (runs 8 / 10 / 6) | ≥ 6 | met |
+| Bytes of the 20 steps | 13.81 MB | 13.94 MB | **9.33 MB** (57 req.) | ≤ 11.5 MB | met |
+| Whole run | 18.04 MB | 18.74 MB | **14.03 MB** (123 req.) | – | – |
+| Target transfer over the run | 6.50 MB | 6.50 MB | 6.50 MB | ≤ 2.0 MB with *Prepared* | waits for decision 2 |
+| JS heap after 20 steps | 10.95 MB | 11.24 MB | **11.23 MB** | ≤ 12 MB | met |
+| WebGL textures / buffers / VAOs | 26 / 10 / 3 | 26 / 10 / 3 | **26 / 10 / 3** | unchanged | met |
+
+Left for the S22 session: the phone column, the 1024 maps by eye, the *Prepared* recognition test, `GROUP_WINDOW_TARGETS`
+(#480). Not covered by a decision: the warm-up `preloadScene()` of the current scene still fetches its videos and entry
+pictures in idle time after app ready.
+
 ## Loading policy
 
 What the reader loads when, as built in 6.32.0 and the fixes after it (#300, epic #305 stage 3; the plan and its reasoning:
