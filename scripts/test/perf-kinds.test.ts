@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { blockingTime, classify, CONTENT_KINDS, contentKey, formatBytes, isLocal, median, startedWithin, totalsUntil, transferOf, type RequestRecord } from "../perf/kinds.ts";
+import { blockingTime, classify, CONTENT_KINDS, contentKey, CPU_PROBE, cpuSlowdown, formatBytes, isLocal, median, startedWithin, totalsUntil, transferOf, weakThrottle, type RequestRecord } from "../perf/kinds.ts";
 import { gpuBytes, mipLevels } from "../../client/perf/gl-bytes.ts";
 
 describe("KTX2 in the harness (#302 step 7)", () => {
@@ -136,5 +136,28 @@ describe("perf kinds (#305 baseline)", () => {
     expect(formatBytes(2048)).toBe("2.0 KB");
     expect(formatBytes(3 * 1024 * 1024)).toBe("3.00 MB");
     expect(formatBytes(null)).toBe("–");
+  });
+});
+
+describe("CPU probe (#302, 6.33.1): the slowdown a run's page actually had", () => {
+  it("the probe is a fixed loop that returns its fastest round in ms", () => {
+    const ms = (0, eval)(CPU_PROBE) as number;
+    expect(ms).toBeGreaterThan(0);
+    expect(ms).toBeLessThan(5000);
+  });
+
+  it("slowdown = end ÷ reference; null when a probe is missing", () => {
+    expect(cpuSlowdown(10, 40)).toBe(4);
+    expect(cpuSlowdown(null, 40)).toBeNull();
+    expect(cpuSlowdown(10, undefined)).toBeNull();
+    expect(cpuSlowdown(0, 40)).toBeNull();
+  });
+
+  it("a throttle under three quarters of the rate set is weak; no throttle set is never flagged", () => {
+    expect(weakThrottle(4.0, 4)).toBe(false);
+    expect(weakThrottle(3.1, 4)).toBe(false);
+    expect(weakThrottle(2.4, 4)).toBe(true); // the 6.32.1 runs of 2026-12-01 ran about this much faster
+    expect(weakThrottle(1.0, 1)).toBe(false);
+    expect(weakThrottle(null, 4)).toBe(false);
   });
 });

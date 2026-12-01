@@ -7,6 +7,18 @@ are the same for the app, the content build, the server and the MCP server. What
 Sections per version: *Added*, *Changed*, *Fixed*, *Removed* (only those that apply). Versions before
 1.1.2 are in the git history.
 
+## 6.33.1 – 2026-12-01
+
+### Fixed
+- **The performance harness checks its CPU throttle** (#302, `npm run perf:baseline`): each run times a fixed loop
+  before the 4× CPU throttle and again at the end, records the measured slowdown (`cpu` in `run-N.json`, "CPU ×4.0" per
+  run and in the table) and notes a run under ×3. Its CPU-bound figures then do not compare with other runs. The apparent
+  app-ready / TBT regression of 6.33.0 against 6.32.1 (app ready 5.4 against 4.9 s, TBT-like 1.03 against 0.35 s) was
+  not a regression: two of the three 6.32.1 runs ran with a weaker throttle. Built locally the same way, 6.33.0 and
+  6.32.1 have the same main-thread time before app ready, and 6.33.0 is slightly faster (app ready 5.22 against 5.34 s,
+  TBT-like 1.02 against 1.08 s). The 6.32.1 table in `docs/performance.md` has a correction, and the profiles are there.
+  The reader is unchanged.
+
 ## 6.33.0 – 2026-12-01
 
 ### Added
