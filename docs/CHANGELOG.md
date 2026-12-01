@@ -7,6 +7,13 @@ are the same for the app, the content build, the server and the MCP server. What
 Sections per version: *Added*, *Changed*, *Fixed*, *Removed* (only those that apply). Versions before
 1.1.2 are in the git history.
 
+## 6.32.3 – 2026-12-01
+
+### Changed
+- **Three instances** (Tilman): development https://osct.porschuetz.de (all-inkl, FTPS – unchanged, the editorial work
+  happens there), staging https://staging-osct.buildingfictions.com (Kamal, next to production – not deployed yet, #8)
+  and production https://osct.buildingfictions.com. The Kamal staging configuration names its new domain.
+
 ## 6.32.2 – 2026-12-01
 
 ### Fixed
