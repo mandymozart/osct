@@ -368,3 +368,28 @@ a refill at another size, `isCompressedTexture` as an own property). Four condit
    and bench (fixture variants otherwise only arrive with step 4 in #302b).
 
 Window row: the `import()`ed `ktx2.ts` chunk (~30 KB gzip) also lands in the loading window; margin ≈ 10 KB.
+
+## Tilman's decisions (2026-12-01) – these override §3, §5, §6 and §9 where they differ
+
+1. **Encoder: `ktx2-encoder` exact 0.6.0** – yes.
+2. **Encode on upload: yes.** The aim is KTX2 for every uploaded WebGL texture. First choice: the same WASM encoder in a
+   browser worker on upload (like #298's WebP conversion). Fallback where that cannot run (no WebAssembly / worker,
+   encode fails): glTF-Transform's KTX2 path on the server side (staging runs Docker since Kamal, so a native `toktx`
+   in the image is possible). Belongs to #302b (≈ +75 min).
+3. **All textures KTX2 – card flight and card looks included.** "We want all textures to use the smaller, higher
+   performant textures." The card front gets a WebGL copy of the target image (the tracker keeps reading the original
+   – §1's tracker rule is unchanged), the reveal and the back get variants; the stage's prints too. Step 0 decides
+   ETC1S vs UASTC for text-carrying images (front, prints) by eye. Add the phone-only target: found → take-off time and
+   bytes per find. The whole-book download takes the card's `.ktx2` files. **Exception kept: the landing scan stage**
+   stays on originals – it is the first page and must not pull the ≈ 260 KB transcoder (overrule if wanted).
+4. **Texture parameters follow *Model detail* – no per-parameter opt-out.** The opt-out only existed for a plugin that
+   reads a parameter's pixels (canvas / `getImageData` on `texture.image`), which a compressed texture cannot give.
+   Build: check staging's plugins; if one reads pixels, fix that plugin instead of adding an opt-out, and document in
+   the plugin API that texture parameters are GPU textures.
+5. **The sky gets levels too** – 512 / 1024 / 2048 / 4096 (not above the source), chosen by `wantedTextureSize()` like
+   every other texture.
+6. **Model files: originals now**, a KTX2 GLB as a MINOR later if step 0's count says the embedded maps matter – yes.
+7. **Backfill staging's Library and publish: yes**, gated on the dry run's time and bytes; Tilman publishes.
+
+Split: **#302a** = steps 0, 1, 2a, 2b (now with the card flight, card looks, stage prints and the sky's levels), 3, 7;
+**#302b** = steps 4, 5, 6, 8, 9b plus encode on upload (decision 2).

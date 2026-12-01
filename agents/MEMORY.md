@@ -4,6 +4,14 @@ Decisions and context that are not obvious from the code. Newest first.
 Add new entries at the top with a date. Tick `[x]` open items when resolved and note the
 outcome in the line (or move it into a dated decision block).
 
+## 2026-12-01 – #302 KTX2 decisions (Tilman)
+All WebGL textures go KTX2 (ETC1S/UASTC via `ktx2-encoder` 0.6.0, pure WASM) – card flight, card looks, stage prints and the
+sky included; only the tracker's reads and the landing scan stage keep originals. Encode on upload too (browser worker
+first, glTF-Transform on the server as fallback). Texture parameters and the sky follow *Model detail* levels with no
+per-parameter opt-out – a plugin that reads pixels gets fixed instead. Model files stay originals for now. Staging's
+Library is backfilled after a dry run; Tilman publishes. Plan: `agents/research/302-ktx2-plan.md`, built as #302a
+(reader + contract) and #302b (encoding + Library).
+
 ## 2026-12-01 – production runs on the Building Fictions server (#6)
 - Tilman: "merge down all our changes to main before deploying to production. we can just stat with the status quo" –
   `develop` released to `main` as it was (no open feature branch), `develop` stays. Four attempts, each fix a release:
