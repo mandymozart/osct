@@ -7,6 +7,14 @@ are the same for the app, the content build, the server and the MCP server. What
 Sections per version: *Added*, *Changed*, *Fixed*, *Removed* (only those that apply). Versions before
 1.1.2 are in the git history.
 
+## 6.32.4 – 2026-12-01
+
+### Fixed
+- **The Kamal deploy accepts settings left empty** (#6): the first production deploy stopped with
+  `env/clear/OSCT_SMTP_HOST: should be a string` – the workflow passes a setting the GitHub environment does not have as
+  an empty value, which skipped its default and left Kamal an empty entry. Every value in `config/deploy*.yml` is now a
+  quoted string, and an empty one takes its default (e.g. the SES endpoint in eu-west-1).
+
 ## 6.32.3 – 2026-12-01
 
 ### Changed
