@@ -68,13 +68,24 @@ export interface LoadTexts {
   contentNewer: string;
   contentOlder: string;
   contentNotLoaded: string;
+  /** The experience has no published version here yet (#483) */
+  contentNotPublished: string;
 }
 
 const DEFAULT_TEXTS: LoadTexts = {
   contentNewer: 'This content needs a newer version of the app.',
   contentOlder: 'This content needs a newer build.',
   contentNotLoaded: 'The content could not be loaded.',
+  contentNotPublished: 'This content is not published here yet.',
 };
+
+/** `latest.json` answered 404: the experience has no published version on this instance (#483) – not a network error */
+export class ContentNotPublishedError extends Error {
+  constructor(readonly url: string) {
+    super(`No published version: 404 (${url})`);
+    this.name = 'ContentNotPublishedError';
+  }
+}
 
 export {
   currentFeatures, describeSkipped, isNewerMinor, type KnownFeatures, skipUnknownFeatures, type SkippedFeature, type SkippedKind,
@@ -114,11 +125,13 @@ export const checkContentCompatibility = (
   };
 };
 
-const fetchWithTimeout = async (fetchFn: typeof fetch, url: string, init: RequestInit = {}): Promise<Response> => {
+/** `notPublishedAs`: a 404 means the experience has nothing published – thrown as `ContentNotPublishedError` for that URL */
+const fetchWithTimeout = async (fetchFn: typeof fetch, url: string, init: RequestInit & { notPublishedAs?: string } = {}): Promise<Response> => {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), LOAD_TIMEOUT_MS);
   try {
     const response = await fetchFn(url, { ...init, signal: controller.signal });
+    if (response.status === 404 && init.notPublishedAs) throw new ContentNotPublishedError(init.notPublishedAs);
     if (!response.ok) throw new Error(`${response.status} ${response.statusText} (${url})`);
     return response;
   } finally {
@@ -138,8 +151,9 @@ const fetchFromContentBase = async (
   fetchFn: typeof fetch,
   deferFiles = false,
 ): Promise<{ raw: unknown; files: ContentFiles; versionUrl: string; manifest: ContentManifest; loadFiles: () => Promise<ContentFiles> }> => {
+  const latestUrl = `${baseUrl}/latest.json`;
   const manifest: unknown = await (
-    await fetchWithTimeout(fetchFn, `${baseUrl}/latest.json?t=${Math.floor(Date.now() / 60000)}`, { cache: 'no-cache' })
+    await fetchWithTimeout(fetchFn, `${latestUrl}?t=${Math.floor(Date.now() / 60000)}`, { cache: 'no-cache', notPublishedAs: latestUrl })
   ).json();
   if (!isContentManifest(manifest)) throw new Error(`${baseUrl}/latest.json does not name a content version`);
   const versionUrl = `${baseUrl}/${manifest.build}`;
@@ -239,6 +253,13 @@ export const loadGameConfiguration = async (options: LoadOptions = {}): Promise<
     apply(readable, (options.assetsBase ?? '').replace(/\/+$/, '') || versionUrl, files, options.keepSwitchedOffTargets ?? false);
     pendingFiles = loadFiles;
   } catch (error) {
+    if (error instanceof ContentNotPublishedError) {
+      console.info(`[game-config] Nothing published yet: ${error.url} answers 404.`);
+      configurationError = { code: ErrorCode.NOT_PUBLISHED, msg: texts.contentNotPublished, type: 'info', details: [error.message] };
+      skippedFeatures = [];
+      apply(EMPTY_CONFIGURATION, '', {});
+      return configurationError;
+    }
     const invalid = error instanceof GameConfigurationError;
     const problems = invalid ? error.problems : [String(error instanceof Error ? error.message : error)];
     console.error(`[game-config] ${invalid ? 'Invalid game configuration' : 'Game configuration not loaded'}:\n  - ${problems.join('\n  - ')}`);

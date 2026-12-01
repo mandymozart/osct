@@ -11,6 +11,7 @@
  * the QR code, then the 3D hero, each as it arrives.
  * Imports name files, never a barrel: a barrel would bring the app along.
  */
+import { ErrorCode } from "@engine/types/errors";
 import { reportArrival } from "../services/ArrivalService";
 import { applyExperienceMeta } from "../utils/experience-meta";
 import { activeExperience, contentBaseUrl, defaultExperience, rememberExperience } from "../utils/experience-path";
@@ -49,9 +50,28 @@ const start = async (): Promise<void> => {
   });
 };
 
+/**
+ * The experience has nothing published here (#483): the page says so instead of a sentence with gaps ("The companion
+ * app to by .") – the title, the author, the cover and the way to the app (which would not start either) step aside;
+ * the shop and the footer's privacy link stay.
+ */
+const showNotPublished = (root: ShadowRoot, text: string): void => {
+  const intro = root.querySelector(".intro");
+  if (intro) intro.textContent = text;
+  root.querySelectorAll<HTMLElement>("h1, .author, .actions, .stage, .get, footer .slot").forEach(element => {
+    element.hidden = true;
+    element.style.display = "none";
+  });
+};
+
 start().catch(error => {
   // The static page stays; its placeholders stop – nothing more to wait for
-  console.error("[landing] not loaded:", error);
   const root = document.getElementById(STATIC_LANDING_ID)?.shadowRoot;
   root?.querySelectorAll(".loading").forEach(element => element.classList.remove("loading"));
+  if ((error as { code?: unknown } | null)?.code === ErrorCode.NOT_PUBLISHED) {
+    console.info("[landing] Nothing published here yet:", error);
+    if (root) showNotPublished(root, landingTexts(browserLanguage(), { title: "", author: "" }).notPublished);
+    return;
+  }
+  console.error("[landing] not loaded:", error);
 });

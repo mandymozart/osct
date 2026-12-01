@@ -2,5 +2,6 @@
   "contentOlder": "De inhoud van het boek is ouder dan deze app. Probeer het later opnieuw.",
   "contentNewer": "De inhoud van het boek is nieuwer dan deze app. Werk de app bij.",
   "contentNotLoaded": "De inhoud van het boek kon niet worden geladen.",
+  "contentNotPublished": "Dit boek is hier nog niet gepubliceerd.",
   "unknownError": "Er is een onbekende fout opgetreden."
 }

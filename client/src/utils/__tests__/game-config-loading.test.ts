@@ -169,9 +169,12 @@ describe("loading the game configuration from a content base URL", () => {
   it("fails with a critical error when the configuration cannot be loaded or is invalid", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     vi.spyOn(console, "warn").mockImplementation(() => {});
-    const missing = await loadGameConfiguration({ baseUrl: BASE, fetch: cdn({}) });
-    expect(missing).toMatchObject({ code: ErrorCode.NETWORK_ERROR, type: "critical" });
+    const offline = await loadGameConfiguration({ baseUrl: BASE, fetch: () => Promise.reject(new TypeError("Failed to fetch")) });
+    expect(offline).toMatchObject({ code: ErrorCode.NETWORK_ERROR, type: "critical" });
     expect(getScenes()).toEqual([]);
+
+    const failing = await loadGameConfiguration({ baseUrl: BASE, fetch: () => Promise.resolve(new Response("", { status: 503 })) });
+    expect(failing).toMatchObject({ code: ErrorCode.NETWORK_ERROR, type: "critical" });
 
     const bogus = await loadGameConfiguration({ baseUrl: BASE, fetch: cdn({ [`${BASE}/latest.json`]: { build: "../x" } }) });
     expect(bogus).toMatchObject({ code: ErrorCode.NETWORK_ERROR, type: "critical" });
@@ -184,6 +187,20 @@ describe("loading the game configuration from a content base URL", () => {
       fetch: cdn({ [`${BASE}/latest.json`]: manifest, [`${VERSION}/game.config.json`]: { version: {} } }),
     });
     expect(broken).toMatchObject({ code: ErrorCode.GAME_CONFIGURATION_INVALID, type: "critical" });
+    vi.restoreAllMocks();
+  });
+
+  it("tells an experience with nothing published (latest.json 404) apart from a failure (#483)", async () => {
+    vi.spyOn(console, "info").mockImplementation(() => {});
+    const error = await loadGameConfiguration({ baseUrl: BASE, fetch: cdn({}) });
+    expect(error).toMatchObject({ code: ErrorCode.NOT_PUBLISHED, type: "info", msg: "This book is not published here yet." });
+    expect(getConfigurationError()).toBe(error);
+    expect(getScenes()).toEqual([]);
+
+    // A version folder that is gone while latest.json names it stays a failure, not "not published"
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const gone = await loadGameConfiguration({ baseUrl: BASE, fetch: cdn({ [`${BASE}/latest.json`]: manifest }) });
+    expect(gone).toMatchObject({ code: ErrorCode.NETWORK_ERROR });
     vi.restoreAllMocks();
   });
 });

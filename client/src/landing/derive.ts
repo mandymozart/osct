@@ -25,7 +25,8 @@ export interface DeriveOptions {
  */
 export const deriveLandingData = async ({ baseUrl, bundled, fetch }: DeriveOptions): Promise<LandingData> => {
   const error = await loadGameConfiguration({ baseUrl, bundled, fetch });
-  if (error) throw new Error(`${error.code}: ${error.details?.[0] ?? error.msg}`);
+  // The code travels along: the page tells "nothing published here yet" (#483) apart from a failure
+  if (error) throw Object.assign(new Error(`${error.code}: ${error.details?.[0] ?? error.msg}`), { code: error.code });
   const experience = getExperience();
   const appearance = experience.appearance;
   const source = { scenes: getScenes(), plugins: getPlugins(), ...(appearance ? { appearance } : {}) };
