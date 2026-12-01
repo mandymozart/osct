@@ -49,6 +49,7 @@ export const loadGameConfiguration = (options: LoadOptions = {}) =>
       contentNewer: t("startup:contentNewer"),
       contentOlder: t("startup:contentOlder"),
       contentNotLoaded: t("startup:contentNotLoaded"),
+      contentNotPublished: t("startup:contentNotPublished"),
     },
     ...options,
   });

@@ -7,6 +7,57 @@ are the same for the app, the content build, the server and the MCP server. What
 Sections per version: *Added*, *Changed*, *Fixed*, *Removed* (only those that apply). Versions before
 1.1.2 are in the git history.
 
+## 6.33.2 – 2026-12-01
+
+### Fixed
+- **An experience with nothing published says so** (#483, Tilman on the new production site: *"even if there is no
+  experience it sill wants to load somehting"*): when the experience's `latest.json` answers 404, the reader no longer
+  shows "The book content could not be loaded" with `network-error` – it shows "This book is not published here yet."
+  (no error code, a status rather than an alert), and the desktop landing page shows "This book is not published here
+  yet – come back soon." instead of a sentence with gaps ("The companion app to by .") and an empty cover; the shop and
+  the privacy link stay. A real network failure keeps its message. New error code `not-published`, texts in en, fr, nl
+  and de.
+
+## 6.33.1 – 2026-12-01
+
+### Fixed
+- **The performance harness checks its CPU throttle** (#302, `npm run perf:baseline`): each run times a fixed loop
+  before the 4× CPU throttle and again at the end, records the measured slowdown (`cpu` in `run-N.json`, "CPU ×4.0" per
+  run and in the table) and notes a run under ×3. Its CPU-bound figures then do not compare with other runs. The apparent
+  app-ready / TBT regression of 6.33.0 against 6.32.1 (app ready 5.4 against 4.9 s, TBT-like 1.03 against 0.35 s) was
+  not a regression: two of the three 6.32.1 runs ran with a weaker throttle. Built locally the same way, 6.33.0 and
+  6.32.1 have the same main-thread time before app ready, and 6.33.0 is slightly faster (app ready 5.22 against 5.34 s,
+  TBT-like 1.02 against 1.08 s). The 6.32.1 table in `docs/performance.md` has a correction, and the profiles are there.
+  The reader is unchanged.
+
+## 6.33.0 – 2026-12-01
+
+### Added
+- **KTX2 for WebGL textures, the reader's half** (#302a, epic #305 stage 5 – `agents/research/302-ktx2-plan.md`):
+  - **Content schema 7.1**: the configuration's optional `variants` – per file, keyed as the configuration names it, its
+    KTX2 file per level (`ktx2: { flipY, levels }`, `shared/types/variants.ts`, `ktx2For`). Additive: a 7.0 app ignores
+    it. The server says 7.1 (`Editor::CONTENT_SCHEMA`); `Migration7_1` marks stored 7.0 experiences 7.1.
+  - **The engine takes the variant for every WebGL texture** where the configuration has one: image assets and their
+    levels, texture-set maps, texture parameters (at the *Model detail* level 512 / 1024 / 2048, swapped in place when it
+    changes), the look-around sky (*Model detail* too, no mipmaps), the card flight's front (a WebGL copy of the target
+    image), back and reveal – so plugin card looks too – and the editor stage's prints. A use keeps its texture object: a
+    compressed placeholder is filled in place, a broken `.ktx2` turns it into the original. The tracker keeps reading the
+    originals; the desktop landing's scan stage stays on originals and never loads the transcoder.
+  - **The transcoder** (three's Basis Universal, ≈ 260 KB gzip) is served from `assets/basis/`, fetched at the first KTX2
+    texture (after scan ready – the first scene's KTX2 files wait for the scan like the texture parameters, #300), cached
+    by the service worker per build, not precached. Its loader (three's KTX2Loader with its helpers, 22.8 KB gzip) is a
+    chunk of its own, `import()`ed then – not in three's chunk or the AR chunk (`client/check-chunks.mjs` checks the build).
+  - **Debug overlay**: *KTX2 Auto / Off* per device. A failed transcoder start turns KTX2 off for the page.
+  - **Preloader**: the window and the whole-book download fetch the `.ktx2` the scene loads; the download adds the
+    card's `.ktx2` files and the transcoder.
+  - **`npm run perf:textures`** (scripts/): headless Edge on the reader's dev server – `--check` proves the in-place fill,
+    the level swap and the fallback against real WebGL on committed fixtures (`client/perf/fixtures/`); the bench
+    reports transfer, the transcode format (fails on RGBA32), upload time and GPU bytes per file. The harness counts
+    `.ktx2` as the kind `texture`.
+  - `ktx2-encoder` 0.6.0 pinned in scripts/ and the encoder settings (`KTX2_SETTINGS`, ETC1S quality 128) – the
+    encoding itself (content build, Library, upload) is #302b. No content has variants yet, so nothing changes for
+    readers until then.
+
 ## 6.32.6 – 2026-12-01
 
 ### Fixed

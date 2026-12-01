@@ -1,7 +1,7 @@
 # #302 – KTX2 / Basis Universal for everything rendered in WebGL: plan (epic #305, stage 5)
 
-Status: **plan, revised after the independent review (FIX)** – the changes per finding are in "Review fixes" at the end.
-Nothing here is built. Base: `develop` at `5f342865` (6.32.1, content schema 7.0, #300 measured). Numbers:
+Status: **#302a built** (6.33.0, branch `feature/302a-ktx2-reader` – "Build status" at the end); #302b open. The
+plan was revised after the independent review (FIX) – the changes per finding are in "Review fixes". Base: `develop` at `5f342865` (6.32.1, content schema 7.0, #300 measured). Numbers:
 `docs/performance.md` ("After the #300 fixes (6.32.1)", headless Edge, Slow 4G, 4× CPU, median of 3) and a local
 encoder spike on 2026-12-01 (section 2).
 
@@ -194,6 +194,7 @@ until scan ready), so the transcoder lands in the **loading window**, not in the
 | Fallback | – | *KTX2 off* gives today's requests and bytes (±1 %); `--check` (3a) passes | the originals still work |
 | Landing | – | no `.ktx2` and no `assets/basis/` request on the desktop landing (unit test of `ScanStage` with variants in the configuration) | finding 2a |
 | Content build determinism | – | two builds of the fixtures in CI → identical `.ktx2` bytes; step 0 compares the workstation's hash with CI's once | CI proves one machine; the cross-machine check is one comparison |
+| **Card flight** (decision 3: KTX2) – **phone only** | found → take-off: today's (the front from the tracker's cache, 0 B) | **found → take-off ≤ today's + 100 ms, and the bytes per find** (front + reveal + back `.ktx2`, the transcoder cached) on the S22 | the card's three loads are awaited before the take-off; the whole-book download carries the card's `.ktx2` files |
 
 **Only the phone (S22, then an iPhone) can confirm:** GPU bytes with tracked entities (the baseline harness with
 `--cdp`, the book in front of the camera – the bench's GL hooks injected there too), the transcode format the phone gets
@@ -368,3 +369,90 @@ a refill at another size, `isCompressedTexture` as an own property). Four condit
    and bench (fixture variants otherwise only arrive with step 4 in #302b).
 
 Window row: the `import()`ed `ktx2.ts` chunk (~30 KB gzip) also lands in the loading window; margin ≈ 10 KB.
+
+## Tilman's decisions (2026-12-01) – these override §3, §5, §6 and §9 where they differ
+
+1. **Encoder: `ktx2-encoder` exact 0.6.0** – yes.
+2. **Encode on upload: yes.** The aim is KTX2 for every uploaded WebGL texture. First choice: the same WASM encoder in a
+   browser worker on upload (like #298's WebP conversion). Fallback where that cannot run (no WebAssembly / worker,
+   encode fails): glTF-Transform's KTX2 path on the server side (staging runs Docker since Kamal, so a native `toktx`
+   in the image is possible). Belongs to #302b (≈ +75 min).
+3. **All textures KTX2 – card flight and card looks included.** "We want all textures to use the smaller, higher
+   performant textures." The card front gets a WebGL copy of the target image (the tracker keeps reading the original
+   – §1's tracker rule is unchanged), the reveal and the back get variants; the stage's prints too. Step 0 decides
+   ETC1S vs UASTC for text-carrying images (front, prints) by eye. Add the phone-only target: found → take-off time and
+   bytes per find. The whole-book download takes the card's `.ktx2` files. **Exception kept: the landing scan stage**
+   stays on originals – it is the first page and must not pull the ≈ 260 KB transcoder (overrule if wanted).
+4. **Texture parameters follow *Model detail* – no per-parameter opt-out.** The opt-out only existed for a plugin that
+   reads a parameter's pixels (canvas / `getImageData` on `texture.image`), which a compressed texture cannot give.
+   Build: check staging's plugins; if one reads pixels, fix that plugin instead of adding an opt-out, and document in
+   the plugin API that texture parameters are GPU textures.
+5. **The sky gets levels too** – 512 / 1024 / 2048 / 4096 (not above the source), chosen by `wantedTextureSize()` like
+   every other texture.
+6. **Model files: originals now**, a KTX2 GLB as a MINOR later if step 0's count says the embedded maps matter – yes.
+7. **Backfill staging's Library and publish: yes**, gated on the dry run's time and bytes; Tilman publishes.
+
+Split: **#302a** = steps 0, 1, 2a, 2b (now with the card flight, card looks, stage prints and the sky's levels), 3, 7;
+**#302b** = steps 4, 5, 6, 8, 9b plus encode on upload (decision 2).
+
+## Build status (#302a, 2026-12-01)
+
+- [x] **Step 0** – encoder pinned (`ktx2-encoder` 0.6.0 exact, scripts/), settings `KTX2_SETTINGS` (shared/api/images.ts),
+  the table in docs/performance.md "KTX2 (#302a)". Notes below.
+- [x] **Step 1** – schema 7.1 (`shared/types/variants.ts`, guard, `docs/content.md` row, schema lock), `Editor::CONTENT_SCHEMA`
+  7.1, `Migration7_1` (+ api-test). The "copy of the 7.0 guard" test is replaced by two checks: a 7.0 app accepts 7.1
+  (`checkContentCompatibility`), and the guard has no root-field list (an unknown root field passes) – copying the
+  512-line guard was not worth it.
+- [x] **Step 2a** – `ktx2-switch.ts`, `file-hold.ts`, `webgl-texture-file.ts`, `ktx2.ts` (`import()`ed), Vite plugin
+  `basisTranscoder()` (client; the editor's dev server serves three's copy, a deployed editor uses the reader's), SW
+  route + build-named cache, `isAssetFileOf` excludes `assets/basis/`, entry-chunk tests (entry, AR chunk, landing).
+- [x] **Step 2b** – with Tilman's decisions: image assets (non-blocking only while held – condition 1), texture sets (the
+  old map stays until the fill – condition 2), texture parameters (Model detail levels, swapped in place on a change, no
+  opt-out), the sky (Model detail levels, no mipmaps; not swapped on a later change), the card flight's three pictures
+  (so plugin card looks too), the editor stage's prints and ghosts (the stage registers its renderer – a part of step 6
+  moved here for the prints), the landing on originals (`gpuVariants: false`, no renderer – condition 3, the file map is
+  keyed by the choice), debug overlay *KTX2 Auto / Off*.
+- [x] **Step 3** – the preloader maps image assets and texture-set sizes through `ktx2For`; the whole-book download adds
+  the card's `.ktx2` files (front, reveal, back) and the transcoder once.
+- [x] **Step 7** – `kinds.ts` (`texture` ∈ `CONTENT_KINDS`, `assets/basis/` → js), `npm run perf:textures` (`--check` and
+  the bench), `client/perf/textures.html`, committed fixtures `client/perf/fixtures/` (a valid KTX2 at 1024 and 512, a
+  corrupted one – condition 4; the page's own fixture configuration carries their variants).
+- [ ] #302b: steps 4, 5, 6 (the model preview), 8, 9b, encode on upload.
+- [ ] #302b (build review of #302a): `Experiences::store()` (`Experiences.php:327`) stores the current schema for a readable
+  older import – store `max(import, current)` instead, so a newer MINOR's import is not marked older.
+- [x] Build review of #302a (fix needed, 2026-12-01) – fixed: KTX2Loader, WorkerPool, ktx-parse and zstddec in a `ktx2`
+  chunk of their own (`vite.config.js`), checked on the built output (`client/check-chunks.mjs`, CI); the placeholder
+  has one transparent 1 × 1 level (`--check` sets `needsUpdate` before the fill); the latest renderer registration wins
+  and a disposed view unregisters, RGBA32 warns once; a plain texture's swap to another size disposes first; a failed
+  swap keeps `url` for a retry; the first load's catch checks its run.
+
+**Plugin pixel reads (decision 4):** staging's 17 plugins (`get_plugin`, read-only, 2026-12-01) – none draws a texture's
+`image` to a canvas or reads its pixels; flipcard, peel, peelfloat and wind read `image.width / height` (still there on a
+compressed texture). No plugin registers a card look. Four plugins (pushwave, flipcard, peel, peelfloat) load the target's
+`imageSrc` themselves with a `TextureLoader` – that URL stays the original (the tracker's file), so they are unaffected.
+
+### Step 0 notes (2026-12-01)
+
+Sources from staging's CDN, renders and logs in `%TEMP%\osct-shots\302-step0\` (not in git): the eight texture-set maps
+of the baseline's steps (1024 – the phone's level – and their 2048 siblings, WebP), the flip-card picture (`956af966…/v1.webp`,
+2048, at 512 / 1024 / 2048), two target images (`p003-2`, `p041-4`) and the cover sheet (`layout/sheets/cover-front.jpg`)
+as the text-carrying pictures, the reader's 512² icon (alpha). Staging has no sky: a 2048 × 1024 cut of the flip card
+stood in.
+
+- ETC1S q 96 / 128 / 160: bytes and times in docs/performance.md. **Same bytes twice** for every q 128 file (sha256, one
+  machine); the CI comparison waits for step 4. Every file transcoded with three 0.174's transcoder to every format.
+- **Text: ETC1S** – `cover-front-title-zoom3x-orig-etc1s128-etc1s255-uastc.png` and the `target-*@1024/2048-…png`
+  side-by-sides: the title's letters hold in ETC1S 128 (a little colour blocking on the gold at 4×); UASTC is 4–8× the
+  bytes and 5× the time. Decided ETC1S q 128 for every role.
+- **GLB-embedded maps** of the 20 steps' 13 models (glTF-Transform): 12 maps, all 512² base colour (one model has
+  none); 16 MiB as RGBA8 + mips, replaced by the texture sets once they load. Decision 6 (originals) holds.
+- **Bytes**: ETC1S 128 is 1.29 × the WebP maps at 1024 (1.42 × at 2048) – over the ≤ 1.10 × target; the flip card falls
+  from 836 KB to 122 KB at the phone's 1024. To be settled with the #302b measurement (q 96: 1.19 ×; or maps keep WebP on
+  the wire).
+
+### From the #302a build recheck (Fable, PASS) – for #302b
+- A. In-flight transcodes hang on a loader rebuild (`ktx2.ts`): count pending loads per loader, dispose at zero.
+- B. Unregistering the latest renderer neither falls back to a still-live earlier one nor frees idle workers: keep a
+  registration list, dispose the loader when the last leaves.
+- C. `client/check-chunks.mjs` misses a leak into an entry chunk (`main-*`): fail any carrier but the `import()`-only
+  `ktx2` chunk.

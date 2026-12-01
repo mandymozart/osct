@@ -197,6 +197,9 @@ export class StageCore {
         this.events = logEvent(this.events, { event: "goto", detail: address, at: now - this.sceneOpenedAt, t: now });
       },
       debug: import.meta.env.DEV,
+      // Content on the stage takes its KTX2 variants as in the reader (#302); the transcoder is the reader's copy at the
+      // site's root (the dev server serves it from three, vite.config.ts)
+      ktx2: { transcoderPath: "/assets/basis/" },
       soundEngine: sceneSoundEngine,
       // The stage draws on demand: a layout change over it must not show a blank buffer (the black flash, #477)
       preserveDrawingBuffer: true,

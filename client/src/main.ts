@@ -8,9 +8,10 @@ import { prepareReaderVisits } from "@/services/reader-visits";
 import { releaseExperienceSound } from "@/services/reader-sound";
 import type { IErrorPage } from "@/pages";
 import { isScanLink, reportArrival, UserService, FeedbackService, GameStoreService, InstallService, LinkService, LocalDeviceStorage, ServiceWorkerService, UpdateService } from "@/services";
-import type {
-  ErrorInfo,
-  IGame,
+import {
+  ErrorCode,
+  type ErrorInfo,
+  type IGame,
 } from "@/types";
 import {
   activeExperience, defaultExperience, hideStaticSplash, onboardingSteps, redirectLegacyAddress, rememberExperience, staticSplashStep,
@@ -164,10 +165,12 @@ export class ReaderApp extends HTMLElement {
   }
 
   /**
-   * Full-screen error when the app cannot start. Uses no pages or store, which depend on content.
+   * Full-screen error when the app cannot start. Uses no pages or store, which depend on content. An experience with
+   * nothing published here (#483) is no failure: its message alone, without the code, as a status rather than an alert.
    */
   private renderCriticalError(error: ErrorInfo) {
     if (!this.shadowRoot) return;
+    const notPublished = error.code === ErrorCode.NOT_PUBLISHED;
     const details: string[] = import.meta.env.DEV && Array.isArray(error.details) ? error.details : [];
     const escape = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;");
 
@@ -187,14 +190,15 @@ export class ReaderApp extends HTMLElement {
         .code { opacity: .6; font-size: .8rem; }
         ul { font-family: monospace; font-size: .75rem; padding-left: 1rem; }
       </style>
-      <div class="critical-error" role="alert">
+      <div class="critical-error" role="${notPublished ? "status" : "alert"}">
         <h1>${escape(error.msg)}</h1>
-        <div class="code">${escape(error.code)}</div>
+        ${notPublished ? "" : `<div class="code">${escape(error.code)}</div>`}
         ${details.length ? `<ul>${details.map(d => `<li>${escape(d)}</li>`).join("")}</ul>` : ""}
       </div>
     `;
     void hideStaticSplash();
-    console.error(`[ReaderApp] Not started: ${error.code}`);
+    if (notPublished) console.info(`[ReaderApp] Not started: ${error.code}`);
+    else console.error(`[ReaderApp] Not started: ${error.code}`);
   }
 
   private initializeComponents() {

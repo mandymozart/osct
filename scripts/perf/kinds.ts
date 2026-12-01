@@ -3,7 +3,7 @@
  * request totals up to a boundary, and the median of several runs. No I/O – unit-tested in `test/perf-kinds.test.ts`.
  */
 
-export const KINDS = ["js", "css", "font", "image", "target", "model", "video", "audio", "plugin", "config", "other"] as const;
+export const KINDS = ["js", "css", "font", "image", "texture", "target", "model", "video", "audio", "plugin", "config", "other"] as const;
 export type Kind = (typeof KINDS)[number];
 
 /** One finished (or failed) request as the baseline records it; times in ms from navigation start */
@@ -91,7 +91,10 @@ export const classify = (record: Pick<RequestRecord, "url" | "resourceType" | "m
   if (e === "mind" || targets.has(contentKey(url))) return "target";
   if (/\/plugins?\//.test(url) && (e === "js" || e === "mjs" || mime.includes("javascript"))) return "plugin";
   if (/(^|\/)(game\.config|files|latest|landing)\.json$/.test(new URL(url, "https://x").pathname)) return "config";
-  if (["glb", "gltf", "bin", "ktx2", "drc"].includes(e) || mime.startsWith("model/")) return "model";
+  // A KTX2 file (#302): a WebGL texture of its own kind; the transcoder (`assets/basis/`) is code
+  if (e === "ktx2" || mime === "image/ktx2") return "texture";
+  if (/\/assets\/basis\//.test(url)) return "js";
+  if (["glb", "gltf", "bin", "drc"].includes(e) || mime.startsWith("model/")) return "model";
   if (["mp4", "webm", "mov", "m4v", "m3u8"].includes(e) || mime.startsWith("video/")) return "video";
   if (["mp3", "wav", "ogg", "opus", "m4a", "aac", "flac"].includes(e) || mime.startsWith("audio/")) return "audio";
   if (["woff", "woff2", "ttf", "otf"].includes(e) || resourceType === "Font" || mime.startsWith("font/")) return "font";
@@ -146,7 +149,7 @@ export const startedWithin = <T extends RequestRecord>(records: readonly T[], fr
 // ---------------------------------------------------------------- #300 loading policy fields
 
 /** Content a scene shows (what "found loaded" and the window's first content look at); targets are not content */
-export const CONTENT_KINDS: ReadonlySet<Kind> = new Set<Kind>(["model", "image", "video", "audio"]);
+export const CONTENT_KINDS: ReadonlySet<Kind> = new Set<Kind>(["model", "image", "texture", "video", "audio"]);
 
 /** One scene step of a run: `first` is the index of its first request in the run's request list (absent in older runs) */
 export interface StepRecord {
@@ -256,6 +259,21 @@ export const median = (values: readonly (number | null | undefined)[]): number |
   const mid = Math.floor(xs.length / 2);
   return xs.length % 2 ? xs[mid] : (xs[mid - 1] + xs[mid]) / 2;
 };
+
+/**
+ * The CPU probe (#302, 2026-12-01): a fixed loop, the fastest of five rounds, in ms. Run in the page's target before the CPU
+ * throttle is set (the reference) and again at the end of the run: their ratio is the slowdown the page actually ran with.
+ * Two 6.32.1 runs on 2026-12-01 ran the same code markedly faster (game.config.json → plugins chunk 52 and 122 ms against
+ * 170–230 ms in every other run; TBT-like to app ready 0.33 s against ≈ 1.0 s) – a weaker throttle, not a faster app.
+ */
+export const CPU_PROBE = `(() => { let best = Infinity, x = 1; for (let round = 0; round < 5; round++) { const t = performance.now(); for (let i = 0; i < 3e6; i++) x = (x * 31 + i) % 1000003; best = Math.min(best, performance.now() - t); } return x < 0 ? -1 : best; })()`;
+
+/** The slowdown a run's page had: the end probe ÷ the reference (both ms of `CPU_PROBE`); null when either is missing */
+export const cpuSlowdown = (referenceMs: number | null | undefined, endMs: number | null | undefined): number | null =>
+  typeof referenceMs === "number" && typeof endMs === "number" && referenceMs > 0 && endMs > 0 ? endMs / referenceMs : null;
+
+/** A throttle weaker than the one set: under three quarters of the rate (×4 set, under ×3 measured) */
+export const weakThrottle = (slowdown: number | null, rate: number): boolean => slowdown !== null && rate > 1 && slowdown < rate * 0.75;
 
 /** Total Blocking Time-like: the part of each long task beyond 50 ms, for tasks starting in `[from, to]` */
 export const blockingTime = (tasks: readonly { start: number; duration: number }[], from: number, to: number): number =>

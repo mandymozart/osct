@@ -4,6 +4,40 @@ Decisions and context that are not obvious from the code. Newest first.
 Add new entries at the top with a date. Tick `[x]` open items when resolved and note the
 outcome in the line (or move it into a dated decision block).
 
+## 2026-12-01 – #302a built (6.33.0): the reader takes KTX2, nothing encodes yet
+- Schema 7.1 (`variants`), the engine's KTX2 path for every WebGL texture, the preloader, `npm run perf:textures`. Dormant
+  until #302b writes variants. Step 0 chose ETC1S q 128 for every role (text included – UASTC 4–8× the bytes).
+- [ ] Open for #302b: on staging's texture-set maps ETC1S 128 is **1.29 × the WebP bytes** at 1024 (plan target ≤ 1.10 ×);
+  the flip card drops 836 → 122 KB. Decide with the measurement: q 96 (1.19 ×), or accept for the GPU and upload gain.
+- Staging's 17 plugins read no texture pixels (decision 4 needs no fix); four load the target's `imageSrc` themselves,
+  which stays the original.
+
+## 2026-12-01 – #302 KTX2 decisions (Tilman)
+All WebGL textures go KTX2 (ETC1S/UASTC via `ktx2-encoder` 0.6.0, pure WASM) – card flight, card looks, stage prints and the
+sky included; only the tracker's reads and the landing scan stage keep originals. Encode on upload too (browser worker
+first, glTF-Transform on the server as fallback). Texture parameters and the sky follow *Model detail* levels with no
+per-parameter opt-out – a plugin that reads pixels gets fixed instead. Model files stay originals for now. Staging's
+Library is backfilled after a dry run; Tilman publishes. Plan: `agents/research/302-ktx2-plan.md`, built as #302a
+(reader + contract) and #302b (encoding + Library).
+
+## 2026-12-01 – production runs on the Building Fictions server (#6)
+- Tilman: "merge down all our changes to main before deploying to production. we can just stat with the status quo" –
+  `develop` released to `main` as it was (no open feature branch), `develop` stays. Four attempts, each fix a release:
+  6.32.3 (first), 6.32.4 (empty settings → Kamal "should be a string"), 6.32.5 (`.kamal/secrets-common` – with `-d`
+  Kamal never reads `.kamal/secrets`), 6.32.6 (image build: `build:image` without the test type checks; `mcp/`
+  dependencies). 6.32.6 deployed: `osct-db` (MariaDB 11.4, `~/osct-db/data`) and `osct-web-production-<sha>` run,
+  kamal-proxy routes osct.buildingfictions.com, `/api/health` inside the container: version 6.32.6, db ok. Kamal only
+  `docker container start`ed the running proxy and pruned `service=osct` images – nothing of building_fictions touched.
+- The workflow's last step (`curl https://osct.buildingfictions.com/api/health`) fails until DNS exists, so the run is
+  red and the board does not move. [x] Tilman added the `A` records `osct` and `staging-osct` → 49.13.13.159 at IONOS
+  (2026-12-01); https://osct.buildingfictions.com is **live** – Let's Encrypt certificate (until 2027-03-01), health
+  6.32.6 db ok, reader + editor 200; the re-run of "Deploy production" is green. [ ] asger's SES records for the
+  identity osct.buildingfictions.com (the existing `_amazonses` / `*.dkim.amazonses.com` records belong to an older
+  identity for buildingfictions.com itself – keep them).
+- Locally the image can be checked before a release: `docker build --build-arg VITE_CONTENT_BASE_URL=… .`, then run it
+  next to `mariadb:11.4` on a Docker network with the `OSCT_DB_*` settings (SQLite at a /tmp path does not open).
+- Release flow with staging as release candidate: proposal #482.
+
 ## 2026-12-01 – production deploy: SSH works, Kamal pinned to 2.10.1, `kamal setup` (#6, #7)
 - asger added both keys (2026-11-30): Tilman's `osct_ed25519` and the deploy key `osct_deploy_ed25519` log in as `osct`
   (groups `osct users docker`). Checked read-only: the internal networks `osct` / `osct-staging` exist, kamal-proxy

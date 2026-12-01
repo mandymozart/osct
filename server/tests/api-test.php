@@ -4334,6 +4334,9 @@ try {
     // Content schema 7.0 (#435): a 6.x experience is marked 7.0, nothing rewritten
     $v5Db->exec("INSERT INTO experiences (id, title, experience_json, initial_scene, files_json, content_schema, created_at, updated_at)
         VALUES ('six', 'Six', " . $j(['id' => 'six', 'title' => 'Six']) . ", 's1', '{}', '6.18', '2026-01-01 00:00:00', '2026-01-01 00:00:00')");
+    // Content schema 7.1 (#302): a 7.0 experience is marked 7.1, nothing rewritten
+    $v5Db->exec("INSERT INTO experiences (id, title, experience_json, initial_scene, files_json, content_schema, created_at, updated_at)
+        VALUES ('seven', 'Seven', " . $j(['id' => 'seven', 'title' => 'Seven']) . ", 's1', '{}', '7.0', '2026-01-01 00:00:00', '2026-01-01 00:00:00')");
     $v5Db = null;
     $snapshot5 = static function () use ($mysql): array {
         $db = connect('v5');
@@ -4377,6 +4380,10 @@ try {
     $sixBefore = array_column($before5['experiences'], null, 'id')['six'];
     check($six['content_schema'] === current_schema() && $six['experience_json'] === $sixBefore['experience_json'] && $six['updated_at'] === $sixBefore['updated_at'],
         'a 6.x experience is of the current schema, nothing else of it changed (Migration7, #435)');
+    $seven = $byId5['seven'];
+    $sevenBefore = array_column($before5['experiences'], null, 'id')['seven'];
+    check(current_schema() === '7.1' && $seven['content_schema'] === '7.1' && $seven['experience_json'] === $sevenBefore['experience_json'] && $seven['updated_at'] === $sevenBefore['updated_at'],
+        'a 7.0 experience is of 7.1, nothing else of it changed (Migration7_1, #302)');
     check(json_decode((string) $byId5['four']['experience_json'], true)['variables'] === ['mood' => ['type' => 'string', 'scope' => 'stage'], 'tries' => ['type' => 'number']],
         'its variables declared from their sets: a type, the scope when every set names the same one; a conflict not declared');
     $changes5 = array_column($first5['changes'], null, 'id');

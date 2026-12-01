@@ -1,7 +1,7 @@
 {
   "name": "osct-scripts",
   "private": true,
-  "version": "6.32.6",
+  "version": "6.33.2",
   "engines": {
     "node": ">=22"
   },
@@ -24,6 +24,7 @@
     "prepare-delivery": "python layout/prepare-delivery.py",
     "test": "vitest run",
     "perf:baseline": "node --experimental-strip-types --no-warnings=ExperimentalWarning perf/baseline.ts",
+    "perf:textures": "node --experimental-strip-types --no-warnings=ExperimentalWarning perf/textures.ts",
     "sound-lab": "node tools-sound-lab.mjs",
     "sound-lab:assets": "node tools-sound-lab.mjs --assets"
   },
@@ -35,6 +36,7 @@
     "fflate": "^0.8.3",
     "jpeg-js": "^0.4.4",
     "js-yaml": "^4.1.0",
+    "ktx2-encoder": "0.6.0",
     "meshoptimizer": "^1.3.0",
     "pngjs": "^7.0.0"
   },

@@ -32,6 +32,7 @@ import { filterProblems } from "../types/filters";
 import { lightProblems } from "../types/lights";
 import { textureSetProblems } from "../types/textures";
 import { mediaLevelProblems } from "../types/media-levels";
+import { variantProblems } from "../types/variants";
 import { placementProblems } from "../types/placement";
 import { subtitleProblems } from "../types/subtitles";
 import { experienceLandingProblems } from "../types/landing";
@@ -290,6 +291,9 @@ function validateConfiguration(raw: unknown, options: GuardOptions): void {
       if (typeof line !== "string" || !line.trim()) fail(`credits[${JSON.stringify(file)}]`, "expected a credit line (text)");
     });
   }
+
+  // Schema 7.1 (#302): other encodings of the files, keyed by the file (`../types/variants.ts`)
+  if (root.variants !== undefined) variantProblems(root.variants).forEach(({ path, problem }) => fail(path, problem));
 
   // Groups: a label over several scenes, named by a scene's `group`
   const groupIds = new Set<string>();

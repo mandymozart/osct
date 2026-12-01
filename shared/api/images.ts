@@ -67,3 +67,21 @@ export function imageUseQuery(use: ImageFit | ImageUse | undefined): string {
   const query = params.toString();
   return query ? `?${query}` : "";
 }
+
+/**
+ * The KTX2 encoder's settings (#302, step 0 – `ktx2-encoder` 0.6.0, Basis Universal as WebAssembly): what the content
+ * build, the CLI and the upload encode every WebGL texture with (#302b). **ETC1S** at quality 128, effort 2, mipmaps
+ * (none for the sky), sRGB – also for the text-carrying pictures (the card's front and back, the stage's prints): side by
+ * side at 4× the letters of the cover sheet and the printed pages hold in ETC1S 128, and UASTC (RDO, Zstandard) costs
+ * 4–8× the bytes and 5× the time for a difference only a 4× zoom shows. UASTC is not written. Measured on staging's files
+ * (docs/performance.md "KTX2 encoder settings"): the same bytes twice on one machine; three 0.174's transcoder reads
+ * every file (ETC1 / ETC2 / BC1 / BC3 / BC7 / ASTC 4×4); alpha kept.
+ */
+export const KTX2_SETTINGS = {
+  codec: "etc1s",
+  qualityLevel: 128,
+  compressionLevel: 2,
+  perceptual: true,
+  srgb: true,
+  mipmaps: true,
+} as const;

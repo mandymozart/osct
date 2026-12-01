@@ -31,6 +31,8 @@ export const createReaderScene = (container: HTMLElement, navigate?: (address: s
     readerVisits,
     // The first start's pictures and video textures wait for the scan (#300 step 4)
     holdFirstTextures: true,
+    // WebGL textures take their KTX2 variants (#302): the transcoder is served from assets/basis/ (vite.config.js)
+    ktx2: { transcoderPath: `${import.meta.env.BASE_URL}assets/basis/` },
     createTracker: ({ container, options }) => new ImageTracker(container, options, XR8_BASE),
     graphics: GraphicsService.getInstance(),
     progress: readerProgress(),

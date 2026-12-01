@@ -50,7 +50,7 @@ final class Db
      * a TO b`, #319) is skipped when the old name is gone – so a new database, which the CREATE TABLEs make with the new
      * names, and one renamed already pass it. Each form is also skipped when its table is missing: on MariaDB a column
      * check of a missing table throws (`SHOW COLUMNS`). After the statements, the data steps (`Migration4`, #320;
-     * `Migration5`, #334 – every rule's condition an expression; `Migration6`, #341 – a spec's `uses.listens`; `Migration7`, #435 – 6.x experiences marked 7.0, nothing rewritten) rewrite the JSON the renames left in the old shape – again
+     * `Migration5`, #334 – every rule's condition an expression; `Migration6`, #341 – a spec's `uses.listens`; `Migration7`, #435 – 6.x experiences marked 7.0, nothing rewritten; `Migration7_1`, #302 – 7.0 experiences marked 7.1) rewrite the JSON the renames left in the old shape – again
      * only what still has it.
      * @return int statements in the schema
      */
@@ -77,6 +77,7 @@ final class Db
         Migration5::$last = Migration5::run();
         Migration6::$last = Migration6::run();
         Migration7::$last = Migration7::run();
+        Migration7_1::$last = Migration7_1::run();
         return count($statements);
     }
 

@@ -19,6 +19,7 @@ import { CONTENT_SCHEMA_VERSION, OLDEST_READABLE_SCHEMA_MAJOR, parseContentSchem
 import { pickSubtitleTrack } from '@shared/types/subtitles';
 import { contentRuleLists, type VariableInfo, variableTypes } from '@shared/types/variables';
 import type { MediaLevelData } from '@shared/types/media-levels';
+import { ktx2For } from '@shared/types/variants';
 import { currentFeatures, describeSkipped, type KnownFeatures, skipUnknownFeatures, type SkippedFeature } from './forward-compatible';
 import { entryPlaceLabel } from './scenes';
 import { type ContentFiles, type ContentManifest, isContentFiles, isContentManifest } from '@shared/types/content-manifest';
@@ -67,13 +68,24 @@ export interface LoadTexts {
   contentNewer: string;
   contentOlder: string;
   contentNotLoaded: string;
+  /** The experience has no published version here yet (#483) */
+  contentNotPublished: string;
 }
 
 const DEFAULT_TEXTS: LoadTexts = {
   contentNewer: 'This content needs a newer version of the app.',
   contentOlder: 'This content needs a newer build.',
   contentNotLoaded: 'The content could not be loaded.',
+  contentNotPublished: 'This content is not published here yet.',
 };
+
+/** `latest.json` answered 404: the experience has no published version on this instance (#483) – not a network error */
+export class ContentNotPublishedError extends Error {
+  constructor(readonly url: string) {
+    super(`No published version: 404 (${url})`);
+    this.name = 'ContentNotPublishedError';
+  }
+}
 
 export {
   currentFeatures, describeSkipped, isNewerMinor, type KnownFeatures, skipUnknownFeatures, type SkippedFeature, type SkippedKind,
@@ -113,11 +125,13 @@ export const checkContentCompatibility = (
   };
 };
 
-const fetchWithTimeout = async (fetchFn: typeof fetch, url: string, init: RequestInit = {}): Promise<Response> => {
+/** `notPublishedAs`: a 404 means the experience has nothing published – thrown as `ContentNotPublishedError` for that URL */
+const fetchWithTimeout = async (fetchFn: typeof fetch, url: string, init: RequestInit & { notPublishedAs?: string } = {}): Promise<Response> => {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), LOAD_TIMEOUT_MS);
   try {
     const response = await fetchFn(url, { ...init, signal: controller.signal });
+    if (response.status === 404 && init.notPublishedAs) throw new ContentNotPublishedError(init.notPublishedAs);
     if (!response.ok) throw new Error(`${response.status} ${response.statusText} (${url})`);
     return response;
   } finally {
@@ -137,8 +151,9 @@ const fetchFromContentBase = async (
   fetchFn: typeof fetch,
   deferFiles = false,
 ): Promise<{ raw: unknown; files: ContentFiles; versionUrl: string; manifest: ContentManifest; loadFiles: () => Promise<ContentFiles> }> => {
+  const latestUrl = `${baseUrl}/latest.json`;
   const manifest: unknown = await (
-    await fetchWithTimeout(fetchFn, `${baseUrl}/latest.json?t=${Math.floor(Date.now() / 60000)}`, { cache: 'no-cache' })
+    await fetchWithTimeout(fetchFn, `${latestUrl}?t=${Math.floor(Date.now() / 60000)}`, { cache: 'no-cache', notPublishedAs: latestUrl })
   ).json();
   if (!isContentManifest(manifest)) throw new Error(`${baseUrl}/latest.json does not name a content version`);
   const versionUrl = `${baseUrl}/${manifest.build}`;
@@ -238,6 +253,13 @@ export const loadGameConfiguration = async (options: LoadOptions = {}): Promise<
     apply(readable, (options.assetsBase ?? '').replace(/\/+$/, '') || versionUrl, files, options.keepSwitchedOffTargets ?? false);
     pendingFiles = loadFiles;
   } catch (error) {
+    if (error instanceof ContentNotPublishedError) {
+      console.info(`[game-config] Nothing published yet: ${error.url} answers 404.`);
+      configurationError = { code: ErrorCode.NOT_PUBLISHED, msg: texts.contentNotPublished, type: 'info', details: [error.message] };
+      skippedFeatures = [];
+      apply(EMPTY_CONFIGURATION, '', {});
+      return configurationError;
+    }
     const invalid = error instanceof GameConfigurationError;
     const problems = invalid ? error.problems : [String(error instanceof Error ? error.message : error)];
     console.error(`[game-config] ${invalid ? 'Invalid game configuration' : 'Game configuration not loaded'}:\n  - ${problems.join('\n  - ')}`);
@@ -318,8 +340,9 @@ export const isAssetFileOf = (src: string, bases: readonly string[]): boolean =>
   }
   try {
     const url = new URL(src, bases.find(base => /^[a-z]+:\/\//i.test(base)));
-    // Not the app's own build: its code (`/assets/app/`, `/assets/index-*`) and the tracking engine (`/assets/xr8/`)
-    return origins.has(url.origin) && /\/assets\//.test(url.pathname) && !/^\/assets\/(app\/|xr8\/|index-)/.test(url.pathname);
+    // Not the app's own build: its code (`/assets/app/`, `/assets/index-*`), the tracking engine (`/assets/xr8/`) and the
+    // KTX2 transcoder (`/assets/basis/`, #302)
+    return origins.has(url.origin) && /\/assets\//.test(url.pathname) && !/^\/assets\/(app\/|xr8\/|basis\/|index-)/.test(url.pathname);
   } catch {
     return false;
   }
@@ -361,6 +384,22 @@ export function getImpulsePins() {
 /** Sizes in bytes by content URL from files.json (CDN content), null for content served with the app; deferred: after `loadContentFiles()` */
 export const getContentSizes = (): Record<string, number> | null =>
   contentBase ? Object.fromEntries(Object.entries(contentFiles).map(([path, file]) => [contentUrl(path), file.size])) : null;
+
+/**
+ * The KTX2 file of a WebGL use of `src` (schema 7.1, #302 – `variants`, keyed by the file as the configuration names it: a
+ * content path or a Library URL) at `wanted` px in the use's orientation, as a URL; undefined – load `src` – when the
+ * configuration has none. `src` may be the URL the app loads (a content path resolved by `contentUrl`).
+ */
+export const getKtx2File = (src: string, wanted: number, flipY: boolean): string | undefined => {
+  const variants = config.variants;
+  if (!variants) return undefined;
+  const key = variants[src] ? src : (contentPathOf(src) ?? src);
+  const file = ktx2For(variants, key, wanted, flipY);
+  return file === undefined ? undefined : contentUrl(file);
+};
+
+/** How many files the configuration has variants for (schema 7.1, #302) – 0: no `.ktx2` anywhere */
+export const getVariantCount = (): number => Object.keys(config.variants ?? {}).length;
 
 const withContentUrls = (raw: GameConfiguration, base: string): GameConfiguration => {
   if (!base) return raw;

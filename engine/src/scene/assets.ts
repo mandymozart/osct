@@ -1,9 +1,12 @@
-import { type AnimationClip, type Group, type Material, type Mesh, type Object3D, SRGBColorSpace, Texture, TextureLoader, VideoTexture } from "three";
+import { type AnimationClip, type Group, type Material, type Mesh, type Object3D, SRGBColorSpace, Texture, VideoTexture } from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
 import type { AssetData } from "../types/index";
 import { loadCompressed } from "../content/compressed";
-import { applyTextureSets, cancelTextureSets } from "./model-textures";
+import { applyTextureSets, cancelTextureSets, type TextureFileLoader } from "./model-textures";
+import { fileLoadsHeld } from "./file-hold";
+import { loadWebglTexture, WebglTextureFile } from "./webgl-texture-file";
+import { webglTextureSize } from "./ktx2-switch";
 
 /**
  * The AR scene's assets by id. Loaded once per id, kept while a scene uses them (a scene switch keeps
@@ -41,12 +44,17 @@ export const swapMediaSrc = (element: HTMLMediaElement, src: string): void => {
   element.load();
 };
 
+/** An image asset's texture and the file behind it (#302: KTX2 or the original, swapped in place) */
+const imageFiles = new WeakMap<Texture, WebglTextureFile>();
+
+/** The level (px) of an image asset's file: the level it is, else the Model detail size (an image without levels) */
+const imageLevel = (data: AssetData, src: string): number =>
+  data.levels?.find(level => level.src === src)?.level ?? webglTextureSize();
+
 /** A picture changes its level (#331): the same texture takes the other file once it loaded, so the materials keep it */
-const swapImageSrc = async (texture: Texture, src: string): Promise<void> => {
-  const next = await new TextureLoader().setCrossOrigin("anonymous").loadAsync(src);
-  texture.image = next.image;
-  texture.needsUpdate = true;
-  next.dispose();
+const swapImageSrc = async (texture: Texture, data: AssetData, src: string): Promise<void> => {
+  const file = imageFiles.get(texture);
+  if (file) await file.swap(src, imageLevel(data, src));
 };
 
 let gltfLoader: GLTFLoader | null = null;
@@ -120,17 +128,23 @@ export const loadGltf = async (src: string, assetType: "glb" | "gltf"): Promise<
 
 /**
  * One asset. `src`: the file to load – the level the reader's media quality chose (#331), else the asset's own; a video
- * resumes by its asset's `src`, so a change of level goes on where it stopped.
+ * resumes by its asset's `src`, so a change of level goes on where it stopped. A picture with a KTX2 variant (#302)
+ * resolves at once while file loads are held (the first scene before scan ready – nothing is found yet, so nothing shows
+ * unfilled), and its texture fills on the release; otherwise it resolves once the texture has its pixels.
  */
-const load = async (data: AssetData, src: string = data.src): Promise<LoadedAsset | null> => {
+const load = async (data: AssetData, src: string = data.src, gpuVariants = true): Promise<LoadedAsset | null> => {
   switch (data.assetType) {
     case "glb":
     case "gltf":
       return { assetType: data.assetType, ...(await loadGltf(data.src, data.assetType)) };
     case "image": {
-      const texture = await new TextureLoader().setCrossOrigin("anonymous").loadAsync(src);
-      texture.colorSpace = SRGBColorSpace;
-      return { assetType: "image", texture };
+      const file = new WebglTextureFile(src, { flipY: true, wanted: imageLevel(data, src), gpuVariants });
+      imageFiles.set(file.texture, file);
+      if (!(file.ktx2 && fileLoadsHeld()) && !(await file.ready)) {
+        file.dispose();
+        throw new Error(`Could not load ${src}`);
+      }
+      return { assetType: "image", texture: file.texture };
     }
     case "video": {
       const element = media<HTMLVideoElement>("video", data, src);
@@ -170,7 +184,7 @@ const dispose = (asset: LoadedAsset, src: string): void => {
       disposeObject(asset.scene);
       break;
     case "image":
-      asset.texture.dispose();
+      (imageFiles.get(asset.texture) ?? asset.texture).dispose(); // still waiting for the hold: never fetched
       break;
     case "video":
     case "audio":
@@ -194,13 +208,28 @@ export class AssetStore {
    * `mediaSrc`: the file of an image, video or sound with levels to load (#331, `chooseMediaSrc`) – asked when it loads;
    * none = the asset's own `src`.
    */
-  constructor(private textureSize: () => number = () => 512, private mediaSrc: (data: AssetData) => string = data => data.src) {}
+  constructor(
+    private textureSize: () => number = () => 512,
+    private mediaSrc: (data: AssetData) => string = data => data.src,
+    /**
+     * `gpuVariants: false` – originals only, never the KTX2 transcoder (#302: the desktop landing's scan stage, the first
+     * page a reader sees)
+     */
+    private options: { gpuVariants?: boolean } = {},
+  ) {}
+
+  private get gpuVariants(): boolean {
+    return this.options.gpuVariants !== false;
+  }
+
+  /** A texture set's map: the KTX2 variant at its size (glTF orientation, after the hold), else the original (#302) */
+  private loadMap: TextureFileLoader = (src, size) => loadWebglTexture(src, { flipY: false, wanted: size ?? this.textureSize(), gpuVariants: this.gpuVariants });
 
   /** A model with a texture set shows with its file's map at once; the wanted size follows (#260) */
   private applyTextures(entry: Entry): void {
     const { loaded, data } = entry;
     if (!loaded || !data.textures?.length || (loaded.assetType !== "glb" && loaded.assetType !== "gltf")) return;
-    void applyTextureSets(loaded.scene, data.textures, this.textureSize());
+    void applyTextureSets(loaded.scene, data.textures, this.textureSize(), this.loadMap);
   }
 
   /** The wanted map size changed (the reader's texture quality): swap the maps of every loaded model */
@@ -220,7 +249,7 @@ export class AssetStore {
       if (src === entry.src) return;
       entry.src = src;
       if (loaded.assetType === "video" || loaded.assetType === "audio") swapMediaSrc(loaded.element, src);
-      else if (loaded.assetType === "image") void swapImageSrc(loaded.texture, src).catch(error => console.warn(`[assets] Could not load ${data.id} (${src}):`, error));
+      else if (loaded.assetType === "image") void swapImageSrc(loaded.texture, data, src).catch(error => console.warn(`[assets] Could not load ${data.id} (${src}):`, error));
     });
   }
 
@@ -231,7 +260,7 @@ export class AssetStore {
       if (!entry) {
         const src = data.levels?.length ? this.mediaSrc(data) : data.src;
         const created: Entry = { data, loaded: null, loading: Promise.resolve(null), src };
-        created.loading = load(data, src)
+        created.loading = load(data, src, this.gpuVariants)
           .then(loaded => {
             created.loaded = loaded;
             this.applyTextures(created);

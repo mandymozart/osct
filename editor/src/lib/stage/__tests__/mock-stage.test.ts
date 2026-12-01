@@ -26,6 +26,7 @@ const newStage = () => {
   // the textures are not decoded here: record what is requested
   const requested: string[] = [];
   (stage as unknown as { loader: unknown }).loader = { setCrossOrigin: () => {}, load: (url: string) => { requested.push(url) } } as never;
+  (stage as unknown as { loadPrint: unknown }).loadPrint = (url: string) => { requested.push(url); };
   return { stage, requested };
 };
 
@@ -221,7 +222,7 @@ describe("mock stage: the printed images and the placement (#191)", () => {
   const printStage = () => {
     const { stage } = newStage();
     const loads = new Map<string, (texture: unknown) => void>();
-    (stage as unknown as { loader: unknown }).loader = { setCrossOrigin: () => {}, load: (url: string, done: (t: unknown) => void) => { loads.set(url, done); } } as never;
+    (stage as unknown as { loadPrint: unknown }).loadPrint = (url: string, done: (t: unknown) => void) => { loads.set(url, done); };
     const answer = (url: string, width: number, height: number) => loads.get(url)?.({ image: { width, height }, dispose() {} });
     return { stage, answer };
   };
