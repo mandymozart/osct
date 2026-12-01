@@ -92,11 +92,12 @@ recorded after the steps). From these, per run and as the median:
 | `xrJsStart` | start of the first request of `…/assets/xr8/xr.js` (the prefetch or the script tag, whichever came first) |
 | `firstWindowContent` | the first `model` / `image` / `video` / `audio` download (no local one: `blob:`, a repeat without transfer) that started after scan ready and before the first scene step, relative to scan ready; none = null |
 | `stepsWithContent` | steps whose scene has content of its own: one of its entries' targets shows an entity with an asset (model, image, video, sound) anywhere in its node tree, shared entities resolved – read from the run's `game.config.json` (`contentScenes` in the run) |
-| `stepsFoundLoaded` | **among the steps with content**, those during which no `model` / `image` / `video` / `audio` request moved bytes (transfer > 0; an aborted video counts what arrived). Targets are excluded – the new window's targets load by design. A scene without content is left out: it would count as found loaded by definition. Without `contentScenes` (runs recorded before it, rescored without `--config`) all steps are counted |
+| `stepsFoundLoaded` | **among the steps with content**, those whose **own** `model` / `image` / `video` / `audio` downloads moved no bytes (transfer > 0; an aborted video counts what arrived). A step's own downloads are those that started within **300 ms of its `switchScene()`** (`STEP_OWN_MS`; a run recorded without step starts takes the step's first request): the AR scene asks for the scene's files at once, while the next window's preload starts at ≈ +0.4 s and falls inside the step's wait for a quiet line. Targets are excluded – the new window's targets load by design. A scene without content is left out: it would count as found loaded by definition. Without `contentScenes` (runs recorded before it, rescored without `--config`) all steps are counted. (Before 2026-12-01 every download during the step counted – see "Why the four misses" (b).) The CDP data has no request priority recorded, so the 300 ms rule is the one used |
 
 Stored runs before #300 (rescored with `--config` = the runs' own `game.config.json`, version `e9454f955815`):
 `xrJsStart` 8.07 / 9.04 / 8.89 s (median 8.89 s), `firstWindowContent` none in all three, `stepsFoundLoaded` 0 / 0 / 0
-of 11 steps with content (the 9 of 20 counted at first were the 9 scenes without content).
+of 11 steps with content (the 9 of 20 counted at first were the 9 scenes without content); with the step's own downloads
+only (2026-12-01; these runs have no step starts, so the first request stands for it) still 0 / 0 / 0.
 
 **Runs.** Three runs, one after the other. Every figure is the median of the three, per cell.
 
@@ -166,7 +167,7 @@ here).
 | Long tasks in total → scan ready | 3.31 s | 3.38 s | 4.09 s | **3.38 s** | 4.48 s | pending phone session |
 | Transfer → scan ready | 2.66 MB (56 req.) | 2.66 MB (56) | 2.66 MB (56) | **2.66 MB (56 req.)** | 3.47 MB (57) | pending phone session |
 | First window content request, after scan ready | +4.21 s | +3.96 s | +3.99 s | **+3.99 s** | none | pending phone session |
-| Steps found loaded (strict definition, of the 11 with content) | 1 | 1 | 1 | **1 of 11** | 0 of 11 | pending phone session |
+| Steps found loaded (of the 11 with content; the step's own downloads, rescored 2026-12-01) | 10 | 10 | 10 | **10 of 11** (1 by the first, strict definition) | 0 of 11 | pending phone session |
 | JS heap at scan ready | 10.13 MB | 10.36 MB | 10.27 MB | **10.27 MB** | 10.1 MB | pending phone session |
 | JS heap after 20 steps | 11.50 MB | 10.96 MB | 11.24 MB | **11.24 MB** | 10.95 MB | pending phone session |
 | WebGL textures / buffers / vertex arrays | 26 / 10 / 3 | 26 / 10 / 3 | 26 / 10 / 3 | **26 / 10 / 3** (no change) | 26 / 10 / 3 | pending phone session |
@@ -214,7 +215,7 @@ Targets from `agents/research/300-loading-policy-plan.md` section 2 (median of 3
 | TBT-like, FCP → app ready | 0.89 s | ≤ 1.0 s | 0.98 s | **met** (runs 0.72–1.56 s) |
 | TBT-like, FCP → scan ready | 3.53 s | ≤ 3.5 s | 2.56 s | **met** |
 | First window content request | none | ≤ +4 s | +3.99 s | **met** (run 1: +4.21 s) |
-| Steps found loaded, of 11 with content | 0 of 11 | ≥ 6 of 11 | 1 of 11 | **missed** (see (b): the definition counts the next window's preload; the scene's own content was found loaded in 10 of 11) |
+| Steps found loaded, of 11 with content | 0 of 11 | ≥ 6 of 11 | 1 of 11; **10 of 11** rescored with the step's own downloads | **missed** as measured; **met** by the corrected definition (2026-12-01, see (b)) |
 | Bytes of the 20 steps | 13.81 MB | ≤ 11.5 MB (decision 1 yes) | 13.94 MB | **missed** (window + steps together: 14.58 → 16.09 MB) |
 | Target transfer over the run | 6.50 MB | ≤ 6.5 MB (≤ 2.0 MB with *Prepared*) | 6.50 MB | **met**, unchanged; the 2.0 MB line waits for decision 2 (S22 session) |
 | JS heap after 20 steps | 10.95 MB | ≤ 12 MB | 11.24 MB | **met** |
@@ -284,6 +285,10 @@ fetched whole at all, below). **(2) S** – the harness's `stepsFoundLoaded` cou
 that starts within 300 ms of `switchScene()` is the step's, later ones are the next window's (or records
 `initialPriority` per request – `Low` is the preloader – and drops those). Both need a new measurement; the strict number
 moves only with (1) and (2) together.
+**Done (2026-12-01, after 6.32.0):** (1) a file cached or still on its way is skipped by a newer window run, never
+awaited, and the window takes no videos at all (decision, (c)) – no second pass needed; (2) by the 300 ms rule (the runs
+record no request priority). `--rescore` of the stored runs: **10 of 11** in each after-run (the hand count above), 0 of
+11 in each baseline run. A new measurement on staging is still to come.
 
 **(c) Bytes of the 20 steps: 13.94 MB, up from 13.81 MB (target ≤ 11.5 MB).** *Did 1024 maps apply?* **Yes.** The eleven
 files only the baseline downloads after scan ready (the eight 2048 model maps, 741,849 / 645,421 / 640,608 / 501,186 /
@@ -315,10 +320,12 @@ before; or keep a video only when the file is ≤ 1 MB) and keep entry pictures 
 distance 1 and to what is left under the cap, after the scene's models and images. Without both, the run returns to
 14.62 − 2.68 − 0.98 = 10.96 MB decimal (10.45 MB in this page's units), under the 11.5 MB line; with distance-1 pictures
 it lands between.
+**Decided (2026-12-01):** the window preload takes **no videos and no entry pictures**; the whole-book download (Info)
+keeps both. Built after 6.32.0 (the table below).
 
 ## Loading policy
 
-What the reader loads when, as built in 6.32.0 (#300, epic #305 stage 3; the plan and its reasoning:
+What the reader loads when, as built in 6.32.0 and the fixes after it (#300, epic #305 stage 3; the plan and its reasoning:
 `agents/research/300-loading-policy-plan.md`). This page owns the policy (RULES #31); change the table with the code.
 The principle: *what the first scan needs starts as soon as it is known; everything else waits for scan ready and then
 loads nearest-first; nothing in the background competes with the current scene.* **Differences from the plan:** step 6
@@ -327,16 +334,17 @@ the last column of two rows says where the measurement above disagrees with the 
 
 | Kind | Trigger (starts when) | Priority | Deferred | Quality by device | Cache / eviction |
 |---|---|---|---|---|---|
-| **App shell** (`main.js`, CSS, font, config `latest.json` → `game.config.json`, `files.json`) | page load | as before | – | – | HTTP cache + service worker app shell |
+| **App shell** (`main.js`, CSS, font, config `latest.json` → `game.config.json`) | page load | as before | `files.json` (sizes, the print layout's folder, the impulses' digests) after the first render (`deferFiles`, `loadContentFiles()`): nothing before it reads it | – | HTTP cache + service worker app shell |
 | **Plugins** (the experience's modules, three.js with them) | right after the configuration, in parallel with the first render | as before | the first render no longer waits; the rule visits and every AR scene load wait for them (`whenVisitsReady`, `ArBridge`) | – | module cache |
-| **Tracking engine** (`xr.js`, `xr-tracking.js`) | scan link (`/<experience>/scene…`, read from `location`; the folder is a build constant): when `main.js` runs (measured 2.69 s). Any other start: at app ready, no 1.5 s delay | scan link: default; the idle prefetch: `low` | evaluation (`loadXr8`) stays at the first scan | – | HTTP cache (the prefetch, the script tag and `loadChunk` hit one download); service worker as before. **Measured:** at default priority it takes the line from the configuration (config done 3.9 → 5.2 s, see "Why the four misses" (a)) |
+| **AR chunk** (`ar-*.js`, the scene's code; it imports three.js) | scan link: as soon as the configuration is in, beside the plugins (which bring three.js at the same moment); any other start: the warm-up, in idle time after app ready | as before | – | – | module cache |
+| **Tracking engine** (`xr.js`, `xr-tracking.js`) | scan link (`/<experience>/scene…`, read from `location`; the folder is a build constant): `xr.js` when `main.js` runs (measured 2.69 s), `xr-tracking.js` (1.05 MB) once `game.config.json` and `files.json` are in (`prefetchTrackingEngineAfter`). Any other start: both at app ready, no 1.5 s delay | scan link: default; the idle prefetch: `low` | evaluation (`loadXr8`) stays at the first scan | – | HTTP cache (the prefetch, the script tag and `loadChunk` hit one download); service worker as before. **Measured in 6.32.0:** both files at once took the line from the configuration (config done 3.9 → 5.2 s, see "Why the four misses" (a)) – hence the split |
 | **Camera** | the first RUNNING request, beside the scene's assets (before: after them) | – | – | – | one stream (RULES #12); `startCamera()` is one memoised start with a cancel path |
 | **Recognition targets**, current scene | the scene's load | default (`Image`) | – | *Original* (printed image) until *Prepared* passed the phone test (MEMORY 2026-11-20), then the 480×640 frames (#306) | the engine holds current + window; beyond it unloaded |
 | **Recognition targets**, window | scan ready: the tracker's `prepareTargets()` | default, all at once | – | as above | as above |
 | **Textures / images in WebGL** (model maps, texture parameters such as `flipCard.reveal`, image planes, video textures), current scene | first start: at scan ready (held while the engine and the current targets load, `holdFileLoads()` in `textures.ts`); a scene switch: at once | default | the first start's picture and video-texture downloads wait for scan ready | maps on *auto*: **1024 on a phone** (a touch screen under 600 CSS px, or the browser says mobile; any memory), 2048 on larger screens, 512 when slow or saving data; a size set by hand stays the reader's. A texture parameter has no levels yet (→ #302) | GPU: released on scene switch, ref-counted (`assets.ts`, `textures.ts`); HTTP + SW content cache |
-| **Images in the HTML interface** (entry pictures, landing, credits) | when shown; **as built the window preload also fetches the window scenes' entry pictures** after their assets | low | – | media levels (#331): covers the screen | HTTP + SW content cache. **Measured:** 16 entry pictures, 2.8 MB over the 20 steps, never opened in the harness – open fix in "Why the four misses" (c) |
-| **Scene content of the window** (models, images, subtitles – content and Library files, `isPreloadableUrl`) | scan ready, per scene, nearest first, one scene at a time (`preloadScenes()`); again on every `ready` | `low` | a newer window stops the older run between scenes; **stops at a byte cap of 6 MB per window** (not reached: 0.37 MB at the first window) | as the textures / media levels | HTTP + SW content cache. **Measured:** a download of an older run still in flight holds a newer run's scene loop – open fix in (b) |
-| **Video** | current scene: its element (`preload="auto"`); window: the scenes at distance ≤ 1, last in the scene's list, inside the cap | low | ±2 scenes download no videos | media levels (#331): ≤ 720p with ≤ 4 GB | the element is released on scene switch with its position (`assets.ts`). **Measured:** the preloader fetches the file whole (2.09 MB, 21 s on Slow 4G) where the element streamed a range – open fix in (c) |
+| **Images in the HTML interface** (entry pictures, landing, credits) | when shown; **not** by the window preload (decided 2026-12-01 – in 6.32.0 it fetched them: 16 pictures, 2.8 MB over the 20 steps, never opened in the harness, "Why the four misses" (c)); the whole-book download (Info) takes them | low | – | media levels (#331): covers the screen | HTTP + SW content cache |
+| **Scene content of the window** (models, images, subtitles – content and Library files, `isPreloadableUrl`; no videos, no entry pictures) | scan ready, per scene, nearest first, one scene at a time (`preloadScenes()`); again on every `ready` | `low` | a newer window stops the older run between scenes, and skips what is cached or still on its way – an older run's download is never awaited (6.32.0 awaited it, (b)); **stops at a byte cap of 6 MB per window** (not reached: 0.37 MB at the first window) | as the textures / media levels | HTTP + SW content cache |
+| **Video** | current scene: its element (`preload="auto"`), which streams what it plays; **not** by the window preload (decided 2026-12-01 – 6.32.0 fetched the scenes at distance 1 whole: 2.09 MB, 21 s on Slow 4G, where the element streamed a range, (c)); the whole-book download (Info) takes them | – | – | media levels (#331): ≤ 720p with ≤ 4 GB | the element is released on scene switch with its position (`assets.ts`) |
 | **Sound** | the sound engine's chunk only for content with sound (#477); a sound asset with the scene's content | low | first use / streaming of long sounds is #301 | audio levels (#331) | as scene content |
 | **Scene groups** | **not built here (#480):** the loading window is the tracker's ±2 scenes; `GROUP_WINDOW_TARGETS` stays 20 until the S22 load test (plan section 3) gives the number | default | – | – | the tracker drops what leaves the window |
 
