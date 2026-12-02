@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import {
-  activeExperience, contentBaseUrl, defaultExperience, experiencePrefix, LAST_EXPERIENCE_KEY, lastExperience, legacyRedirect,
-  redirectLegacyAddress, rememberExperience, splitExperiencePath,
+  activeExperience, contentBaseUrl, experiencePrefix, LAST_EXPERIENCE_KEY, lastExperience, legacyRedirect,
+  redirectLegacyAddress, rememberExperience, resolveDefaultAddress, splitExperiencePath,
 } from "../experience-path";
 
 // Every experience at its own path (#343): /<experience>/… – the first segment unless it is one of the site's own paths
@@ -21,13 +21,10 @@ describe("the experience in the address", () => {
     expect(splitExperiencePath("/%E0%A4%A/about").experience).toBeNull();
   });
 
-  it("the default experience: the build's VITE_EXPERIENCE, else none", () => {
-    expect(defaultExperience("osct")).toBe("osct");
-    expect(defaultExperience(" ")).toBeNull();
-    expect(defaultExperience(undefined)).toBeNull();
-    expect(activeExperience("/demo/about", "osct")).toBe("demo");
-    expect(activeExperience("/scene/s1", "osct")).toBe("osct");
-    expect(activeExperience("/", null)).toBeNull();
+  it("the active experience is the one the address names – none is built in (#484)", () => {
+    expect(activeExperience("/demo/about")).toBe("demo");
+    expect(activeExperience("/scene/s1")).toBeNull();
+    expect(activeExperience("/")).toBeNull();
   });
 
   it("writes the prefix for every experience, the default too; none without one (bundled content)", () => {
@@ -109,5 +106,46 @@ describe("the experience opened last (the installed app's start)", () => {
     expect(replaced).toEqual(["/osct/?s=bk1"]);
     const stays = { ...win, location: { pathname: "/demo/about", search: "", hash: "" } } as unknown as Window;
     expect(redirectLegacyAddress(stays)).toBeNull();
+  });
+});
+
+// The instance's default experience (#484): set in the editor, asked for at start – no built-in fallback
+describe("the default experience for an address that names none", () => {
+  const CDN = "https://cdn.example/osct/production";
+  const fakeWindow = (pathname: string, search = "", hash = "") => {
+    const replaced: string[] = [];
+    const win = {
+      location: { pathname, search, hash },
+      history: { state: null, replaceState: (_s: unknown, _t: string, url: string) => replaced.push(url) },
+    } as unknown as Window;
+    return { win, replaced };
+  };
+
+  it("moves / and a bare route to the default the API names", async () => {
+    const asked: string[] = [];
+    const ask = async () => { asked.push("asked"); return "osct"; };
+    let { win, replaced } = fakeWindow("/");
+    expect(await resolveDefaultAddress(ask, win, CDN)).toBe("ready");
+    expect(replaced).toEqual(["/osct/"]);
+    ({ win, replaced } = fakeWindow("/scene/s1", "?osct=6.0.0", "#top"));
+    expect(await resolveDefaultAddress(ask, win, CDN)).toBe("ready");
+    expect(replaced).toEqual(["/osct/scene/s1?osct=6.0.0#top"]);
+    expect(asked).toHaveLength(2);
+  });
+
+  it("without a default: no-default, and the address stays", async () => {
+    const { win, replaced } = fakeWindow("/");
+    expect(await resolveDefaultAddress(async () => null, win, CDN)).toBe("no-default");
+    expect(replaced).toEqual([]);
+  });
+
+  it("asks nothing when the address names an experience or the build has bundled content", async () => {
+    const never = async (): Promise<string | null> => { throw new Error("asked"); };
+    expect(await resolveDefaultAddress(never, fakeWindow("/demo/about").win, CDN)).toBe("ready");
+    expect(await resolveDefaultAddress(never, fakeWindow("/").win, "")).toBe("ready");
+  });
+
+  it("a failing API throws – the reader says the content could not be loaded", async () => {
+    await expect(resolveDefaultAddress(async () => { throw new Error("offline"); }, fakeWindow("/").win, CDN)).rejects.toThrow("offline");
   });
 });

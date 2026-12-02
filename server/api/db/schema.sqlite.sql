@@ -496,3 +496,11 @@ ALTER TABLE sample_originals ADD COLUMN receipt_json TEXT NULL;
 CREATE TABLE IF NOT EXISTS published_sample_paths (
   path VARCHAR(255) NOT NULL PRIMARY KEY
 );
+
+-- The instance's own settings (#484, InstanceSettings.php): `default_experience`, the experience `/` opens
+CREATE TABLE IF NOT EXISTS instance_settings (
+  name VARCHAR(64) NOT NULL PRIMARY KEY,
+  value TEXT NULL,
+  updated_at DATETIME NOT NULL,
+  updated_by VARCHAR(64) NOT NULL
+);

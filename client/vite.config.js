@@ -28,38 +28,20 @@ const LANDING_FILE = resolve(import.meta.dirname, 'src/game.landing.json');
 const readLocalGameConfig = () => (existsSync(GAME_CONFIG_FILE) ? JSON.parse(readFileSync(GAME_CONFIG_FILE, 'utf8')) : null);
 
 /**
- * Experience data for the app shell (home-screen name, static splash). A CDN build takes it from the current content
- * version of the instance's default experience on the CDN (`<base>/<VITE_EXPERIENCE>/`, #87) – it only shapes the first
- * frame, the app renders the loaded content after that – and falls back to a local content build, then to no experience
- * data. Without the CDN the local build is required.
+ * Experience data for the app shell (home-screen name, static splash, static landing, privacy page): the local content
+ * build in a build with bundled content. A CDN build reads no content and names no experience – the instance's default
+ * experience is set in the editor and asked for at runtime (#484) – so its shell has no experience data; the app and the
+ * landing fill in the loaded experience.
  */
-/** Where the content the build read lives on the CDN (`<base>/<experience>/<build>`, '' for the local build): its file URLs (the static landing's images) */
-let shellContentBase = '';
-/** The landing.json of the content the build read (the CDN version's, else the local build's – #365: its own texts and shop), null without */
+/** The landing.json of the bundled content (#365: its own texts and shop), null without */
 let shellLanding = null;
 
-async function readShellConfig(contentBaseUrl) {
-  if (!contentBaseUrl) {
-    const local = readLocalGameConfig();
-    if (!local) throw new Error(MISSING_CONTENT);
-    shellLanding = existsSync(LANDING_FILE) ? JSON.parse(readFileSync(LANDING_FILE, 'utf8')) : null;
-    return local;
-  }
-  try {
-    const get = async (url) => {
-      const response = await fetch(url, { signal: AbortSignal.timeout(10000) });
-      if (!response.ok) throw new Error(`${url}: ${response.status}`);
-      return response.json();
-    };
-    const { build } = await get(`${contentBaseUrl}/latest.json?t=${Date.now()}`);
-    const config = await get(`${contentBaseUrl}/${build}/game.config.json`);
-    shellContentBase = `${contentBaseUrl}/${build}`;
-    shellLanding = await get(`${contentBaseUrl}/${build}/landing.json`).catch(() => null);
-    return config;
-  } catch (error) {
-    console.warn(`[osct] content on ${contentBaseUrl} not readable (${error.message}) – app shell from the local content build or without experience data`);
-  }
-  return readLocalGameConfig() ?? {};
+function readShellConfig(contentBaseUrl) {
+  if (contentBaseUrl) return {};
+  const local = readLocalGameConfig();
+  if (!local) throw new Error(MISSING_CONTENT);
+  shellLanding = existsSync(LANDING_FILE) ? JSON.parse(readFileSync(LANDING_FILE, 'utf8')) : null;
+  return local;
 }
 
 /**
@@ -201,10 +183,10 @@ function staticSplash(config) {
  * The legacy redirect (#343, src/utils/legacy-redirect-html.ts): an inline script, first in the head, that moves an
  * address without an experience (`/?s=bk1` → `/osct/`) before the app's bundle is even fetched.
  */
-function legacyRedirect(experience) {
+function legacyRedirect() {
   return {
     name: 'osct-legacy-redirect',
-    transformIndexHtml: (html) => html.replace('<!--osct:legacy-redirect-->', renderLegacyRedirect(legacyRedirectData(experience))),
+    transformIndexHtml: (html) => html.replace('<!--osct:legacy-redirect-->', renderLegacyRedirect(legacyRedirectData())),
   };
 }
 
@@ -228,37 +210,36 @@ function manifestLink() {
 
 /**
  * The desktop landing in the skeleton (#343, #355 – src/landing/landing-decision-html.ts and ui/landing/landing-html.ts): an inline
- * script after the legacy redirect decides at once whether this is a computer (`<html data-osct-landing>`: `page` on the
- * default experience's path, `skeleton` on another's), and the landing page itself is written into the body from the
- * build's game configuration (English texts – the experience's own over the app's, #365 –, its shop, the targets' images
- * from the content the build read) – so a computer sees
+ * script after the legacy redirect decides at once whether this is a computer (`<html data-osct-landing>`: `page` where
+ * the bundled content's page is the address's own, `skeleton` everywhere else), and the landing page itself is written
+ * into the body from the build's game configuration (English texts – the experience's own over the app's, #365 –, its
+ * shop, the targets' images; a CDN build has none and writes the placeholders' page, #484) – so a computer sees
  * the landing, not the phone's splash, before any code has loaded. index.html's loader then imports the landing's entry
  * instead of the app (src/landing/entry.ts), which fills it in.
  */
-function staticLanding(experience, config, contentBase) {
+function staticLanding(bundled, config) {
   const read = (file) => JSON.parse(readFileSync(resolve(import.meta.dirname, file), 'utf8'));
   return {
     name: 'osct-static-landing',
     transformIndexHtml(html) {
       const fields = splashFields(config.experience);
-      const url = (path) => (contentBase && path.startsWith('/assets/content/') ? `${contentBase}${path}` : path);
       // The experience's own texts and shop (#365): its landing.json's, else its configuration's – English, as the page's first paint
       const own = shellLanding && typeof shellLanding === 'object' ? { texts: shellLanding.texts, shop: shellLanding.shopItems } : config.experience?.landing ?? {};
       const values = { title: fields.title, author: fields.author };
       return html
-        .replace('<!--osct:landing-decision-->', renderLandingDecision(landingDecisionData(experience)))
+        .replace('<!--osct:landing-decision-->', renderLandingDecision(landingDecisionData(bundled)))
         .replace('<!--osct:static-landing-->', renderStaticLanding({
           ...LANDING_CONFIG,
-          shop: shopItemsOf(own.shop).map((item) => ({ ...item, image: url(item.image) })),
+          shop: shopItemsOf(own.shop),
           texts: withOwnTexts(fillTexts(read('../ui/landing/locales/en/landing.json'), values), own.texts?.en, values),
           title: fields.title,
           author: fields.author,
           publisher: fields.publisher,
-          images: landingImages(config, url),
+          images: landingImages(config),
           // The stage's stand-in (#372): the book's cover as the landing data has it – the same render the landing mounts
-          cover: typeof shellLanding?.cover === 'string' ? url(shellLanding.cover) : null,
+          cover: typeof shellLanding?.cover === 'string' ? shellLanding.cover : null,
           coverAspect: typeof shellLanding?.hero?.aspect === 'number' ? shellLanding.hero.aspect : undefined,
-          privacyHref: experience ? `/${experience}/privacy` : '/privacy',
+          privacyHref: '/privacy',
         }));
     },
   };
@@ -302,10 +283,10 @@ function entryPreload() {
 
 /**
  * Privacy & terms as a static page (#355, src/privacy/privacy-html.ts): privacy.html gets the app's `privacy` texts in
- * every language and the build's default experience's title and author; the dev and preview servers answer `/privacy`
- * and `/<experience>/privacy` with it, as public/.htaccess does.
+ * every language and the bundled content's title and author (none in a CDN build – its script fills in the experience's);
+ * the dev and preview servers answer `/privacy` and `/<experience>/privacy` with it, as public/.htaccess does.
  */
-function privacyPage(experience, config, contentBaseUrl) {
+function privacyPage(config, contentBaseUrl) {
   const read = (file) => JSON.parse(readFileSync(resolve(import.meta.dirname, file), 'utf8'));
   const route = (req, _res, next) => {
     const [path, query] = (req.url ?? '').split('?');
@@ -321,7 +302,7 @@ function privacyPage(experience, config, contentBaseUrl) {
     transformIndexHtml(html) {
       if (!html.includes('<!--osct:privacy-head-->')) return html;
       const fields = splashFields(config.experience);
-      const paths = legacyRedirectData(experience);
+      const paths = legacyRedirectData();
       const { head, body } = renderPrivacyPage({
         languages: Object.fromEntries(LANGUAGES.map(lang => [lang, {
           texts: read(`src/i18n/locales/${lang}/privacy.json`),
@@ -334,7 +315,6 @@ function privacyPage(experience, config, contentBaseUrl) {
         markSrc: ONBOARDING_ICON_SRC,
         languageKey: 'osct-language',
         lastKey: paths.lastKey,
-        fallback: paths.fallback,
         reserved: paths.reserved,
         id: paths.id,
         contentBase: contentBaseUrl,
@@ -484,12 +464,8 @@ export default defineConfig(async ({command,mode})=>{
   // Content CDN of the environment (client/.env.local or the deploy's environment); '' = bundled content
   const viteEnv = loadEnv(mode, import.meta.dirname, 'VITE_');
   const contentBaseUrl = (viteEnv.VITE_CONTENT_BASE_URL ?? '').replace(/\/+$/, '');
-  // The instance's default experience: its store below the environment's CDN URL (src/utils/experience-path.ts, #87)
-  const experience = (viteEnv.VITE_EXPERIENCE ?? '').trim();
-  if (contentBaseUrl && !experience) {
-    throw new Error('VITE_EXPERIENCE is not set – a build against the content CDN (VITE_CONTENT_BASE_URL) names the experience it opens (docs/content-cdn.md)');
-  }
-  const shellConfig = await readShellConfig(contentBaseUrl && `${contentBaseUrl}/${encodeURIComponent(experience)}`);
+  // The app shell's experience data: the bundled content's; a CDN build has none (#484 – the default experience is the instance's, set in the editor)
+  const shellConfig = readShellConfig(contentBaseUrl);
   // The design font's folder (ui/brand/font-face.ts); the service worker caches what it loads from there
   const fontUrl = fontBaseUrl(loadEnv(mode, import.meta.dirname, 'VITE_').VITE_FONT_BASE_URL);
   const port = 5173;
@@ -500,7 +476,7 @@ export default defineConfig(async ({command,mode})=>{
 
   return {
   plugins: [
-    legacyRedirect(experience), staticLanding(experience, shellConfig, shellContentBase), privacyPage(experience, shellConfig, contentBaseUrl),
+    legacyRedirect(), staticLanding(!contentBaseUrl, shellConfig), privacyPage(shellConfig, contentBaseUrl),
     designFont(fontUrl), staticSplash(shellConfig), gameConfigModule(contentBaseUrl), landingModule(contentBaseUrl), contentSizes(contentBaseUrl), xr8Engine(), basisTranscoder(), ...pwa(shellConfig),
     manifestLink(), entryPreload(), contentFromCdn(contentBaseUrl), docsIndex(), ...(https ? [basicSsl()] : []),
   ],

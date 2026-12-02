@@ -26,9 +26,6 @@ final class Config
         // The title (white-label instance) – the first segment of every path in the CDN's storage zone,
         // `<title>/<env>/<experience>/…` (docs/content-cdn.md, #50/#87); the osct CLI reads the same OSCT_TITLE
         'TITLE' => 'osct',
-        // The instance's default experience: the one the reader opens without /x/<experience>/ (its build's VITE_EXPERIENCE),
-        // and the one `{ "source": "cdn" }` previews when the request names none
-        'EXPERIENCE' => '',
         // Other origins that may call the API (comma separated, * wildcard), e.g. the staging site
         'ALLOWED_ORIGINS' => '',
         // Roles (docs/server.md "Roles"): e-mail addresses that get the role editor when they sign in – the first editors of

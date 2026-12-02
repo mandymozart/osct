@@ -53,6 +53,8 @@
   let unreadable = $state<EnvironmentUnreadable[]>([]);
   let error = $state<string | null>(null);
   let ownEnv = $state<string | null>(null);
+  /** The experience `/` opens (#484); null = none set */
+  let defaultExperience = $state<string | null>(null);
   let selected = $state<string | null>(null);
   let column = $state<"quick" | "new" | "book">("quick");
   let newStart = $state<"empty" | "export" | null>(null);
@@ -70,6 +72,7 @@
       const data = await listExperiences();
       experiences = data.experiences;
       unreadable = data.environments;
+      defaultExperience = data.defaultExperience ?? null;
       error = null;
       if (selected && !data.experiences.some(e => e.id === selected)) select(null);
     } catch (e) {
@@ -173,6 +176,11 @@
     <div class="books">
       <h1>Experiences</h1>
       {#if error}<p class="danger">{error}</p>{/if}
+      {#if experiences && !defaultExperience}
+        <p class="danger small no-default" data-help-name="Default experience"
+          data-help="The site's address without a path opens the default experience – none is set, so it says that no book opens there. An admin switches it on in a book's sheet (Manage)."
+          >No default experience – {typeof location === "undefined" ? "" : location.host}/ opens nothing</p>
+      {/if}
       {#if experiences === null && !error}
         <ul class="covers" aria-busy="true">
           {#each [0, 1] as i (i)}<li class="skeleton"><span class="cover-box"></span><span class="line"></span><span class="line short"></span></li>{/each}
@@ -188,6 +196,7 @@
                 <span class="title">{experience.title}</span>
                 {#if experience.experience.book}<span class="author muted">{experience.experience.book.author}</span>{/if}
                 <span class="live" data-help-name="Live" data-help="Where the experience is live: the environments (local, staging, production) that serve a build of it – every experience has its own store in each. Draft = no environment serves it.">
+                  {#if experience.id === defaultExperience}<span class="badge default" data-help-name="Default" data-help="The default experience: the site's address without a path opens it. An admin changes it in a book's sheet (Manage).">default</span>{/if}
                   {#each experience.live ?? [] as l (l.env)}<span class="badge on" title={l.build ? `build ${l.build}` : undefined}>{l.env}</span>{:else}<span class="badge">draft</span>{/each}
                 </span>
               </button>
@@ -227,7 +236,7 @@
             ondone={async id => { await load(); open(id); }} oncancel={() => select(null)} />
         {/key}
       {:else if column === "book" && current}
-        <ExperienceSheet experience={current} {ownEnv} {published} bind:view={sheetView} onopen={() => open(current.id)} onchanged={load} ondeleted={onDeleted} />
+        <ExperienceSheet experience={current} {ownEnv} {published} isDefault={current.id === defaultExperience} bind:view={sheetView} onopen={() => open(current.id)} onchanged={load} ondeleted={onDeleted} />
       {:else}
         <QuickAccess {initialScenes} onnew={() => openNew(null)} onimport={() => openNew("export")} />
       {/if}
@@ -278,6 +287,8 @@
   .live { display: flex; flex-wrap: wrap; gap: .25rem; margin-top: .25rem; }
   .badge { font-size: var(--text-small); line-height: 1; padding: .1875rem .375rem; border: 1px solid var(--line); color: var(--muted); }
   .badge.on { color: var(--text); border-color: var(--text); }
+  .badge.default { color: var(--surface); background: var(--text); border-color: var(--text); }
+  .no-default { margin: -.5rem 0 1rem; }
   .badge.on::before { content: "● "; font-size: .75em; vertical-align: .1em; }
 
   .skeleton .cover-box { animation: pulse 1.4s ease-in-out infinite; }

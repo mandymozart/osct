@@ -754,6 +754,33 @@ try {
         && $data['display'] === 'standalone' && count($data['icons']) === 3, 'GET /experiences/{id}/manifest.webmanifest: id, start and scope /<id>/ – a draft\'s title is not given away');
     [$status] = call($api, 'GET', '/experiences/editor/manifest.webmanifest');
     check($status === 404, '… none for one of the site\'s own paths');
+    // The instance's default experience (#484): set by an admin, public to the reader, no fallback
+    [$status, $data] = call($api, 'GET', '/instance');
+    check($status === 200 && array_key_exists('defaultExperience', $data) && $data['defaultExperience'] === null, 'GET /instance (no session): no default experience until an admin sets one – no fallback');
+    [$status] = call($api, 'PUT', '/admin/default-experience', ['experience' => 'new-book'], $editor);
+    check($status === 403, 'an editor may not set the default experience → 403');
+    [$status] = call($api, 'PUT', '/admin/default-experience', ['experience' => 'new-book']);
+    check($status === 401, '… nor anyone without a session → 401');
+    [$status, $data] = call($api, 'PUT', '/admin/default-experience', ['experience' => 'nobody'], $chief);
+    check($status === 404 && $data['error']['code'] === 'not-found', 'an experience the instance does not have → 404');
+    [$status, $data] = call($api, 'PUT', '/admin/default-experience', ['experience' => '../x'], $chief);
+    check($status === 400 && $data['error']['code'] === 'invalid-experience', 'no id → 400 invalid-experience');
+    [$status, $data] = call($api, 'PUT', '/admin/default-experience', [], $chief);
+    check($status === 400 && $data['error']['code'] === 'invalid-experience', 'without experience → 400 (null sets none)');
+    [$status, $data] = call($api, 'PUT', '/admin/default-experience', ['experience' => 'new-book'], $chief);
+    check($status === 200 && $data['defaultExperience'] === 'new-book', 'an admin sets it → 200 { defaultExperience }');
+    [, $data] = call($api, 'GET', '/instance');
+    check($data['defaultExperience'] === 'new-book', '… the reader gets it from GET /instance');
+    [, $data] = call($api, 'GET', '/editor/experiences', null, $editor);
+    check($data['defaultExperience'] === 'new-book', '… and the experiences list names it (the card badge)');
+    [$status, $data] = call($api, 'PUT', '/admin/default-experience', ['experience' => null], $chief);
+    check($status === 200 && $data['defaultExperience'] === null, 'null → none set');
+    call($api, 'PUT', '/admin/default-experience', ['experience' => 'osct'], $chief);
+    [$status, $data] = call($api, 'PUT', '/admin/default-experience', ['experience' => 'new-book'], null, 'http://localhost:5173', null, ['X-Admin-Secret: ' . str_repeat('s', 40)]);
+    check($status === 200 && $data['defaultExperience'] === 'new-book', 'the admin secret sets it too; one default – it replaces the one before');
+    $pdo = connect('test');
+    check($pdo->query("SELECT updated_by FROM instance_settings WHERE name = 'default_experience'")->fetchColumn() === 'secret', '… stored with who set it');
+    $pdo = null;
     // The rest of the run knows one experience: the new one goes again – deleting an experience, in two steps (#348)
     [$status, $data] = call($api, 'DELETE', '/editor/experiences/new-book', null, $editor);
     check($status === 409 && $data['error']['code'] === 'confirm-delete' && $data['error']['impact']['kind'] === 'experience'
@@ -766,6 +793,8 @@ try {
     check($status === 200 && $data['deleted']['experience'] === 'new-book', '… with confirm it goes → 200');
     [$status] = call($api, 'GET', '/editor/experiences/new-book', null, $editor);
     check($status === 404, '… and is gone (404)');
+    [, $data] = call($api, 'GET', '/instance');
+    check($data['defaultExperience'] === null, '… it was the default experience: the instance has none now (#484)');
     $pdo = connect('test');
     check((int) $pdo->query("SELECT COUNT(*) FROM changes WHERE experience_id = 'new-book'")->fetchColumn() === 0
         && (int) $pdo->query("SELECT COUNT(*) FROM scenes WHERE experience_id = 'new-book'")->fetchColumn() === 0, '… its scenes and history with it');
@@ -1207,14 +1236,16 @@ try {
     [$status, $data] = $preview($api, ['configuration' => $bad]);
     check($status === 400 && $data['error']['code'] === 'invalid-entity', 'checked as the import checks it: an unknown entity type → 400');
     [$status, $data] = $preview($api, ['source' => 'cdn']);
-    check($status === 400 && $data['error']['code'] === 'invalid-experience', 'source cdn without an experience on an instance without a default (EXPERIENCE) → 400 invalid-experience');
+    check($status === 400 && $data['error']['code'] === 'invalid-experience', 'source cdn without an experience on an instance without a default experience → 400 invalid-experience');
     [$status, $data] = $preview($api, ['source' => 'cdn', 'experience' => 'osct']);
     check($status === 400 && $data['error']['code'] === 'no-content-base', 'source cdn without CONTENT_BASE_URL → 400 no-content-base');
     [$status] = call($api, 'POST', '/editor/import/preview', ['source' => 'cdn']);
     check($status === 401, 'without a token → 401');
     // An instance whose content base is what the first one published to local (one request at a time per PHP server)
     [, $latest] = call($api, 'GET', '/content/local/osct/latest.json');
-    $cdnApi = startApi(['CONTENT_BASE_URL' => "$api/content/local/", 'EXPERIENCE' => 'osct'] + $settings);
+    // The instance's default experience (#484) is what `{ "source": "cdn" }` previews when the request names none
+    call($api, 'PUT', '/admin/default-experience', ['experience' => 'osct'], null, 'http://localhost:5173', null, ['X-Admin-Secret: ' . str_repeat('s', 40)]);
+    $cdnApi = startApi(['CONTENT_BASE_URL' => "$api/content/local/"] + $settings);
     [$status, $data] = $preview($cdnApi, ['source' => 'cdn']);
     check($status === 200 && $data['source'] === 'cdn' && $data["contentBase"] === "$api/content/local/osct" && $data['manifest']['url'] === "$api/content/local/osct/latest.json"
         && $data['manifest']['build'] === $latest['build'] && $data['manifest']['activatedAt'] === $latest['activatedAt'] && $data['incoming']['source'] === 'cdn'
@@ -1225,7 +1256,7 @@ try {
         '… and the import of the CDN (the store of the path\'s experience) then answers with the comparison as before');
     [$status, $data] = $preview($cdnApi, ['source' => 'cdn', 'experience' => 'nobody']);
     check($status === 502 && $data['error']['code'] === 'content-fetch-failed' && $data['error']['url'] === "$api/content/local/nobody/latest.json", 'a named experience is read from its own store – one never published has none');
-    $missing = startApi(['CONTENT_BASE_URL' => "$api/content/nowhere", 'EXPERIENCE' => 'osct'] + $settings);
+    $missing = startApi(['CONTENT_BASE_URL' => "$api/content/nowhere"] + $settings);
     [$status, $data] = $preview($missing, ['source' => 'cdn']);
     check($status === 502 && $data['error']['code'] === 'content-fetch-failed' && $data['error']['url'] === "$api/content/nowhere/osct/latest.json" && str_contains($data['error']['message'], "$api/content/nowhere/osct/latest.json answered 404"),
         'a content base without latest.json → 502 content-fetch-failed with the URL');

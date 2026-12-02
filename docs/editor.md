@@ -85,8 +85,9 @@ with SQLite and the local content store:
    then **Publish** – it goes to
    `local · this server`, the local API's own environment. With the fixture: open *Studio A – models* the same way.
 7. The reader reads the published version when it is started with
-   `VITE_CONTENT_BASE_URL=http://127.0.0.1:8080/api/content/local` and `VITE_EXPERIENCE=osct` (the fixture's id;
-   `<base>/osct/latest.json` names the new build – every experience opens at its own path, `/osct/`, `/demo/`, #343).
+   `VITE_CONTENT_BASE_URL=http://127.0.0.1:8080/api/content/local` (`<base>/osct/latest.json` names the new build –
+   every experience opens at its own path, `/osct/`, `/demo/`, #343; `/` opens the default experience an admin set on
+   the experiences page, #484).
 
 **For the people who use the editor** there is a documentation site at `/docs/` – the editor guide, tutorials for editors
 and admins and the API pages ([docs-site](docs-site.md), #336); this file stays the developers' account of the editor.
@@ -136,7 +137,9 @@ There is no History here: the instance has no history across its experiences but
   follows the focus; **Esc** closes it. Where a panel lies along the stage's left or right side over at least half its
   height, the books keep clear of it (`shelfInsets`); in a window too narrow for that (an iPad upright) they reflow under
   the panels. Under the books: the empty state (no experience yet, with the link to the tutorial), a load error, and a line
-  for each environment whose content store cannot be read.
+  for each environment whose content store cannot be read. The instance's **default experience** (the one `/` opens,
+  #484) carries a filled **default** badge before its environments; with none set, a red line under the heading says
+  *No default experience – <host>/ opens nothing* ([server](server.md#the-default-experience)).
 - **The Inspector tab** is a region named after what it shows. Manage, New (the cards, the + card) and the ☰ menu bring
   it to the front of its panel, unfolded.
 - **Nothing selected → quick access** (`QuickAccess.svelte`): the cards **New experience** (empty, step by step) and
@@ -171,6 +174,10 @@ There is no History here: the instance has no history across its experiences but
   live on staging again? Readers get it on their next start. The draft is not changed.* (`POST …/versions/{build}/activate` –
   [server](server.md#make-a-version-live-again)). Builds are kept in the store, so any of them can come back; the log gets a
   row *Made live again*.
+  **Default** (#484), the row under the actions: a toggle whether `/` opens this experience – *opens at <host>/* when on.
+  On takes the default from the book that had it (one per instance), off leaves none; it saves at once
+  (`PUT /admin/default-experience`). Only an admin can switch it; for an editor the toggle shows the state and is
+  disabled.
   **Delete experience…** at the end of the sheet (#348): the server's impact in a red warning – what goes (scenes, entries,
   plugin sources, the Library's records, the history, the publish log), where it is live (readers there keep the published
   build, but no one can edit, publish or take it back any more), *Export it first* – and **Delete for good** only once the

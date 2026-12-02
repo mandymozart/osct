@@ -3,8 +3,9 @@
  * loaded before the entire app needs to load? in the skeleton html?"). The first thing the page runs, before the app's
  * bundle is fetched: an address without an experience (`/?s=bk1`, `/?s=d1`, `/scene/s1`, `/x/demo/…`, `/`) moves to
  * its experience with `history.replaceState` – the same rules as `legacyRedirect` (utils/experience-path.ts, which
- * main.ts still runs and then finds nothing to do). The data (reserved paths, source rules, the default experience) is
- * written in at build time from `shared/api/experience-paths.ts`; a test keeps the two equal case by case.
+ * main.ts still runs and then finds nothing to do). The data (reserved paths, source rules) is written in at build time
+ * from `shared/api/experience-paths.ts`; a test keeps the two equal case by case. The instance's default experience is
+ * no build data (#484): an address this script leaves waits for the app's `resolveDefaultAddress`, which asks the API.
  * Plain ES5-ish JavaScript, no imports, wrapped in try/catch: a failure leaves the address to the app.
  * Imports are relative (no aliases): vite.config.js loads this file.
  */
@@ -18,8 +19,6 @@ export interface LegacyRedirectData {
   sources: ReadonlyArray<{ source: string; experience: string }>;
   /** The id rule (`EXPERIENCE_NAME`) as a regex source */
   id: string;
-  /** The build's default experience (`VITE_EXPERIENCE`), "" for none */
-  fallback: string;
   /** localStorage key of the experience opened last (`LAST_EXPERIENCE_KEY`) */
   lastKey: string;
   /** The old prefix segment (`LEGACY_SEGMENT`, "x") */
@@ -52,7 +51,7 @@ export const legacyRedirectSource = (data: LegacyRedirectData): string => `(func
     var last = null;
     try { last = store ? store.getItem(D.lastKey) : null; } catch (e) { last = null; }
     if (!(last && isExp(last))) last = null;
-    var exp = bySource || (segs.length === 0 ? last : null) || D.fallback || null;
+    var exp = bySource || (segs.length === 0 ? last : null);
     if (!exp) return null;
     var route = segs.length === 0 ? "/" : loc.pathname.replace(/^\\/+/, "/");
     target = "/" + encodeURIComponent(exp) + route + tail;
@@ -65,13 +64,12 @@ export const legacyRedirectSource = (data: LegacyRedirectData): string => `(func
 export const renderLegacyRedirect = (data: LegacyRedirectData): string =>
   `<script>try { var __osctStore = null; try { __osctStore = window.localStorage; } catch (e) {} ${legacyRedirectSource(data)}(window.location, window.history, __osctStore); } catch (e) {}</script>`;
 
-/** The build's data: from shared/ and the build's default experience (`LEGACY_SEGMENT`, `LAST_EXPERIENCE_KEY` and the
- *  source parameter repeat utils/experience-path.ts's – a test keeps them equal) */
-export const legacyRedirectData = (fallback: string): LegacyRedirectData => ({
+/** The build's data: from shared/ (`LEGACY_SEGMENT`, `LAST_EXPERIENCE_KEY` and the source parameter repeat
+ *  utils/experience-path.ts's – a test keeps them equal) */
+export const legacyRedirectData = (): LegacyRedirectData => ({
   reserved: [...RESERVED_PATHS],
   sources: SOURCE_EXPERIENCES.map(rule => ({ source: rule.source.source, experience: rule.experience })),
   id: ID_PATTERN.source,
-  fallback: fallback.trim(),
   lastKey: "osct-experience",
   legacy: "x",
   param: "s",

@@ -3,5 +3,7 @@
   "contentNewer": "Le contenu du livre est plus récent que cette application. Mets l'application à jour.",
   "contentNotLoaded": "Le contenu du livre n'a pas pu être chargé.",
   "contentNotPublished": "Ce livre n'est pas encore publié ici.",
+  "noDefaultExperience": "Aucun livre ne s'ouvre encore ici.",
+  "noDefaultExperienceHint": "Admins : choisissez l'expérience par défaut dans l'éditeur.",
   "unknownError": "Une erreur inconnue s'est produite."
 }

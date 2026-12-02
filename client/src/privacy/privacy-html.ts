@@ -8,8 +8,8 @@
  * goes back to where the reader came from (the app's Info, the landing). Its look is the app's Info pages':
  * the Mark, the consultation column, gold section titles.
  * What it says (#353): who is responsible (Building Fictions, Amsterdam), what the app does with data, the terms of use
- * under Dutch law. The book's title and author are the build's default experience's; on another experience's path the
- * script takes them from that experience's `landing.json` when its content has one.
+ * under Dutch law. The book's title and author are the bundled content's (none in a CDN build); on an experience's path
+ * (or the one opened last) the script takes them from that experience's `landing.json` when its content has one.
  *
  * Imports are relative and import-free modules only: vite.config.js loads this file.
  */
@@ -38,15 +38,14 @@ export interface PrivacySource {
   /** By language, the default first */
   languages: Record<string, PrivacyTexts>;
   defaultLanguage: string;
-  /** The build's default experience's title and its book's author */
+  /** The bundled content's title and its book's author ("" in a CDN build: the script fills in the experience's) */
   title: string;
   author: string;
   /** The Mark at the top, as in the app's header */
   markSrc: string;
-  /** For the script: where the app keeps the language, the experience it opened last, the default experience */
+  /** For the script: where the app keeps the language and the experience it opened last */
   languageKey: string;
   lastKey: string;
-  fallback: string;
   /** The site's own top-level paths and the id rule, to read the path's experience */
   reserved: readonly string[];
   id: string;
@@ -58,7 +57,7 @@ export interface PrivacySource {
 const fill = (text: string, values: Record<string, string>): string =>
   text.replace(/\{\{(-?)\s*(\w+)\s*\}\}/g, (_, raw: string, name: string) => (raw ? values[name] ?? "" : escapeHtml(values[name] ?? "")));
 
-/** The book's title or author where the script can swap it for another experience's */
+/** The book's title or author where the script can swap in the experience's */
 const field = (name: "title" | "author", value: string): string => `<span data-field="${name}">${escapeHtml(value)}</span>`;
 
 /** One language's text, as the app's page showed it */
@@ -129,8 +128,8 @@ const languageCss = (languages: readonly string[], defaultLanguage: string): str
 
 /**
  * The head's script body: a function of (window, data) – picks the language (`data-lang`, `lang`, the title), points the ×
- * at the experience's Info (or back, when the reader came from this site) and, on another experience's path, swaps in
- * its title and author from its `landing.json`. A test runs it against a fake window.
+ * at the experience's Info (or back, when the reader came from this site) and, for that experience, swaps in its title
+ * and author from its `landing.json`. A test runs it against a fake window.
  */
 export const privacyScriptSource = `(function (win, D) {
   var doc = win.document;
@@ -151,11 +150,11 @@ export const privacyScriptSource = `(function (win, D) {
   var isExp = function (s) { return s !== null && new RegExp(D.id).test(s) && D.reserved.indexOf(s.toLowerCase()) < 0 && s.toLowerCase().indexOf("workbox-") !== 0; };
   var last = null;
   try { last = win.localStorage.getItem(D.lastKey); } catch (e) { last = null; }
-  var exp = isExp(first) ? first : isExp(last) ? last : D.fallback || null;
+  var exp = isExp(first) ? first : isExp(last) ? last : null;
   return { lang: lang, experience: exp, back: exp ? "/" + encodeURIComponent(exp) + "/about" : "/" };
 })`;
 
-/** After the page: the ×'s address and click, and another experience's title and author */
+/** After the page: the ×'s address and click, and the experience's title and author */
 const afterScript = (data: Record<string, unknown>): string => `<script>try { (function (D, R) {
   var close = document.getElementById("close");
   if (close) {
@@ -166,7 +165,7 @@ const afterScript = (data: Record<string, unknown>): string => `<script>try { (f
       if (ref && ref.indexOf(location.origin + "/") === 0 && history.length > 1) { event.preventDefault(); history.back(); }
     });
   }
-  if (!R.experience || R.experience === D.fallback || !D.contentBase || !window.fetch) return;
+  if (!R.experience || !D.contentBase || !window.fetch) return;
   var base = D.contentBase + "/" + encodeURIComponent(R.experience);
   fetch(base + "/latest.json", { cache: "no-cache" }).then(function (r) { return r.ok ? r.json() : null; }).then(function (latest) {
     if (!latest || !/^[0-9a-f]{12}$/.test(latest.build)) return null;
@@ -185,7 +184,7 @@ export const renderPrivacyPage = (source: PrivacySource): { head: string; body: 
   const names = Object.fromEntries(languages.map(lang => [lang, `${source.languages[lang].name} – ${source.title}`]));
   const data = {
     languages, defaultLanguage: source.defaultLanguage, names, languageKey: source.languageKey, lastKey: source.lastKey,
-    fallback: source.fallback, reserved: source.reserved, id: source.id,
+    reserved: source.reserved, id: source.id,
   };
   const head = [
     `<style>${DESIGN_PRIMITIVES_CSS}${PRIVACY_CSS}  ${languageCss(languages, source.defaultLanguage)}</style>`,
@@ -195,12 +194,12 @@ export const renderPrivacyPage = (source: PrivacySource): { head: string; body: 
   const body = [
     `<header class="privacy-top">`,
     `  <img class="mark" src="${escapeHtml(source.markSrc)}" alt="" />`,
-    `  <a id="close" class="icon-button design close" href="${source.fallback ? `/${encodeURIComponent(source.fallback)}/about` : "/"}" aria-label="${escapeHtml(own.close)}"><span class="gold">×</span></a>`,
+    `  <a id="close" class="icon-button design close" href="/" aria-label="${escapeHtml(own.close)}"><span class="gold">×</span></a>`,
     `</header>`,
     `<main class="design">${languages.map(lang => renderPrivacyText(lang, source.languages[lang], source)).join("")}`,
     `</main>`,
     afterScript({
-      fallback: source.fallback, contentBase: source.contentBase,
+      contentBase: source.contentBase,
       close: Object.fromEntries(languages.map(lang => [lang, source.languages[lang].close])),
     }),
   ].join("\n");

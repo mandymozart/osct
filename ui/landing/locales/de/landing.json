@@ -2,6 +2,7 @@
   "label": "Über die App",
   "intro": "Die Begleit-App zu <em>{{title}}</em> von {{author}}. Richte dein Handy auf die Seiten des gedruckten Buchs und entdecke Videos, Texte und Referenzen in Augmented Reality.",
   "notPublished": "Dieses Buch ist hier noch nicht veröffentlicht – schau bald wieder vorbei.",
+  "noDefault": "Hier öffnet sich noch kein Buch. Admins: Wählt im Editor die Standard-Experience.",
   "getApp": "Hol dir die App",
   "openOnPhone": "Die App ist für Handy und Tablet gemacht – auf dem Computer öffnet sie sich nicht. Öffne diese Adresse im Browser deines Handys oder Tablets.",
   "shop": "Im Shop",

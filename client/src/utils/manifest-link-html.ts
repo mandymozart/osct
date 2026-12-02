@@ -48,7 +48,7 @@ export const renderManifestLink = (data: ManifestLinkData): string =>
 
 /** The build's data (`api` repeats services/ApiService.ts's `API_URL` – a test keeps them equal) */
 export const manifestLinkData = (): ManifestLinkData => {
-  const paths = legacyRedirectData("");
+  const paths = legacyRedirectData();
   return { reserved: paths.reserved, id: paths.id, api: "/api", root: ROOT_MANIFEST };
 };
 

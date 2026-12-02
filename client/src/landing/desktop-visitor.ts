@@ -37,15 +37,15 @@ export const readDeviceSignals = (win: Window = window): DeviceSignals => {
 };
 
 /**
- * What the page loads (#355): the landing (`page` – the static landing written into index.html is this experience's
- * own: the build's default experience, or none named; `skeleton` – another experience: the same page as placeholders
- * until its data is there) or, `null`, the app. A computer gets the landing on every experience's path; a developer who
+ * What the page loads (#355): the landing (`page` – the static landing written into index.html is this page's own: a
+ * build with bundled content, at an address that names no experience; `skeleton` – everywhere else: the same page as
+ * placeholders until its data is there, #484) or, `null`, the app. A computer gets the landing on every experience's path; a developer who
  * set `LANDING_SKIPPED_KEY` gets the app. The inline decision in index.html is this rule's twin
  * (landing-decision-html.ts) – a test keeps the two equal case by case.
  */
 export type LandingMode = "page" | "skeleton" | null;
 
-export const landingMode = (signals: DeviceSignals, skipped: boolean, experience: string | null, fallback: string | null): LandingMode => {
+export const landingMode = (signals: DeviceSignals, skipped: boolean, experience: string | null, bundled: boolean): LandingMode => {
   if (!isDesktopVisitor(signals) || skipped) return null;
-  return experience === null || experience === fallback ? "page" : "skeleton";
+  return bundled && experience === null ? "page" : "skeleton";
 };

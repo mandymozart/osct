@@ -251,6 +251,8 @@ export default interface Resources {
     "contentNotLoaded": "The book content could not be loaded.",
     "contentNotPublished": "This book is not published here yet.",
     "contentOlder": "The book content is older than this app. Please try again later.",
+    "noDefaultExperience": "No book opens here yet.",
+    "noDefaultExperienceHint": "Admins: choose the default experience in the editor.",
     "unknownError": "An unknown error occurred."
   },
   "tutorial": {

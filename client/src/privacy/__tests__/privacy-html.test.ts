@@ -8,7 +8,7 @@ import { isPrivacyPage } from "../../../sw/static-pages";
 import { PRIVACY_CHANGED, privacyScriptSource, PUBLISHER, renderPrivacyPage, renderPrivacyText, type PrivacySource } from "../privacy-html";
 
 const read = (file: string) => JSON.parse(readFileSync(resolve(import.meta.dirname, "../../i18n/locales", file), "utf8"));
-const paths = legacyRedirectData("osct");
+const paths = legacyRedirectData();
 const SOURCE: PrivacySource = {
   languages: Object.fromEntries(LANGUAGES.map(lang => [lang, {
     texts: read(`${lang}/privacy.json`), name: JSON.parse(readFileSync(resolve(import.meta.dirname, "../../../../ui/landing/locales", `${lang}/landing.json`), "utf8")).privacy, close: read(`${lang}/header.json`).close,
@@ -19,7 +19,6 @@ const SOURCE: PrivacySource = {
   markSrc: "/assets/ui/onboarding/icon.png",
   languageKey: "osct-language",
   lastKey: paths.lastKey,
-  fallback: "osct",
   reserved: paths.reserved,
   id: paths.id,
   contentBase: "",
@@ -67,7 +66,7 @@ describe("the static Privacy & terms page", () => {
     LANGUAGES.forEach(lang => expect(head).toContain(`html[data-lang="${lang}"] .content[lang="${lang}"]`));
     expect(`${head}${body}`).not.toMatch(/type="module"|src="\/src\//);
     expect(body).toContain('id="close"');
-    expect(body).toContain('href="/osct/about"');
+    expect(body).toContain('href="/"');
   });
 
   describe("its script", () => {
@@ -97,10 +96,10 @@ describe("the static Privacy & terms page", () => {
       expect(doc.title).toBe(`${SOURCE.languages[want].name} – ${SOURCE.title}`);
     });
 
-    it("goes back to the Info of the experience in the path, else the one opened last, else the default", () => {
+    it("goes back to the Info of the experience in the path, else the one opened last, else to / (no built-in default, #484)", () => {
       expect(run("/demo/privacy", {}, []).result.back).toBe("/demo/about");
       expect(run("/privacy", { "osct-experience": "demo" }, []).result.back).toBe("/demo/about");
-      expect(run("/privacy", {}, []).result).toMatchObject({ back: "/osct/about", experience: "osct" });
+      expect(run("/privacy", {}, []).result).toMatchObject({ back: "/", experience: null });
     });
   });
 });

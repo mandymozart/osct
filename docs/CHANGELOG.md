@@ -7,6 +7,38 @@ are the same for the app, the content build, the server and the MCP server. What
 Sections per version: *Added*, *Changed*, *Fixed*, *Removed* (only those that apply). Versions before
 1.1.2 are in the git history.
 
+## 6.34.0 – 2026-12-02
+
+### Added
+- **The default experience is set in the editor** (#484, Tilman: *"it needs to be set in the editor. and fallback is
+  none"*): the experience the site's address without a path opens (`/` on a first visit, a route without an experience
+  such as `/scene/…`, a code with an unknown source) is a setting of the instance now. On the experiences page, a book's
+  **Manage** → **Default** in the Inspector switches it on (*opens at <host>/*) – one per instance, switching another on
+  takes it over, off leaves none. Only admins can switch it; editors see it. The default book carries a **default**
+  badge on its card, and with none set a red line under the heading says *No default experience – <host>/ opens
+  nothing*. The reader and the desktop landing ask the API at start (`GET /api/instance`), only when the address names
+  no experience by itself; the admin's switch is `PUT /api/admin/default-experience` (stored in the new table
+  `instance_settings`). Deleting the default experience leaves the instance without one.
+- Without a default, `/` says so calmly – on a phone "No book opens here yet." with "Admins: choose the default
+  experience in the editor.", on a computer the landing page says the same instead of a page with gaps (new error code
+  `no-default-experience`, texts in en, fr, nl and de). `/<experience>/`, `/x/<experience>/` and the printed book's
+  `/?s=bk1` keep working without it.
+
+### Changed
+- An app build against the content CDN reads no content and names no experience: the static splash, the desktop
+  landing (placeholders until the data arrives) and the privacy page are written without a book's data and filled in
+  once the experience is loaded.
+- `content.yml` and the osct CLI need the experience named for **purge** and **move** (`--experience`).
+
+### Fixed
+- The desktop landing's "not published yet" message shows on a placeholders' page too (it stayed a grey bar).
+
+### Removed
+- The build flag `VITE_EXPERIENCE`, the server setting `EXPERIENCE` and the deploy variable `OSCT_EXPERIENCE`
+  (`deploy.yml`, `config/deploy.yml`, `Dockerfile`, the FTPS deploy, `content.yml`, the CLI). **After deploying, an
+  admin sets the default experience on each instance** – on osct.buildingfictions.com `osct` (docs/deploy.md "After the
+  first deploy: the default experience").
+
 ## 6.33.2 – 2026-12-01
 
 ### Fixed

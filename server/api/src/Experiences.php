@@ -138,6 +138,7 @@ final class Experiences
                 Db::run("DELETE FROM $table WHERE experience_id = :experience", ['experience' => $experienceId]);
             }
             Db::run('DELETE FROM experiences WHERE id = :id', ['id' => $experienceId]);
+            InstanceSettings::forget($experienceId);
         });
         Http::json(200, ['deleted' => ['experience' => $experienceId]]);
     }
@@ -147,8 +148,8 @@ final class Experiences
 
     /**
      * GET /editor/experiences → { experiences: [{ id, title, author, experience, initialScene, scenes, updatedAt, lastPublish, live, … }],
-     * environments: [{ env, error }] } – the environments where an experience's store could not be read (where it is live
-     * there is not known)
+     * environments: [{ env, error }], defaultExperience } – the environments where an experience's store could not be read
+     * (where it is live there is not known), and the experience `/` opens (#484, null = none set)
      */
     public static function list(): never
     {
@@ -156,7 +157,7 @@ final class Experiences
         $experiences = [];
         foreach (Db::run('SELECT * FROM experiences ORDER BY title, id')->fetchAll() as $row) $experiences[] = self::summary($row);
         $environments = array_map(static fn(string $env): array => ['env' => $env, 'error' => 'content-store-failed'], array_keys(self::$unreadable));
-        Http::json(200, ['experiences' => $experiences, 'environments' => $environments]);
+        Http::json(200, ['experiences' => $experiences, 'environments' => $environments, 'defaultExperience' => InstanceSettings::defaultExperience()]);
     }
 
     /**
@@ -357,7 +358,7 @@ final class Experiences
      * → { source, contentBase, manifest, incoming, counts, existing }
      * What the same import body would bring in, before anything is imported – read-only, the import's access. The
      * configuration is checked as the import checks it (the same 400s); `source: "cdn"` reads the current version of the
-     * experience `experience` (default: the instance's, EXPERIENCE) on CONTENT_BASE_URL (`contentBase` = that experience's
+     * experience `experience` (default: the instance's default experience, InstanceSettings) on CONTENT_BASE_URL (`contentBase` = that experience's
      * store, `<base>/<experience>`; `manifest` = its latest.json { url, build, activatedAt }) – 502
      * content-fetch-failed with the `url` that failed. `incoming` as in the import's comparison, `counts` the scenes,
      * entries, targets and entities it holds (and `plugins`, the Code tab sources it carries); `existing` = the comparison
@@ -368,9 +369,9 @@ final class Experiences
     {
         Editor::user();
         $body = Editor::body();
-        $named = $body->experience ?? Config::get('EXPERIENCE');
+        $named = $body->experience ?? InstanceSettings::defaultExperience();
         if (($body->source ?? null) === 'cdn' && (!is_string($named) || !preg_match('/^' . Editor::ID . '$/', $named))) {
-            throw new ApiError(400, 'invalid-experience', 'Name the experience to preview from the CDN (experience) – this instance has no default (EXPERIENCE).');
+            throw new ApiError(400, 'invalid-experience', 'Name the experience to preview from the CDN (experience) – this instance has no default experience.');
         }
         $into = $body->into ?? null;
         if ($into !== null && (!is_string($into) || !preg_match('/^' . Editor::ID . '$/', $into))) throw new ApiError(400, 'invalid-experience', 'into must be an experience id.');

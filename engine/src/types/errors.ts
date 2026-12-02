@@ -14,6 +14,11 @@ export enum ErrorCode {
    * reader and the landing say so calmly instead of showing an error
    */
   NOT_PUBLISHED = "not-published",
+  /**
+   * The address names no experience and the instance has no default experience (#484 – an admin sets it in the editor):
+   * no failure either – the reader and the landing say so calmly
+   */
+  NO_DEFAULT_EXPERIENCE = "no-default-experience",
 
   /** Stored progress of an older format was converted: parts of it may be missing */
   PROGRESS_CONVERTED = "progress-converted",

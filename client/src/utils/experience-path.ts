@@ -15,9 +15,11 @@
  * An address without an experience – every code and link made before #343 – is moved to one before anything loads
  * (`redirectLegacyAddress`, called first in main.ts): `/x/<experience>/…` → `/<experience>/…`; `/?s=bk1` → `/osct/`,
  * `/?s=d1` → `/demo/` (the source's experience, `SOURCE_EXPERIENCES`; the source stays in the address for the arrival
- * count, which takes it out after); `/` → the experience this browser opened last (the installed app starts at `/`),
- * else the default; any other route (`/scene/<id>`, `/entry/<id>`, `/about`, with or without `?osct=`) → the same route
- * of the instance's default experience (`VITE_EXPERIENCE`).
+ * count, which takes it out after); `/` → the experience this browser opened last (the installed app starts at `/`).
+ * What is left – `/` opened for the first time, any other route (`/scene/<id>`, `/entry/<id>`, `/about`, with or without
+ * `?osct=`) – goes to the same route of the instance's default experience, which an admin sets in the editor and the
+ * API names at start (`resolveDefaultAddress`, #484). There is no built-in default: without one, the address stays and
+ * the reader says that no default experience is set. A build with bundled content needs no experience in its address.
  */
 import { EXPERIENCE_NAME, experienceBaseUrl } from "@shared/api/content-store";
 import { experienceOfSource, isReservedPath } from "@shared/api/experience-paths";
@@ -57,14 +59,9 @@ export const splitExperiencePath = (pathname: string): ExperiencePath => {
   return { experience, path: `/${segments.slice(1).join("/")}` };
 };
 
-/** The instance's default experience (`VITE_EXPERIENCE`), null when the build names none */
-export const defaultExperience = (configured = import.meta.env.VITE_EXPERIENCE): string | null => configured?.trim() || null;
-
-/** The experience the address names, else the default; null when neither (a build with bundled content) */
-export const activeExperience = (
-  pathname = typeof location === "undefined" ? "/" : location.pathname,
-  fallback = defaultExperience(),
-): string | null => splitExperiencePath(pathname).experience ?? fallback;
+/** The experience the address names; null when it names none (a build with bundled content, or no default experience) */
+export const activeExperience = (pathname = typeof location === "undefined" ? "/" : location.pathname): string | null =>
+  splitExperiencePath(pathname).experience;
 
 /** The prefix the app writes before every route path: `/<experience>`; "" without an experience (bundled content) */
 export const experiencePrefix = (experience: string | null = activeExperience()): string =>
@@ -84,8 +81,8 @@ export const contentBaseUrl = (
 
 /**
  * Where an address without an experience goes (#343): the same route, query and hash below `/<experience>`; null when
- * the address names an experience already, or when no experience is known (a build with bundled content and no
- * `VITE_EXPERIENCE` – the address stays as it is).
+ * the address names an experience already, or when no experience is known (no default given – the address stays as
+ * it is). `fallback` is the instance's default experience once the API named it (#484).
  *
  *   /x/demo/scene/s1?osct=6.0.0   → /demo/scene/s1?osct=6.0.0      the old prefix
  *   /?s=bk1                       → /osct/?s=bk1                   the source's experience (SOURCE_EXPERIENCES)
@@ -98,7 +95,7 @@ export const legacyRedirect = (
   hash = "",
   options: { fallback?: string | null; last?: string | null } = {},
 ): string | null => {
-  const fallback = options.fallback === undefined ? defaultExperience() : options.fallback;
+  const fallback = options.fallback && isExperienceSegment(options.fallback) ? options.fallback : null;
   const segments = pathname.split("/").filter(Boolean);
   const first = segments.length ? decoded(segments[0]) : null;
   if (isExperienceSegment(first)) return null;
@@ -145,8 +142,9 @@ export const rememberExperience = (experience: string | null): void => {
 };
 
 /**
- * Moves an address without an experience to one (`legacyRedirect`) with `history.replaceState` – before anything reads
- * the address (main.ts, first). Returns the new address, or null when it stays.
+ * Moves an address without an experience to one it names by itself (`legacyRedirect`: the old prefix, a source, the
+ * experience opened last) with `history.replaceState` – before anything reads the address (main.ts, first). Returns the
+ * new address, or null when it stays.
  */
 export const redirectLegacyAddress = (win: Window = window): string | null => {
   const { pathname, search, hash } = win.location;
@@ -154,4 +152,30 @@ export const redirectLegacyAddress = (win: Window = window): string | null => {
   if (target === null) return null;
   win.history.replaceState(win.history.state, "", target);
   return target;
+};
+
+/** Whether a page of this build needs an experience in its address: its content is on a CDN (`VITE_CONTENT_BASE_URL`), one store per experience */
+export const needsExperience = (environmentBase = import.meta.env.VITE_CONTENT_BASE_URL ?? ""): boolean => environmentBase !== "";
+
+/** What `resolveDefaultAddress` found: the address names an experience now (or needs none), or the instance has no default */
+export type DefaultAddress = "ready" | "no-default";
+
+/**
+ * The instance's default experience for an address that still names none (#484): asks for it (`ask` – the API's
+ * `GET /instance`, set by an admin in the editor) and moves the address to the same route of it with
+ * `history.replaceState`. Asks nothing when the address names an experience or the build needs none (bundled
+ * content). `"no-default"`: the instance has none – the reader and the landing say so. A failing `ask` throws.
+ */
+export const resolveDefaultAddress = async (
+  ask: () => Promise<string | null>,
+  win: Window = window,
+  environmentBase = import.meta.env.VITE_CONTENT_BASE_URL ?? "",
+): Promise<DefaultAddress> => {
+  if (splitExperiencePath(win.location.pathname).experience !== null || !needsExperience(environmentBase)) return "ready";
+  const fallback = await ask();
+  const { pathname, search, hash } = win.location;
+  const target = fallback ? legacyRedirect(pathname, search, hash, { fallback, last: null }) : null;
+  if (target === null) return "no-default";
+  win.history.replaceState(win.history.state, "", target);
+  return "ready";
 };

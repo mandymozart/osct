@@ -105,7 +105,7 @@ if (!clawProof) {
 }
 
 if (process.argv.includes("--assets")) process.exit(0);
-const env = { ...process.env, OSCT_CONTENT_DIR: local, VITE_CONTENT_BASE_URL: "", VITE_EXPERIENCE: "sound-lab", OSCT_ENV: "local", OSCT_CONTENT_STORE: "local" };
+const env = { ...process.env, OSCT_CONTENT_DIR: local, VITE_CONTENT_BASE_URL: "", OSCT_ENV: "local", OSCT_CONTENT_STORE: "local" };
 if (clawProof) env.OSCT_CLAW_PROOF = "1";
 const options = { stdio: "inherit", shell: process.platform === "win32", env };
 const run = (dir, ...args) => spawnSync("npm", args, { ...options, cwd: join(root, dir) });

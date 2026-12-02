@@ -7,6 +7,7 @@ declare(strict_types=1);
  *   GET    /health                   { status, version, env, db }
  *   POST   /arrivals                 { source, device, first } → 204: an arrival from a QR code or link with `?s=` (#324,
  *                                    counts only, no cookie)
+ *   GET    /instance                 { defaultExperience: id | null } – the experience `/` opens (#484, InstanceSettings)
  *   GET    /experiences/{id}/manifest.webmanifest   the web app manifest of the experience at /{id}/ (#343, ReaderManifest)
  *   POST   /auth/request             send the confirmation email (link + code)
  *   POST   /auth/verify              link token or request id + code → session token, or with `session: "cookie"` (a
@@ -32,6 +33,7 @@ declare(strict_types=1);
  *   PUT    /admin/users/{id}/roles/{role}       grant the role · DELETE … revoke it
  *   POST   /admin/editors                       { email } → make the user an editor, creating it if new
  *   GET    /admin/arrivals?days=30              arrivals by source (#324): the QR codes' and links' `?s=` counts
+ *   PUT    /admin/default-experience            { experience: id | null } → the experience `/` opens (#484)
  *
  *   The editor (docs/server.md "Editor data"; a signed-in user with role editor, else 403):
  *   GET    /editor/experiences                  the experiences: id, title, experience, initialScene, scenes, updatedAt, lastPublish
@@ -126,7 +128,7 @@ declare(strict_types=1);
  * (ApiTokens). docs/server.md "Sessions, cookies and CSRF".
  */
 
-foreach (['Version', 'Config', 'Paths', 'Db', 'Http', 'Mailer', 'Smtp', 'LoginMail', 'Auth', 'ApiTokens', 'Passwords', 'Users', 'Progress', 'Roles', 'Admin', 'Editor', 'Migration4', 'Migration5', 'Migration6', 'Migration7', 'Migration7_1', 'Haptics', 'SoundAuthoring', 'Logic', 'Confirmation', 'Removal', 'Experiences', 'ExperienceTexts', 'Landing', 'ContentVersion', 'ContentStore', 'Assets', 'SampleOriginals', 'FlacStrict', 'SampleDelivery', 'SampleEncoder', 'SampleImports', 'Subtitles', 'VideoInfo', 'Images', 'Plugins', 'FactoryInstaller', 'FactoryPlugins', 'FactoryDocuments', 'Scenes', 'AssetNames', 'Reverts', 'SurfaceReferences', 'Arrivals', 'Export', 'ExportArchive', 'PublishJob', 'Deliveries', 'ReaderManifest', 'Versions', 'LibraryClosure', 'LibraryPublication', 'LibraryRelease', 'LibraryTransfer'] as $class) {
+foreach (['Version', 'Config', 'Paths', 'Db', 'Http', 'Mailer', 'Smtp', 'LoginMail', 'Auth', 'ApiTokens', 'Passwords', 'Users', 'Progress', 'Roles', 'Admin', 'Editor', 'Migration4', 'Migration5', 'Migration6', 'Migration7', 'Migration7_1', 'Haptics', 'SoundAuthoring', 'Logic', 'Confirmation', 'Removal', 'Experiences', 'ExperienceTexts', 'Landing', 'ContentVersion', 'ContentStore', 'Assets', 'SampleOriginals', 'FlacStrict', 'SampleDelivery', 'SampleEncoder', 'SampleImports', 'Subtitles', 'VideoInfo', 'Images', 'Plugins', 'FactoryInstaller', 'FactoryPlugins', 'FactoryDocuments', 'Scenes', 'AssetNames', 'Reverts', 'SurfaceReferences', 'Arrivals', 'InstanceSettings', 'Export', 'ExportArchive', 'PublishJob', 'Deliveries', 'ReaderManifest', 'Versions', 'LibraryClosure', 'LibraryPublication', 'LibraryRelease', 'LibraryTransfer'] as $class) {
     require __DIR__ . "/src/$class.php";
 }
 
@@ -180,6 +182,8 @@ try {
         $route === 'POST /admin/migrate' => migrate(),
         $route === 'POST /admin/editors' => Admin::makeEditor(Http::body()),
         $route === 'GET /admin/arrivals' => Arrivals::admin(),
+        $route === 'GET /instance' => InstanceSettings::instance(),
+        $route === 'PUT /admin/default-experience' => InstanceSettings::putDefaultExperience(),
         $route === 'POST /arrivals' => Arrivals::record(Http::body()),
         $route === 'GET /admin/roles' => Admin::roles(),
         $route === 'GET /admin/users' => Admin::users(),

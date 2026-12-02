@@ -401,6 +401,10 @@ export const revokeRole = (userId: string, role: string) =>
   api<{ changed: boolean; user: AdminUser }>("DELETE", `/admin/users/${encodeURIComponent(userId)}/roles/${encodeURIComponent(role)}`);
 
 /** Makes (or creates) an editor by e-mail address */
+/** The instance's default experience – the one `/` opens (#484); null sets none. Admins only. */
+export const setDefaultExperience = (experience: string | null) =>
+  api<{ defaultExperience: string | null }>("PUT", "/admin/default-experience", { experience });
+
 export const inviteEditor = (email: string) => api<{ user: AdminUser; created: boolean; changed: boolean }>("POST", "/admin/editors", { email });
 
 /** The users as CSV (`newsletter` keeps those with an update option on), as a file the browser saves */

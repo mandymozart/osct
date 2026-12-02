@@ -66,6 +66,7 @@ server/db-dumps/                 the dumps it keeps (not committed)
 | `DELETE /user` | | 204 – user, sessions, progress, open requests |
 | `PUT /user/password` | `{ password, currentPassword? }` | `{ user }` – sets or changes the password (`user.hasPassword`) |
 | `/user/tokens` | | the [AI connections](#ai-connections)' tokens |
+| `GET /instance` | | `{ defaultExperience }` – public: the experience `/` opens, null when none is set ([The default experience](#the-default-experience)) |
 | `GET /progress/{experienceId}` | | `{ record, updatedAt }` (both null if nothing is stored) |
 | `PUT /progress/{experienceId}` | `{ record, baseUpdatedAt }` | `{ updatedAt }`; 409 `conflict` + stored record when another device saved in between |
 | `GET /experiences/{id}/manifest.webmanifest` | | the web app manifest of the experience at `/{id}/` in the reader (#343, `ReaderManifest.php`, no sign-in): `id`, `start_url` and `scope` `/{id}/`, the build's colours and icons; `name` and `description` from the experience once it has been published (a draft's title is not given away – the id stands in); 404 for one of the site's own paths. The reader links it for every experience but the build's default ([content-cdn](content-cdn.md#the-installed-app-pwa)) |
@@ -263,6 +264,21 @@ secret or a session without the role → 403 `forbidden`. `POST /admin/migrate` 
 | `POST /admin/editors` | `{ email }` | `{ user, created, changed }` – gives the user the role `editor`, creating the user (confirmed, `en`, no options) when the address is new |
 | `POST /admin/migrate` | header `X-Admin-Secret: SECRET` only | `{ statements }` – creates missing tables and columns (the container does this at every start) |
 | `GET /admin/arrivals?days=30` | | `{ days, from, to, sources: [{ source, arrivals, firstArrivals, devices: { phone, tablet, desktop }, firstDay, lastDay, recent: [{ day, arrivals }] }] }` – the arrivals by source ([Arrivals](#arrivals)): every source ever counted, most arrivals first; the totals over all time, `recent` the last `days` days (1–366, days without arrivals left out) |
+| `PUT /admin/default-experience` | `{ experience: id \| null }` | `{ defaultExperience }` – sets the experience `/` opens ([The default experience](#the-default-experience)); null sets none; 404 `not-found` for an experience the instance does not have, 400 `invalid-experience` without `experience` or for no id |
+
+### The default experience
+
+The instance's **default experience** (#484, `InstanceSettings.php`, the table `instance_settings`) is the one the reader
+and the desktop landing open at an address that names none – `/` opened for the first time in a browser, a route without
+an experience (`/scene/…`), a code with an unknown source. An admin sets it in the editor (a book's sheet, *Default* –
+[editor](editor.md#the-experiences-page)) with `PUT /admin/default-experience`; one per instance, so setting another
+replaces it. The reader asks `GET /instance` at start, only when its address names no experience by itself
+(`client/src/utils/experience-path.ts` `resolveDefaultAddress`), and moves the address to `/<default>/<route>`.
+**There is no fallback**: no build flag, no environment variable, no first experience – without a default, `/` says that
+no book opens there yet (`ErrorCode.NO_DEFAULT_EXPERIENCE`, the reader's startup message and the landing's) and the
+editor's experiences page shows *No default experience* in red. `GET /editor/experiences` names it (`defaultExperience`,
+the cards' *default* badge). Deleting that experience leaves the instance without one. An AI connection's token cannot
+set it (403 `not-for-ai`, as every admin endpoint) – there is no MCP tool for it.
 
 ### Arrivals
 
@@ -329,8 +345,6 @@ The editor's keys:
   build flag `VITE_CONTENT_BASE_URL`, [content-cdn](content-cdn.md)).
 - `TITLE` (`osct`): the title – the first segment of every path on the storage zone, `<title>/<env>/<experience>/…`
   (#50, #87; the osct CLI reads the same `OSCT_TITLE`). Not used by the directory store (one instance, one title).
-- `EXPERIENCE` (empty): the instance's default experience – what `POST /editor/import/preview { source: "cdn" }` reads
-  when the request names none (the reader build's `VITE_EXPERIENCE` is the same value, `OSCT_EXPERIENCE`).
 - `BUNNY_STORAGE_ZONE`, `BUNNY_STORAGE_ENDPOINT` (`storage.bunnycdn.com`), `BUNNY_STORAGE_PASSWORD` (the zone's access
   key – a secret): the storage zone the osct CLI syncs to (`scripts/.env` holds the same values under the same
   environment names, `OSCT_BUNNY_STORAGE_*` and `OSCT_CONTENT_BASE_URL`, #33). The endpoint is a
@@ -548,7 +562,7 @@ Before anything is imported, the editor and the MCP server ask what an import wo
 `POST /editor/import/preview` takes the import's body – a configuration (with `files`, `assetsBase`) or
 `{ source: "cdn", experience? }` – checks it as the import does (the same 400s) and writes nothing. For the CDN it
 reads the experience's store below the instance's content base (`CONTENT_BASE_URL/<experience>`; `experience` defaults
-to the instance's `EXPERIENCE` – none of either: 400 `invalid-experience`), its `latest.json` and the current build's
+to the instance's [default experience](#the-default-experience) – none of either: 400 `invalid-experience`), its `latest.json` and the current build's
 `game.config.json`, as the import will (the import of `{id}` with `source: "cdn"` reads `{id}`'s store). The answer:
 
 - `source` – `cdn` or `configuration`; `contentBase` and `manifest` `{ url, build, activatedAt }` – the content base and
@@ -1017,6 +1031,7 @@ created by the migration like every table). `fit` = how it fills the surface: `c
 title, counts: { scenes, entries, plugins, files, versions, changes }, live: [{ env, build }] }` – and `confirmation`; with
 `confirm` its rows go in one transaction → 200 `{ deleted: { experience } }`: the draft (scenes, entries, targets,
 entities, plugin sources), the change history, the publish log, the Library's records, the deliveries and publish jobs.
+Was it the instance's [default experience](#the-default-experience), the instance has none after it.
 Nothing undoes it. What the **content store** holds stays: the published builds (readers of an environment where it is
 live keep getting that build) and the uploaded files (a live build may load them) – and readers' progress. An experience
 of an older content schema can be deleted. The id is bound to the experience's last change, its counts and where it is

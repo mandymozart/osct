@@ -2,6 +2,7 @@
   "label": "Over de app",
   "intro": "De begeleidende app bij <em>{{title}}</em> van {{author}}. Richt je telefoon op de pagina's van het gedrukte boek en ontdek video's, teksten en referenties in augmented reality.",
   "notPublished": "Dit boek is hier nog niet gepubliceerd – kom binnenkort terug.",
+  "noDefault": "Hier opent nog geen boek. Admins: kies in de editor de standaardexperience.",
   "getApp": "Download de app",
   "openOnPhone": "De app is gemaakt voor telefoons en tablets – op een computer opent hij niet. Open dit adres in de browser van je telefoon of tablet.",
   "shop": "In de shop",

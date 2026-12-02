@@ -43,8 +43,8 @@ service worker can serve a stale copy of it – only `latest.json` and `versions
 **The environment's URL** – `OSCT_CONTENT_BASE_URL` (GitHub environment variable, the server's setting, the CLI's) and
 the reader build's `VITE_CONTENT_BASE_URL` – is `<pull zone>/<title>/<env>`, e.g.
 `https://buildingfictions.b-cdn.net/osct/staging`. Everything that reads an experience adds the experience:
-`<base>/<experience>/latest.json`. The instance's **default experience** is `OSCT_EXPERIENCE` (the reader build's
-`VITE_EXPERIENCE`).
+`<base>/<experience>/latest.json`. The instance's **default experience** – the one `/` opens – is no setting of the
+content store or the build: an admin sets it in the editor ([server](server.md#the-default-experience), #484).
 
 ### The export archive (#322)
 
@@ -118,8 +118,8 @@ npm run osct -- targets prepare --experience osct --dry-run  # targets' recognit
 ```
 
 Every command works on one experience's store, `<OSCT_TITLE>/<env>/<experience>/`: **sync** takes the experience of
-the build (`experience.id`; `--experience` may name it and must agree), **purge** and **move** take `--experience` or
-`OSCT_EXPERIENCE`, **status** checks every experience of the environment when none is named.
+the build (`experience.id`; `--experience` may name it and must agree), **purge** and **move** need `--experience`
+(no default, #484), **status** checks every experience of the environment when none is named.
 
 - **build** reads the content source `OSCT_CONTENT_DIR` (absolute, or relative to the repository; required – no
   default since #33). It stops when it is not set or has no `experience.yaml` – there is no fallback to the fixture.
@@ -158,7 +158,6 @@ the build (`experience.id`; `--experience` may name it and must agree), **purge*
 | `OSCT_CONTENT_DIR` | the content source to build (absolute or relative to the repository; `fixtures/content` for the test fixture) – required, no default (#33) |
 | `OSCT_CONTENT_ENV` | environment when `--env` is not given: `staging` or `production` (an environment name: a letter first, then lower-case letters, digits and `-`, at most 32 – the API's `ENV` rule) |
 | `OSCT_TITLE` | the title – the first segment of every store path (default `osct`; the server's setting of the same name) |
-| `OSCT_EXPERIENCE` | the experience when `--experience` is not given (purge, move; status names every one without it) |
 | `OSCT_BUNNY_STORAGE_ZONE` | storage zone name (`osct`) |
 | `OSCT_BUNNY_STORAGE_ENDPOINT` | Storage API host (`storage.bunnycdn.com`) |
 | `OSCT_BUNNY_STORAGE_PASSWORD` | the zone's access key – read/write for sync and purge, read-only is enough for status and `--dry-run`; never in the repository |
@@ -180,12 +179,11 @@ database and its store is written by the editor's Publish; a sync from CI would 
 ## Loading in the app
 
 The app build gets the environment's CDN URL as `VITE_CONTENT_BASE_URL` (the GitHub environment variable
-`OSCT_CONTENT_BASE_URL`, e.g. `https://buildingfictions.b-cdn.net/osct/staging`) and the instance's default experience
-as `VITE_EXPERIENCE` (`OSCT_EXPERIENCE`, default `osct` in the deploy; the build stops when the base is set and the
-experience is not). Such a build reads no content: `prebuild` skips the content build (`client/content-prebuild.mjs`),
-the bundled configuration module is empty, `dist/` has no `assets/content/`, and only the splash and the home-screen
-name take the experience data from the default experience's current version at build time (fallback: a local content
-build, then none).
+`OSCT_CONTENT_BASE_URL`, e.g. `https://buildingfictions.b-cdn.net/osct/staging`) – and no experience (#484: the
+instance's default experience is set in the editor and asked for at runtime). Such a build reads no content: `prebuild`
+skips the content build (`client/content-prebuild.mjs`), the bundled configuration module is empty, `dist/` has no
+`assets/content/`, and the static splash, the static landing and the privacy page carry no experience data – the app,
+the landing and the privacy page's script fill in the experience the address names once it is loaded.
 
 **Which experience the reader opens** (`client/src/utils/experience-path.ts`, #87, #343): the address names it – every
 experience is at its own path.
@@ -215,8 +213,8 @@ same `index.html` offline, so it works there too):
 |---|---|
 | `/?s=bk1` – **the printed book's code** | `/osct/` (the source map `SOURCE_EXPERIENCES` in `shared/api/experience-paths.ts`: `bk<n>` → `osct` – forever, RULES #39) |
 | `/?s=d1` | `/demo/` (`d<n>` → `demo`) |
-| `/?s=<any other source>` | the instance's default experience (`VITE_EXPERIENCE`) |
-| `/` | the experience this browser opened last (`localStorage` `osct-experience`), else the default |
+| `/?s=<any other source>` | the instance's default experience (set in the editor, `GET /api/instance` – #484) |
+| `/` | the experience this browser opened last (`localStorage` `osct-experience`), else the default; none set: *No book opens here yet* |
 | `/scene/<id>`, `/entry/<id>`, `/about`, `/info`, … with or without `?osct=` | the same route of the default experience (with `?s=`: of the source's experience) |
 | `/x/<experience>/…` (#87's prefix) | `/<experience>/…` |
 
@@ -351,7 +349,7 @@ read/write key).
 | 1 | see what would move | `content move --from staging --env staging --dry-run` → `osct/staging/osct/` |
 | 2 | copy the book | `content move --from staging --env staging` |
 | 3 | copy the demo – it becomes an experience on staging | `content move --from demo --env staging --experience demo` → `osct/staging/demo/` |
-| 4 | point the environment variables at the new layout | GitHub environments `staging` and `production`: `OSCT_CONTENT_BASE_URL` = `https://buildingfictions.b-cdn.net/osct/staging` / `…/osct/production`; `OSCT_EXPERIENCE` = `osct` (the default when unset); `OSCT_TITLE` only for another title |
+| 4 | point the environment variables at the new layout | GitHub environments `staging` and `production`: `OSCT_CONTENT_BASE_URL` = `https://buildingfictions.b-cdn.net/osct/staging` / `…/osct/production`; `OSCT_TITLE` only for another title (the default experience: set in the editor since #484) |
 | 5 | deploy staging, check | `content status --env staging` (both experiences agree), the reader at `/` and `/demo/` (#343; then `/x/demo/`), the editor's Publish |
 | 6 | production, when it has content | `content move --from production --env production` (production environment) |
 | 7 | after the 30 days of edge cache | `content move … --delete-old` per old folder – readers of the old app keep loading the old folder until then |
@@ -374,7 +372,8 @@ cd scripts && npm run build && npm run osct -- content build && npm run osct -- 
 With `OSCT_CONTENT_DIR` in `scripts/.env` pointing at the content source.
 
 To run the app against the staging CDN locally, put `VITE_CONTENT_BASE_URL=https://buildingfictions.b-cdn.net/osct/staging`
-and `VITE_EXPERIENCE=osct` into `client/.env.local` and start `npm run dev`; `/demo/` opens the demo. The console line
+into `client/.env.local` and start `npm run dev`; `/osct/` opens the book, `/demo/` the demo (`/` asks the local API for
+its default experience). The console line
 `[game-config] Content … from …` names the content version and where it came from.
 
 **Another experience** in any build with the CDN: `/<experience>/` (above) – `https://osct.porschuetz.de/demo/`

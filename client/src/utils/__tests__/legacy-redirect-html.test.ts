@@ -3,10 +3,10 @@ import { legacyRedirect, LAST_EXPERIENCE_KEY, LEGACY_SEGMENT } from "../experien
 import { legacyRedirectData, legacyRedirectSource, renderLegacyRedirect } from "../legacy-redirect-html";
 
 /** The inline redirect in index.html (#343) moves every address exactly as the app's `legacyRedirect` would */
-const run = (path: string, last: string | null, fallback = "osct") => {
+const run = (path: string, last: string | null) => {
   const url = new URL(path, "https://osct.example");
   const replaced: string[] = [];
-  const fn = new Function(`return ${legacyRedirectSource(legacyRedirectData(fallback))}`)() as (
+  const fn = new Function(`return ${legacyRedirectSource(legacyRedirectData())}`)() as (
     loc: Pick<Location, "pathname" | "search" | "hash">, hist: Pick<History, "state" | "replaceState">, store: Pick<Storage, "getItem"> | null,
   ) => string | null;
   const result = fn(
@@ -28,24 +28,25 @@ const CASES: Array<[string, string | null]> = [
 describe("the inline legacy redirect", () => {
   it.each(CASES)("%s (last opened: %s) moves as legacyRedirect does", (path, last) => {
     const url = new URL(path, "https://osct.example");
-    const expected = legacyRedirect(url.pathname, url.search, url.hash, { fallback: "osct", last });
+    const expected = legacyRedirect(url.pathname, url.search, url.hash, { fallback: null, last });
     const { result, replaced } = run(path, last);
     expect(result).toBe(expected);
     expect(replaced).toEqual(expected === null ? [] : [expected]);
   });
 
-  it("knows no default without one: a bare / with nothing remembered stays", () => {
-    expect(run("/", null, "").result).toBeNull();
+  it("knows no default experience (#484 – the app asks the API): a bare / or a route with nothing remembered stays", () => {
+    expect(run("/", null).result).toBeNull();
+    expect(run("/scene/s1", "demo").result).toBeNull();
   });
 
   it("repeats experience-path's constants", () => {
-    const data = legacyRedirectData("osct");
+    const data = legacyRedirectData();
     expect(data.lastKey).toBe(LAST_EXPERIENCE_KEY);
     expect(data.legacy).toBe(LEGACY_SEGMENT);
   });
 
   it("is one script tag that never throws", () => {
-    const html = renderLegacyRedirect(legacyRedirectData("osct"));
+    const html = renderLegacyRedirect(legacyRedirectData());
     expect(html.startsWith("<script>try {")).toBe(true);
     expect(html.endsWith("} catch (e) {}</script>")).toBe(true);
   });
