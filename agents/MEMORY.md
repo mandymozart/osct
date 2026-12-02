@@ -4,6 +4,23 @@ Decisions and context that are not obvious from the code. Newest first.
 Add new entries at the top with a date. Tick `[x]` open items when resolved and note the
 outcome in the line (or move it into a dated decision block).
 
+## 2026-12-02 – #484 built (6.34.0): the default experience is set in the editor, no fallback
+- Tilman, 2026-12-01: *"it needs to be set in the editor. and fallback is none. fallback is that the default needs to be
+  set."* Concept: first an admin-page section – Tilman: *"the default should be set in the inspector when a experience is
+  clicked and it needs some indication on the experience card"* → a *Default* toggle in a book's sheet (admins switch it,
+  editors see it), a filled *default* badge on the card, a red *No default experience – <host>/ opens nothing* line under
+  the heading; approved: *"yes, build it like this"*.
+- Stored in `instance_settings` (`default_experience`, InstanceSettings.php); `GET /api/instance` (public),
+  `PUT /admin/default-experience` (admins, never an AI token – no MCP tool). Deleting the default clears it.
+- `VITE_EXPERIENCE`, the server's `EXPERIENCE`, the deploy's `OSCT_EXPERIENCE` and the CLI's `OSCT_EXPERIENCE` are gone;
+  a CDN build reads no content at all now (static splash/landing/privacy without experience data, the landing always a
+  skeleton in a CDN build). `content.yml` purge/move need the experience named.
+- [ ] **After the release, on every instance an admin switches the default on**: production osct.buildingfictions.com →
+  `osct` (RULES #39), development osct.porschuetz.de → `osct`. Until then `/` says *No book opens here yet* (`/?s=bk1`
+  and `/osct/` keep working).
+- The GitHub variable `OSCT_EXPERIENCE` was never set (checked 2026-12-02: repository, `staging`, `production`) – the
+  workflows always took their fallback `osct`; there is nothing to delete.
+
 ## 2026-12-01 – #302a built (6.33.0): the reader takes KTX2, nothing encodes yet
 - Schema 7.1 (`variants`), the engine's KTX2 path for every WebGL texture, the preloader, `npm run perf:textures`. Dormant
   until #302b writes variants. Step 0 chose ETC1S q 128 for every role (text included – UASTC 4–8× the bytes).

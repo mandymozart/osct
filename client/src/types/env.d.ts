@@ -14,12 +14,6 @@ interface ImportMetaEnv {
    */
   readonly VITE_CONTENT_BASE_URL?: string;
   /**
-   * The instance's default experience – the one an address without an experience opens (`/scene/…`, #343 –
-   * utils/experience-path.ts); required
-   * with VITE_CONTENT_BASE_URL
-   */
-  readonly VITE_EXPERIENCE?: string;
-  /**
    * Font folder of the design font (ABC Areal – `ui/brand/font-face.ts`); read by the build only. Unset = the shared
    * folder on the CDN, empty = no web font (Arial)
    */

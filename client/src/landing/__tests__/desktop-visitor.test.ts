@@ -15,12 +15,13 @@ describe("isDesktopVisitor and landingMode", () => {
     expect(isDesktopVisitor({ ...desktop, wide: false })).toBe(false);
   });
 
-  it("gives a computer the landing on every experience's path – the static page on the default's, placeholders elsewhere (#355)", () => {
-    expect(landingMode(desktop, false, "osct", "osct")).toBe("page");
-    expect(landingMode(desktop, false, null, null)).toBe("page");
-    expect(landingMode(desktop, false, "demo", "osct")).toBe("skeleton");
-    expect(landingMode(desktop, true, "demo", "osct")).toBeNull();
-    expect(landingMode({ ...desktop, coarsePointer: true }, false, "osct", "osct")).toBeNull();
+  it("gives a computer the landing on every experience's path – the static page where it is the bundled content's, placeholders elsewhere (#355, #484)", () => {
+    expect(landingMode(desktop, false, null, true)).toBe("page");
+    expect(landingMode(desktop, false, "osct", true)).toBe("skeleton");
+    expect(landingMode(desktop, false, null, false)).toBe("skeleton");
+    expect(landingMode(desktop, false, "osct", false)).toBe("skeleton");
+    expect(landingMode(desktop, true, "demo", false)).toBeNull();
+    expect(landingMode({ ...desktop, coarsePointer: true }, false, "osct", false)).toBeNull();
   });
 });
 

@@ -58,6 +58,8 @@ export interface ExperienceSummary {
 export interface ExperienceList {
   experiences: ExperienceSummary[];
   environments: EnvironmentUnreadable[];
+  /** The experience the reader opens at `/` (#484, set by an admin – `PUT /admin/default-experience`); null = none set */
+  defaultExperience: string | null;
 }
 
 /** An entry in the tree; `category` as the content holds it */

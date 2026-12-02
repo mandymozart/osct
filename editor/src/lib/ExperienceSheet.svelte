@@ -2,11 +2,13 @@
   import { tick } from "svelte";
   import { resolve } from "$app/paths";
   import { confirmationStep } from "@shared/api/errors";
-  import { activateVersion, deleteExperience, errorText, exportFileUrl, importExperience, listVersions, type Confirmation, type ExperienceDeletionImpact, type ExperienceSummary, type ImportBody, type ImportComparison, type PublishedVersion } from "#lib/api.js";
+  import { activateVersion, deleteExperience, errorText, exportFileUrl, importExperience, listVersions, setDefaultExperience, type Confirmation, type ExperienceDeletionImpact, type ExperienceSummary, type ImportBody, type ImportComparison, type PublishedVersion } from "#lib/api.js";
   import { readerAddress } from "#lib/new-experience.js";
   import { deleteArmed, deletionTakes, makeLiveQuestion, versionRows, type VersionRow } from "#lib/experiences-page.js";
   import ImportSource, { type LoadedSource } from "#lib/ImportSource.svelte";
   import ImportCompare from "#lib/ImportCompare.svelte";
+  import Toggle from "#lib/components/Toggle.svelte";
+  import { session } from "#lib/session.svelte.js";
 
   /**
    * A book's **sheet** in the Experiences workspace's Inspector (#348, #356): its title, author and reader address; **Open** (the
@@ -16,9 +18,13 @@
    * *make live* for an older build of this instance's environment, after a confirm in words (`POST …/versions/{build}/activate`);
    * **Delete experience…** at the end: the server's impact (what goes, where it is live) in a red warning, armed only once
    * the experience's id is typed (`DELETE …/experiences/{id}`, two steps – the content store's builds and files stay).
+   * **Default experience** (#484): whether `/` opens this experience – an admin switches it (one default per instance:
+   * switching it on here takes it from the one before; off leaves none); others see the state.
    */
-  let { experience, ownEnv, published, view = $bindable("sheet"), onopen, onchanged, ondeleted }: {
+  let { experience, ownEnv, published, isDefault, view = $bindable("sheet"), onopen, onchanged, ondeleted }: {
     experience: ExperienceSummary;
+    /** Whether this experience is the instance's default (`/` opens it) */
+    isDefault: boolean;
     ownEnv: string | null;
     published: readonly { id: string; title: string }[];
     view?: "sheet" | "replace";
@@ -30,6 +36,23 @@
   } = $props();
 
   const origin = typeof location === "undefined" ? "" : location.origin;
+  const host = typeof location === "undefined" ? "" : location.host;
+
+  let settingDefault = $state(false);
+  let defaultError = $state<string | null>(null);
+  /** Makes this experience the default (on) or leaves the instance without one (off) – saved at once, the page reads the list again */
+  const switchDefault = async (on: boolean) => {
+    settingDefault = true;
+    defaultError = null;
+    try {
+      await setDefaultExperience(on ? experience.id : null);
+      await onchanged();
+    } catch (e) {
+      defaultError = errorText(e);
+    } finally {
+      settingDefault = false;
+    }
+  };
   let versions = $state<PublishedVersion[] | null>(null);
   let versionsError = $state<string | null>(null);
   let asking = $state<VersionRow | null>(null);
@@ -216,6 +239,17 @@
     </p>
     {#if done}<p class="small" role="status">{done}</p>{/if}
 
+    <div class="row default-row">
+      <span class="label">Default</span>
+      <span class="default-value">
+        <Toggle on={isDefault} label="Default experience" disabled={!session.isAdmin || settingDefault} onchange={on => void switchDefault(on)}
+          title={session.isAdmin ? undefined : "Only an admin can change the default experience"}
+          help="The experience the reader opens at the site's address without a path ({host}/) – one per instance. On here takes it from the one before; off leaves none, and the address then says that no default is set. A printed code with a source (?s=…) keeps opening its own experience. Admins only." />
+        <span class="small" class:muted={!isDefault}>{isDefault ? `opens at ${host}/` : "off"}</span>
+      </span>
+    </div>
+    {#if defaultError}<p class="danger small" role="alert">{defaultError}</p>{/if}
+
     <section class="versions" aria-label="Versions">
       <h3>Versions</h3>
       {#if versionsError}<p class="danger small">{versionsError}</p>
@@ -298,6 +332,9 @@
   .actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
   .actions .pill { min-height: 2.125rem; height: auto; padding: .375rem 1rem; text-decoration: none; }
   .replace { display: grid; gap: .875rem; }
+  .default-row { grid-template-columns: 4.75rem minmax(0, 1fr); padding: .25rem 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+  .default-value { display: flex; align-items: center; gap: .5rem; min-width: 0; }
+  .default-value span { overflow-wrap: anywhere; }
   .versions ul { list-style: none; margin: 0; padding: 0; }
   .versions li { display: grid; grid-template-columns: 7.5rem 4.5rem minmax(0, 1fr) auto; gap: .5rem; align-items: baseline; padding: .375rem 0; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
   .versions li.live .when { font-weight: 600; }

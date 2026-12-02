@@ -3,5 +3,7 @@
   "contentNewer": "Der Buchinhalt ist neuer als diese App. Bitte aktualisiere die App.",
   "contentNotLoaded": "Der Buchinhalt konnte nicht geladen werden.",
   "contentNotPublished": "Dieses Buch ist hier noch nicht veröffentlicht.",
+  "noDefaultExperience": "Hier öffnet sich noch kein Buch.",
+  "noDefaultExperienceHint": "Admins: Wählt im Editor die Standard-Experience.",
   "unknownError": "Ein unbekannter Fehler ist aufgetreten."
 }

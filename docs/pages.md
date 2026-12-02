@@ -42,8 +42,8 @@ A link without an experience (every code and link made before #343) is moved to 
 |---|---|
 | `/?s=bk1` (the printed book's code) | `/osct/?s=bk1` – the source's experience (`SOURCE_EXPERIENCES`, `shared/api/experience-paths.ts`); the arrival is counted and `s` taken out as before |
 | `/?s=d1` | `/demo/?s=d1` |
-| `/?s=<another source>` | the default experience (`VITE_EXPERIENCE`) |
-| `/` | the experience this browser opened last (`localStorage` `osct-experience` – the installed app starts at `/`), else the default |
+| `/?s=<another source>` | the instance's default experience (set in the editor, asked from `GET /api/instance` – #484) |
+| `/` | the experience this browser opened last (`localStorage` `osct-experience` – the installed app starts at `/`), else the default; none set: the calm *No book opens here yet* (and the admins' hint) |
 | `/scene/<id>`, `/entry/<id>`, `/about`, … (with or without `?osct=`) | the same route of the default experience (`?s=` in it: the source's experience) |
 | `/x/<experience>/…` (the prefix of #87) | `/<experience>/…` |
 

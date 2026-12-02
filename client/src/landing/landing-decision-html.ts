@@ -2,9 +2,10 @@
  * The desktop landing's decision as an inline script in index.html's head (#343, Tilman 2026-11-22: "same thing goes
  * for the browser redirect to that landing page. i assume we can write a small script we put in the skeleton and run
  * immediately"). Right after the legacy redirect, before any code is fetched: a computer (`isDesktopVisitor` on
- * `readDeviceSignals`) that is no developer past it (`LANDING_SKIPPED_KEY`) gets `<html data-osct-landing="page">` on
- * the default experience's path (the static landing in the body is its own) and `data-osct-landing="skeleton"` on any
- * other experience's (the same page as placeholders until the landing has its data) – desktop-visitor.ts `landingMode`.
+ * `readDeviceSignals`) that is no developer past it (`LANDING_SKIPPED_KEY`) gets `<html data-osct-landing="page">` where
+ * the static landing in the body is the page's own (a build with bundled content, at an address that names no
+ * experience) and `data-osct-landing="skeleton"` everywhere else (the same page as placeholders until the landing has
+ * its data – a CDN build knows no experience at build time, #484) – desktop-visitor.ts `landingMode`.
  * The page then loads the landing's entry instead of the app (#355, `renderEntryLoader`; Tilman 2026-11-23: "it
  * basically does not need to load the app at all if its on desktop"). A test keeps the script equal to `landingMode`
  * case by case.
@@ -23,8 +24,8 @@ export interface LandingDecisionData {
   skipKey: string;
   /** The attribute set on `<html>` (`LANDING_ATTRIBUTE`) */
   attribute: string;
-  /** The build's default experience, "" for none (a build with bundled content) */
-  fallback: string;
+  /** Whether the static landing was written from the build's bundled content (no content CDN) */
+  page: boolean;
   /** The site's own top-level paths and the id rule – as the legacy redirect knows them – to read the path's experience */
   reserved: readonly string[];
   id: string;
@@ -51,7 +52,7 @@ export const landingDecisionSource = (data: LandingDecisionData): string => `(fu
   if (segs.length) { try { first = decodeURIComponent(segs[0]); } catch (e) { first = null; } }
   var low = first === null ? "" : first.toLowerCase();
   var named = first !== null && new RegExp(D.id).test(first) && D.reserved.indexOf(low) < 0 && low.indexOf("workbox-") !== 0;
-  var mode = named && first !== D.fallback ? "skeleton" : "page";
+  var mode = D.page && !named ? "page" : "skeleton";
   win.document.documentElement.setAttribute(D.attribute, mode);
   return mode;
 })`;
@@ -60,14 +61,14 @@ export const landingDecisionSource = (data: LandingDecisionData): string => `(fu
 export const renderLandingDecision = (data: LandingDecisionData): string =>
   `<script>try { var __osctSession = null; try { __osctSession = window.sessionStorage; } catch (e) {} ${landingDecisionSource(data)}(window, __osctSession); } catch (e) {}</script>`;
 
-/** The build's data: desktop-visitor.ts's constants and the build's default experience */
-export const landingDecisionData = (fallback: string): LandingDecisionData => {
-  const paths = legacyRedirectData(fallback);
+/** The build's data: desktop-visitor.ts's constants and whether its static landing is the bundled content's */
+export const landingDecisionData = (bundled: boolean): LandingDecisionData => {
+  const paths = legacyRedirectData();
   return {
     breakpoint: BREAKPOINT_TABLET,
     skipKey: LANDING_SKIPPED_KEY,
     attribute: LANDING_ATTRIBUTE,
-    fallback: fallback.trim(),
+    page: bundled,
     reserved: paths.reserved,
     id: paths.id,
   };

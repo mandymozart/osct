@@ -7,18 +7,18 @@ import "@/pages";
 import { prepareReaderVisits } from "@/services/reader-visits";
 import { releaseExperienceSound } from "@/services/reader-sound";
 import type { IErrorPage } from "@/pages";
-import { isScanLink, reportArrival, UserService, FeedbackService, GameStoreService, InstallService, LinkService, LocalDeviceStorage, ServiceWorkerService, UpdateService } from "@/services";
+import { fetchDefaultExperience, isScanLink, reportArrival, UserService, FeedbackService, GameStoreService, InstallService, LinkService, LocalDeviceStorage, ServiceWorkerService, UpdateService } from "@/services";
 import {
   ErrorCode,
   type ErrorInfo,
   type IGame,
 } from "@/types";
 import {
-  activeExperience, defaultExperience, hideStaticSplash, onboardingSteps, redirectLegacyAddress, rememberExperience, staticSplashStep,
+  activeExperience, hideStaticSplash, onboardingSteps, redirectLegacyAddress, rememberExperience, resolveDefaultAddress, staticSplashStep,
   releaseStaticSplash, waitForDOMReady,
 } from "@/utils";
 import { applyExperienceMeta } from "@/utils/experience-meta";
-import { getExperience, getConfigurationError, getPlugins, loadContentFiles, loadGameConfiguration } from "@/utils/game-config";
+import { contentBaseOverride, getExperience, getConfigurationError, getPlugins, loadContentFiles, loadGameConfiguration } from "@/utils/game-config";
 import { prefetchSceneSound, startArChunk } from "@/components/ar-bridges/lazy-ar-scene";
 import { prefetchTrackingEngineAfter } from "@/components/ar-bridges/xr8-base";
 import i18next, { t } from "i18next";
@@ -26,10 +26,11 @@ import { DEFAULT_LANGUAGE } from "@/i18n";
 import { setDeviceStorage } from "@engine/utils/device-storage";
 
 // Every experience at its own path (#343): an address without one (a code printed before – `/?s=bk1` –, `/scene/<id>`, the
-// installed app's `/`) moves to its experience before anything reads the address (utils/experience-path.ts)
+// installed app's `/`) moves to its experience before anything reads the address (utils/experience-path.ts); what names
+// none by itself waits for the instance's default experience below (#484)
 redirectLegacyAddress();
-// Another experience than the build's default links its own manifest: installing from /demo/ installs the demo
-applyExperienceMeta(document, { experience: activeExperience(), fallback: defaultExperience() });
+// The experience links its own manifest: installing from /demo/ installs the demo
+applyExperienceMeta(document, { experience: activeExperience() });
 
 // The engine's switches for this device live in the reader's localStorage – before anything reads them
 setDeviceStorage(new LocalDeviceStorage());
@@ -79,8 +80,8 @@ export class ReaderApp extends HTMLElement {
   }
 
   async connectedCallback() {
-    // Startup check: an invalid game configuration must not start the app (no scene, no camera)
-    const configurationError = getConfigurationError();
+    // Startup check: no experience to open (#484), or an invalid game configuration, must not start the app (no scene, no camera)
+    const configurationError = startupError ?? getConfigurationError();
     if (configurationError) {
       this.renderCriticalError(configurationError);
       firstRendered();
@@ -166,11 +167,13 @@ export class ReaderApp extends HTMLElement {
 
   /**
    * Full-screen error when the app cannot start. Uses no pages or store, which depend on content. An experience with
-   * nothing published here (#483) is no failure: its message alone, without the code, as a status rather than an alert.
+   * nothing published here (#483) and an instance without a default experience (#484) are no failure: the message
+   * alone (and the admins' hint), without the code, as a status rather than an alert.
    */
   private renderCriticalError(error: ErrorInfo) {
     if (!this.shadowRoot) return;
-    const notPublished = error.code === ErrorCode.NOT_PUBLISHED;
+    const noDefault = error.code === ErrorCode.NO_DEFAULT_EXPERIENCE;
+    const notPublished = error.code === ErrorCode.NOT_PUBLISHED || noDefault;
     const details: string[] = import.meta.env.DEV && Array.isArray(error.details) ? error.details : [];
     const escape = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;");
 
@@ -188,10 +191,12 @@ export class ReaderApp extends HTMLElement {
         .critical-error { max-width: 36rem; padding: 2rem; }
         h1 { font-size: 1.25rem; margin: 0 0 .5rem; }
         .code { opacity: .6; font-size: .8rem; }
+        .hint { margin: 0; opacity: .7; font-size: .875rem; }
         ul { font-family: monospace; font-size: .75rem; padding-left: 1rem; }
       </style>
       <div class="critical-error" role="${notPublished ? "status" : "alert"}">
         <h1>${escape(error.msg)}</h1>
+        ${noDefault ? `<p class="hint">${escape(t("startup:noDefaultExperienceHint"))}</p>` : ""}
         ${notPublished ? "" : `<div class="code">${escape(error.code)}</div>`}
         ${details.length ? `<ul>${details.map(d => `<li>${escape(d)}</li>`).join("")}</ul>` : ""}
       </div>
@@ -266,11 +271,31 @@ export class ReaderApp extends HTMLElement {
   }
 }
 
-// The game configuration is loaded first (content CDN or the bundled copy; files.json after the first render); the
+/** Why the app cannot start before any content is read: no default experience (#484), or the API did not answer */
+let startupError: ErrorInfo | null = null;
+
+// An address that names no experience by itself goes to the instance's default, which the API names (#484 – set by an
+// admin in the editor, no built-in fallback). A debug content override needs none.
+const address = contentBaseOverride() ? Promise.resolve("ready" as const) : resolveDefaultAddress(() => fetchDefaultExperience());
+
+// The game configuration is loaded then (content CDN or the bundled copy; files.json after the first render); the
 // static splash shows meanwhile. The element is defined afterwards, so nothing reads the configuration before it is there.
-// Once it loaded, the page takes the experience's title (another experience than the default) and the browser remembers
-// it – the installed app's `/` opens it next time.
-const configuration = loadGameConfiguration({ deferFiles: true });
+// Once it loaded, the page takes the experience's title and the browser remembers it – the installed app's `/` opens it
+// next time.
+const configuration = address.then(
+  found => {
+    if (found === "no-default") {
+      startupError = { code: ErrorCode.NO_DEFAULT_EXPERIENCE, msg: t("startup:noDefaultExperience"), type: "info" };
+      return null;
+    }
+    applyExperienceMeta(document, { experience: activeExperience() });
+    return loadGameConfiguration({ deferFiles: true });
+  },
+  error => {
+    startupError = { code: ErrorCode.NETWORK_ERROR, msg: t("startup:contentNotLoaded"), details: [error instanceof Error ? error.message : String(error)] };
+    return null;
+  },
+);
 
 // A scan link (`/scene…`): the tracking engine is the first scan's critical path (#300; any other start fetches it at app
 // ready, `ArBridge`). `xr.js` starts now, at default priority beside the configuration; the large `xr-tracking.js` once the
@@ -279,12 +304,12 @@ const scanLink = isScanLink(window.location.pathname, window.location.search);
 if (scanLink) void prefetchTrackingEngineAfter(Promise.all([configuration, contentFiles]));
 
 void configuration.then(() => {
-  if (!getConfigurationError()) {
+  if (!startupError && !getConfigurationError()) {
     // A scan link: the AR chunk before the scan view asks for it (#300: it was requested last, and the first big paint
     // waits for it) – at once beside the plugins, which bring three.js too; without plugins at the first render
     if (scanLink) void startArChunk(getPlugins().length > 0, rendered);
     const experience = getExperience();
-    applyExperienceMeta(document, { experience: activeExperience(), fallback: defaultExperience(), title: experience.title, author: experience.book?.author });
+    applyExperienceMeta(document, { experience: activeExperience(), title: experience.title, author: experience.book?.author });
     rememberExperience(activeExperience());
     // Content with sound: the sound engine's chunk after the first render, before the first gesture (#477, #300 – it
     // waits for files.json); without sound it never loads

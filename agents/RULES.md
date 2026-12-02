@@ -502,8 +502,9 @@ issues cite them (`RULES #10`), so a new rule gets the next free number and a re
 
 39. **The printed book's code opens the book – forever** (Tilman, 2026-11-22, #343): every experience is at its own path
     (`/<experience>/`), and the book's QR code (`https://osct.buildingfictions.com/?s=bk1`, printed) has no experience in
-    it. So: the instance's default experience on **osct.buildingfictions.com stays `osct`** (`OSCT_EXPERIENCE` /
-    `VITE_EXPERIENCE`), and the source map (`SOURCE_EXPERIENCES` in `shared/api/experience-paths.ts`) keeps **`bk1 → osct`
+    it. So: the instance's default experience on **osct.buildingfictions.com stays `osct`** (set by an admin in the
+    editor since #484 – a book's sheet, *Default*; no build flag or variable any more, and no fallback: Tilman,
+    2026-12-01: *"it needs to be set in the editor. and fallback is none"*), and the source map (`SOURCE_EXPERIENCES` in `shared/api/experience-paths.ts`) keeps **`bk1 → osct`
     forever** – never removed, never pointed elsewhere, also not in a white-label rework. The experience `osct` keeps its
     id (slugs are never renamed once published). An experience's id never takes one of the site's own paths
     (`RESERVED_PATHS`, enforced by the API, the editor's form and the MCP).

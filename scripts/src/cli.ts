@@ -33,7 +33,6 @@
  *                                the test fixture; required for build – no default)
  *   OSCT_CONTENT_ENV             environment when --env is not given: staging | production
  *   OSCT_TITLE                   the title – the first segment of every store path (default osct)
- *   OSCT_EXPERIENCE              the experience when --experience is not given (status, purge, move)
  *   OSCT_BUNNY_STORAGE_ZONE      storage zone (osct)
  *   OSCT_BUNNY_STORAGE_ENDPOINT  Storage API host (storage.bunnycdn.com)
  *   OSCT_BUNNY_STORAGE_PASSWORD  the zone's access key (read-only is enough for status and purge --dry-run)
@@ -178,7 +177,7 @@ const USAGE = `osct – content command line
                                                the old folder stays unless --delete-old
 
 Store: <title>/<env>/<experience>/ – <title> = OSCT_TITLE (default ${DEFAULT_TITLE}), <env>: staging | production,
---experience defaults to OSCT_EXPERIENCE. Storage access: OSCT_BUNNY_STORAGE_ZONE, OSCT_BUNNY_STORAGE_ENDPOINT,
+--experience has no default (purge and move need it). Storage access: OSCT_BUNNY_STORAGE_ZONE, OSCT_BUNNY_STORAGE_ENDPOINT,
 OSCT_BUNNY_STORAGE_PASSWORD, OSCT_CONTENT_BASE_URL (<pull zone>/<title>/<env>), optionally OSCT_APP_URL
 (environment variables or scripts/.env). docs/content-cdn.md`;
 
@@ -203,16 +202,16 @@ const title = (): string => {
   return value;
 };
 
-/** The experience named by --experience or OSCT_EXPERIENCE; undefined when neither is set */
+/** The experience named by --experience; undefined when it is not given (no default, #484) */
 const experienceOption = (cli: CliArgs): string | undefined => {
-  const value = cli.option('experience') ?? (process.env.OSCT_EXPERIENCE?.trim() || undefined);
+  const value = cli.option('experience');
   if (value !== undefined && !EXPERIENCE_NAME.test(value)) throw new Error(`"${value}" is no experience id – letters, digits, _ and -, at most 64`);
   return value;
 };
 
 const requiredExperience = (cli: CliArgs): string => {
   const value = experienceOption(cli);
-  if (!value) throw new Error('Name the experience: --experience <id> (or OSCT_EXPERIENCE)');
+  if (!value) throw new Error('Name the experience: --experience <id>');
   return value;
 };
 
@@ -314,7 +313,7 @@ async function deliveryImport(cli: CliArgs): Promise<void> {
   const named = experienceOption(cli);
   if (named && mapping.experience && named !== mapping.experience) throw new Error(`The mapping is for the experience ${mapping.experience}, not ${named}`);
   const experience = named ?? mapping.experience;
-  if (!experience) throw new Error('Name the experience: --experience <id> (or OSCT_EXPERIENCE)');
+  if (!experience) throw new Error('Name the experience: --experience <id>');
   const layoutFile = cli.option('layout');
   const layout = layoutFile ? (JSON.parse(fs.readFileSync(path.resolve(layoutFile), 'utf8')) as LayoutLike) : undefined;
   const name = cli.option('name') ?? (isFolder ? path.basename(resolved) : path.basename(mappingFile).replace(/\.ya?ml$/i, ''));

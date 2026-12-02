@@ -49,7 +49,7 @@ export const pick = seededPick;
 /** The texts of the `landing` i18n namespace, translated; `intro` with the title and the author filled in (escaped) */
 export type LandingTexts = Record<
   | "label" | "intro" | "getApp" | "openOnPhone" | "shop" | "shopBook" | "shopShirt" | "toShop"
-  | "previewAlt" | "scan" | "qrAlt" | "privacy" | "notPublished",
+  | "previewAlt" | "scan" | "qrAlt" | "privacy" | "notPublished" | "noDefault",
   string
 >;
 

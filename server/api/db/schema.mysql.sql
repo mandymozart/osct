@@ -567,3 +567,13 @@ ALTER TABLE sample_originals ADD COLUMN receipt_json TEXT NULL;
 CREATE TABLE IF NOT EXISTS published_sample_paths (
   path VARCHAR(255) NOT NULL PRIMARY KEY
 );
+
+-- The instance's own settings (#484, InstanceSettings.php): one row per name – `default_experience`, the experience `/`
+-- opens, set by an admin in the editor (no built-in fallback)
+CREATE TABLE IF NOT EXISTS `instance_settings` (
+  `name` VARCHAR(64) NOT NULL,
+  `value` TEXT NULL,
+  `updated_at` DATETIME NOT NULL,
+  `updated_by` VARCHAR(64) NOT NULL,
+  PRIMARY KEY (`name`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

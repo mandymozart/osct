@@ -32,9 +32,9 @@ const fakeWindow = (device: Device, pathname = "/osct/") => {
   };
 };
 
-const decide = (device: Device, skipped: boolean, pathname = "/osct/", fallback = "osct") => {
+const decide = (device: Device, skipped: boolean, pathname = "/osct/", bundled = false) => {
   const { win, attributes } = fakeWindow(device, pathname);
-  const fn = new Function(`return ${landingDecisionSource(landingDecisionData(fallback))}`)() as (w: unknown, s: Pick<Storage, "getItem"> | null) => string | null;
+  const fn = new Function(`return ${landingDecisionSource(landingDecisionData(bundled))}`)() as (w: unknown, s: Pick<Storage, "getItem"> | null) => string | null;
   const mode = fn(win, { getItem: (key: string) => (key === LANDING_SKIPPED_KEY && skipped ? "1" : null) });
   return { mode, marked: attributes.get(LANDING_ATTRIBUTE) ?? null, win };
 };
@@ -54,46 +54,46 @@ const DEVICES: Array<[string, Device]> = [
   ["a mobile user agent with a mouse", { queries: [WIDE], userAgent: "Mozilla/5.0 Mobi" }],
 ];
 
-/** Every experience's path, not only the default's (#355): routes, other experiences, reserved paths, broken ones */
-const PATHS: Array<[string, string]> = [
-  ["/osct/", "osct"], ["/osct/scene/s1", "osct"], ["/osct/entry/e1", "osct"], ["/demo/", "osct"],
-  ["/demo/about", "osct"], ["/Demo_2/about", "osct"], ["/", "osct"], ["/editor/", "osct"], ["/%E0%A4%A/", "osct"],
-  ["/", ""], ["/demo/", ""], ["/OSCT/", "osct"], ["/scene/s1", "osct"], ["/privacy", "osct"],
+/** Every experience's path (#355): routes, experiences, reserved paths, broken ones – in a CDN build and a bundled one */
+const PATHS: string[] = [
+  "/osct/", "/osct/scene/s1", "/osct/entry/e1", "/demo/", "/demo/about", "/Demo_2/about", "/", "/editor/", "/%E0%A4%A/",
+  "/OSCT/", "/scene/s1", "/privacy",
 ];
 
-const CASES = PATHS.flatMap(([path, fallback]) => [false, true].map(skipped => [path, fallback, skipped] as const));
+const CASES = PATHS.flatMap(path => [false, true].flatMap(bundled => [false, true].map(skipped => [path, bundled, skipped] as const)));
 
 describe("the inline landing decision", () => {
   describe.each(DEVICES)("%s", (_name, device) => {
-    it.each(CASES)("on %s (default %s, skipped %s) decides as landingMode", (path, fallback, skipped) => {
-      const { mode, marked, win } = decide(device, skipped, path, fallback);
-      const want = landingMode(readDeviceSignals(win as unknown as Window), skipped, activeExperience(path, fallback || null), fallback || null);
+    it.each(CASES)("on %s (bundled %s, skipped %s) decides as landingMode", (path, bundled, skipped) => {
+      const { mode, marked, win } = decide(device, skipped, path, bundled);
+      const want = landingMode(readDeviceSignals(win as unknown as Window), skipped, activeExperience(path), bundled);
       expect(mode).toBe(want);
       expect(marked).toBe(want);
     });
   });
 
-  it("gives a computer the page on the default's path and placeholders on another experience's", () => {
-    expect(decide({ queries: [WIDE] }, false, "/osct/scene/s1").mode).toBe("page");
-    expect(decide({ queries: [WIDE] }, false, "/demo/").mode).toBe("skeleton");
-    expect(decide({ queries: [WIDE] }, false, "/", "").mode).toBe("page");
+  it("gives a computer placeholders in a CDN build (no experience is built in, #484); the page itself only for bundled content", () => {
+    expect(decide({ queries: [WIDE] }, false, "/osct/scene/s1").mode).toBe("skeleton");
+    expect(decide({ queries: [WIDE] }, false, "/").mode).toBe("skeleton");
+    expect(decide({ queries: [WIDE] }, false, "/", true).mode).toBe("page");
+    expect(decide({ queries: [WIDE] }, false, "/demo/", true).mode).toBe("skeleton");
     expect(decide({ queries: [WIDE] }, true, "/demo/").mode).toBeNull();
   });
 
   it("repeats desktop-visitor's constants", () => {
-    const data = landingDecisionData(" osct ");
+    const data = landingDecisionData(true);
     expect(data.skipKey).toBe(LANDING_SKIPPED_KEY);
-    expect(data.fallback).toBe("osct");
+    expect(data.page).toBe(true);
     expect(data.breakpoint).toBe(56.25);
   });
 
   it("is one script tag that never throws, also without storage", () => {
-    const html = renderLandingDecision(landingDecisionData("osct"));
+    const html = renderLandingDecision(landingDecisionData(false));
     expect(html.startsWith("<script>try {")).toBe(true);
     expect(html.endsWith("} catch (e) {}</script>")).toBe(true);
     const { win } = fakeWindow({ queries: [WIDE] });
-    const fn = new Function(`return ${landingDecisionSource(landingDecisionData("osct"))}`)() as (w: unknown, s: null) => string | null;
-    expect(fn(win, null)).toBe("page");
+    const fn = new Function(`return ${landingDecisionSource(landingDecisionData(false))}`)() as (w: unknown, s: null) => string | null;
+    expect(fn(win, null)).toBe("skeleton");
     vi.restoreAllMocks();
   });
 });

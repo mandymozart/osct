@@ -2,6 +2,7 @@
   "label": "À propos de l'app",
   "intro": "L'app compagnon de <em>{{title}}</em> de {{author}}. Pointe ton téléphone vers les pages du livre imprimé pour découvrir vidéos, textes et références en réalité augmentée.",
   "notPublished": "Ce livre n'est pas encore publié ici – revenez bientôt.",
+  "noDefault": "Aucun livre ne s'ouvre encore ici. Admins : choisissez l'expérience par défaut dans l'éditeur.",
   "getApp": "Obtenir l'app",
   "openOnPhone": "L'app est faite pour les téléphones et les tablettes – elle ne s'ouvre pas sur un ordinateur. Ouvre cette adresse dans le navigateur de ton téléphone ou de ta tablette.",
   "shop": "En boutique",

@@ -38,9 +38,10 @@ there once. Bring them along when staging moves to the VM (into the volume below
 1. **Build** (Node 22): `npm ci` in `client/` and `scripts/`, then `npm run build` in `client/` – the translation
    check, Vite, the type checks, and the content build of this commit unless the content comes from the CDN. Build
    flags: `VITE_DEBUG=true` only for staging (`config/deploy.staging.yml` → `builder.args`), `VITE_CONTENT_BASE_URL` =
-   the environment's `OSCT_CONTENT_BASE_URL` (`<pull zone>/<title>/<env>`) and `VITE_EXPERIENCE` = `OSCT_EXPERIENCE`
-   (the default experience, default `osct` – `config/deploy.yml`): the app then loads that experience's current content
-   version from the CDN at startup (every experience at its own path `/<experience>/`, #87, #343) and the image holds no content
+   the environment's `OSCT_CONTENT_BASE_URL` (`<pull zone>/<title>/<env>`): the app then loads the current content
+   version of the experience its address names from the CDN at startup (every experience at its own path
+   `/<experience>/`, #87, #343) and the image holds no content. Which experience `/` opens is no build flag and no
+   variable: an admin sets the instance's **default experience** in the editor ([after the first deploy](#after-the-first-deploy-the-default-experience), #484)
    ([content-cdn](content-cdn.md)). Without it the commit's content is built into the image – only while `content/`
    is still in git ([content-out-of-git](content-out-of-git.md)). The reader and the editor call the API at the fixed
    path `/api` on their own origin – no build flag (`VITE_API_URL` went with #33).
@@ -62,7 +63,7 @@ Apache, then hands over to Apache. A failing migration fails the start, and kama
 Local check of the image, without a MariaDB (the API falls back to SQLite):
 
 ```bash
-docker build -t osct --build-arg VITE_DEBUG=true --build-arg VITE_CONTENT_BASE_URL=https://buildingfictions.b-cdn.net/osct/staging --build-arg VITE_EXPERIENCE=osct .
+docker build -t osct --build-arg VITE_DEBUG=true --build-arg VITE_CONTENT_BASE_URL=https://buildingfictions.b-cdn.net/osct/staging .
 docker run --rm -p 8080:80 -e OSCT_DB_SQLITE_PATH=/data/osct.sqlite -e OSCT_SECRET=$(openssl rand -hex 32) osct
 ```
 
@@ -97,7 +98,6 @@ The content CDN's settings carry the `OSCT_` prefix like every other (#33): `OSC
 | variable | `SSH_USER` | SSH user with Docker access, default `root` |
 | variable | `SSH_KNOWN_HOSTS` | the server's host key as a `known_hosts` line (`<SSH_HOST> ssh-ed25519 AAAA…`) – the deploy refuses to run without it, and SSH refuses a server that answers with another key |
 | variable | `OSCT_CONTENT_BASE_URL` | the environment's content CDN, `<pull zone>/<title>/<env>` (`https://buildingfictions.b-cdn.net/osct/staging` / `…/osct/production`, [content-cdn](content-cdn.md), #87); the same variable feeds `content.yml` and `demo.yml`. Empty: the commit's content is built into the image |
-| variable | `OSCT_EXPERIENCE` | the instance's default experience (default `osct`): the reader build's `VITE_EXPERIENCE` – the one an address without an experience opens (`/scene/…`, a code's unknown source; #343 – on osct.buildingfictions.com always `osct`, RULES #39) – and the server's `EXPERIENCE`; `content.yml` purges and moves it when no experience is given |
 | variable | `OSCT_TITLE` | the title in the storage zone (default `osct`), the first segment of every store path – the server's `TITLE` and the CLI's; set it only for another white-label title |
 | variable | `ALLOWED_ORIGINS` | other origins allowed to call the API (comma separated; staging default `https://localhost:5173`) |
 | variable | `MAIL_TRANSPORT` | `smtp` (default) or `log` – the container has no `mail()`; with `smtp` the workflow refuses to deploy while `SMTP_USER` / `SMTP_PASS` are missing |
@@ -184,6 +184,18 @@ Once per server – Debian or Ubuntu with Docker (Kamal installs Docker itself w
    kamal setup -d staging        # or -d production
    ```
    Every later deploy is a push to the branch – or `kamal deploy -d staging` by hand.
+6. An admin sets the default experience in the editor ([below](#after-the-first-deploy-the-default-experience)).
+
+### After the first deploy: the default experience
+
+The experience the site's address without a path opens (`/`, a route without an experience such as `/scene/…`, a
+code with an unknown source) is the instance's **default experience** – a setting of the instance, not of the build
+or the deploy (#484). An admin sets it in the editor: on the experiences page, a book's **Manage** → *Default* in the
+Inspector ([editor](editor.md), the API's `PUT /admin/default-experience`, [server](server.md#the-default-experience)).
+There is no built-in fallback: until it is set, `/` says that no book opens there yet, and the experiences page shows
+*No default experience* in red. Addresses with an experience (`/<experience>/`, `/x/<experience>/`) and codes with a
+known source (`/?s=bk1` → `/osct/`, `SOURCE_EXPERIENCES`) do not need it. On osct.buildingfictions.com the default is
+`osct` ([RULES #39](../agents/RULES.md)); deleting the default experience leaves the instance without one.
 
 **Kamal 2.10.1, pinned:** the production server's kamal-proxy (v0.9.0) belongs to the Building Fictions server and is
 shared with its apps. Kamal 2.11 and later need kamal-proxy v0.9.2 and stop with "run `kamal proxy reboot`" – never

@@ -21,13 +21,13 @@ registry:
 # Built on the deploying machine from a clean clone of the commit – uncommitted changes never reach a server.
 # OSCT_CONTENT_BASE_URL (GitHub environment variable, docs/content-cdn.md): the environment's CDN URL
 # `<pull zone>/<title>/<env>` – the app loads an experience's content from `<base>/<experience>/`; empty = the content of
-# the commit is built into the image. OSCT_EXPERIENCE: the instance's default experience, the one an address without
-# an experience opens (#343 – every experience at /<experience>/; production: always osct, RULES #39). The destination adds VITE_DEBUG.
+# the commit is built into the image. The instance's default experience – the one an address without an experience opens
+# (#343, every experience at /<experience>/) – is no build flag: an admin sets it in the editor (#484; production: osct,
+# RULES #39). The destination adds VITE_DEBUG.
 builder:
   arch: amd64
   args:
     VITE_CONTENT_BASE_URL: <%= (ENV["OSCT_CONTENT_BASE_URL"].presence || "").to_json %>
-    VITE_EXPERIENCE: <%= (ENV["OSCT_EXPERIENCE"].presence || "osct").to_json %>
 
 ssh:
   user: <%= (ENV["SSH_USER"].presence || "root").to_json %>
@@ -62,9 +62,8 @@ env:
     # OSCT_CONTENT_BASE_URL (the same variable as the build flag) lets the editor import the CDN's current version.
     OSCT_CONTENT_STORE: <%= (ENV["CONTENT_STORE"].presence || "local").to_json %>
     # The store layout `<title>/<env>/<experience>/` (docs/content-cdn.md, #87): the title of this instance in the storage
-    # zone, and its default experience (the reader's, and what `{ "source": "cdn" }` previews when none is named)
+    # zone (its default experience is set in the editor, #484)
     OSCT_TITLE: <%= (ENV["OSCT_TITLE"].presence || "osct").to_json %>
-    OSCT_EXPERIENCE: <%= (ENV["OSCT_EXPERIENCE"].presence || "osct").to_json %>
     # The first editors and admins (docs/server.md "Roles"): these addresses get the role when they sign in
     OSCT_EDITORS: <%= (ENV["EDITORS"].presence || "").to_json %>
     OSCT_ADMINS: <%= (ENV["ADMINS"].presence || "").to_json %>

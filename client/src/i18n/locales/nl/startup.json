@@ -3,5 +3,7 @@
   "contentNewer": "De inhoud van het boek is nieuwer dan deze app. Werk de app bij.",
   "contentNotLoaded": "De inhoud van het boek kon niet worden geladen.",
   "contentNotPublished": "Dit boek is hier nog niet gepubliceerd.",
+  "noDefaultExperience": "Hier opent nog geen boek.",
+  "noDefaultExperienceHint": "Admins: kies in de editor de standaardexperience.",
   "unknownError": "Er is een onbekende fout opgetreden."
 }
